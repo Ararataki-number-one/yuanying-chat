@@ -120,6 +120,26 @@ final class CefriumEngine {
     }
   }
 
+  /** Enforces single-active-environment mode: closes every open browser session on other slots. */
+  static void enforceSingleActiveSlot(int activeSlot) {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      throw new IllegalStateException("Chromium 单环境互斥必须在界面线程执行");
+    }
+    List<EnvironmentSpec.Identity> others = new ArrayList<>();
+    for (EnvironmentSpec.Identity id : LIVE_SESSIONS.keySet()) {
+      if (id != null && id.slot != activeSlot) others.add(id);
+    }
+    for (EnvironmentSpec.Identity id : others) {
+      Set<Runnable> open = LIVE_SESSIONS.remove(id);
+      if (open != null) {
+        for (Runnable stop : new ArrayList<>(open)) {
+          try { stop.run(); } catch (RuntimeException ignored) {}
+        }
+      }
+    }
+    ChromiumRuntime.stopOtherSlots(activeSlot);
+  }
+
   /** Closes all live browser activities associated with a slot. Must run on the main thread. */
   static void closeSlotSessions(int slot) {
     if (Looper.myLooper() != Looper.getMainLooper()) {

@@ -82,9 +82,22 @@ final class WindowNetworkState {
     boolean ownsBrowser=browserIdentity!=null&&browserIdentity.slot==slot
         &&sameEnvironment(row,browserIdentity.json());
     boolean browserConnected=ownsBrowser&&browser.allowed();
+    String browserIssue=ownsBrowser&&!browserConnected?browser.status():"";
+    if(!ownsBrowser&&slot>0&&!CefriumSetupProvider.isMainProcess(context)){
+      Bundle remote=ChromiumRuntime.querySlotStatus(context,slot);
+      if(remote!=null&&remote.getBoolean("open")){
+        String remoteId=remote.getString("environmentId","");
+        int remoteGen=remote.getInt("generation",-1);
+        if(remoteId.equals(row.optString("environmentId"))&&remoteGen==row.optInt("generation",-1)){
+          ownsBrowser=true;
+          browserConnected=remote.getBoolean("connected");
+          browserIssue=browserConnected?"":remote.getString("status","");
+        }
+      }
+    }
     boolean verified=internal&&running.optBoolean("verified");
     if(!internal&&browserConnected){
-      running=J.obj("environmentId",browserIdentity.environmentId,"generation",browserIdentity.generation,"mode","external",
+      running=J.obj("environmentId",row.optString("environmentId"),"generation",row.optInt("generation",-1),"mode","external",
           "proxy",!prefs.getString("proxy","").isEmpty(),"configurationFingerprint",NetworkChanges.hash(context),
           "verified",false,"scope","cefrium");
     }
@@ -104,7 +117,7 @@ final class WindowNetworkState {
         "mode",mode,"configured",prefs.getBoolean("networkConfigured",false),"proxy",!prefs.getString("proxy","").isEmpty(),
         "connected",internal?verified:browserConnected,"offline",false,
         "starting",nativeAvailable&&n.starting,"blocked",nativeAvailable&&n.recoveryBlocked,
-        "issue",nativeAvailable&&n.recoveryBlocked?n.message:!internal&&ownsBrowser&&!browserConnected?browser.status():"",
+        "issue",nativeAvailable&&n.recoveryBlocked?n.message:!internal&&ownsBrowser&&!browserConnected?browserIssue:"",
         "exitId",nativeAvailable?n.fingerprint:"","subscriptionId",nativeAvailable?NativeNetwork.hash(config.optString("subscriptionUrl")):"",
         "ip",verified?n.exitIp:"","observedIp",nativeAvailable?n.observedExitIp:"","verifiedAt",verified?n.lastVerified:0,
         "entry",nativeAvailable?n.currentEntry:"","delay",delay.optInt("delay",-1),"delayAt",delay.optLong("at"),
@@ -123,7 +136,12 @@ final class WindowNetworkState {
   }
   static JSONArray windows(Context c){JSONArray out=new JSONArray(),rows=ProfileCatalog.get(c).list();Set<Integer> processes=new HashSet<>();try{List<ActivityManager.RunningAppProcessInfo> all=c.getSystemService(ActivityManager.class).getRunningAppProcesses();if(all!=null)for(ActivityManager.RunningAppProcessInfo p:all)if(p.uid==android.os.Process.myUid())for(int slot=0;slot<Profiles.MAX;slot++)if(p.processName.equals(c.getPackageName()+(slot==0?"":":profile"+slot)))processes.add(slot);}catch(Exception ignored){}
     for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(!row.optBoolean("created"))continue;int slot=row.optInt("slot");SecretStore vault=new SecretStore(Profiles.context(c,slot));JSONObject state=new JSONObject();try{byte[] raw=vault.get("network-ui");if(raw!=null){JSONObject saved=J.parse(new String(raw,StandardCharsets.UTF_8));if("chromium".equals(saved.optString("runtimeKind")))state=saved;}}catch(Exception ignored){}
-      boolean running=processes.contains(slot);if(running)try{Bundle current=c.getContentResolver().call(NetworkBridge.uri(c,slot),"state",null,null);if(current!=null)state=J.parse(current.getString("json","{}"));}catch(Exception ignored){}
+      ChromiumRuntime liveBrowser=CefriumSetupProvider.isMainProcess(c)?ChromiumRuntime.owner(slot):null;
+      boolean browserLive=liveBrowser!=null&&!liveBrowser.closed;
+      boolean processLive=processes.contains(slot);
+      boolean running=processLive||browserLive;
+      if(processLive)try{Bundle current=c.getContentResolver().call(NetworkBridge.uri(c,slot),"state",null,null);if(current!=null)state=J.parse(current.getString("json","{}"));}catch(Exception ignored){}
+      else if(browserLive)try{state=live(Profiles.context(c,slot),null);}catch(Exception ignored){}
       out.put(J.obj("row",row,"config",vault.settings(),"runtime",state,"live",running));}return out;
   }
   static final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();static long savedAt;static String savedSignature="";

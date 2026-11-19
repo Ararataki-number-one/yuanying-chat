@@ -42,7 +42,19 @@ final class BrowserAddressPolicy {
   }
   private static String normalizeAddress(String address){
     if(address==null||address.isEmpty()||address.length()>8192||hasControl(address)||hasSpace(address)||address.indexOf('\\')>=0)throw invalid();
-    final URI uri;try{uri=new URI(address);}catch(java.net.URISyntaxException bad){throw invalid();}
+    int sep=address.indexOf("://");
+    if(sep<=0)throw invalid();
+    String rawScheme=address.substring(0,sep);
+    if(!(rawScheme.equalsIgnoreCase("http")||rawScheme.equalsIgnoreCase("https")))throw invalid();
+    int restStart=sep+3;
+    int authEnd=address.length();
+    for(int i=restStart;i<address.length();i++){
+      char c=address.charAt(i);
+      if(c=='/'||c=='?'||c=='#'){authEnd=i;break;}
+    }
+    String rawAuthority=address.substring(restStart,authEnd);
+    String rawRest=encodeRest(address.substring(authEnd));
+    final URI uri;try{uri=new URI(rawScheme.toLowerCase(Locale.ROOT)+"://"+rawAuthority+rawRest);}catch(java.net.URISyntaxException bad){throw invalid();}
     String scheme=uri.getScheme();if(scheme==null||!(scheme.equalsIgnoreCase("http")||scheme.equalsIgnoreCase("https"))||uri.isOpaque())throw invalid();
     String authority=uri.getRawAuthority();if(authority==null||authority.isEmpty()||authority.indexOf('@')>=0||authority.indexOf('%')>=0)throw invalid();
     String host,tail="";boolean ipv6=authority.startsWith("[");
@@ -61,6 +73,35 @@ final class BrowserAddressPolicy {
     String path=uri.getRawPath();if(path==null||path.isEmpty())path="/";
     String normalized=scheme.toLowerCase(Locale.ROOT)+"://"+host+port+path+(uri.getRawQuery()==null?"":"?"+uri.getRawQuery())+(uri.getRawFragment()==null?"":"#"+uri.getRawFragment());
     try{return new URI(normalized).toASCIIString();}catch(java.net.URISyntaxException bad){throw invalid();}
+  }
+  /** Percent-encodes Chromium-legal path/query/fragment delimiters rejected by strict RFC 2396 java.net.URI. */
+  private static String encodeRest(String rest){
+    if(rest.isEmpty())return rest;
+    StringBuilder out=null;
+    for(int i=0;i<rest.length();i++){
+      char c=rest.charAt(i);
+      String enc=null;
+      switch(c){
+        case '[': enc="%5B"; break;
+        case ']': enc="%5D"; break;
+        case '{': enc="%7B"; break;
+        case '}': enc="%7D"; break;
+        case '|': enc="%7C"; break;
+        case '^': enc="%5E"; break;
+        case '`': enc="%60"; break;
+        case '"': enc="%22"; break;
+        case '<': enc="%3C"; break;
+        case '>': enc="%3E"; break;
+        default: break;
+      }
+      if(enc!=null){
+        if(out==null){out=new StringBuilder(rest.length()+16);out.append(rest,0,i);}
+        out.append(enc);
+      }else if(out!=null){
+        out.append(c);
+      }
+    }
+    return out==null?rest:out.toString();
   }
   private static boolean localName(String host){
     String value=host.toLowerCase(Locale.ROOT);while(value.endsWith("."))value=value.substring(0,value.length()-1);

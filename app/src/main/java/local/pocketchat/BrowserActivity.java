@@ -64,6 +64,7 @@ public class BrowserActivity extends ThemedActivity {
     volatile CefriumBrowser web;ChromiumRouteLease.Handle routeLease;byte[] savedNavigation;
     String url,title="";boolean loading,desktop,failed,canGoBack,canGoForward;long generation;
     int lastDesktopW,lastDesktopH;
+    Tab openerTab;
     volatile ChromiumFingerprintRuntime.Prepared fingerprint;
     volatile ChromiumFingerprintStore.State fingerprintPolicy;
     volatile ChromiumFingerprintStore.Binding fingerprintBinding;
@@ -126,7 +127,8 @@ public class BrowserActivity extends ThemedActivity {
     if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
     openedEnvironment=environmentIdentity();
     if(openedEnvironment==null||!acceptsOpening(getIntent())){finish();return;}
-    untrackSession=CefriumEngine.trackSession(openedEnvironment,this::leaveBrowser);
+    CefriumEngine.enforceSingleActiveSlot(openedEnvironment.slot);
+    untrackSession=CefriumEngine.trackSession(openedEnvironment,this::closeForEnvironmentSwitch);
     fingerprintJobs=createFingerprintJobs();
     library=new BrowserLibrary(this);
     buildUi();
@@ -191,6 +193,7 @@ public class BrowserActivity extends ThemedActivity {
     super.onNewIntent(intent);
     if(openedEnvironment==null||!openedEnvironment.equals(environmentIdentity())){leaveBrowser();return;}
     if(!acceptsOpening(intent))return;
+    CefriumEngine.enforceSingleActiveSlot(openedEnvironment.slot);
     setIntent(intent);
     if(runtime!=null)openAddress(intentAddress(intent));
   }
@@ -245,9 +248,9 @@ public class BrowserActivity extends ThemedActivity {
       if(w<=0||h<=0||destroyed||selected==null||!selected.desktop)return;
       CefriumBrowser cur=selected.web;
       if(cur==null||cur.isClosed())return;
-      if(w==selected.lastDesktopW&&h==selected.lastDesktopH)return;
+      if(w==selected.lastDesktopW)return;
       selected.lastDesktopW=w;selected.lastDesktopH=h;
-      applyDesktopPresentation(cur,true,true);
+      applyDesktopPresentation(cur,true,false,true);
     });
     home=BrowserToolbarUi.action(this,"home","打开当前环境主页",()->go(BrowserPreferences.home(this)));
     windows=BrowserToolbarUi.action(this,"window","网页窗口",this::showTabs);
@@ -270,13 +273,13 @@ public class BrowserActivity extends ThemedActivity {
     if(browserBar!=null){int visible=keyboardVisible&&!address.hasFocus()?View.GONE:View.VISIBLE;if(browserBar.getVisibility()!=visible)browserBar.setVisibility(visible);}
   }
 
-  void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean forceReapply){
+  void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply){
     float density=getResources().getDisplayMetrics().density;
     if(density<=0f)density=1f;
     View container=view!=null&&!view.isClosed()?view.getSurfaceContainer():null;
     int pxW=container!=null&&container.getWidth()>0?container.getWidth():(content!=null&&content.getWidth()>0?content.getWidth():getResources().getDisplayMetrics().widthPixels);
     int pxH=container!=null&&container.getHeight()>0?container.getHeight():(content!=null&&content.getHeight()>0?content.getHeight():(int)(getResources().getDisplayMetrics().heightPixels*0.76f));
-    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,forceReapply);
+    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,resetZoom,forceReapply);
   }
 
   void showEnvironments(){startActivity(new Intent(this,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
@@ -483,9 +486,6 @@ public class BrowserActivity extends ThemedActivity {
       String liveTitle=safeTitle(source);
       if(liveTitle!=null&&!liveTitle.trim().isEmpty())tab.title=BrowserLibrary.title(liveTitle,url);
       library.remember("history",url,tab.title,200);
-      if(fingerprintTraffic(tab,source)){
-        applyDesktopPresentation(source,tab.desktop,true);
-      }
     }
     if(tab==selected)updateChrome();
   }
@@ -697,9 +697,10 @@ public class BrowserActivity extends ThemedActivity {
     lastHeartbeat=SystemClock.elapsedRealtime();
     String mode;
     try{
-      if("internal".equals(runtime.prefs.getString("networkMode","external")))mode="内置网络";
-      else if(!runtime.prefs.getString("proxy","").trim().isEmpty())mode="应用代理";
-      else mode=runtime.prefs.getBoolean("requireExternalVpn",true)?"手机 VPN":"手机网络";
+      ProfileChatPrefs currentPrefs=ProfileChatPrefs.read(this,openedEnvironment.slot);
+      if("internal".equals(currentPrefs.networkMode))mode="内置网络";
+      else if(!currentPrefs.proxy.isEmpty())mode="应用代理";
+      else mode=currentPrefs.requireExternalVpn?"手机 VPN":"手机网络";
     }catch(RuntimeException unavailable){mode="线路待核实";}
     ProfileCatalog.get(this).heartbeat(openedEnvironment,ready,mode,ready?"":reason,force);
   }
@@ -752,7 +753,7 @@ public class BrowserActivity extends ThemedActivity {
     ChromiumFingerprintStore.State policy=fingerprintState;
     CefriumProfile profile=runtime==null?null:runtime.profile();
     if(!fingerprintStateReady||fingerprintLoading||fingerprintSaving||policy==null||fingerprintSpec==null||fingerprintScript==null||profile==null)return;
-    ChromiumRouteLease.Handle lease=ChromiumRouteLease.acquireSurface();
+    ChromiumRouteLease.Handle lease=ChromiumRouteLease.acquireSurface(this,Profiles.slot(this));
     if(lease==null){runtime.surfaceDeferred();message("正在应用环境线路，完成后再打开网页");return;}
     CefriumBrowser view;
     try{
@@ -762,9 +763,20 @@ public class BrowserActivity extends ThemedActivity {
       message("独立 Chromium 引擎启动失败："+failure.getMessage());
       return;
     }
+    wireSurface(tab,view,lease,false);
+  }
+
+  private boolean wireSurface(Tab tab,CefriumBrowser view,ChromiumRouteLease.Handle lease,boolean adoptedPopup){
+    ChromiumFingerprintStore.State policy=fingerprintState;
+    if(!fingerprintStateReady||fingerprintLoading||fingerprintSaving||policy==null||fingerprintSpec==null||fingerprintScript==null){
+      lease.close();
+      return false;
+    }
     tab.web=view;tab.routeLease=lease;createdSurface=true;
     tab.fingerprintPolicy=policy;tab.surfaceGeneration=++fingerprintSurfaceGeneration;
-    tab.fingerprintReady=false;tab.fingerprintStarted=false;tab.canGoBack=false;tab.canGoForward=false;
+    tab.fingerprintReady=adoptedPopup;tab.fingerprintStarted=adoptedPopup;tab.canGoBack=false;tab.canGoForward=false;
+    tab.lastDesktopW=content!=null?content.getWidth():0;
+    tab.lastDesktopH=content!=null?content.getHeight():0;
     try{
       view.setDarkMode(AppAppearance.dark());
       view.setBackgroundColor(ReferenceUi.CHAT_BG);
@@ -778,18 +790,8 @@ public class BrowserActivity extends ThemedActivity {
       tab.fingerprintProviderVersion=nativeReceipt.getString("providerVersion");
       tab.desktop=fingerprintSpec.desktop();
       if(!fingerprintProviderMatches(tab))throw new IllegalStateException("Chromium 内核版本不一致，请重新打开浏览器");
-      View surfaceBox=view.getSurfaceContainer();
-      if(surfaceBox!=null){
-        surfaceBox.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-          int w=r-l,h=b-t;
-          if(w<=0||h<=0||!live(tab,view)||!tab.desktop)return;
-          if(w==tab.lastDesktopW&&h==tab.lastDesktopH)return;
-          tab.lastDesktopW=w;tab.lastDesktopH=h;
-          v.post(()->{if(live(tab,view)&&tab.desktop)applyDesktopPresentation(view,true,true);});
-        });
-      }
-      applyDesktopPresentation(view,tab.desktop,false);
-    }catch(Exception failure){failFingerprintSurface(tab,view,failure);return;}
+      applyDesktopPresentation(view,tab.desktop,true,false);
+    }catch(Exception failure){failFingerprintSurface(tab,view,failure);return false;}
 
     view.setResourceInterceptor(new CefriumResourceInterceptor(){
       @Override public boolean shouldBlockRequest(CefriumBrowser.ResourceRequest request){
@@ -810,6 +812,9 @@ public class BrowserActivity extends ThemedActivity {
       @Override public boolean onBeforeNavigate(CefriumBrowser source,CefriumNavigationRequest request){
         if(!live(tab,source)||request==null)return true;
         String url=request.getUrl();
+        if("about:blank".equals(url)&&request.isForMainFrame()){
+          return !fingerprintTraffic(tab,source);
+        }
         if(url!=null&&url.startsWith("blob:")){
           return BrowserFiles.downloadAddress(safeUrl(source),url)==null||!fingerprintTraffic(tab,source);
         }
@@ -840,7 +845,7 @@ public class BrowserActivity extends ThemedActivity {
           return;
         }
         ensureFingerprintBinding(tab);
-        applyDesktopPresentation(source,tab.desktop,true);
+        if(tab.desktop)applyDesktopPresentation(source,true,false,true);
         if(tab==selected){message("");updateChrome();}
       }
       @Override public void onLoadingStateChanged(CefriumBrowser source,boolean isLoading,boolean canGoBack,boolean canGoForward){
@@ -935,6 +940,33 @@ public class BrowserActivity extends ThemedActivity {
         d.show();
         return true;
       }
+      @Override public boolean onCreateWindow(CefriumBrowser opener,CefriumBrowser popup,String targetUrl,boolean userGesture){
+        if(popup==null||!userGesture||!foreground||!live(tab,opener)||tab!=selected||!tab.fingerprintReady||!fingerprintTraffic(tab,opener))return false;
+        if(tabs.size()>=MAX_TABS){message("最多打开 8 个标签页，请先关闭一个标签页");return false;}
+        boolean blank=targetUrl==null||targetUrl.isEmpty()||"about:blank".equals(targetUrl);
+        if(!blank&&!BrowserAddressPolicy.allowed(targetUrl))return false;
+        ChromiumRouteLease.Handle popupLease=ChromiumRouteLease.acquireSurface(BrowserActivity.this,Profiles.slot(BrowserActivity.this));
+        if(popupLease==null)return false;
+        Tab popupTab=new Tab(blank?"about:blank":BrowserAddressPolicy.normalizeInput(targetUrl));
+        popupTab.openerTab=tab;
+        if(!wireSurface(popupTab,popup,popupLease,true))return false;
+        tabs.add(popupTab);
+        select(popupTab);
+        return true;
+      }
+      @Override public void onCloseWindow(CefriumBrowser opener,CefriumBrowser popup){
+        if(destroyed||popup==null)return;
+        Tab targetTab=null;
+        for(Tab candidate:new ArrayList<>(tabs))if(candidate.web==popup){targetTab=candidate;break;}
+        if(targetTab==null)return;
+        Tab parent=targetTab.openerTab;
+        if(files!=null&&files.isDownloadingFrom(popup)){
+          if(parent!=null&&tabs.contains(parent))select(parent);
+          return;
+        }
+        closeTab(targetTab);
+        if(parent!=null&&tabs.contains(parent)&&selected!=parent)select(parent);
+      }
     });
 
     view.setPopupHandler((target,userGesture)->{
@@ -947,7 +979,8 @@ public class BrowserActivity extends ThemedActivity {
       return BrowserFiles.downloadAddress(safeUrl(view),target)==null;
     });
 
-    validateFingerprintSurface(tab,view);
+    if(!adoptedPopup)validateFingerprintSurface(tab,view);
+    return true;
   }
 
   private void showJsDialog(CefriumJsDialogType type,String text,String defaultPrompt,CefriumBrowser.JsDialogCallback callback){
@@ -1073,11 +1106,12 @@ public class BrowserActivity extends ThemedActivity {
 
   void closeTab(Tab tab){
     if(!tabs.contains(tab))return;
-    int index=tabs.indexOf(tab);boolean active=tab==selected;
+    int index=tabs.indexOf(tab);boolean active=tab==selected;Tab parent=tab.openerTab;
     retire(tab);tabs.remove(tab);
     if(active){
       selected=null;
       if(tabs.isEmpty())newTab(BrowserPreferences.home(this));
+      else if(parent!=null&&tabs.contains(parent))select(parent);
       else select(tabs.get(Math.min(index,tabs.size()-1)));
     }
     updateChrome();
@@ -1394,6 +1428,7 @@ public class BrowserActivity extends ThemedActivity {
     super.onResume();
     if(isFinishing()||runtime==null)return;
     if(openedEnvironment==null||!openedEnvironment.equals(environmentIdentity())){leaveBrowser();return;}
+    CefriumEngine.enforceSingleActiveSlot(openedEnvironment.slot);
     foreground=true;
     AppPrefs.maintainCache(this);
     loadFingerprintState();
@@ -1430,7 +1465,17 @@ public class BrowserActivity extends ThemedActivity {
     super.onSaveInstanceState(state);
   }
 
-  void leaveBrowser(){clearHeartbeat();saveCookies();if(runtime!=null)runtime.close();if(files!=null)files.destroy();for(Tab tab:tabs)retire(tab);finish();}
+  void leaveBrowser(){closeBrowserWindow(false);}
+  void closeForEnvironmentSwitch(){closeBrowserWindow(true);}
+  private void closeBrowserWindow(boolean removeTask){
+    clearHeartbeat();
+    saveCookies();
+    if(runtime!=null)runtime.close();
+    if(files!=null)files.destroy();
+    for(Tab tab:tabs)retire(tab);
+    if(removeTask&&isTaskRoot())finishAndRemoveTask();
+    else finish();
+  }
 
   void confirmCloseBrowser(){
     boolean downloading=files!=null&&files.hasActiveDownload();

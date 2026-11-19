@@ -155,6 +155,7 @@ final class BrowserFiles {
   void cancelFor(CefriumBrowser owner){if(pending!=null&&pending.owner==owner)cancel();}
   void cancel(){++choiceGeneration;clear(pending,true);}
   boolean hasActiveDownload(){return transfer!=null;}
+  boolean isDownloadingFrom(CefriumBrowser browser){Transfer current=transfer;return browser!=null&&current!=null&&current.source==browser;}
   void cancelActiveDownload(){Transfer selected=transfer;if(selected!=null)cancelTransfer(selected,"下载已取消");}
   static boolean webAddress(String url){try{BrowserDownloadTransfer.address(url);return true;}catch(IOException invalid){return false;}}
 
@@ -183,9 +184,9 @@ final class BrowserFiles {
       callback.cancel();message(destination==null?"此文件地址无法在此网页保存":"浏览器连接尚未确认，未开始下载");return;
     }
     long expected=item.getTotalBytes();
-    ChromiumRouteLease.Handle lease=ChromiumRouteLease.acquireDownload();
-    if(lease==null){callback.cancel();message("正在应用环境线路，下载尚未开始");return;}
     int slot=Profiles.slot(activity);
+    ChromiumRouteLease.Handle lease=ChromiumRouteLease.acquireDownload(activity,slot);
+    if(lease==null){callback.cancel();message("正在应用环境线路，下载尚未开始");return;}
     ChromiumDownloadTasks.Lease taskLease=null;
     Transfer job=null;
     try{

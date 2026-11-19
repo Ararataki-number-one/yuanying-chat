@@ -115,8 +115,8 @@ final class ChromiumRuntime implements AutoCloseable {
       observing=true;
       prefs.registerOnSharedPreferenceChangeListener(preferenceListener);
       if(network!=null)network.addRouteListener(nativeListener);
-      leaseChanges=ChromiumRouteLease.snapshot().changes;
-      ChromiumRouteLease.addListener(leaseListener);
+      leaseChanges=ChromiumRouteLease.snapshot(slot).changes;
+      ChromiumRouteLease.addListener(slot,leaseListener);
       try{
         if(connectivity==null)throw new IllegalStateException();
         observedNetworkKey=defaultNetworkKey();
@@ -146,8 +146,9 @@ final class ChromiumRuntime implements AutoCloseable {
       if(identity!=null&&!identity.equals(expected))throw new IOException("环境身份已变化，请重新打开浏览器");
       identity=expected;
       if(!policy.pending(ticket))return;
-      String mode=prefs.getString("networkMode","external"),proxy=prefs.getString("proxy","").trim();
-      boolean required=prefs.getBoolean("requireExternalVpn",true),configured=prefs.getBoolean("networkConfigured",false);
+      ProfileChatPrefs currentPrefs=ProfileChatPrefs.read(context,slot);
+      String mode=currentPrefs.networkMode,proxy=currentPrefs.proxy;
+      boolean required=currentPrefs.requireExternalVpn,configured=currentPrefs.networkConfigured;
       if(!configured)throw new IOException("请先在环境网络中配置浏览器线路");
       if("internal".equals(mode)){
         if(network!=null){
@@ -167,7 +168,7 @@ final class ChromiumRuntime implements AutoCloseable {
       }
       if(!"external".equals(mode))throw new IOException("网络模式无效，浏览器已暂停");
       if(!proxy.isEmpty()&&!validProxy(proxy))throw new IOException("代理地址无效，浏览器已暂停");
-      if(proxy.isEmpty()&&!required&&(!prefs.contains("proxy")||!prefs.contains("networkMode")))
+      if(proxy.isEmpty()&&!required&&(!currentPrefs.hasProxy||!currentPrefs.hasNetworkMode))
         throw new IOException("请先在网络设置确认此环境使用直连");
       Network vpn=null;
       if(BrowserNetworkGuard.needsVpn(false,proxy,required)){
@@ -236,6 +237,7 @@ final class ChromiumRuntime implements AutoCloseable {
           :"独立 Chromium · 显式代理";
       listener.changed(true,message);
       if(slot==0)NetworkUiProvider.chromiumRouteReady();
+      else notifyRemoteRouteReady();
     }catch(IOException|RuntimeException|LinkageError unavailable){
       String reason=unavailable.getMessage();
       block(reason==null||reason.isEmpty()?"独立 Chromium 启动或线路配置失败，联网已暂停":reason);
@@ -327,9 +329,72 @@ final class ChromiumRuntime implements AutoCloseable {
     if(route==null&&"internal".equals(prefs.getString("networkMode","external"))&&network!=null&&network.ready&&!network.starting&&!network.recoveryBlocked)changedRoute();
   });}
 
-  void surfaceDeferred(){surfaceDeferred=true;if(ChromiumRouteLease.snapshot().changes==0)main.post(this::leaseChanged);}
+  private void notifyRemoteRouteReady(){
+    final int targetSlot=slot;
+    final Context global=Profiles.global(context);
+    try{
+      reader.execute(()->{
+        if(closed)return;
+        boolean hasPending=false;
+        try{hasPending=NetworkChanges.pending(Profiles.context(global,targetSlot)).length()>0;}catch(RuntimeException ignored){}
+        if(!hasPending&&!ChromiumRouteLease.isProcessRunning(global,global.getPackageName()+":profile"+targetSlot))return;
+        try{global.getContentResolver().call(NetworkBridge.uri(global,targetSlot),"chromiumRouteReady",null,null);}catch(RuntimeException ignored){}
+      });
+    }catch(RejectedExecutionException ignored){}
+  }
+
+  static Bundle slotStatusBundle(Context context,int targetSlot){
+    Bundle out=new Bundle();
+    ChromiumRuntime active=owner(targetSlot);
+    if(active==null||active.closed){out.putBoolean("open",false);return out;}
+    EnvironmentSpec.Identity id=active.identity;
+    out.putBoolean("open",true);
+    out.putBoolean("connected",active.allowed());
+    out.putString("status",active.status()==null?"":active.status());
+    if(id!=null){
+      out.putInt("slot",id.slot);
+      out.putInt("generation",id.generation);
+      out.putString("environmentId",id.environmentId);
+    }
+    Route selected=active.route;
+    if(selected!=null){
+      out.putString("mode",selected.mode==null?"":selected.mode);
+      out.putBoolean("hasProxy",selected.proxyAddress!=null&&!selected.proxyAddress.isEmpty());
+      if(selected.remoteInternal!=null){
+        out.putString("exitIp",selected.remoteInternal.exitIp==null?"":selected.remoteInternal.exitIp);
+        out.putLong("verifiedAt",selected.remoteInternal.verifiedAt);
+        out.putBoolean("degraded",selected.remoteInternal.degraded);
+      }
+    }
+    if(active.activity instanceof BrowserActivity){
+      BrowserActivity browser=(BrowserActivity)active.activity;
+      if(!browser.destroyed){
+        ChromiumFingerprintSpec spec=browser.fingerprintSpec;
+        boolean ready=spec!=null&&browser.fingerprintStateReady&&browser.fingerprintState!=null
+            &&(id==null||id.equals(browser.fingerprintState.identity));
+        out.putBoolean("fingerprintReady",ready);
+        if(ready)out.putBoolean("desktop",spec.desktop());
+        if(browser.selected!=null&&browser.selected.fingerprintReady){
+          out.putString("userAgent",browser.activeUserAgent());
+        }
+      }
+    }
+    return out;
+  }
+
+  static Bundle querySlotStatus(Context context,int targetSlot){
+    if(context==null||targetSlot<0||targetSlot>=Profiles.MAX)return null;
+    if(CefriumSetupProvider.isMainProcess(context))return slotStatusBundle(context,targetSlot);
+    if(!ChromiumRouteLease.isProcessRunning(context,context.getPackageName()))return null;
+    try{
+      Bundle args=new Bundle();args.putInt("slot",targetSlot);
+      return Profiles.global(context).getContentResolver().call(NetworkBridge.uri(context,0),"chromiumSlotStatus",null,args);
+    }catch(RuntimeException unavailable){return null;}
+  }
+
+  void surfaceDeferred(){surfaceDeferred=true;if(ChromiumRouteLease.snapshot(slot).changes==0)main.post(this::leaseChanged);}
   void leaseChanged(){
-    int changes=ChromiumRouteLease.snapshot().changes;
+    int changes=ChromiumRouteLease.snapshot(slot).changes;
     onMain(()->{
       boolean finished=changes==0&&(leaseChanges>0||surfaceDeferred);leaseChanges=changes;
       if(finished&&!closed&&OWNERS[slot]==this){surfaceDeferred=false;if(allowed())listener.changed(true,message);else refresh();}
@@ -384,6 +449,7 @@ final class ChromiumRuntime implements AutoCloseable {
   }
 
   static void stopSlot(int slot){ChromiumRuntime active=owner(slot);if(active!=null)active.close();}
+  static void stopOtherSlots(int keepSlot){for(int i=0;i<Profiles.MAX;i++)if(i!=keepSlot){ChromiumRuntime active=OWNERS[i];if(active!=null)active.close();}}
   static void stopProcess(){for(int i=0;i<Profiles.MAX;i++){ChromiumRuntime active=OWNERS[i];if(active!=null)active.close();}}
 
   @Override public void close(){onMain(()->{
@@ -393,7 +459,7 @@ final class ChromiumRuntime implements AutoCloseable {
     CefriumProfile p=activeProfile;activeProfile=null;
     if(p!=null)try{p.setResourceInterceptor(new CefriumResourceInterceptor(){@Override public boolean shouldBlockRequest(CefriumBrowser.ResourceRequest r){return true;}});}catch(RuntimeException ignored){}
     if(observing){
-      observing=false;ChromiumRouteLease.removeListener(leaseListener);
+      observing=false;ChromiumRouteLease.removeListener(slot,leaseListener);
       prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);
       if(network!=null)network.removeRouteListener(nativeListener);
       try{connectivity.unregisterNetworkCallback(networkListener);}catch(RuntimeException ignored){}
@@ -415,7 +481,8 @@ final class ChromiumRuntime implements AutoCloseable {
     boolean hasInternal(){return receipt!=null||remoteInternal!=null;}
     int internalProxyPort(){return receipt!=null?receipt.proxy:remoteInternal!=null?remoteInternal.proxyPort:0;}
     boolean evidenceCurrent(){
-      if(closed||!policy.pending(ticket)||!mode.equals(prefs.getString("networkMode","external"))||!proxyAddress.equals(prefs.getString("proxy","").trim())||requireVpn!=prefs.getBoolean("requireExternalVpn",true)||!prefs.getBoolean("networkConfigured",false))return false;
+      ProfileChatPrefs currentPrefs=ProfileChatPrefs.read(context,slot);
+      if(closed||!policy.pending(ticket)||!mode.equals(currentPrefs.networkMode)||!proxyAddress.equals(currentPrefs.proxy)||requireVpn!=currentPrefs.requireExternalVpn||!currentPrefs.networkConfigured)return false;
       if(receipt!=null)return internalCurrent(receipt);
       if(remoteInternal!=null)return remoteInternal.proxyPort>0;
       if(vpn!=null)return vpn.equals(connectivity.getActiveNetwork())&&BrowserNetworkGuard.vpnDefaultRouteIssue(context).isEmpty();

@@ -25,11 +25,34 @@ final class EnvironmentOverviewInfo {
     Snapshot value=new Snapshot();
     value.provider=clean(BrowserActivity.providerVersion());
     Context context=Profiles.context(host,identity.slot);
-    SharedPreferences preferences=context.getSharedPreferences("chat",Context.MODE_PRIVATE);
-    value.connection=configuredRoute(preferences);
+    value.connection=configuredRoute(ProfileChatPrefs.read(host,identity.slot));
 
     ChromiumRuntime runtime=ChromiumRuntime.owner(identity.slot);
-    if(runtime==null||runtime.closed||!(runtime.activity instanceof BrowserActivity))return value;
+    if(runtime==null||runtime.closed||!(runtime.activity instanceof BrowserActivity)){
+      if(identity.slot>0&&!CefriumSetupProvider.isMainProcess(host)){
+        android.os.Bundle remote=ChromiumRuntime.querySlotStatus(host,identity.slot);
+        if(remote!=null&&remote.getBoolean("open")
+            &&identity.environmentId.equals(remote.getString("environmentId",""))
+            &&identity.generation==remote.getInt("generation",-1)){
+          if(remote.getBoolean("fingerprintReady"))
+            value.browser=(remote.getBoolean("desktop")?"电脑版 (1024px)":"手机版")+" · 独立 Chromium";
+          String remoteAgent=clean(remote.getString("userAgent",""));
+          if(!remoteAgent.isEmpty())value.agent=remoteAgent;
+          String remoteStatus=clean(remote.getString("status",""));
+          if(!remoteStatus.isEmpty())value.connection=remoteStatus;
+          value.connected=remote.getBoolean("connected");
+          String remoteIp=clean(remote.getString("exitIp",""));
+          long remoteAt=remote.getLong("verifiedAt",0L);
+          if(value.connected&&!remoteIp.isEmpty()&&remoteAt>0){
+            value.ipLabel="固定出口 IP";value.ip=remoteIp;
+            value.verified=!remote.getBoolean("degraded");
+            value.ipValue=(value.verified?"":"上次核实 ")+value.ip;
+            value.ipTime=time(remoteAt);
+          }
+        }
+      }
+      return value;
+    }
     BrowserActivity browser=(BrowserActivity)runtime.activity;
     if(browser.destroyed||!identity.equals(browser.openedEnvironment))return value;
 
@@ -76,12 +99,12 @@ final class EnvironmentOverviewInfo {
     return value;
   }
 
-  private static String configuredRoute(SharedPreferences prefs){
+  private static String configuredRoute(ProfileChatPrefs prefs){
     try{
-      if(!prefs.getBoolean("networkConfigured",false))return "尚未配置网络";
-      String mode=prefs.getString("networkMode","external");
-      String proxy=prefs.getString("proxy","").trim();
-      boolean requireVpn=prefs.getBoolean("requireExternalVpn",true);
+      if(!prefs.networkConfigured)return "尚未配置网络";
+      String mode=prefs.networkMode;
+      String proxy=prefs.proxy;
+      boolean requireVpn=prefs.requireExternalVpn;
       if("internal".equals(mode))return "内置网络（已配置，线路尚未核验）";
       if(!"external".equals(mode)||!proxy.isEmpty()&&!ChromiumRuntime.validProxy(proxy))return "网络配置无效";
       if(!proxy.isEmpty())return "应用专用代理（已配置，线路尚未核验）";

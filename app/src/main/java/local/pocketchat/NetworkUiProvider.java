@@ -10,13 +10,15 @@ public class NetworkUiProvider extends ContentProvider {
     if(provider!=null)provider.main.post(provider.pendingWake);
   }
   long chromiumRevision=-1;boolean chromiumUnavailable;
-  static void chromiumLeaseChanged(){NetworkUiProvider provider=instance;if(provider!=null){ChromiumRouteLease.Snapshot state=ChromiumRouteLease.snapshot();provider.main.post(()->provider.observeChromiumLease(state));}}
-  void observeChromiumLease(){observeChromiumLease(ChromiumRouteLease.snapshot());}
+  static void chromiumLeaseChanged(){NetworkUiProvider provider=instance;if(provider!=null){ChromiumRouteLease.Snapshot state=ChromiumRouteLease.snapshot(Profiles.processSlot());provider.main.post(()->provider.observeChromiumLease(state));}}
+  void observeChromiumLease(){observeChromiumLease(ChromiumRouteLease.snapshot(Profiles.processSlot()));}
   void observeChromiumLease(ChromiumRouteLease.Snapshot state){
     if(maintenanceStopped||state.revision<=chromiumRevision)return;
     boolean unavailable=state.held()||state.changes>0,released=chromiumUnavailable&&!unavailable;chromiumRevision=state.revision;chromiumUnavailable=unavailable;
     retry.observe("chromium:"+state.revision,!unavailable);if(released){main.removeCallbacks(pendingWake);main.post(pendingWake);}
   }
+  boolean leaseHeld(){return ChromiumRouteLease.held(profile,Profiles.slot(profile));}
+  ChromiumRouteLease.Handle tryLeaseChange(){return ChromiumRouteLease.tryChange(profile,Profiles.slot(profile));}
   final Map<String,Choice> choices=new HashMap<>();final Set<String> manualRetries=new HashSet<>();
   static final class Choice {final String token;final RequestBinding binding;final String action,baseline;final JSONObject candidate;final long revision;Choice(RequestBinding binding,String action,JSONObject candidate,String baseline,long revision){token=UUID.randomUUID().toString();this.binding=binding;this.action=action;this.candidate=J.parse(candidate.toString());this.baseline=baseline;this.revision=revision;}}
   static final long JOB_RETENTION=300000;static final int MAX_JOBS=128;
@@ -40,9 +42,25 @@ public class NetworkUiProvider extends ContentProvider {
     jobs.computeIfPresent(id,(key,old)->old.optBoolean("done")?old:J.obj("done",true,"ok",ok,"message",message,"finishedAt",SystemClock.elapsedRealtime(),"operationResult",frozen,"recoveryRequired",frozen.optBoolean("recoveryRequired")));
   }
   public static class Profile1 extends NetworkUiProvider{}public static class Profile2 extends NetworkUiProvider{}public static class Profile3 extends NetworkUiProvider{}public static class Profile4 extends NetworkUiProvider{}public static class Profile5 extends NetworkUiProvider{}public static class Profile6 extends NetworkUiProvider{}public static class Profile7 extends NetworkUiProvider{}
-  @Override public boolean onCreate(){profile=Profiles.context(getContext(),Profiles.processSlot());updateRoutes=new AppUpdateRoute.Server(profile);instance=this;ChromiumRouteLease.addListener(NetworkUiProvider::chromiumLeaseChanged);observeChromiumLease();return true;}
+  @Override public boolean onCreate(){profile=Profiles.context(getContext(),Profiles.processSlot());updateRoutes=new AppUpdateRoute.Server(profile);instance=this;if(Profiles.processSlot()==0){ChromiumRouteLease.addListener(0,NetworkUiProvider::chromiumLeaseChanged);observeChromiumLease();}return true;}
   @Override public Bundle call(String method,String arg,Bundle extras){
     if(Binder.getCallingUid()!=android.os.Process.myUid())throw new SecurityException();Bundle result=new Bundle();
+    if("chromiumLease".equals(method)){
+      String op=extras==null?"":extras.getString("op","");
+      int targetSlot=extras==null?0:extras.getInt("slot",0);
+      if("held".equals(op)){result.putBoolean("held",ChromiumRouteLease.held(targetSlot));}
+      else if("tryChange".equals(op)){result.putLong("token",ChromiumRouteLease.acquireRemoteChange(targetSlot));}
+      else if("releaseChange".equals(op)){ChromiumRouteLease.releaseRemoteChange(extras==null?0L:extras.getLong("token",0L));result.putBoolean("ok",true);}
+      return result;
+    }
+    if("chromiumSlotStatus".equals(method)){
+      int targetSlot=extras==null?0:extras.getInt("slot",0);
+      return ChromiumRuntime.slotStatusBundle(profile,targetSlot);
+    }
+    if("chromiumRouteReady".equals(method)||"chromiumLeaseReleased".equals(method)){
+      if(!maintenanceStopped)main.post(pendingWake);
+      result.putBoolean("ok",true);return result;
+    }
     if("deleteCefriumProfile".equals(method)){
       if(extras==null)throw new IllegalArgumentException();
       EnvironmentSpec.Identity older=new EnvironmentSpec.Identity(extras.getInt("slot",-1),extras.getInt("generation",-1),extras.getString("environmentId",""));
@@ -159,7 +177,7 @@ public class NetworkUiProvider extends ContentProvider {
     }
     return binding.receipt.pending(message);
   }
-  boolean busy(NativeNetwork network){return ChromiumRouteLease.held()||applying||network!=null&&(network.starting||network.measuringLatency);}
+  boolean busy(NativeNetwork network){return leaseHeld()||applying||network!=null&&(network.starting||network.measuringLatency);}
   void request(String id,String action,JSONObject candidate,String baseline){request(id,action,candidate,baseline,false);}
   void request(String id,String action,JSONObject candidate,String baseline,boolean deferred){request(id,action,candidate,baseline,deferred,-1,"");}
   void request(String id,String action,JSONObject candidate,String baseline,boolean deferred,int generation,String pendingSnapshot){request(id,action,candidate,baseline,deferred,generation,pendingSnapshot,null);}
@@ -225,7 +243,7 @@ public class NetworkUiProvider extends ContentProvider {
   }
   void admitCandidate(String id,String action,JSONObject candidate,String baseline,boolean automatic){
     if(!bindings.containsKey(id))return;
-    if(ChromiumRouteLease.held()){selectPolicy(id,action,candidate,baseline,NetworkApplyCoordinator.DEFER);return;}
+    if(leaseHeld()){selectPolicy(id,action,candidate,baseline,NetworkApplyCoordinator.DEFER);return;}
     if(automatic)operate(id,action,candidate,baseline);
     else selectPolicy(id,action,candidate,baseline,NetworkApplyCoordinator.AUTO);
   }
@@ -240,7 +258,7 @@ public class NetworkUiProvider extends ContentProvider {
     choices.remove(id);jobs.computeIfPresent(id,(key,old)->J.obj("done",false,"phase","applying"));selectPolicy(id,choice.action,choice.candidate,choice.baseline,policy);
   }
   void selectPolicy(String id,String action,JSONObject candidate,String baseline,String policy){
-    RequestBinding binding=bindings.get(id);if(binding==null)return;long revision=saveRevision;String applicationPolicy=ChromiumRouteLease.held()?NetworkApplyCoordinator.DEFER:policy;
+    RequestBinding binding=bindings.get(id);if(binding==null)return;long revision=saveRevision;String applicationPolicy=leaseHeld()?NetworkApplyCoordinator.DEFER:policy;
     io.execute(()->{String selected="",error="";try{selected=EnvironmentSpecRuntime.selectNetworkApplicationPolicy(profile,binding.identity,binding.snapshot,binding.receipt.candidateId,applicationPolicy);}catch(Exception failure){error=failure.getMessage()==null?"网络操作结果尚未确认":failure.getMessage();}String snapshot=selected,failure=error;main.post(()->{
       if(bindings.get(id)!=binding||revision!=saveRevision){finish(id,false,"本次应用已由较新的设置替换");return;}
       if(!failure.isEmpty()){binding.outcome=binding.receipt.unconfirmed("core",failure);finish(id,false,failure);return;}
@@ -248,7 +266,7 @@ public class NetworkUiProvider extends ContentProvider {
       if(NetworkApplyCoordinator.DEFER.equals(applicationPolicy)){waitSaved(id,"等待回复和文件操作结束");return;}operate(id,action,candidate,baseline);
     });});
   }
-  void waitSaved(String id,String reason){boolean chromium=ChromiumRouteLease.held();if(chromium)reason=ChromiumRouteLease.REASON;RequestBinding binding=bindings.get(id);if(binding!=null)retry.defer(binding.key(),reason,SystemClock.elapsedRealtime());finish(id,true,chromium?"网络设置已保存；"+reason:"网络设置已保存，"+reason+"后自动应用");}
+  void waitSaved(String id,String reason){boolean chromium=leaseHeld();if(chromium)reason=ChromiumRouteLease.REASON;RequestBinding binding=bindings.get(id);if(binding!=null)retry.defer(binding.key(),reason,SystemClock.elapsedRealtime());finish(id,true,chromium?"网络设置已保存；"+reason:"网络设置已保存，"+reason+"后自动应用");}
   NetworkApplicationReceipt captureSaved(EnvironmentSpec.Identity expected,String snapshot)throws Exception{
     EnvironmentSpecRuntime.requireIdentity(profile,expected);JSONObject pending=NetworkChanges.pendingStrict(profile);
     if(snapshot.isEmpty()||!snapshot.equals(pending.toString())||!NetworkChanges.identityMatches(pending,expected.json()))throw new java.io.IOException("保存结果已变化，请重新读取网络设置");
@@ -279,7 +297,7 @@ public class NetworkUiProvider extends ContentProvider {
       return;
     }
     boolean apply="apply".equals(action)||"external".equals(action);RequestBinding binding=bindings.get(id);boolean immediate=apply&&binding!=null&&NetworkApplyCoordinator.IMMEDIATE.equals(J.parse(binding.snapshot).optString("applicationPolicy"));
-    if(ChromiumRouteLease.held()){if(apply)selectPolicy(id,action,candidate,baseline,NetworkApplyCoordinator.DEFER);else finish(id,false,ChromiumRouteLease.REASON);return;}
+    if(leaseHeld()){if(apply)selectPolicy(id,action,candidate,baseline,NetworkApplyCoordinator.DEFER);else finish(id,false,ChromiumRouteLease.REASON);return;}
     if(busy(n)&&!immediate){if(apply)waitSaved(id,"等待回复和文件操作结束");else finish(id,false,"当前回复继续进行，网络配置可以先编辑保存");return;}
     if("verify".equals(action)){if(!n.ready){finish(id,false,"请先连接此窗口，再核验出口");return;}applying=true;activeApply=id;n.checkExit((ok,msg)->finish(id,ok,msg));return;}
     if("reconnect".equals(action)){if("internal".equals(profile.getSharedPreferences("chat",0).getString("networkMode","external")))n.restart((ok,msg)->finish(id,ok,msg));else finish(id,ChromiumRuntime.refreshRoute(profile),"请在浏览器内查看系统线路的重新连接状态");return;}
@@ -351,7 +369,7 @@ public class NetworkUiProvider extends ContentProvider {
   }
   static final class DeferredTransition extends Exception {}
   void beginTransition(String id,String action,JSONObject candidate,String baseline){
-    if(ChromiumRouteLease.held()){selectPolicy(id,action,candidate,baseline,NetworkApplyCoordinator.DEFER);return;}
+    if(leaseHeld()){selectPolicy(id,action,candidate,baseline,NetworkApplyCoordinator.DEFER);return;}
     RequestBinding binding=bindings.get(id);if(binding==null){finish(id,false,"保存回执不可用，请重新检查配置");return;}Transition transition=new Transition(id,action,candidate,baseline,binding.identity,saveRevision);transition.expectedPendingSnapshot=binding.snapshot;transition.savedReceipt=binding.receipt;transition.immediate=NetworkApplyCoordinator.IMMEDIATE.equals(J.parse(binding.snapshot).optString("applicationPolicy"));applying=true;activeApply=id;activeTransition=transition;
     // Preparation never suppresses the real webpage's send observer or polling.
     io.execute(()->prepareTransition(transition));
@@ -376,7 +394,7 @@ public class NetworkUiProvider extends ContentProvider {
   boolean owns(Transition transition){return !transition.cancelled&&activeTransition==transition&&transition.id.equals(activeApply)&&transition.revision==saveRevision;}
   boolean currentEnvironment(Transition transition){JSONObject row=ProfileCatalog.get(profile).item(Profiles.slot(profile));return row.optBoolean("created")&&!row.optBoolean("deleting")&&!row.optBoolean("resetting")&&row.optInt("generation")==transition.generation&&row.optString("environmentId").equals(transition.identity.environmentId);}
   boolean fenceIdle(Transition transition){
-    if(ChromiumRouteLease.held()){transition.waitReason=ChromiumRouteLease.REASON;return false;}
+    if(leaseHeld()){transition.waitReason=ChromiumRouteLease.REASON;return false;}
     if(!owns(transition)||saving||!currentEnvironment(transition))return false;
     NativeNetwork network=NativeNetwork.get(profile);
     return !network.starting&&!network.measuringLatency;
@@ -388,7 +406,7 @@ public class NetworkUiProvider extends ContentProvider {
   /** The source/private leases wait only for this short main-thread state check, never HTTP or JS. */
   void commitGate(Transition transition)throws Exception{
     CountDownLatch gate=new CountDownLatch(1);java.util.concurrent.atomic.AtomicBoolean admitted=new java.util.concurrent.atomic.AtomicBoolean(),waiting=new java.util.concurrent.atomic.AtomicBoolean(true);
-    main.post(()->{try{if(!waiting.get()||!fenceIdle(transition))return;if(transition.routeChange==null){transition.routeChange=ChromiumRouteLease.tryChange();if(transition.routeChange==null){transition.waitReason=ChromiumRouteLease.REASON;return;}}transition.fenced=true;admitted.set(true);}finally{gate.countDown();}});
+    main.post(()->{try{if(!waiting.get()||!fenceIdle(transition))return;if(transition.routeChange==null){transition.routeChange=tryLeaseChange();if(transition.routeChange==null){transition.waitReason=ChromiumRouteLease.REASON;return;}}transition.fenced=true;admitted.set(true);}finally{gate.countDown();}});
     if(!gate.await(3,TimeUnit.SECONDS)){waiting.set(false);throw new DeferredTransition();}waiting.set(false);if(!admitted.get())throw new DeferredTransition();
     if(transition.cancelled)throw new DeferredTransition();
   }
@@ -446,7 +464,7 @@ public class NetworkUiProvider extends ContentProvider {
     }catch(Exception unavailable){error=unavailable.getMessage()==null?"网络操作结果尚未确认":unavailable.getMessage();}NetworkApplyCoordinator.RuntimeBinding runtime=expected;String failure=error;main.post(()->{
       if(!owns(transition)){finish(transition.id,false,"应用已由较新的配置替换");return;}if(!failure.isEmpty()){rollbackApplied(transition,failure);return;}
       transition.runtimeBinding=runtime;
-      if("external".equals(transition.action))network.stopConfiguration(runtime,(ok,msg)->{transition.runtimeGeneration=network.transport.state.optString("generation");if(!owns(transition)){finish(transition.id,false,"应用已由较新的配置替换");return;}if(!ok){rollbackApplied(transition,msg);return;}binding.outcome=binding.receipt.unconfirmed("next-session","网络方式已保存，等待 Chromium 核验线路");finish(transition.id,true,"网络方式已保存，等待 Chromium 核验");});
+      if("external".equals(transition.action))network.stopConfiguration(runtime,(ok,msg)->{transition.runtimeGeneration=network.transport.state.optString("generation");if(!owns(transition)){finish(transition.id,false,"应用已由较新的配置替换");return;}if(!ok){rollbackApplied(transition,msg);return;}binding.outcome=binding.receipt.unconfirmed("next-session","网络方式已保存，等待 Chromium 核验线路");finish(transition.id,true,"网络方式已保存，等待 Chromium 核验");io.execute(()->ChromiumRuntime.refreshRoute(profile));});
       else network.restartConfiguration(runtime,(ok,msg)->{transition.runtimeGeneration=network.transport.state.optString("generation");if(!owns(transition)){finish(transition.id,false,"应用已由较新的配置替换");return;}if(!ok){rollbackApplied(transition,msg);return;}confirmCoreApplication(transition,network);});
     });});
   }
@@ -500,9 +518,9 @@ public class NetworkUiProvider extends ContentProvider {
   void deferTransition(Transition transition){
     if(activeTransition!=transition)return;if(transition.rollbackFailed){failTransition(transition,new java.io.IOException("网络设置恢复未完成，请重试应用"));return;}
     RequestBinding binding=bindings.get(transition.id);
-    if(ChromiumRouteLease.held()&&!transition.cancelledByUser&&!transition.confirmed&&!transition.fenced){transition.cancelled=true;applying=false;activeApply="";activeTransition=null;if(transition.routeChange!=null){transition.routeChange.close();transition.routeChange=null;}selectPolicy(transition.id,transition.action,transition.candidate,transition.baseline,NetworkApplyCoordinator.DEFER);return;}
+    if(leaseHeld()&&!transition.cancelledByUser&&!transition.confirmed&&!transition.fenced){transition.cancelled=true;applying=false;activeApply="";activeTransition=null;if(transition.routeChange!=null){transition.routeChange.close();transition.routeChange=null;}selectPolicy(transition.id,transition.action,transition.candidate,transition.baseline,NetworkApplyCoordinator.DEFER);return;}
     if(!transition.cancelledByUser&&transition.immediate){failTransition(transition,new java.io.IOException("当前任务或网页状态已变化，请重试应用"));return;}
-    transition.cancelled=true;if(!transition.cancelledByUser){long now=SystemClock.elapsedRealtime();retry.defer(transition.identity.environmentId+":"+transition.identity.generation+":"+NativeNetwork.hash(transition.expectedPendingSnapshot),transition.waitReason,now);if(retry.failures<5&&!ChromiumRouteLease.held())main.postDelayed(pendingWake,Math.max(1,retry.nextAttempt-now));}
+    transition.cancelled=true;if(!transition.cancelledByUser){long now=SystemClock.elapsedRealtime();retry.defer(transition.identity.environmentId+":"+transition.identity.generation+":"+NativeNetwork.hash(transition.expectedPendingSnapshot),transition.waitReason,now);if(retry.failures<5&&!leaseHeld())main.postDelayed(pendingWake,Math.max(1,retry.nextAttempt-now));}
     finish(transition.id,true,transition.cancelledByUser?transition.cancellationConfirmed?"待应用设置已取消，当前连接保持不变":"取消结果尚未确认，请重新检查待应用设置":"网络设置已保存，"+transition.waitReason+"后自动应用");
   }
   void failTransition(Transition transition,Exception error){

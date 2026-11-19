@@ -93,9 +93,11 @@ final class ChromiumFingerprintRuntime {
   }
 
   /** Applies native Chromium desktop viewport (CDP Emulation.setDeviceMetricsOverride) + Linux x86_64 UA/platform. */
-  static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,boolean forceReapply){
+  static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,boolean resetZoom,boolean forceReapply){
     if(browser==null||browser.isClosed())return;
-    try{browser.setZoomLevel(0.0);}catch(RuntimeException ignored){}
+    if(resetZoom){
+      try{browser.setZoomLevel(0.0);}catch(RuntimeException ignored){}
+    }
     if(!desktop){
       try{browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",null);}catch(RuntimeException ignored){}
       return;

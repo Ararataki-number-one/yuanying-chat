@@ -17,7 +17,7 @@ final class BrowserPreferences {
   }
   static boolean startBrowser(Context context){return engine(context)==EnvironmentEngine.CHROMIUM;}
   static String home(Context context){
-    try{return normalizeHome(preferences(context).getString(KEY_HOME,DEFAULT_URL));}
+    try{return normalizeHome(ProfileChatPrefs.read(context,Profiles.slot(context)).browserHomeUrl);}
     catch(IllegalArgumentException invalid){return DEFAULT_URL;}
   }
   static String normalizeHome(String input){
