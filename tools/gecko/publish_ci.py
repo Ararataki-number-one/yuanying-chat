@@ -109,6 +109,12 @@ for pattern in ['network-settings-*.json', 'network-settings-*.txt', 'network-se
     for item in out.glob(pattern):shutil.copy2(item,stage/item.name)
 for name in ['environment-spec-results.json', 'environment-spec-failure-log.txt']:
     if (out/name).exists():shutil.copy2(out/name,stage/name)
+dashboard_report = out / 'environment-dashboard-results.json'
+if dashboard_report.exists() or dashboard_report.is_symlink():
+    assert dashboard_report.is_file() and not dashboard_report.is_symlink(), 'Dashboard evidence must be a regular file.'
+    destination = stage / dashboard_report.name
+    assert not destination.is_symlink(), 'Dashboard evidence destination must not be redirected.'
+    shutil.copy2(dashboard_report, destination)
 if (out/'ui-visuals').exists():shutil.copytree(out/'ui-visuals',stage/'ui-visuals',dirs_exist_ok=True)
 if (out/'official-sdk-verification.json').exists():shutil.copy2(out/'official-sdk-verification.json',stage/'official-sdk-verification.json')
 sdk_receipt=root/'third-party/sdk/geckoview-157.0.1-official.json'

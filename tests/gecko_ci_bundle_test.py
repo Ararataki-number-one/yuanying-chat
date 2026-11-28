@@ -150,7 +150,11 @@ class CiBundleTest(unittest.TestCase):
             self.assertFalse(BUNDLE.allowed(str(BUNDLE.OUT/'ui-visuals'/directory/'light.png'),'phase'))
 
     def test_dashboard_success_and_failure_originals_survive_phase_roundtrip_byte_for_byte(self):
-        files={}
+        import ast
+        import shutil
+
+        report='environment-dashboard-results.json'
+        files={report:b'{"scope":"host-only transport fixture"}\r\n'}
         for name in BUNDLE.DASHBOARD_CAPTURE_FILES:
             # Deliberate host-only bytes: this test claims transport, not images.
             files['ui-visuals/environment-dashboard/'+name]=(b'\x89PNG\r\n\x1a\n\x00\xff'+name.encode()
@@ -166,6 +170,16 @@ class CiBundleTest(unittest.TestCase):
         self.assertEqual(names,{str(BUNDLE.OUT/name) for name in files})
         for name,raw in files.items():self.assertEqual((consumer/BUNDLE.OUT/name).read_bytes(),raw)
         for name in excluded:self.assertFalse((consumer/BUNDLE.OUT/name).exists())
+        out=consumer/BUNDLE.OUT
+        stage=out/'public';stage.mkdir()
+        publisher=ROOT/'tools/gecko/publish_ci.py'
+        body=ast.parse(publisher.read_bytes()).body
+        index=next(i for i,node in enumerate(body) if isinstance(node,ast.Assign)
+                   and any(isinstance(target,ast.Name) and target.id=='dashboard_report' for target in node.targets))
+        copy_nodes=body[index:index+3]
+        exec(compile(ast.Module(body=copy_nodes,type_ignores=[]),str(publisher),'exec'),dict(out=out,stage=stage,shutil=shutil))
+        self.assertEqual({path.relative_to(stage).as_posix():path.read_bytes()
+                          for path in stage.rglob('*') if path.is_file()},files)
 
     def test_dashboard_directory_redirection_rejects_before_any_phase_restore(self):
         archive=self.phase('ui',{'ui-visuals/environment-dashboard/light.xml':b'<hierarchy/>',
