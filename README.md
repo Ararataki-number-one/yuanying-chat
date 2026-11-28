@@ -1,15 +1,15 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.1.19（121）
+## 最新正式版 2.1.20（122）
 
-此版恢复进入环境时的网络和指纹仪表盘，并修复 PDF 下载后的文件记录。
+此版将应用窗口锁定为竖屏，更新环境编辑、配置备份、反馈和应用更新等二级界面，并保留 PDF 下载记录与网络指纹仪表盘。
 
 Gecko 随安装包提供，是默认内核。需要 Chromium 时，可在环境的浏览器设置中下载独立组件。应用按环境保存内核选择和网站资料。Chromium 可使用该环境的系统直连、内置线路、固定代理或强制 VPN。
 
-- [下载 2.1.19 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.1.19-gecko/PocketChat-2.1.19-gecko-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.1.19-gecko)
-- [2.1.19 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.1.19-gecko)
-- [变更说明](https://github.com/Ararataki-number-one/yuanying-chat/blob/v2.1.19-gecko/docs/RELEASE-v2.1.19.md)
+- [下载 2.1.20 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.1.20-gecko/PocketChat-2.1.20-gecko-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.1.20-gecko)
+- [2.1.20 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.1.20-gecko)
+- [变更说明](https://github.com/Ararataki-number-one/yuanying-chat/blob/v2.1.20-gecko/docs/RELEASE-v2.1.20.md)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原应用签名。使用原签名正式版的用户可以覆盖升级，开发和构建请使用上方的源码标签。
