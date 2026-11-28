@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 CONTROL = 'local.pocketchat.RotationControlActivity'
 TEST_PACKAGE = 'local.pocketchat.test'
+LAUNCHERS = {'com.google.android.apps.nexuslauncher', 'com.android.launcher3'}
 
 try:
     from .ui_visual_contract import verify_observation, verify_challenge
@@ -20,17 +21,27 @@ def _component(value):
     return package + '/' + (package + name if name.startswith('.') else name)
 
 
+class RotationObservationError(ValueError):
+    def __init__(self, expected, rotation, last, resumed, saw_activity):
+        super().__init__(f'Expected {expected} from live Activity after rotation {rotation}, last observation {last}, resumed {resumed}')
+        self.resumed = resumed
+        self.saw_activity = saw_activity
+
+
 def observe(adb, package, rotation, *, control=False, timeout=14):
     """Measure the real resumed Activity's own bounds, including for a dialog on top."""
     component = package + '/' + CONTROL
     expected = 'landscape' if control and rotation in (1, 3) else 'portrait'
     deadline = time.monotonic() + timeout
     last = None
+    top = ''
+    saw_activity = False
     while time.monotonic() < deadline:
         activity = adb('shell', 'dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" || true')
         matches = re.findall(r'(?:topResumedActivity|mResumedActivity)\s*[:=][^\n]*?\bu\d+\s+([\w.$]+/[\w.$]+)', activity)
         top = _component(matches[0]) if matches else ''
         if top.startswith(package + '/') and ((top == component) == control):
+            saw_activity = True
             dump = adb('shell', 'dumpsys activity top | grep -E "^ *ACTIVITY |mCurrentConfig=" || true')
             headers = list(re.finditer(r'^\s*ACTIVITY\s+(\S+)[^\n]*', dump, re.M))
             for i, header in enumerate(headers):
@@ -54,7 +65,7 @@ def observe(adb, package, rotation, *, control=False, timeout=14):
                         and min(r-l,b-t)>0 and (r-l>b-t if expected=='landscape' else b-t>r-l)):
                     return last
         time.sleep(.2)
-    raise ValueError(f'Expected {expected} from live Activity after rotation {rotation}, last observation {last}, resumed {top}')
+    raise RotationObservationError(expected, rotation, last, top, saw_activity)
 
 
 def wm_command(adb):
@@ -112,9 +123,19 @@ def rotation_challenge(adb, package=TEST_PACKAGE):
     command=wm_command(adb)
     previous_wm=previous_mode(saved)
     try:
-        adb('shell','am','start','-W','-n',package+'/'+CONTROL)
         request(adb,0)
-        upright=observe(adb,package,0,control=True)
+        launch=('shell','am','start','-W','-n',package+'/'+CONTROL)
+        adb(*launch)
+        try:
+            upright=observe(adb,package,0,control=True)
+        except RotationObservationError as error:
+            # A startup lost to Home may need one relaunch. A resumed control
+            # on the wrong axis or without a valid config is a calibration failure.
+            if error.saw_activity or (error.resumed and error.resumed.partition('/')[0] not in LAUNCHERS):
+                raise
+            request(adb,0)
+            adb(*launch)
+            upright=observe(adb,package,0,control=True)
         request(adb,1)
         sideways=observe(adb,package,1,control=True)
         result=dict(controlPortrait=upright,controlLandscape=sideways)
