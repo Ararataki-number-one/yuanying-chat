@@ -1,0 +1,201 @@
+package local.pocketchat;
+
+import android.app.*;
+import android.content.Context;
+import android.widget.*;
+import org.json.*;
+import java.util.*;
+
+/** App-wide settings live here; profile options belong to the environment editor. */
+final class DesignSettingsUi {
+  static void render(Activity a,LinearLayout box,Runnable refresh){
+    SettingsWorkspaceStyle.section(box,"启动与外观","全局");
+    LinearLayout appearance=SettingsWorkspaceStyle.group(a);box.addView(appearance);
+    int defaultSlot=AppSettings.defaultSlot(a);
+    group(a,appearance,"默认环境与启动入口","默认："+(defaultSlot<0?"暂不可用":Profiles.display(a,defaultSlot)),"window",()->defaultEntry(a,refresh));
+    group(a,appearance,"白天与黑夜",AppAppearance.label()+" · 应用外观","appearance",()->appearance(a,refresh));
+    SettingsWorkspaceStyle.section(box,"当前环境","仅当前环境");
+    LinearLayout environment=SettingsWorkspaceStyle.group(a);box.addView(environment);
+    EnvironmentSpec.Identity target=BrowserSettingsUi.workspaceIdentity(a);
+    String browserDetail="环境暂不可用";
+    if(target!=null){
+      Context profile=Profiles.context(a,target.slot);
+      browserDetail=Profiles.display(a,target.slot)+" · "+BrowserPreferences.engine(profile).label;
+    }
+    group(a,environment,BrowserSettingsUi.TITLE,browserDetail,"browser",()->BrowserSettingsUi.openWorkspace(a,target,refresh));
+    SettingsWorkspaceStyle.section(box,"下载与通知","全局");
+    LinearLayout background=SettingsWorkspaceStyle.group(a);box.addView(background);
+    group(a,background,"下载完成提醒",AppSettings.backgroundCompletionNotice(a)?"离开应用后提醒下载完成":"已关闭","bell",()->completionReminders(a,refresh));
+    group(a,background,"通知与电池设置","下载提醒与代理连接","battery",()->FeatureDialogs.backgroundSettings(a));
+    SettingsWorkspaceStyle.section(box,"配置备份","");
+    LinearLayout backup=SettingsWorkspaceStyle.group(a);box.addView(backup);
+    group(a,backup,"环境配置备份","密码加密模板与偏好 · 恢复为新环境","backup",()->a.startActivity(new android.content.Intent(a,EnvironmentConfigBackupActivity.class)));
+    SettingsWorkspaceStyle.section(box,"帮助与应用","");
+    LinearLayout help=SettingsWorkspaceStyle.group(a);box.addView(help);
+    group(a,help,"问题与建议","提交反馈 · 查看处理进度","feedback",()->FeedbackUi.open(a));
+    group(a,help,"应用更新",AppUpdateManager.settingsSummary(a),"download",()->AppUpdates.open(a));
+    group(a,help,"关于与使用帮助","版本与使用说明","info",()->about(a));
+    group(a,help,"功能支持范围","查看支持的功能","shield",()->capabilities(a));
+  }
+  static void group(Activity a,LinearLayout box,String title,String detail,String icon,Runnable click){SettingsWorkspaceStyle.row(a,box,title,detail,icon,click);}
+  private static void capabilityItem(LinearLayout group,String glyph,String title,String detail,String badge,int badgeTone){
+    Context c=group.getContext();
+    if(group.getChildCount()>0)group.addView(ReferenceUi.modalDivider(c,58));
+    LinearLayout row=DesignUi.row(c);row.setGravity(android.view.Gravity.TOP);
+    row.setPadding(DesignUi.dp(c,16),DesignUi.dp(c,13),DesignUi.dp(c,16),DesignUi.dp(c,13));
+    ImageView icon=new ImageView(c);icon.setImageDrawable(new ReferenceUi.IconTileDrawable(c,glyph,30,false,false));
+    icon.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(DesignUi.dp(c,30),DesignUi.dp(c,30));ip.topMargin=0;ip.setMarginEnd(DesignUi.dp(c,12));
+    row.addView(icon,ip);
+    LinearLayout copy=DesignUi.column(c);
+    LinearLayout head=DesignUi.row(c);head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    TextView h=ReferenceUi.crisp(ReferenceUi.workspaceText(c,title,15,ReferenceUi.inkPrimary(),true));
+    h.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    head.addView(h,new LinearLayout.LayoutParams(0,-2,1));
+    if(badge!=null&&!badge.isEmpty()){
+      int fg=badgeTone==2?ReferenceUi.greenInk():badgeTone==1?ReferenceUi.brandBlue():ReferenceUi.secondaryInk();
+      ReferenceUi.AdaptiveSurface bg=badgeTone==2
+          ?new ReferenceUi.AdaptiveSurface(c,7,0x1815804e,0x2634d38b)
+          :badgeTone==1
+              ?new ReferenceUi.AdaptiveSurface(c,7,0x160067d8,0x266da4ff)
+              :new ReferenceUi.AdaptiveSurface(c,7,0x12111827,0x1cffffff);
+      TextView pill=ReferenceUi.crisp(ReferenceUi.workspaceText(c,badge,ReferenceUi.STATUS_SIZE,fg,true));
+      pill.setTypeface(ReferenceUi.TYPE_SEMIBOLD);pill.setLetterSpacing(0.025f);
+      pill.setPadding(DesignUi.dp(c,7),DesignUi.dp(c,2),DesignUi.dp(c,7),DesignUi.dp(c,2));
+      pill.setBackground(bg);pill.setSingleLine(true);
+      LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);bp.setMarginStart(DesignUi.dp(c,8));
+      head.addView(pill,bp);
+    }
+    copy.addView(head,new LinearLayout.LayoutParams(-1,-2));
+    TextView sub=ReferenceUi.prose(ReferenceUi.workspaceText(c,detail,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
+    sub.setPadding(0,DesignUi.dp(c,4),0,0);copy.addView(sub);
+    row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+    group.addView(row,new LinearLayout.LayoutParams(-1,-2));
+  }
+  static void about(Activity a){
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"关于与使用帮助");
+    LinearLayout hero=ReferenceUi.modalGroup(a);
+    LinearLayout head=DesignUi.row(a);head.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,14),DesignUi.dp(a,16),DesignUi.dp(a,14));
+    ImageView mark=new ImageView(a);mark.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"brand",36,false,true));
+    mark.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(DesignUi.dp(a,36),DesignUi.dp(a,36));mp.setMarginEnd(DesignUi.dp(a,12));
+    head.addView(mark,mp);
+    LinearLayout titles=DesignUi.column(a);
+    titles.addView(ReferenceUi.heroTitle(a,"元婴期院士"));
+    TextView ver=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(a,"版本 "+AppVersion.name(a)+" · Android Chromium 浏览器",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false)));
+    ver.setPadding(0,DesignUi.dp(a,3),0,0);titles.addView(ver);
+    head.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
+    hero.addView(head,new LinearLayout.LayoutParams(-1,-2));
+    d.body.addView(hero,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalSection(d.body,"使用说明");
+    LinearLayout notes=ReferenceUi.modalGroup(a);
+    ReferenceUi.modalTopicItem(notes,"browser","系统 Chromium","由 Android System WebView 或系统选择的 Chromium 组件提供，随系统组件更新。默认打开 ChatGPT，也可用地址栏访问其他网站。");
+    ReferenceUi.modalTopicItem(notes,"window","独立环境","每个环境分别保存网页登录和网络配置。可在环境设置中修改首页。");
+    ReferenceUi.modalTopicItem(notes,"file","下载中心","在下载中心查看和管理已保存的文件。下载完成提醒可在设置中开启。");
+    d.body.addView(notes,new LinearLayout.LayoutParams(-1,-2));
+    d.buttons("关闭",d::dismiss,"",()->{});d.show();
+  }
+  static void capabilities(Activity a){
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"功能支持范围");
+    LinearLayout summaryStrip=ReferenceUi.specStrip(a,new String[][]{{"浏览器","Chromium"},{"独立隔离","8 环境"},{"权限策略","按次确认"}});
+    summaryStrip.setBackground(new ReferenceUi.CardSurfaceDrawable(a,16f));
+    LinearLayout.LayoutParams sLp=new LinearLayout.LayoutParams(-1,-2);sLp.bottomMargin=DesignUi.dp(a,4);
+    d.body.addView(summaryStrip,sLp);
+    ReferenceUi.modalSection(d.body,"核心能力");
+    LinearLayout core=ReferenceUi.modalGroup(a);
+    capabilityItem(core,"browser","Chromium 浏览器","支持多标签、收藏与历史、页内查找、文件上传与下载。","系统组件",1);
+    capabilityItem(core,"shield","环境自检","可查看当前页面的浏览器信息和已测项目。检查结果以页面实测为准。","按需检查",1);
+    capabilityItem(core,"window","多环境隔离","在支持独立网页存储的系统上，可使用最多 8 个隔离环境。","独立存储",2);
+    d.body.addView(core,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalSection(d.body,"网站权限与网络");
+    LinearLayout limits=ReferenceUi.modalGroup(a);
+    ReferenceUi.modalTopicItem(limits,"lock","网站权限","相机、麦克风和大致位置按网站请求授权。");
+    ReferenceUi.modalTopicItem(limits,"globe","环境线路","在网络中心查看此环境的连接状态。应用代理覆盖网页请求，设备级 VPN 由 Android 管理。");
+    d.body.addView(limits,new LinearLayout.LayoutParams(-1,-2));
+    d.buttons("关闭",d::dismiss,"",()->{});d.show();
+  }
+  static void completionReminders(Activity a,Runnable refresh){
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"下载完成提醒");
+    LinearLayout card=ReferenceUi.modalActionCard(a);
+    Switch enabled=ReferenceUi.modalSwitchRow(card,"离开应用后提醒下载完成",AppSettings.backgroundCompletionNotice(a));
+    d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalFooterNote(d.body,"下载完成后可提醒；网页回复状态请直接查看原网页。使用应用时保持安静；系统仍可能显示后台服务的静默提示。");
+    enabled.setOnCheckedChangeListener((button,value)->{AppSettings.put(a,"backgroundCompletionNotice",String.valueOf(value));if(value){DownloadNotifications.channels(a);if(android.os.Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)a.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},91);}refresh.run();});
+    d.buttons("",()->{},"完成",d::dismiss);d.show();
+  }
+  static void defaultEntry(Activity a,Runnable refresh){
+    JSONArray rows=ProfileCatalog.get(a).list();
+    List<EnvironmentSpec.Identity> choices=new ArrayList<>();List<String> titles=new ArrayList<>();
+    int current=AppSettings.defaultSlot(a),initialSelected=0;
+    for(int i=0;i<rows.length();i++){
+      JSONObject row=rows.optJSONObject(i);
+      if(row==null||!AppSettings.selectable(row))continue;
+      try{
+        EnvironmentSpec.Identity identity=new EnvironmentSpec.Identity(row.optInt("slot"),row.optInt("generation"),row.optString("environmentId"));
+        if(identity.slot==current)initialSelected=choices.size();
+        choices.add(identity);titles.add(row.optString("name"));
+      }catch(IllegalArgumentException unavailable){}
+    }
+    if(choices.isEmpty()){ReferenceUi.message(a,"默认环境与启动入口","暂无可用环境，请返回环境管理后重试。");return;}
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"默认环境与启动入口");
+    final int[] selected={initialSelected};
+    ReferenceUi.modalSection(d.body,"默认启动环境");
+    LinearLayout envGroup=ReferenceUi.modalGroup(a);
+    final Runnable[] renderChoices={null};
+    renderChoices[0]=()->{
+      envGroup.removeAllViews();
+      for(int i=0;i<titles.size();i++){
+        final int idx=i;String name=titles.get(i);
+        ReferenceUi.modalChoice(envGroup,name,"",name,true,selected[0]==i,()->{selected[0]=idx;renderChoices[0].run();});
+      }
+    };
+    renderChoices[0].run();
+    d.body.addView(envGroup,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalSection(d.body,"启动行为");
+    LinearLayout behavior=ReferenceUi.modalActionCard(a);
+    Switch direct=ReferenceUi.modalSwitchRow(behavior,"启动时显示默认环境的仪表盘",AppSettings.bool(a,"startupDirect",true));
+    d.body.addView(behavior,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalFooterNote(d.body,"关闭后先进入环境管理。底部“浏览器”会回到正在使用的环境。");
+    TextView issue=ReferenceUi.modalErrorBanner(d.body);
+    d.buttons("取消",d::dismiss,"保存",()->{
+      int position=selected[0];
+      if(position<0||position>=choices.size())return;
+      EnvironmentSpec.Identity identity=choices.get(position);
+      boolean saved=false;
+      try{saved=AppSettings.saveStartup(a,identity.slot,identity.generation,identity.environmentId,direct.isChecked());}
+      catch(RuntimeException unavailable){}
+      if(!saved){
+        ReferenceUi.fieldError(null,issue,"环境已变化或设置暂时无法保存，请重新选择或重试。");
+        ReferenceUi.hapticReject(d.root);d.resize();return;
+      }
+      ReferenceUi.hapticConfirm(d.root);
+      d.dismiss();refresh.run();
+    });
+    d.show();
+  }
+  static void appearance(Activity a,Runnable refresh){
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"白天与黑夜");
+    LinearLayout modes=ReferenceUi.modalGroup(a);
+    final Runnable[] renderModes={null};
+    String[] modeHints={"随系统深浅色与定时设置自动切换","始终使用浅色应用界面","始终使用深色应用界面"};
+    renderModes[0]=()->{
+      modes.removeAllViews();
+      String active=AppAppearance.mode();
+      for(int i=0;i<AppAppearance.MODES.length;i++){
+        final String modeKey=AppAppearance.MODES[i];
+        ReferenceUi.modalChoice(modes,AppAppearance.LABELS[i],modeHints[i],active.equals(modeKey),()->{
+          AppAppearance.choose(a,modeKey);refresh.run();renderModes[0].run();
+        });
+      }
+    };
+    renderModes[0].run();
+    d.body.addView(modes,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalSection(d.body,"网页配色");
+    ReferenceUi.StatusStrip webColors=new ReferenceUi.StatusStrip(a,ReferenceUi.brandAccent(),"网页配色由网站和设备的 WebView 决定。");
+    d.body.addView(webColors.view,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout launchCard=ReferenceUi.modalGroup(a);
+    ReferenceUi.modalRowAction(launchCard,"appearance","查看品牌启动页",false,()->{d.dismiss();a.startActivity(new android.content.Intent(a,BrandLaunchActivity.class).putExtra("previewBrand",true));});
+    d.body.addView(launchCard,new LinearLayout.LayoutParams(-1,-2));
+    d.buttons("",()->{},"完成",d::dismiss);d.show();
+  }
+}

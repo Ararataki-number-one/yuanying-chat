@@ -1,0 +1,37 @@
+name: Chromium-only Android build
+
+on:
+  push:
+    branches: [codex/chromium-only, 'candidate/chromium-*', 'release/chromium-*']
+    paths: ['app/**', 'gradle/**', '*.gradle', 'gradle.properties', 'tools/verify-system-webview-apk.py', 'tools/gecko/verify_portrait_apk.py', '.github/workflows/chromium-build.yml']
+  pull_request:
+    paths: ['app/**', 'gradle/**', '*.gradle', 'gradle.properties', 'tools/verify-system-webview-apk.py', 'tools/gecko/verify_portrait_apk.py', '.github/workflows/chromium-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-apks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare Android SDK
+        run: |
+          test -x "${JAVA_HOME_25_X64}/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_25_X64" >> "$GITHUB_ENV"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" 'platforms;android-37.1' 'build-tools;37.0.0'
+      - name: Build and lint
+        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease :app:testDebugUnitTest --no-daemon
+      - name: Verify the Android System WebView APKs
+        run: |
+          aapt2="$ANDROID_HOME/build-tools/37.0.0/aapt2"
+          for abi in arm64-v8a x86_64; do
+            python3 tools/verify-system-webview-apk.py "app/build/outputs/apk/debug/app-$abi-debug.apk" --aapt2 "$aapt2" --abi "$abi" --debug
+            python3 tools/verify-system-webview-apk.py "app/build/outputs/apk/release/app-$abi-release-unsigned.apk" --aapt2 "$aapt2" --abi "$abi"
+          done
