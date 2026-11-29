@@ -1,17 +1,17 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.1.21（123）
+## 最新正式版 2.1.22（124）
 
-采用系统 Chromium WebView，合入 Wave 17 二级界面。应用保持竖屏，环境配置与下载记录继续沿用。
+修复空备份、下载任务漏记和下载文件写入后记录未登记的问题。网络导入、代理测速和已安装版本显示也已修复。
 
-从 2.1.20 升级时，下载 APK 覆盖安装。首次开启网页时请重新登录。
+从 2.1.21 升级可直接覆盖安装。原环境、测试网页会话和下载记录已在 Android 15 模拟器验证保留。
 
-- [下载 2.1.21 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.1.21-chromium/PocketChat-2.1.21-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.1.21-chromium)
-- [2.1.21 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.1.21-chromium)
+- [下载 2.1.22 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.1.22-chromium/PocketChat-2.1.22-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.1.22-chromium)
+- [2.1.22 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.1.22-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
-安装包沿用原应用签名。开发和构建请使用上方的源码标签。
+安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
 
 ---
 
