@@ -68,26 +68,17 @@ final class ActionSearchUi {
   }
   static List<Command> commands(Activity a){
     List<Command> out=new ArrayList<>();
-    if(a instanceof MainActivity){MainActivity m=(MainActivity)a;ChatSession owner=m.session;
-      if(owner!=null&&m.hub!=null){
-        java.util.function.Consumer<Runnable> current=run->{if(NetworkStatusUi.current(m,owner)&&ProfileCatalog.get(m).available(Profiles.slot(m)))run.run();};
-        add(out,"chat","返回浏览器","继续当前网页与输入","浏览器 网页 聊天 返回 继续 browser chat",()->current.accept(()->m.hub.select(AppHub.CHAT)));
-        add(out,"switch","快速切换环境","切换浏览器，保留原网页和任务","账号 窗口 切换 浏览器 switch browser",()->EnvironmentSwitcherUi.show(a));
-        add(out,"drafts","草稿救援","查找暂存输入或保存当前草稿","草稿 复制 恢复 输入 draft",()->current.accept(()->LocalDraftsUi.show(m)));
-        add(out,"history","离线会话检索","搜索本机已经保存的会话内容","历史 记录 搜索 阅读 history offline",()->current.accept(()->LocalHistoryUi.show(m)));
-        add(out,"focus",m.focusReading?"退出专注阅读":"进入专注阅读","收起应用工具栏与导航，扩大网页阅读空间","全屏 阅读 沉浸 focus fullscreen",()->current.accept(()->m.setFocusReading(!m.focusReading)));
-        add(out,"connection","查看连接与回复状态","检查当前环境，保留原网页","网络 状态 故障 回复 等待 connection",()->current.accept(m::showStatusDetails));
-        add(out,"network","当前环境网络","打开当前环境的线路管理","线路 代理 订阅 节点 network proxy",()->current.accept(()->m.hub.networkFor(Profiles.slot(m))));
-        add(out,"ip","查询当前环境 IP","查看实际出口信息","出口 地址 地区 ip",()->current.accept(()->ExitIpPageUi.open(m)));
-        add(out,"edit","编辑当前环境","名称、分组、浏览器与偏好","修改 设置 环境 edit",()->current.accept(()->EnvironmentEditorUi.show(m)));
-        add(out,"permissions","站点权限","管理当前环境的网站权限","相机 麦克风 摄像 位置 permission",()->current.accept(()->SitePermissionsUi.show(m)));
-        if(owner.privacy.desktop&&BrowserReadingPolicy.chat(m.remote.getUrl()))add(out,"zoom","网页缩放","调整电脑版网页阅读大小","字体 大小 放大 缩小 zoom",()->current.accept(()->BrowserReadingUi.show(m)));
-        add(out,"reload","重新加载网页","先核对回复、附件和未发送的输入","刷新 重试 恢复 reload refresh",()->current.accept(m::requestReload));
+    if(a instanceof MainActivity){
+      MainActivity workspace=(MainActivity)a;
+      if(workspace.hub!=null){
+        add(out,"chat","返回浏览器","继续当前环境网页","浏览器 网页 返回 browser",workspace::openBoundBrowser);
+        add(out,"network","当前环境网络","打开当前环境的线路管理","线路 代理 订阅 节点 network proxy",workspace::networkSettings);
+        add(out,"edit","编辑当前环境","名称、分组、浏览器与偏好","修改 设置 环境 edit",()->EnvironmentEditorUi.show(workspace));
       }
     }
     add(out,"environments","管理全部环境","切换环境、管理配置和独立账号","账号 窗口 工作台 environment",()->a.startActivity(new Intent(a,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
     add(out,"downloads","下载中心","搜索文件、筛选环境和收集分享","文件 附件 保存 下载 download file",()->{if(a instanceof MainActivity&&((MainActivity)a).hub!=null)((MainActivity)a).hub.select(AppHub.DOWNLOADS);else a.startActivity(new Intent(a,DownloadCenterActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));});
-    add(out,"settings","应用设置","启动、外观与后台提醒","设置 主题 通知 黑夜 setting",()->{if(a instanceof MainActivity&&((MainActivity)a).hub!=null)((MainActivity)a).hub.select(AppHub.SETTINGS);else a.startActivity(new Intent(a,AppSettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));});
+    add(out,"settings","应用设置","启动、外观与通知","设置 主题 通知 黑夜 setting",()->{if(a instanceof MainActivity&&((MainActivity)a).hub!=null)((MainActivity)a).hub.select(AppHub.SETTINGS);else a.startActivity(new Intent(a,AppSettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));});
     add(out,"backup","环境配置备份","导出或恢复密码加密的环境配置","备份 迁移 导入 导出 backup",()->a.startActivity(new Intent(a,EnvironmentConfigBackupActivity.class)));
     add(out,"updates","检查应用更新","查看更新与版本通道","升级 版本 安装 update",()->AppUpdates.open(a));
     add(out,"feedback","问题与建议","提交反馈并查看处理进度","帮助 反馈 建议 bug help",()->FeedbackUi.open(a));

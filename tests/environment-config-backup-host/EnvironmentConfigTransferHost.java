@@ -7,18 +7,27 @@ public final class EnvironmentConfigTransferHost {
   static void rejected(String name,Action action)throws Exception{boolean failed=false;try{action.run();}catch(Exception expected){failed=true;}check(name,failed);}
   static void reset()throws Exception{for(int i=0;i<8;i++){Profiles.contexts[i]=new TestContext(i);ProfileCatalog.INSTANCE.created[i]=i==0;ProfileCatalog.INSTANCE.ids[i]="identity-"+i;ProfileCatalog.INSTANCE.names[i]="环境"+i;ProfileCatalog.INSTANCE.desktop[i]=false;}ProfileCatalog.INSTANCE.replaceOnItem=false;ProfileCatalog.INSTANCE.failAfterAction=false;ProfileCatalog.INSTANCE.failAfterCommit=false;ProfileCatalog.INSTANCE.replaceAfterActionField=null;ProfileCatalog.INSTANCE.afterAction=null;EnvironmentSpecRepository.failInitialize=false;EnvironmentSpecRepository.wrongLoadedIdentity=false;EnvironmentResetActivity.rootsValid=true;Profiles.contexts[0].prefs.values.put("proxy","secret-proxy");Profiles.contexts[0].vault.put("cookie",new byte[]{1,2,3});}
   static String oldFingerprint(){TestContext old=Profiles.contexts[0];return ProfileCatalog.INSTANCE.names[0]+ProfileCatalog.INSTANCE.ids[0]+ProfileCatalog.INSTANCE.created[0]+old.prefs.values+Arrays.toString(old.vault.get("cookie"));}
-  static EnvironmentConfigBackup.Config config()throws Exception{JSONObject preferences=new JSONObject();for(String k:EnvironmentConfigBackup.PREFERENCES)preferences.put(k,true);return new EnvironmentConfigBackup.Config("恢复的环境",BrowserIdentitySpec.preset(BrowserIdentitySpec.RFP).json(),preferences);}
+  static EnvironmentConfigBackup.Config config()throws Exception{JSONObject preferences=new JSONObject();for(String k:EnvironmentConfigBackup.PREFERENCES)preferences.put(k,true);return new EnvironmentConfigBackup.Config("恢复的环境",BrowserIdentitySpec.preset(BrowserIdentitySpec.RFP_DESKTOP).json(),preferences);}
   public static void main(String[] args)throws Exception{
     reset();TestContext root=Profiles.contexts[0];String old=oldFingerprint();EnvironmentConfigBackup.Config config=config();EnvironmentSpec.Identity saved=EnvironmentConfigTransfer.restore(root,1,config,()->true);
     check("fresh identity not imported from source",saved.slot==1&&!saved.environmentId.equals(ProfileCatalog.INSTANCE.ids[0]));check("fresh environment becomes created",ProfileCatalog.INSTANCE.created[1]);
     TestContext dest=Profiles.contexts[1];check("network requires new configuration",Boolean.FALSE.equals(dest.prefs.values.get("networkConfigured")));check("external VPN required",Boolean.TRUE.equals(dest.prefs.values.get("requireExternalVpn")));check("no imported proxy",!dest.prefs.values.containsKey("proxy"));check("no internal route restored",dest.prefs.values.get("networkMode").equals("external"));
-    check("browser protection restored as requested",Integer.valueOf(2).equals(dest.prefs.values.get("privacyLevel")));check("only browser spec in destination vault",dest.vault.size()==1&&dest.vault.containsKey("environment-spec"));check("name restored",ProfileCatalog.INSTANCE.names[1].equals("恢复的环境"));check("old environment unchanged after success",old.equals(oldFingerprint()));
-    check("backup restore defaults to Firefox",EnvironmentEngine.read(dest.prefs)==EnvironmentEngine.GECKO);
-    EnvironmentConfigTransfer.restore(root,2,config,EnvironmentEngine.CHROMIUM,()->true);
-    check("explicit restore choice binds only the newly reserved slot",
+    check("legacy protection setting is not applied to Chromium",!dest.prefs.values.containsKey("privacyLevel"));
+    check("only browser spec in destination vault",dest.vault.size()==1&&dest.vault.containsKey("environment-spec"));
+    check("legacy desktop mode is retained",ProfileCatalog.INSTANCE.desktop[1]);
+    check("name restored",ProfileCatalog.INSTANCE.names[1].equals("恢复的环境"));check("old environment unchanged after success",old.equals(oldFingerprint()));
+    check("backup restore uses Chromium",EnvironmentEngine.read(dest.prefs)==EnvironmentEngine.CHROMIUM);
+    EnvironmentConfigTransfer.restore(root,2,config,()->true);
+    check("restore writes Chromium only to the newly reserved slot",
         EnvironmentEngine.read(Profiles.contexts[2].prefs)==EnvironmentEngine.CHROMIUM
-        &&EnvironmentEngine.read(dest.prefs)==EnvironmentEngine.GECKO&&old.equals(oldFingerprint()));
-    final TestContext initial=root;rejected("occupied environment rejected",()->EnvironmentConfigTransfer.restore(initial,0,config,EnvironmentEngine.CHROMIUM,()->true));check("occupied environment bytes unchanged",old.equals(oldFingerprint()));
+        &&"chromium".equals(Profiles.contexts[2].prefs.values.get(EnvironmentEngine.KEY))&&old.equals(oldFingerprint()));
+    check("missing binding uses Chromium",EnvironmentEngine.read(root.prefs)==EnvironmentEngine.CHROMIUM);
+    root.prefs.values.put(EnvironmentEngine.KEY,"chatgpt-enhanced");
+    check("legacy binding works without rewriting old preferences",EnvironmentEngine.read(root.prefs)==EnvironmentEngine.CHROMIUM
+        &&"chatgpt-enhanced".equals(root.prefs.values.get(EnvironmentEngine.KEY)));
+    root.prefs.values.remove(EnvironmentEngine.KEY);
+    check("unknown binding stays unavailable",EnvironmentEngine.fromStored("unknown")==EnvironmentEngine.UNAVAILABLE);
+    final TestContext initial=root;rejected("occupied environment rejected",()->EnvironmentConfigTransfer.restore(initial,0,config,()->true));check("occupied environment bytes unchanged",old.equals(oldFingerprint()));
     for(String stage:new String[]{"preferences","vault","stale-before","stale-enter","stale-after","browser-data","roots"}){
       reset();root=Profiles.contexts[0];final TestContext source=root;String before=oldFingerprint();TestContext target=Profiles.contexts[1];
       if(stage.equals("preferences"))target.prefs.failAt=1;if(stage.equals("vault"))EnvironmentSpecRepository.failInitialize=true;if(stage.equals("browser-data"))target.browserData=true;if(stage.equals("roots"))EnvironmentResetActivity.rootsValid=false;
@@ -31,6 +40,7 @@ public final class EnvironmentConfigTransferHost {
     root.prefs.values.put("saveDraft",false);
     root.prefs.values.put("wifiDownloads",true);
     root.prefs.values.put("backgroundWait",true);
+    ProfileCatalog.INSTANCE.desktop[0]=true;
     check("application preferences include the nonportable latency option",AppPrefs.values(root).has("automaticLatencyChecks"));
     EnvironmentConfigBackup.Config exported=EnvironmentConfigTransfer.capture(root,expected);
     JSONObject portable=exported.preferences();
@@ -40,6 +50,7 @@ public final class EnvironmentConfigTransferHost {
         !portable.getBoolean("saveDraft")&&portable.getBoolean("wifiDownloads")
         &&portable.getBoolean("autoHistory")&&!portable.getBoolean("cleanTemporaryCache"));
     check("capture does not enable legacy background waiting",!portable.getBoolean("backgroundWait"));
+    check("capture preserves desktop preference in the legacy portable format",exported.browser.desktop());
     String payload=new String(exported.bytes(),java.nio.charset.StandardCharsets.UTF_8);
     check("capture excludes source identity",!payload.contains(expected.environmentId));
     check("capture excludes source credentials",!payload.contains("secret-proxy")&&!payload.contains("\"cookie\""));

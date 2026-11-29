@@ -180,7 +180,7 @@ class NativeNetwork {
   }
   void bindDiagnostics(){if(Looper.myLooper()!=Looper.getMainLooper())NetworkDiagnosticStore.bind(diagnostics,context);}
   void note(NetworkDiagnostics.Event event,NetworkDiagnostics.Reason reason,NetworkDiagnostics.Stage stage,long value){diagnostics.record(event,transport==null?coreGeneration:transport.state.optString("generation",NetworkDiagnostics.UNKNOWN),reason,stage,value);}
-  void report(String text){message=text;routeChanged();ChatSession session=ChatSession.peek();if(session!=null)try{EnvironmentSpec.Identity owner=ProfileCatalog.get(context).identity(Profiles.slot(context));if(owner.slot!=Profiles.slot(session.context)||owner.generation!=session.environmentGeneration||!owner.environmentId.equals(session.environmentId))session=null;}catch(Exception unavailable){session=null;}WindowNetworkState.save(context,session,this);final ChatSession target=session;if(target!=null)main.post(()->{if(!target.deleted&&ChatSession.peek()==target)target.networkStatus(text,ready);});}
+  void report(String text){message=text;routeChanged();WindowNetworkState.save(context,this);}
   String proxy(){return "http://127.0.0.1:"+proxyPort;}
   static int freePort()throws Exception{try(ServerSocket s=new ServerSocket(0,0,InetAddress.getByName("127.0.0.1"))){return s.getLocalPort();}}
   boolean coreAlive(){return transport!=null?transport.alive():process!=null&&process.isAlive();}
@@ -494,7 +494,7 @@ class NativeNetwork {
   boolean maintenanceCancelled(){NetworkWork work=maintenance.get();return work!=null&&work.cancelled;}
   void track(HttpURLConnection c)throws InterruptedIOException{NetworkWork work=maintenance.get();if(work!=null)work.add(c);}
   void untrack(HttpURLConnection c){NetworkWork work=maintenance.get();if(work!=null)work.remove(c);}
-  boolean backgroundIdle(){if(ChromiumRouteLease.held())return false;ChatSession s=ChatSession.peek();return s!=null&&!s.uiVisible&&!s.browserWorkActive();}
+  boolean backgroundIdle(){return !ChromiumRouteLease.held()&&AppVisibility.snapshot().getInt("actualActivityStartedCount")==0;}
   long latestLatencyAt(String entry,String epoch){long at=quality.currentSample(entry,System.currentTimeMillis(),probeRouteKey()).optLong("at");JSONObject displayed=latencyReading;if(entry.equals(displayed.optString("entry"))&&epoch.equals(displayed.optString("generation"))&&routeSerial==displayed.optLong("routeSerial"))at=Math.max(at,displayed.optLong("at"));return at;}
   long latencyRemaining(long now){
     long left=LatencyRefreshPolicy.remaining(latestLatencyAt(currentEntry,token),now),mono=android.os.SystemClock.elapsedRealtime();
@@ -504,7 +504,7 @@ class NativeNetwork {
   static boolean freshLatency(long at,long now){return LatencyRefreshPolicy.fresh(at,now);}
   /** One current-chain sample for the UI; never scans or changes the live route. */
   synchronized void refreshLatency(){
-    ChatSession visible=ChatSession.peek();if(visible!=null&&!visible.uiVisible)return;
+    if(AppVisibility.snapshot().getInt("actualActivityStartedCount")==0)return;
     if(!ready||starting||!coreAlive()||currentEntry.isEmpty()||latencyRefreshQueued)return;
     long now=System.currentTimeMillis(),mono=android.os.SystemClock.elapsedRealtime();long at=latestLatencyAt(currentEntry,token);
     if(freshLatency(at,now))return;
@@ -518,7 +518,7 @@ class NativeNetwork {
         if(freshLatency(latestLatencyAt(entry,epoch),System.currentTimeMillis()))return;
         probed=true;ProbeResult result=probeMeasured("FixedExit",entry);maintenanceCheck();if(ready&&!starting&&probeCurrent(result)){publishCurrentProbe(result);if(result.delay>0)recordProbe(result,result.at);}}
       catch(Exception cancelled){/* A new user operation keeps priority; no failed sample is fabricated. */}
-      finally{if(work!=null)finishMaintenance(work);synchronized(this){if(!probed&&route.equals(latencyRefreshRoute)){latencyRefreshAttempted=-LatencyRefreshPolicy.INTERVAL;latencyRefreshRoute="";}latencyRefreshQueued=false;}ChatSession s=ChatSession.peek();WindowNetworkState.save(context,s,this);if(s!=null)main.post(s::changed);}
+      finally{if(work!=null)finishMaintenance(work);synchronized(this){if(!probed&&route.equals(latencyRefreshRoute)){latencyRefreshAttempted=-LatencyRefreshPolicy.INTERVAL;latencyRefreshRoute="";}latencyRefreshQueued=false;}WindowNetworkState.save(context,this);}
     });
   }
   void runHealth(){
@@ -527,7 +527,7 @@ class NativeNetwork {
     if(routeBusy()){cancelMaintenance();return;}
     long now=android.os.SystemClock.elapsedRealtime();if(now-lastMaintenanceAt<(backgroundIdle()?NetworkOptimizationPolicy.BACKGROUND_INTERVAL:NetworkOptimizationPolicy.ACTIVE_INTERVAL))return;
     NetworkWork work=beginMaintenance(maintenanceGeneration);if(work==null)return;lastMaintenanceAt=now;
-    try{health(true);}finally{finishMaintenance(work);WindowNetworkState.save(context,ChatSession.peek(),this);}
+    try{health(true);}finally{finishMaintenance(work);WindowNetworkState.save(context,this);}
   }
   JSONObject group(String name,String filter){JSONObject g=J.obj("name",name,"type","select","proxies",J.arr("REJECT"),"use",J.arr("Subscription"),"empty-fallback","REJECT","interval",0,"hidden",true);if(filter!=null)try{g.put("filter",filter);}catch(Exception ignored){}return g;}
   JSONObject exit(String name,String group){JSONObject result=J.obj("name",name,"type","socks5","server",settings.optString("exitHost"),"port",settings.optInt("exitPort"),"username",settings.optString("exitUser"),"password",settings.optString("exitPassword"),"udp",false,"dialer-proxy",group);if("FixedExit".equals(name)){NetworkCatalog.put(result,"pocket-preconnect",true);NetworkCatalog.put(result,"pocket-preconnect-capacity",4);NetworkCatalog.put(result,"pocket-preconnect-epoch-file",new File(root,ExitPreconnectEpoch.FILE).getAbsolutePath());}return result;}
@@ -577,7 +577,7 @@ class NativeNetwork {
   String probeUrl(){return PROBE;}
   String exitCheckUrl(){return "https://api.ipify.org?format=json";}
   boolean lowLatency(){return settings!=null&&"latency".equals(settings.optString("entryMode"));}
-  boolean routeBusy(){return ChromiumRouteLease.held()||NetworkRegion.backgroundBusy(ChatSession.peek());}
+  boolean routeBusy(){return ChromiumRouteLease.held();}
   List<String> rankedRoutes(){long now=System.currentTimeMillis();List<String> ordered=quality.ranked(names,now);if(lowLatency())ordered.sort(Comparator.comparingDouble(name->{JSONObject q=websiteQuality.stats(name,now);return q.optInt("samples")>=3&&q.optInt("latest")>0?q.optDouble("score"):1000000+quality.stats(name,now).optDouble("score");}));return ordered;}
   List<String> optimizationBatch(){
     long now=System.currentTimeMillis();Map<String,Integer> samples=new HashMap<>(),delays=new HashMap<>();
@@ -814,7 +814,7 @@ class NativeNetwork {
     measuringLatency=true;lastManualProbe=now;cancelMaintenance();long generation=maintenanceGeneration;
     worker.execute(()->{boolean ok=false;String text="线路暂未通过探测，可稍后再试";NetworkWork work=beginMaintenance(generation,true);
       try{if(work==null)throw new IOException("连接已变化");if(ready&&!starting&&coreAlive()){String entry=currentEntry;ProbeResult result=probeMeasured("FixedExit",entry);maintenanceCheck();if(ready&&probeCurrent(result)){publishCurrentProbe(result);recordProbe(result,result.at);ok=result.delay>0;if(ok){JSONObject site=measureWebsite(entry);text="线路 "+LatencyProbePolicy.label(result.kind(),result.delay)+" · "+WebsiteProbe.line(site,System.currentTimeMillis());}}}}
-      catch(Exception cancelled){ok=false;text="测速已暂停，当前操作继续进行";}finally{if(work!=null)finishMaintenance(work);measuringLatency=false;WindowNetworkState.save(context,ChatSession.peek(),this);}
+      catch(Exception cancelled){ok=false;text="测速已暂停，当前操作继续进行";}finally{if(work!=null)finishMaintenance(work);measuringLatency=false;WindowNetworkState.save(context,this);}
       final boolean success=ok;final String message=text;main.post(()->cb.done(success,message));});
   }
   void checkExit(Callback cb){cancelMaintenance();worker.execute(()->{try{if(!ready||!coreAlive())throw new IOException("请先恢复应用网络");verifyExit();main.post(()->cb.done(true,"出口已核实"));}catch(Exception e){if(!retainVerifiedRoute(e)){stopNow(e instanceof ExitMismatch?NetworkDiagnostics.Reason.EXIT_MISMATCH:NetworkDiagnostics.Reason.HEALTH_FAILED);if(e instanceof ExitMismatch)recoveryBlocked=true;report(e.getMessage()==null?"出口核实失败":e.getMessage());}main.post(()->cb.done(false,message));}});}

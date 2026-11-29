@@ -11,10 +11,12 @@ import android.widget.Button;
 import android.widget.TextView;
 import org.json.JSONObject;
 
-/** Presents the Chromium route's own admission; never borrows a Gecko session. */
+/** Presents Chromium's current route and the results of explicit local checks. */
 final class ChromiumNetworkUi {
   final BrowserActivity activity;final TextView row;
   private ReferenceUi.Modal dialog;private TextView details;
+  private TextView verification;
+  private boolean checking;
   private String explanation="";private int renderedColor;
   ChromiumNetworkUi(BrowserActivity activity){
     this.activity=activity;row=ReferenceUi.workspaceText(activity,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);
@@ -40,8 +42,7 @@ final class ChromiumNetworkUi {
       NativeNetwork network=runtime.network;
       if(runtime.internalCurrent(route.receipt)){
         long now=System.currentTimeMillis();String ip=network.exitIp;
-        JSONObject stats=NetworkMetricsUi.displayStats(network,now);
-        latency=NetworkMetricsUi.latency(stats,now)+(network.measuringLatency?"（测速中）":LatencyRefreshPolicy.countdown(network.latencyRemaining(now)));
+        latency=latency(network,now)+(network.measuringLatency?"（测速中）":LatencyRefreshPolicy.countdown(network.latencyRemaining(now)));
         if(!ip.isEmpty())address=ip;
         degraded=network.connectionAdmission()==NetworkHealthPolicy.Admission.DEGRADED_VERIFICATION;
         if(degraded)status="核验待恢复";
@@ -59,12 +60,66 @@ final class ChromiumNetworkUi {
     explanation=summary+"\n\n"+routeStatus+"\n\n这里只显示当前 Chromium 环境的线路状态。未取得此线路的 IP 或延迟测量时会明确标为未核验、未测。";
     if(details!=null&&!TextUtils.equals(details.getText(),explanation))details.setText(explanation);
   }
-  void show(){
-    if(activity.destroyed||activity.isFinishing()||dialog!=null&&dialog.isShowing())return;
+  private static String latency(NativeNetwork network,long now){
+    JSONObject reading=network.latencyReading;
+    boolean current=WindowNetworkState.matchesLatencyReading(network,reading);
+    JSONObject sample=current?reading:network.quality.currentSample(network.currentEntry,now,network.probeRouteKey());
+    long measuredAt=sample.optLong("at");
+    int delay=sample.optInt("delay",-1);
+    if(measuredAt<=0)return "延迟未测";
+    boolean fresh=LatencyRefreshPolicy.fresh(measuredAt,now)&&(current||sample.optLong("measurement")>0);
+    if(delay<=0)return fresh?"探测未通过":"延迟待复测";
+    return LatencyProbePolicy.label(sample.optString("kind","unknown"),delay)+(fresh?"":"（上次）");
+  }
+  void show(){show(false);}
+  void show(boolean checkOnOpen){
+    if(activity.destroyed||activity.isFinishing())return;
+    if(dialog!=null&&dialog.isShowing()){
+      if(checkOnOpen)checkRoute();
+      return;
+    }
     update();ReferenceUi.Modal opened=new ReferenceUi.Modal(activity,"网络情况").asSheet();dialog=opened;
     details=ReferenceUi.text(activity,explanation,14,ReferenceUi.TEXT,false);ReferenceUi.readable(details);opened.body.addView(details);
+    verification=ReferenceUi.text(activity,"",13,ReferenceUi.MUTED,false);
+    verification.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    verification.setVisibility(View.GONE);
+    opened.body.addView(verification);
+    ReferenceUi.menuAction(opened,"核对当前线路",this::checkRoute);
     ReferenceUi.menuAction(opened,"此环境的网络设置",()->{opened.dismiss();activity.openNetworkSettings();});
-    opened.setOnDismissListener(ignored->{if(dialog==opened){dialog=null;details=null;}});opened.show();
+    opened.setOnDismissListener(ignored->{if(dialog==opened){dialog=null;details=null;verification=null;checking=false;}});
+    opened.show();
+    if(checkOnOpen)checkRoute();
   }
-  void close(){if(dialog!=null)dialog.dismiss();dialog=null;details=null;}
+  private void checkRoute(){
+    ReferenceUi.Modal opened=dialog;
+    ChromiumRuntime runtime=activity.runtime;
+    if(opened==null||runtime==null||checking||activity.destroyed||activity.isFinishing())return;
+    Object stamp=runtime.routeStamp();
+    ChromiumRuntime.Route route=runtime.route;
+    if(stamp==null||route==null||stamp!=route.ticket){
+      runtime.refresh();
+      showVerification("正在准备当前线路，连接状态以本页显示为准。");
+      return;
+    }
+    if(route.receipt==null){
+      showVerification("当前线路配置已核对。尚未观测出口 IP。");
+      update();
+      return;
+    }
+    checking=true;
+    showVerification("正在核对固定出口…");
+    runtime.network.checkExit((ok,result)->{
+      if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
+      checking=false;
+      if(runtime.current(stamp))showVerification(ok?"固定出口已核验":result);
+      else showVerification("当前线路已变化，请重新核对。");
+      update();
+    });
+  }
+  private void showVerification(String value){
+    if(verification==null)return;
+    verification.setText(value);
+    verification.setVisibility(View.VISIBLE);
+  }
+  void close(){if(dialog!=null)dialog.dismiss();dialog=null;details=null;verification=null;checking=false;}
 }

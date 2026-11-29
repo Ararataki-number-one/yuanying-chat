@@ -11,6 +11,13 @@ public class AppUpdatePolicyTest {
   public static void main(String[] args)throws Exception {
     String v="1.5.12",url=AppUpdatePolicy.asset(v),hash="a".repeat(64),signer=AppUpdatePolicy.SIGNER;
     AppUpdatePolicy.validate(v,38,120000000,hash,signer,url,"local.pocketchat","arm64-v8a",26);checks++;
+    String chromium=AppUpdatePolicy.asset("2.1.21");
+    ok(chromium.endsWith("/v2.1.21-chromium/PocketChat-2.1.21-chromium-arm64.apk"));
+    ok(AppUpdatePolicy.asset("2.1.20").endsWith("/v2.1.20-gecko/PocketChat-2.1.20-gecko-arm64.apk"));
+    AppUpdatePolicy.validate("2.1.21",123,10,hash,signer,chromium,"local.pocketchat","arm64-v8a",26);checks++;
+    invalid("2.1.21",123,10,hash,signer,chromium.replace("chromium","gecko"),"local.pocketchat","arm64-v8a",26);
+    ok(AppUpdatePolicy.metadataOrigin(AppUpdatePolicy.RELEASE_DOWNLOAD+"v2.1.21-chromium/release-manifest.json"));
+    ok(!AppUpdatePolicy.metadataOrigin(AppUpdatePolicy.RELEASE_DOWNLOAD+"v2.1.20-chromium/release-manifest.json"));
     invalid(v,0,10,hash,signer,url,"local.pocketchat","arm64-v8a",26);
     invalid(v,38,AppUpdatePolicy.MAX_APK+1,hash,signer,url,"local.pocketchat","arm64-v8a",26);
     invalid("../x",38,10,hash,signer,url,"local.pocketchat","arm64-v8a",26);

@@ -70,7 +70,7 @@ final class NetworkWorkspaceUi {
   void fetch(){if(closed||reading||SystemClock.elapsedRealtime()-lastRead<1800)return;reading=true;lastRead=SystemClock.elapsedRealtime();background(()->{NetworkCatalog next=new NetworkCatalog(a);JSONArray list=WindowNetworkState.windows(a);readUiMetadata(a,list);main.post(()->{reading=false;if(closed)return;catalog=next;windows=list;if(root!=null&&root.getParent()==host)render();if(afterRead!=null){Runnable done=afterRead;afterRead=null;done.run();}});});}
   void reload(){lastRead=0;fetch();}
   void close(){closed=true;reader.shutdownNow();main.removeCallbacksAndMessages(null);}
-  WindowNetworkState state(JSONObject item){JSONObject row=item.optJSONObject("row"),stored=item.optJSONObject("runtime"),runtime=stored==null?new JSONObject():J.parse(stored.toString());boolean live=item.optBoolean("live");if(a instanceof MainActivity){MainActivity chat=(MainActivity)a;if(chat.session!=null&&row.optInt("slot")==Profiles.slot(a)&&row.optString("environmentId").equals(chat.session.environmentId)&&row.optLong("generation")==chat.session.environmentGeneration){runtime=WindowNetworkState.live(chat.session,NativeNetwork.get(chat));live=true;}}JSONObject metadata=item.optJSONObject("uiMetadata");if(metadata!=null&&metadata.optBoolean("available")&&row.optString("environmentId").equals(metadata.optString("environmentId"))&&row.optLong("generation")==metadata.optLong("generation")){NetworkCatalog.put(runtime,"uiDesiredRevision",metadata.optLong("desiredRevision"));NetworkCatalog.put(runtime,"uiAppliedRevision",metadata.optLong("appliedRevision"));}NetworkCatalog.put(runtime,"uiLive",live);return new WindowNetworkState(a,row,item.optJSONObject("config"),runtime,live,System.currentTimeMillis());}
+  WindowNetworkState state(JSONObject item){JSONObject row=item.optJSONObject("row"),stored=item.optJSONObject("runtime"),runtime=stored==null?new JSONObject():J.parse(stored.toString());boolean live=item.optBoolean("live");JSONObject metadata=item.optJSONObject("uiMetadata");if(metadata!=null&&metadata.optBoolean("available")&&row.optString("environmentId").equals(metadata.optString("environmentId"))&&row.optLong("generation")==metadata.optLong("generation")){NetworkCatalog.put(runtime,"uiDesiredRevision",metadata.optLong("desiredRevision"));NetworkCatalog.put(runtime,"uiAppliedRevision",metadata.optLong("appliedRevision"));}NetworkCatalog.put(runtime,"uiLive",live);return new WindowNetworkState(a,row,item.optJSONObject("config"),runtime,live,System.currentTimeMillis());}
   void render(){if(box==null)return;StringBuilder key=new StringBuilder(tab+"|"+filter+"|"+focus+"|");if(catalog!=null){key.append(catalog.readError()).append(catalog.data.toString());for(int i=0;i<windows.length();i++){JSONObject item=windows.optJSONObject(i);WindowNetworkState s=state(item);key.append(s.name).append(s.state).append(s.connected).append(setupOnly(s,item)).append(s.mainline()).append(windowSubline(s)).append(NativeNetwork.hash(s.config.toString())).append(metadataSummary(item)).append(pendingSummary(item)).append(s.runtime.optLong("appliedRevision"));}}if(key.toString().equals(lastRendered)&&!focusPending)return;lastRendered=key.toString();boolean locate=focusPending;int y=scroll.getScrollY();filterButton.setVisibility(tab==0&&filter!=0?View.VISIBLE:View.GONE);filterButton.setText((filter==1?"已连接":"待连接 / 未配置")+" · 清除筛选");filterButton.setContentDescription((filter==1?"已连接":"待连接或未配置")+"，清除网络筛选");updatePageSummary();tabHost.removeAllViews();tabHost.addView(NetworkWorkspaceStyle.tabs(a,tab,this::select));box.removeAllViews();if(catalog==null){TextView t=NetworkWorkspaceStyle.text(a,"正在读取窗口网络…",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);box.addView(t);return;}if(!catalog.readError().isEmpty()){empty("网络库暂时无法读取",catalog.readError());box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(tab==0)renderWindows();}else if(tab==0)renderWindows();else if(tab==1)renderSubscriptions();else renderExits();scroll.post(()->{if(!locate)scroll.scrollTo(0,y);});}
   void focus(int slot){focus=slot;focusPending=true;filter=0;tab=0;}
   void updatePageSummary(){
@@ -351,7 +351,7 @@ final class NetworkWorkspaceUi {
     d.buttons("关闭",d::dismiss,"编辑网络",()->{d.dismiss();edit(item);});d.show();
   }
   void diagnostics(JSONObject item){
-    WindowNetworkState window=state(item);String[] text={ConnectionTrace.windowDiagnostics(a,window)};
+    WindowNetworkState window=state(item);String[] text={NetworkDiagnosticsText.windowDiagnostics(a,window)};
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"耗时诊断 · "+window.name);
     LinearLayout card=ReferenceUi.modalGroup(a);card.setPadding(dp(16),dp(14),dp(16),dp(14));
     TextView content=ReferenceUi.workspaceText(a,text[0],13,ReferenceUi.TEXT,false);
@@ -362,7 +362,7 @@ final class NetworkWorkspaceUi {
       ClipboardManager clipboard=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
       if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("窗口耗时诊断",diagnosticWindowCurrent(window)?text[0]:"环境已变化，诊断不可用"));d.primary().setText("已复制");}
     });d.show();d.primary().setEnabled(false);
-    ConnectionTrace.windowDiagnosticsAsync(a,window,value->{
+    NetworkDiagnosticsText.windowDiagnosticsAsync(a,window,value->{
       if(!active()||!d.isShowing())return;
       text[0]=diagnosticWindowCurrent(window)?value:"环境已变化，诊断不可用";content.setText(text[0]);d.primary().setEnabled(true);d.resize();
     });
@@ -448,7 +448,7 @@ final class NetworkWorkspaceUi {
     else if("cancelled".equals(application))title="待应用设置已取消";
     else if("pending".equals(application))title="等待应用";
     else if("applying".equals(application))title="连接中";
-    else if("applied".equals(application))title="session".equals(scope)||"core".equals(scope)?"已应用":"等待应用";
+    else if("applied".equals(application))title="session".equals(scope)||"core".equals(scope)||"chromium-route".equals(scope)?"已应用":"等待应用";
     else if("failed".equals(application))title="verified".equals(result.optString("rollbackState"))?"应用失败，仍使用原线路":"stopped".equals(result.optString("rollbackState"))?"应用失败，当前未连接":"应用失败，线路状态待确认";
     else if("saved-unconfirmed".equals(application))title="已保存 · 核验未完成";
     else title="saved".equals(save)?"已保存 · 应用状态待确认":"操作结果待确认";

@@ -85,6 +85,14 @@ final class ChromiumFingerprintStore {
       }
       return saved;
     }
+    State fresh(EnvironmentSpec.Identity identity)throws IOException{
+      // The catalog stores display preference even for environments that have
+      // never opened this provider. Existing Chromium records stay authoritative.
+      JSONObject desired=catalog.item(identity.slot).optBoolean("desktopSite")
+          ?J.obj("schema",SCHEMA,"engine",ENGINE,"display","desktop")
+          :J.obj("schema",SCHEMA,"engine",ENGINE);
+      return new State(identity,1,randomSeed(),specification(desired),"{}");
+    }
     void write(State state)throws Exception{byte[] raw=state.bytes();if(raw.length>MAX_BYTES)throw new IOException("指纹配置过大，原文件保留");vault.put(STORE,raw);}
     void forget(){synchronized(ACTIVE){ACTIVE.remove(path);}}
     Active active(EnvironmentSpec.Identity expected,long revision,Binding binding){synchronized(ACTIVE){Active active=ACTIVE.get(path);return active!=null&&active.matches(expected,revision,binding)?active:null;}}
@@ -95,6 +103,9 @@ final class ChromiumFingerprintStore {
     String selected=specification(specification);
     return locked(context,expected,(repository,identity)->{
       State before=repository.load(identity);revision(before,expectedRevision);
+      boolean desktop="desktop".equals(copy(selected).optString("display"));
+      if(repository.catalog.item(identity.slot).optBoolean("desktopSite")!=desktop)
+        repository.catalog.browserDisplay(identity.slot,desktop);
       if(before.specification.equals(selected))return before;
       State after=new State(identity,nextRevision(before.revision),before.seed,selected,"{}");repository.write(after);repository.forget();return after;
     });
@@ -159,7 +170,6 @@ final class ChromiumFingerprintStore {
       });
     }
   }
-  private static State fresh(EnvironmentSpec.Identity identity)throws IOException{return new State(identity,1,randomSeed(),specification(J.obj("schema",SCHEMA,"engine",ENGINE)),"{}");}
   private static long nextRevision(long value)throws IOException{if(value==Long.MAX_VALUE)throw new IOException("指纹配置版本已达到上限");return value+1;}
   private static void revision(State state,long expected)throws IOException{if(expected!=state.revision)throw new IOException("指纹配置已改变，请重新读取后保存");}
   private static String randomSeed(){byte[] bytes=new byte[32];RANDOM.nextBytes(bytes);StringBuilder out=new StringBuilder(64);for(byte value:bytes)out.append(Character.forDigit((value>>>4)&15,16)).append(Character.forDigit(value&15,16));return out.toString();}

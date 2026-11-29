@@ -34,7 +34,6 @@ class EnvironmentCreationTest(unittest.TestCase):
                 'static final class ConfigurationCopy', 'static EnvironmentSpec.Identity copyConfiguration(Context source,int target)throws',
                 'static EnvironmentSpec.Identity copyConfiguration(Context source,int target,EnvironmentSpec.Identity',
                 'static EnvironmentSpec.Identity copyConfiguration(Context source,int target,int generation,',
-                'static EnvironmentSpec.Identity copyConfigurationWithEngine(',
                 'static final class FileCheck')),
             'SPEC': ('EnvironmentSpec.java', ('static final class Identity', 'static void requireRevision(')),
             'BROWSER': ('BrowserPreferences.java', ('private static SharedPreferences preferences(',
@@ -50,14 +49,11 @@ class EnvironmentCreationTest(unittest.TestCase):
             data = '\n'.join(member(source, needle) for needle in members)
             if marker == 'DEFAULT' and 'boolean writeSetting(' in source:
                 data += '\n' + member(source, 'static boolean writeSetting(')
-            prefixes = {'BROWSER': ('static final String DEFAULT_URL=', 'static final String START_CHAT=', 'static final String KEY_START='),
+            prefixes = {'BROWSER': ('static final String DEFAULT_URL=', 'static final String KEY_HOME='),
                         'PREFS': ('static final String[] KEYS=',)}
             constants = '\n'.join(line.strip() for line in source.splitlines()
                                   if line.strip().startswith(prefixes.get(marker, ())))
             text = text.replace('/* ' + marker + ' */', constants + '\n' + data)
-        zoom = next(line for line in (PROD / 'BrowserReadingPolicy.java').read_text().splitlines()
-                    if line.strip().startswith('static final String ZOOM_KEY='))
-        text = text.replace('/* ZOOM */', zoom)
         for jar_name, env in [('json.jar', 'PROFILE_JSON_JAR'), ('android-json.jar', 'PROFILE_ANDROID_JSON_JAR')]:
             with self.subTest(json=jar_name):
                 jar = Path(os.environ.get(env, ROOT / 'work/profile-host' / jar_name)).resolve()

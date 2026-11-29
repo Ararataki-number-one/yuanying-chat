@@ -17,7 +17,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 
-/** User-initiated system document picker. This activity creates no Gecko session. */
+/** User-initiated system document picker for portable environment settings. */
 public final class EnvironmentConfigBackupActivity extends ThemedActivity {
   static final int EXPORT=841,IMPORT=842;
   private static final String IMPORT_PICKER_PENDING="environmentConfigImportPending";
@@ -169,7 +169,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     LinearLayout scope=SettingsWorkspaceStyle.group(this);
     polishSettingsGroup(scope);
     int green=appleGreenText();
-    scopeRow(scope,"check",green,green,true,"随备份导出","环境名称、浏览器模板、网页语言和使用偏好。");
+    scopeRow(scope,"check",green,green,true,"随备份导出","环境名称、网页显示方式和使用偏好。");
     scopeRow(scope,"lock",appleSecondary(),DesignUi.TEXT,false,"不随备份","网络账号、订阅、固定出口、登录状态、Cookie、聊天、草稿、附件和设备密钥。");
     body.addView(scope,new LinearLayout.LayoutParams(-1,-2));
     scopeNote(body,"请妥善保管加密密码，忘记后无法解密备份。",8);
@@ -371,9 +371,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     summary.setBackground(sheetGroupCard());
     summary.setPadding(dp(16),dp(4),dp(16),dp(4));
     detailRow(summary,"环境名称",config.name).setTextIsSelectable(true);
-    detailRow(summary,"浏览器模板",config.browser.label()).setTextIsSelectable(true);
-    detailRow(summary,"网页语言",config.browser.locales.isEmpty()?"跟随系统":String.join(", ",config.browser.locales))
-        .setTextIsSelectable(true);
+    detailRow(summary,"网页显示方式",BrowserDisplay.label(config.browser.desktop())).setTextIsSelectable(true);
     LinearLayout.LayoutParams summaryParams=new LinearLayout.LayoutParams(-1,-2);
     summaryParams.topMargin=dp(4);
     dialog.body.addView(summary,summaryParams);
@@ -382,7 +380,6 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     LinearLayout.LayoutParams gParams=new LinearLayout.LayoutParams(-1,-2);
     gParams.topMargin=dp(12);
     dialog.body.addView(guarantee,gParams);
-    Spinner engine=BrowserSettingsUi.creationPicker(this,dialog.body,EnvironmentEngine.GECKO);
     TextView error=ReferenceUi.workspaceText(this,"",ReferenceUi.ACTION_SIZE,appleRedText(),false);
     error.setPadding(dp(4),dp(8),dp(4),0);
     error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -390,8 +387,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     dialog.body.addView(error,new LinearLayout.LayoutParams(-1,-2));
     dialog.buttons("取消",dialog::dismiss,"创建新环境",()->{
       if(busy)return;busy=true;long serial=owner;dialog.primary().setEnabled(false);error.setTextColor(appleSecondary());error.setText("正在创建新环境…");error.setVisibility(View.VISIBLE);dialog.resize();
-      EnvironmentEngine chosen=BrowserSettingsUi.creationSelection(engine);
-      worker.execute(()->{EnvironmentSpec.Identity restored=null;String issue="";try{if(!active(serial))return;JSONArray rows=ProfileCatalog.get(this).list();int slot=-1;for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&!row.optBoolean("created")&&!row.optBoolean("deleting")&&!row.optBoolean("resetting")){slot=row.optInt("slot",-1);break;}}if(slot<0)throw new IOException("没有可用的环境槽位；现有环境未改变");if(!active(serial))return;restored=EnvironmentConfigTransfer.restore(this,slot,config,chosen,()->active(serial)&&visible.get());}catch(Exception failure){issue="恢复结果尚未确认，现有环境未被覆盖。请先查看环境列表，再决定是否重试。";}
+      worker.execute(()->{EnvironmentSpec.Identity restored=null;String issue="";try{if(!active(serial))return;JSONArray rows=ProfileCatalog.get(this).list();int slot=-1;for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&!row.optBoolean("created")&&!row.optBoolean("deleting")&&!row.optBoolean("resetting")){slot=row.optInt("slot",-1);break;}}if(slot<0)throw new IOException("没有可用的环境槽位；现有环境未改变");if(!active(serial))return;restored=EnvironmentConfigTransfer.restore(this,slot,config,()->active(serial)&&visible.get());}catch(Exception failure){issue="恢复结果尚未确认，现有环境未被覆盖。请先查看环境列表，再决定是否重试。";}
         EnvironmentSpec.Identity completed=restored;String problem=issue;runOnUiThread(()->{if(!active(serial))return;busy=false;if(completed==null){if(dialog.isShowing()){dialog.primary().setEnabled(true);error.setTextColor(appleRedText());error.setText(problem);error.setVisibility(View.VISIBLE);dialog.resize();}else message(problem);return;}dialog.dismiss();message("新环境已创建，尚未联网。请前往环境列表重新配置网络并登录。");});
       });
     });

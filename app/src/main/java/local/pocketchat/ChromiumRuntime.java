@@ -17,8 +17,7 @@ import org.json.*;
 
 /** One HTTP(S) request route for system WebViews in an environment process.
  * ProxyController is not a WebRTC/ICE/STUN/UDP control or a device VPN; public
- * Android WebView APIs do not expose Gecko's native WebRTC-disable policy.
- * This process request gate is not a Gecko identity policy or kernel switch. */
+ * Android WebView APIs do not expose a native WebRTC disable policy. */
 final class ChromiumRuntime implements AutoCloseable {
   interface Listener {void changed(boolean ready,String reason);}
   static volatile ChromiumRuntime owner;
@@ -49,6 +48,19 @@ final class ChromiumRuntime implements AutoCloseable {
   ChromiumRuntime(Activity activity,Listener listener){
     this.activity=activity;this.listener=listener;context=Profiles.context(activity,Profiles.processSlot());
     prefs=context.getSharedPreferences("chat",0);connectivity=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);network=NativeNetwork.get(context);
+  }
+  static boolean currentRoute(Context context,EnvironmentSpec.Identity expected){
+    ChromiumRuntime active=owner;
+    Route selected=active==null?null:active.route;
+    return active!=null&&expected!=null&&expected.slot==Profiles.slot(context)
+        &&selected!=null&&"external".equals(selected.mode)
+        &&expected.equals(selected.identity)&&active.current(selected.ticket);
+  }
+  static boolean refreshRoute(Context context){
+    ChromiumRuntime active=owner;
+    if(active==null||active.closed||Profiles.slot(active.context)!=Profiles.slot(context))return false;
+    active.changedRoute();
+    return true;
   }
   void start(){onMain(()->{
     if(closed)return;if(owner==this&&protectionReady){refresh();return;}if(owner!=null&&owner!=this)owner.close();owner=this;
@@ -85,8 +97,10 @@ final class ChromiumRuntime implements AutoCloseable {
       }
       if(!"external".equals(mode))throw new IOException("网络模式无效，浏览器已暂停");
       if(!proxy.isEmpty()&&!validProxy(proxy))throw new IOException("代理地址无效，浏览器已暂停");
+      if(proxy.isEmpty()&&!required&&(!prefs.contains("proxy")||!prefs.contains("networkMode")))
+        throw new IOException("请先在网络设置确认此环境使用直连");
       Network vpn=null;
-      if(BrowserNetworkGuard.needsVpn(false,proxy,required)){
+      if(required){
         if(!BrowserNetworkGuard.vpnDefaultRouteIssue(context).isEmpty())throw new IOException("VPN 路由覆盖尚未确认，请使用完整覆盖的 VPN、应用内线路或显式代理");
         vpn=connectivity.getActiveNetwork();if(vpn==null)throw new IOException("VPN 已断开");
       }
@@ -117,6 +131,7 @@ final class ChromiumRuntime implements AutoCloseable {
           if(!updateWorkerNetwork())throw new IllegalStateException("后台请求设置未回读确认");
           message=selected.receipt!=null?"Chromium · 已核验应用内线路":selected.proxyAddress.isEmpty()?selected.vpn!=null?"Chromium · 已确认 VPN 路由":"Chromium · 系统网络":"Chromium · 显式代理";
           listener.changed(true,message);
+          NetworkUiProvider.chromiumRouteReady();
         }catch(RuntimeException unavailable){block("浏览器后台请求保护暂时不可用，联网已暂停");}
       };
       if(selected.proxyRule().isEmpty()){
@@ -126,7 +141,15 @@ final class ChromiumRuntime implements AutoCloseable {
       }else ProxyController.getInstance().setProxyOverride(new ProxyConfig.Builder().addProxyRule(selected.proxyRule()).removeImplicitRules().build(),main::post,applied);
     }catch(RuntimeException unavailable){proxyQueue.complete();if(policy.pending(selected.ticket))block("浏览器代理应用失败，联网已暂停");}
   }
-  static boolean validProxy(String value){try{Uri uri=Uri.parse(value);String scheme=uri.getScheme();return ("http".equals(scheme)||"https".equals(scheme)||"socks".equals(scheme))&&uri.getHost()!=null&&uri.getPort()>0&&uri.getPort()<65536&&uri.getUserInfo()==null&&(uri.getPath()==null||uri.getPath().isEmpty())&&uri.getQuery()==null&&uri.getFragment()==null;}catch(RuntimeException invalid){return false;}}
+  static boolean validProxy(String value){
+    try{
+      URI uri=new URI(value);String scheme=uri.getScheme();
+      return ("http".equals(scheme)||"https".equals(scheme)||"socks".equals(scheme))
+        &&uri.getHost()!=null&&uri.getPort()>0&&uri.getPort()<65536&&uri.getRawUserInfo()==null
+        &&"".equals(uri.getRawPath())&&uri.getRawQuery()==null&&uri.getRawFragment()==null
+        &&!uri.getRawAuthority().contains("%");
+    }catch(RuntimeException|URISyntaxException invalid){return false;}
+  }
   static boolean publicWeb(Uri uri){return uri!=null&&BrowserAddressPolicy.allowed(uri.toString());}
   boolean internalCurrent(NativeNetwork.ExitRouteReceipt receipt){
     NativeNetwork.ExitRouteReceipt admitted=network.verifiedRoute;
@@ -192,9 +215,12 @@ final class ChromiumRuntime implements AutoCloseable {
       if(closed||!policy.pending(ticket)||!mode.equals(prefs.getString("networkMode","external"))||!proxyAddress.equals(prefs.getString("proxy","").trim())||requireVpn!=prefs.getBoolean("requireExternalVpn",true)||!prefs.getBoolean("networkConfigured",false))return false;
       if(receipt!=null)return internalCurrent(receipt);
       if(vpn!=null)return vpn.equals(connectivity.getActiveNetwork())&&BrowserNetworkGuard.vpnDefaultRouteIssue(context).isEmpty();
-      return !BrowserNetworkGuard.needsVpn(false,proxyAddress,requireVpn);
+      return !requireVpn;
     }
-    String proxyRule(){return receipt!=null?"http://127.0.0.1:"+receipt.proxy:proxyAddress;}
+    String proxyRule(){
+      if(receipt!=null)return "http://127.0.0.1:"+receipt.proxy;
+      return proxyAddress.startsWith("socks://")?"socks5"+proxyAddress.substring(5):proxyAddress;
+    }
     Proxy javaProxy(){if(receipt!=null)return new Proxy(Proxy.Type.HTTP,new InetSocketAddress("127.0.0.1",receipt.proxy));if(proxyAddress.isEmpty())return Proxy.NO_PROXY;Uri uri=Uri.parse(proxyAddress);return new Proxy("socks".equals(uri.getScheme())?Proxy.Type.SOCKS:Proxy.Type.HTTP,InetSocketAddress.createUnresolved(uri.getHost(),uri.getPort()));}
   }
   final class DownloadRoute {
@@ -206,7 +232,7 @@ final class ChromiumRuntime implements AutoCloseable {
       if(!publicWeb(Uri.parse(url.toExternalForm())))throw new IOException("下载地址必须是公共 HTTP(S) 网址");
       if(selected.proxyAddress.startsWith("https://"))throw new IOException("当前 HTTPS 代理暂不支持原生下载，请改用应用内线路或 HTTP 代理");
       if(selected.proxyAddress.startsWith("socks://"))throw new IOException("当前 SOCKS 代理暂不支持受控原生下载，请改用应用内线路或 HTTP 代理");
-      URLConnection connection=selected.vpn!=null?selected.vpn.openConnection(url):url.openConnection(proxy());
+      URLConnection connection=selected.vpn!=null?selected.vpn.openConnection(url,proxy()):url.openConnection(proxy());
       if(!(connection instanceof HttpURLConnection))throw new IOException("下载连接类型无效");HttpURLConnection http=(HttpURLConnection)connection;
       if(!current()){http.disconnect();throw new IOException("下载线路已变化，请重新下载");}return http;
     }

@@ -2,22 +2,26 @@ package local.pocketchat;
 
 import android.content.SharedPreferences;
 
-/** A binding is written only while reserving a new environment identity. */
+/** Interprets old bindings without changing the environment's stored identity. */
 enum EnvironmentEngine {
-  GECKO("Firefox（Gecko）"), CHROMIUM("Chromium"), UNAVAILABLE("无法读取");
-  static final String KEY="browserStartScreen", GECKO_TOKEN="chatgpt-enhanced", CHROMIUM_TOKEN="chromium";
+  CHROMIUM("Chromium"), UNAVAILABLE("无法读取");
+  static final String KEY="browserStartScreen", CHROMIUM_TOKEN="chromium";
+  private static final String LEGACY_TOKEN="chatgpt-enhanced";
   final String label;
   EnvironmentEngine(String label){this.label=label;}
 
   static EnvironmentEngine read(SharedPreferences prefs){
     try{
-      String token=prefs.getString(KEY,GECKO_TOKEN);
-      return GECKO_TOKEN.equals(token)?GECKO:CHROMIUM_TOKEN.equals(token)?CHROMIUM:UNAVAILABLE;
+      String token=prefs.getString(KEY,null);
+      return fromStored(token);
     }catch(RuntimeException inaccessible){return UNAVAILABLE;}
   }
 
-  static SharedPreferences.Editor stageNew(SharedPreferences.Editor edit,EnvironmentEngine engine){
-    if(engine==null||engine==UNAVAILABLE)throw new IllegalArgumentException("无效的浏览器内核");
-    return edit.putString(KEY,engine==CHROMIUM?CHROMIUM_TOKEN:GECKO_TOKEN);
+  static EnvironmentEngine fromStored(Object token){
+    return token==null||LEGACY_TOKEN.equals(token)||CHROMIUM_TOKEN.equals(token)?CHROMIUM:UNAVAILABLE;
+  }
+
+  static SharedPreferences.Editor stageNew(SharedPreferences.Editor edit){
+    return edit.putString(KEY,CHROMIUM_TOKEN);
   }
 }

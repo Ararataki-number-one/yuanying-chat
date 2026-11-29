@@ -177,27 +177,31 @@ final class ProfileCatalog extends SQLiteOpenHelper {
   final LinkedHashMap<Integer,Heartbeat> pendingHeartbeats=new LinkedHashMap<>();
   long heartbeatRevision;volatile boolean heartbeatScheduled;
   static final class Heartbeat {
-    final int slot,generation;final long revision;final ContentValues values;
-    Heartbeat(int slot,int generation,long revision,ContentValues values){this.slot=slot;this.generation=generation;this.revision=revision;this.values=values;}
+    final EnvironmentSpec.Identity identity;final long revision;final ContentValues values;
+    Heartbeat(EnvironmentSpec.Identity identity,long revision,ContentValues values){this.identity=identity;this.revision=revision;this.values=values;}
   }
-  void heartbeat(ChatSession s,boolean force){
-    String mode=s.internalNetwork()?"内置网络":s.prefs.getString("proxy","").isEmpty()?"手机网络":"应用代理";
-    String problem=s.offline?"网络已断开":s.navigationFailed?"网页加载失败":!s.networkIssue.isEmpty()?"连接需处理":"";
-    String page="原网页";
-    int slot=Profiles.slot(s.context);long now=System.currentTimeMillis();
-    String signature=s.environmentGeneration+"|"+s.networkReady+"|"+(s.pending!=null)+"|"+mode+"|"+s.privacy.level()+"|"+problem+"|"+page;
-    ContentValues values=new ContentValues();values.put("pid",android.os.Process.myPid());values.put("seen",now);
-    values.put("connected",s.networkReady&&!s.offline&&problem.isEmpty()?1:0);values.put("waiting",s.pending==null?0:1);
-    values.put("mode",mode);values.put("problem",problem);values.put("page",page);values.put("privacy",s.privacy.level());
-    Heartbeat next;
+  void heartbeat(EnvironmentSpec.Identity identity,boolean connected,String mode,String problem,boolean force){
+    String route="internal".equals(mode)?"内置网络":"external".equals(mode)?"手机网络":mode==null?"":mode;
+    String issue=problem==null?"":problem;
+    storeHeartbeat(identity,true,connected,route,issue,force);
+  }
+  void clearHeartbeat(EnvironmentSpec.Identity identity){
+    storeHeartbeat(identity,false,false,"","",true);
+  }
+  private void storeHeartbeat(EnvironmentSpec.Identity identity,boolean active,boolean connected,String mode,String problem,boolean force){
+    if(identity==null)return;
+    int slot=identity.slot;long now=System.currentTimeMillis();
+    String signature=identity.environmentId+"|"+identity.generation+"|"+active+"|"+connected+"|"+mode+"|"+problem;
+    ContentValues values=new ContentValues();values.put("pid",active?android.os.Process.myPid():0);values.put("seen",active?now:0L);
+    values.put("connected",connected&&problem.isEmpty()?1:0);values.put("waiting",0);
+    values.put("mode",mode);values.put("problem",problem);values.put("page","原网页");
     synchronized(heartbeatGate){
       if(!force&&signature.equals(heartbeatSignatures.get(slot))&&now-heartbeatSeen.getOrDefault(slot,0L)<5000)return;
       heartbeatSeen.put(slot,now);heartbeatSignatures.put(slot,signature);
-      long revision=++heartbeatRevision;heartbeatRevisions.put(slot,revision);next=new Heartbeat(slot,s.environmentGeneration,revision,values);
-      pendingHeartbeats.remove(slot);
-      if(!force){pendingHeartbeats.put(slot,next);if(!heartbeatScheduled){heartbeatScheduled=true;heartbeatWriter.execute(this::drainHeartbeats);}return;}
+      long revision=++heartbeatRevision;heartbeatRevisions.put(slot,revision);
+      pendingHeartbeats.put(slot,new Heartbeat(identity,revision,values));
+      if(!heartbeatScheduled){heartbeatScheduled=true;heartbeatWriter.execute(this::drainHeartbeats);}
     }
-    writeHeartbeat(next);
   }
   void drainHeartbeats(){
     for(;;){Heartbeat next;
@@ -207,9 +211,11 @@ final class ProfileCatalog extends SQLiteOpenHelper {
   }
   void writeHeartbeat(Heartbeat next){
     synchronized(heartbeatIo){
-      synchronized(heartbeatGate){if(!Objects.equals(heartbeatRevisions.get(next.slot),next.revision))return;}
+      synchronized(heartbeatGate){if(!Objects.equals(heartbeatRevisions.get(next.identity.slot),next.revision))return;}
       UiPerfStats.heartbeatWrite();
-      getWritableDatabase().update("environments",next.values,"slot=? AND generation=? AND created=1 AND deleting=0 AND resetting=0",new String[]{String.valueOf(next.slot),String.valueOf(next.generation)});
+      getWritableDatabase().update("environments",next.values,
+          "slot=? AND generation=? AND environment_id=? AND created=1 AND deleting=0 AND resetting=0",
+          new String[]{String.valueOf(next.identity.slot),String.valueOf(next.identity.generation),next.identity.environmentId});
     }
   }
 }

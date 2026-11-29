@@ -36,6 +36,12 @@ final class NetworkApplicationReceipt {
     JSONObject result=result("saved","applied","core",current.appliedRevision,message);
     try{result.put("networkAppliedRevision",savedRevision);result.put("browserAppliedRevision",current.appliedRevision);result.put("coreGeneration",proof.coreGeneration);result.put("verifiedAt",proof.verifiedAt);}catch(org.json.JSONException impossible){throw new IllegalArgumentException(impossible);}return result;
   }
+  JSONObject appliedChromiumRoute(EnvironmentSpec current,EnvironmentSpec.NetworkBinding actual)throws IOException{
+    if(current==null||!identity.equals(current.identity)||current.desiredRevision!=savedRevision
+        ||!saved.equals(current.desired())||!sameNetwork(saved.network,actual))
+      throw new IOException("当前 Chromium 线路与已保存的版本不一致");
+    return result("saved","applied","chromium-route",savedRevision,"系统线路已在 Chromium 启用");
+  }
   JSONObject applicationFailed(String rollbackState,String message){
     JSONObject result=result("saved","failed","core",0,message);try{result.put("rollbackState",rollbackState);result.put("retryAvailable",true);}catch(org.json.JSONException impossible){throw new IllegalArgumentException(impossible);}return result;
   }

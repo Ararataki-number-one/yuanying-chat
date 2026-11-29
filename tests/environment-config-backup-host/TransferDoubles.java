@@ -21,7 +21,7 @@ final class ProfileCatalog {
   static final ProfileCatalog INSTANCE=new ProfileCatalog();final boolean[] created=new boolean[8],desktop=new boolean[8];final String[] names=new String[8],ids=new String[8];int writes;boolean replaceOnItem,failAfterAction,failAfterCommit;String replaceAfterActionField;Runnable afterAction;
   static ProfileCatalog get(Context c){return INSTANCE;}
   EnvironmentSpec.Identity identity(int slot)throws IOException{if(!created[slot])throw new IOException();return new EnvironmentSpec.Identity(slot,ids[slot]);}
-  JSONObject item(int slot){if(replaceOnItem){replaceOnItem=false;ids[slot]="replacement-identity";}return J.obj("name",names[slot]);}
+  JSONObject item(int slot){if(replaceOnItem){replaceOnItem=false;ids[slot]="replacement-identity";}return J.obj("name",names[slot],"desktopSite",desktop[slot]);}
   void rename(int slot,String name){names[slot]=name;writes++;}void browserDisplay(int slot,boolean value){desktop[slot]=value;writes++;}
   <T>T createNew(int slot,IdentityAction<T> action)throws Exception{
     if(created[slot])throw new IOException("occupied");String oldName=names[slot],oldId=ids[slot];boolean oldDesktop=desktop[slot];created[slot]=true;ids[slot]=UUID.randomUUID().toString();

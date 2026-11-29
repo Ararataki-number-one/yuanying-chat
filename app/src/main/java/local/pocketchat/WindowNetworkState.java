@@ -31,41 +31,103 @@ final class WindowNetworkState {
     long measured=runtime.optLong("delayAt");boolean measuredHere=internal?sameExit&&sameSubscription&&entry.equals(runtime.optString("delayEntry")):!runtime.optString("route").isEmpty()&&runtime.optString("route").equals(runtime.optString("delayRoute"));int delay=runtime.optInt("delay",-1);
     String measuredText=LatencyProbePolicy.label(runtime.optString("delayKind","unknown"),delay);
     latency=!measuredHere||measured<=0?"延迟未测":delay<=0?"探测未通过":!connected||now-measured>=LatencyRefreshPolicy.INTERVAL||now<measured-60000?measuredText+"（上次）":measuredText;
-    latencyTimer=!internal&&!prefs.getBoolean("automaticLatencyChecks",true)?"（自动检测已关闭）":!configured||!fresh||!runtime.optBoolean("connected")||runtime.optBoolean("offline")||runtime.optBoolean("starting")||runtime.optBoolean("blocked")?"（等待连接）":runtime.optBoolean("latencyMeasuring")?"（测速中）":LatencyRefreshPolicy.countdown(runtime.optLong("latencyRemaining"));
+    latencyTimer=!internal?"":!configured||!fresh||!runtime.optBoolean("connected")||runtime.optBoolean("offline")||runtime.optBoolean("starting")||runtime.optBoolean("blocked")?"（等待连接）":runtime.optBoolean("latencyMeasuring")?"（测速中）":LatencyRefreshPolicy.countdown(runtime.optLong("latencyRemaining"));
   }
   int color(){return connected&&state.equals("正常")?ReferenceUi.GREEN:state.equals("离线")||state.equals("出口异常")?ReferenceUi.RED:state.equals("需检查")||state.equals("连接中")||state.equals("核验待恢复")?ReferenceUi.ORANGE:ReferenceUi.MUTED;}
   String mainline(){return (region.isEmpty()?"地区未标注":region)+" · "+(ip.isEmpty()?"IP 未核验":connected?ip:"上次 "+ip)+" · "+latency;}
   String strip(){return mainline()+" · "+(state.equals("正常")?"已连接":state);}
   String subline(){if(!internal)return subscription;if(config.optString("subscriptionUrl").isEmpty())return "尚未选择订阅与固定出口";return subscription+" · "+entryMode+" · "+(entry.isEmpty()?"入口待选择":NativeNetwork.display(entry));}
-  /** Presentation of an actually admitted route; never copy saved credentials
-   * or call the service/catalog from the UI observer. */
-  static JSONObject running(ChatSession s,NativeNetwork n){
-    if(n==null)return new JSONObject();
-    NetworkCoreApplication proof=s==null?NetworkCoreApplication.observed(n):null;
-    if(s==null&&proof==null||s!=null&&(s.deleted||!s.networkReady||s.offline||!s.guard.allowed()||s.appliedIdentity.isEmpty()||!s.appliedIdentity.equals(s.networkIdentity())))return new JSONObject();
-    if(s!=null&&!s.internalNetwork())return J.obj("environmentId",s.environmentId,"generation",s.environmentGeneration,"mode","external","proxy",!s.prefs.getString("proxy","").isEmpty(),"configurationFingerprint",NativeNetwork.hash(s.appliedIdentity),"verified",false,"scope","session");
-    NativeNetwork.ExitRouteReceipt receipt=n.verifiedRoute;JSONObject settings=n.settings;NetworkHealthPolicy.Admission admission=n.connectionAdmission();
-    if(n.starting||n.transport==null||settings==null||receipt==null||!admission.usable()||receipt.configuration.isEmpty()||!receipt.configuration.equals(NativeNetwork.transportFingerprint(settings)))return new JSONObject();
-    String exit=NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName");if(exit.trim().isEmpty())exit=settings.optString("exitHost");
-    JSONObject result=J.obj("environmentId",s==null?proof.identity.environmentId:s.environmentId,"generation",s==null?proof.identity.generation:s.environmentGeneration,"mode","internal","configurationFingerprint",receipt.configuration,"entry",receipt.entry,"entryMode",settings.optString("entryMode"),"subscriptionName",NetworkCatalog.subscriptionName(settings),"exitName",exit,"exitRegion",settings.optString("exitRegion"),"exitId",receipt.fingerprint,"subscriptionId",NativeNetwork.hash(settings.optString("subscriptionUrl")),"verified",admission==NetworkHealthPolicy.Admission.VERIFIED,"scope",s==null?"core":"session");
-    return receipt==n.verifiedRoute&&receipt.matches(n,n.transport.state)&&(s!=null||proof.current(n)&&proof.route==receipt)?result:new JSONObject();
+  /** Present only a route admitted by its current owner. */
+  private static JSONObject runningCore(NativeNetwork n,NetworkCoreApplication proof){
+    if(n==null||proof==null)return new JSONObject();
+    NativeNetwork.ExitRouteReceipt receipt=n.verifiedRoute;
+    JSONObject settings=n.settings;
+    NetworkHealthPolicy.Admission admission=n.connectionAdmission();
+    if(n.starting||n.transport==null||settings==null||receipt==null||!admission.usable()
+        ||receipt.configuration.isEmpty()||!receipt.configuration.equals(NativeNetwork.transportFingerprint(settings)))return new JSONObject();
+    String exit=NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName");
+    if(exit.trim().isEmpty())exit=settings.optString("exitHost");
+    JSONObject result=J.obj("environmentId",proof.identity.environmentId,"generation",proof.identity.generation,
+        "mode","internal","configurationFingerprint",receipt.configuration,"entry",receipt.entry,
+        "entryMode",settings.optString("entryMode"),"subscriptionName",NetworkCatalog.subscriptionName(settings),
+        "exitName",exit,"exitRegion",settings.optString("exitRegion"),"exitId",receipt.fingerprint,
+        "subscriptionId",NativeNetwork.hash(settings.optString("subscriptionUrl")),
+        "verified",admission==NetworkHealthPolicy.Admission.VERIFIED,"scope","core");
+    return receipt==n.verifiedRoute&&receipt.matches(n,n.transport.state)&&proof.current(n)&&proof.route==receipt
+        ?result:new JSONObject();
   }
-  static JSONObject live(ChatSession s,NativeNetwork n){
-    long now=System.currentTimeMillis();NetworkCoreApplication cold=s==null?NetworkCoreApplication.observed(n):null;SharedPreferences prefs=n.context.getSharedPreferences("chat",0);JSONObject running=running(s,n);String mode=running.optString("mode",prefs.getString("networkMode","external"));boolean internal="internal".equals(mode);JSONObject config=n.settings==null?new JSONObject():n.settings;
-    if(internal)n.refreshLatency();else if(s!=null)NetworkRegion.refreshLatency(s,null);
-    JSONObject q=internal?n.quality.stats(n.currentEntry,now):NetworkRegion.latency(n.context,s),health=internal?n.quality.currentSample(n.currentEntry,now,n.probeRouteKey()):new JSONObject();String route=internal?"":s==null?"":NetworkRegion.latencyRoute(s);JSONObject displayed=n.latencyReading;boolean displaySample=internal&&n.currentEntry.equals(displayed.optString("entry"))&&n.token.equals(displayed.optString("generation"))&&n.routeSerial==displayed.optLong("routeSerial")&&displayed.optLong("at")>0;
-    JSONObject projected=J.obj("environmentId",s==null?running.optString("environmentId"):s.environmentId,"generation",s==null?running.optInt("generation",-1):s.environmentGeneration,"runningConfiguration",running,"appliedRevision",s==null?0:s.identityAuditAppliedRevision(),"admission",internal?n.connectionAdmission().name():"","healthStatus",internal?n.healthStatus:"","healthTargetCode",internal?n.healthTargetCode:0,"healthObservedAt",internal?n.healthObservedAt:0,"at",now,"pid",android.os.Process.myPid(),"mode",mode,"configured",prefs.getBoolean("networkConfigured",false),"proxy",!prefs.getString("proxy","").isEmpty(),"connected",s==null?internal&&running.optBoolean("verified")&&n.connectionAdmission()==NetworkHealthPolicy.Admission.VERIFIED:s.networkReady&&!s.offline&&s.guard.allowed()&&s.appliedIdentity.equals(s.networkIdentity())&&(!internal||n.connectionAdmission().usable()),"offline",s!=null&&s.offline,"starting",n.starting||s!=null&&s.connecting,"blocked",internal&&n.recoveryBlocked,"issue",s==null?internal&&n.recoveryBlocked?n.message:"":s.networkIssue,"exitId",internal?n.fingerprint:"","subscriptionId",internal?NativeNetwork.hash(config.optString("subscriptionUrl")):"","ip",internal?n.exitIp:NetworkRegion.exitIp(n.context,s),"observedIp",internal?n.observedExitIp:"","verifiedAt",internal?n.lastVerified:0,"entry",internal?n.currentEntry:"","delay",displaySample?displayed.optInt("delay",-1):internal?health.optInt("delay",-1):q.optInt("delay",-1),"delayAt",displaySample?displayed.optLong("at"):internal?health.optLong("at"):q.optLong("at"),"delayEntry",internal?n.currentEntry:"","latencyMeasuring",internal?n.latencyRefreshQueued||n.measuringLatency:NetworkRegion.latencyRunning,"latencyRemaining",internal?n.latencyRemaining(now):NetworkRegion.latencyRemaining(s,now),"delayHealth",internal&&!displaySample,"healthDelay",internal?health.optInt("delay",-1):-1,"healthDelayAt",internal?health.optLong("at"):0,"delayKind",internal?displaySample?displayed.optString("kind","unknown"):health.optString("kind","unknown"):"response","delayProbe",internal?displaySample?displayed.optJSONObject("probe"):health.optJSONObject("probe"):new JSONObject(),"delayMeasurement",internal?displaySample?displayed.optLong("measurement"):health.optLong("measurement"):0,"route",route,"delayRoute",internal?"":q.optString("route"),"website",internal?n.websiteResult:new JSONObject(),"dnsNext",internal?n.dns.primary(now):"","dnsActive",internal?n.activeDns:"");
-    if(s==null&&(cold==null||!cold.current(n)||!cold.identity.environmentId.equals(running.optString("environmentId"))||cold.identity.generation!=running.optInt("generation",-1)||!cold.configuration.equals(running.optString("configurationFingerprint")))){NetworkCatalog.put(projected,"connected",false);NetworkCatalog.put(projected,"admission","BLOCKED");NetworkCatalog.put(projected,"runningConfiguration",new JSONObject());}
-    return projected;
+
+  static boolean matchesLatencyReading(NativeNetwork network,JSONObject reading){
+    return network.currentEntry.equals(reading.optString("entry"))
+      &&network.token.equals(reading.optString("generation"))
+      &&network.routeSerial==reading.optLong("routeSerial")&&reading.optLong("at")>0;
   }
-  static WindowNetworkState current(MainActivity a){NativeNetwork n=NativeNetwork.get(a);JSONObject config=n.settings==null?new JSONObject():n.settings;return new WindowNetworkState(a,ProfileCatalog.get(a).item(Profiles.slot(a)),config,live(a.session,n),true,System.currentTimeMillis());}
+
+  static JSONObject live(NativeNetwork n){
+    return live(n.context,n);
+  }
+
+  static JSONObject live(Context context,NativeNetwork n){
+    int slot=Profiles.slot(context);
+    JSONObject row=ProfileCatalog.get(context).item(slot);
+    SharedPreferences prefs=context.getSharedPreferences("chat",0);
+    String mode=prefs.getString("networkMode","external");
+    boolean internal="internal".equals(mode);
+    NetworkCoreApplication proof=internal&&n!=null?NetworkCoreApplication.observed(n):null;
+    JSONObject running=runningCore(n,proof);
+    if(!sameEnvironment(row,running))running=new JSONObject();
+
+    ChromiumRuntime browser=ChromiumRuntime.owner;
+    EnvironmentSpec.Identity browserIdentity=browser==null?null:browser.identity;
+    boolean ownsBrowser=browserIdentity!=null&&browserIdentity.slot==slot
+        &&sameEnvironment(row,browserIdentity.json());
+    boolean browserConnected=ownsBrowser&&browser.allowed();
+    boolean verified=internal&&running.optBoolean("verified");
+    if(!internal&&browserConnected){
+      running=J.obj("environmentId",browserIdentity.environmentId,"generation",browserIdentity.generation,"mode","external",
+          "proxy",!prefs.getString("proxy","").isEmpty(),"configurationFingerprint",NetworkChanges.hash(context),
+          "verified",false,"scope","webview");
+    }
+
+    long now=System.currentTimeMillis();
+    boolean nativeAvailable=internal&&n!=null;
+    if(nativeAvailable)n.refreshLatency();
+    JSONObject config=n==null||n.settings==null?new JSONObject():n.settings;
+    JSONObject health=nativeAvailable?n.quality.currentSample(n.currentEntry,now,n.probeRouteKey()):new JSONObject();
+    JSONObject displayed=nativeAvailable?n.latencyReading:new JSONObject();
+    boolean displaySample=nativeAvailable&&matchesLatencyReading(n,displayed);
+    JSONObject delay=displaySample?displayed:health;
+    return J.obj("runtimeKind","chromium","environmentId",row.optString("environmentId"),"generation",row.optInt("generation",-1),
+        "runningConfiguration",running,"appliedRevision",0,"admission",nativeAvailable?n.connectionAdmission().name():"",
+        "healthStatus",nativeAvailable?n.healthStatus:"","healthTargetCode",nativeAvailable?n.healthTargetCode:0,
+        "healthObservedAt",nativeAvailable?n.healthObservedAt:0,"at",now,"pid",android.os.Process.myPid(),
+        "mode",mode,"configured",prefs.getBoolean("networkConfigured",false),"proxy",!prefs.getString("proxy","").isEmpty(),
+        "connected",internal?verified:browserConnected,"offline",false,
+        "starting",nativeAvailable&&n.starting,"blocked",nativeAvailable&&n.recoveryBlocked,
+        "issue",nativeAvailable&&n.recoveryBlocked?n.message:!internal&&ownsBrowser&&!browserConnected?browser.status():"",
+        "exitId",nativeAvailable?n.fingerprint:"","subscriptionId",nativeAvailable?NativeNetwork.hash(config.optString("subscriptionUrl")):"",
+        "ip",verified?n.exitIp:"","observedIp",nativeAvailable?n.observedExitIp:"","verifiedAt",verified?n.lastVerified:0,
+        "entry",nativeAvailable?n.currentEntry:"","delay",delay.optInt("delay",-1),"delayAt",delay.optLong("at"),
+        "delayEntry",nativeAvailable?n.currentEntry:"","latencyMeasuring",nativeAvailable&&(n.latencyRefreshQueued||n.measuringLatency),
+        "latencyRemaining",nativeAvailable?n.latencyRemaining(now):0,"delayHealth",nativeAvailable&&!displaySample,
+        "healthDelay",health.optInt("delay",-1),"healthDelayAt",health.optLong("at"),"delayKind",delay.optString("kind","unknown"),
+        "delayProbe",delay.optJSONObject("probe"),"delayMeasurement",delay.optLong("measurement"),
+        "route","","delayRoute","","website",nativeAvailable?n.websiteResult:new JSONObject(),
+        "dnsNext",nativeAvailable?n.dns.primary(now):"","dnsActive",nativeAvailable?n.activeDns:"");
+  }
+
+  static WindowNetworkState current(MainActivity a){
+    NativeNetwork n=NativeNetwork.get(a);
+    JSONObject config=n.settings==null?new JSONObject():n.settings;
+    return new WindowNetworkState(a,ProfileCatalog.get(a).item(Profiles.slot(a)),config,live(a,n),true,System.currentTimeMillis());
+  }
   static JSONArray windows(Context c){JSONArray out=new JSONArray(),rows=ProfileCatalog.get(c).list();Set<Integer> processes=new HashSet<>();try{List<ActivityManager.RunningAppProcessInfo> all=c.getSystemService(ActivityManager.class).getRunningAppProcesses();if(all!=null)for(ActivityManager.RunningAppProcessInfo p:all)if(p.uid==android.os.Process.myUid())for(int slot=0;slot<Profiles.MAX;slot++)if(p.processName.equals(c.getPackageName()+(slot==0?"":":profile"+slot)))processes.add(slot);}catch(Exception ignored){}
-    for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(!row.optBoolean("created"))continue;int slot=row.optInt("slot");SecretStore vault=new SecretStore(Profiles.context(c,slot));JSONObject state=new JSONObject();try{byte[] raw=vault.get("network-ui");if(raw!=null)state=J.parse(new String(raw,StandardCharsets.UTF_8));}catch(Exception ignored){}
+    for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(!row.optBoolean("created"))continue;int slot=row.optInt("slot");SecretStore vault=new SecretStore(Profiles.context(c,slot));JSONObject state=new JSONObject();try{byte[] raw=vault.get("network-ui");if(raw!=null){JSONObject saved=J.parse(new String(raw,StandardCharsets.UTF_8));if("chromium".equals(saved.optString("runtimeKind")))state=saved;}}catch(Exception ignored){}
       boolean running=processes.contains(slot);if(running)try{Bundle current=c.getContentResolver().call(NetworkBridge.uri(c,slot),"state",null,null);if(current!=null)state=J.parse(current.getString("json","{}"));}catch(Exception ignored){}
       out.put(J.obj("row",row,"config",vault.settings(),"runtime",state,"live",running));}return out;
   }
   static final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();static long savedAt;static String savedSignature="";
-  static synchronized void save(Context c,ChatSession s,NativeNetwork n){if(!n.root.getName().equals("network-runtime"))return;try{save(c,s,n,live(s,n));}catch(Exception ignored){}}
+  static synchronized void save(Context c,NativeNetwork n){if(n==null||!n.root.getName().equals("network-runtime"))return;try{save(c,n,live(c,n));}catch(Exception ignored){}}
   /** A caller rendering this exact current observation can persist it without deriving it twice. */
-  static synchronized void save(Context c,ChatSession s,NativeNetwork n,JSONObject value){if(!n.root.getName().equals("network-runtime"))return;try{String signature=value.optString("admission")+"|"+value.optString("healthStatus")+"|"+value.optInt("healthTargetCode")+"|"+value.optLong("healthObservedAt")+"|"+value.optString("mode")+"|"+value.optBoolean("configured")+"|"+value.optBoolean("proxy")+"|"+value.optBoolean("connected")+"|"+value.optBoolean("starting")+"|"+value.optBoolean("blocked")+"|"+value.optString("issue")+"|"+value.optString("ip")+"|"+value.optString("entry")+"|"+value.optLong("delayAt")+"|"+value.optLong("healthDelayAt")+"|"+value.optInt("healthDelay",-1);long now=System.currentTimeMillis();if(signature.equals(savedSignature)&&now-savedAt<5000)return;savedAt=now;savedSignature=signature;snapshots.execute(()->{try{new SecretStore(c).put("network-ui",value.toString().getBytes(StandardCharsets.UTF_8));}catch(Exception ignored){}});}catch(Exception ignored){}}
+  static synchronized void save(Context c,NativeNetwork n,JSONObject value){if(!n.root.getName().equals("network-runtime"))return;try{String signature=value.optString("admission")+"|"+value.optString("healthStatus")+"|"+value.optInt("healthTargetCode")+"|"+value.optLong("healthObservedAt")+"|"+value.optString("mode")+"|"+value.optBoolean("configured")+"|"+value.optBoolean("proxy")+"|"+value.optBoolean("connected")+"|"+value.optBoolean("starting")+"|"+value.optBoolean("blocked")+"|"+value.optString("issue")+"|"+value.optString("ip")+"|"+value.optString("entry")+"|"+value.optLong("delayAt")+"|"+value.optLong("healthDelayAt")+"|"+value.optInt("healthDelay",-1);long now=System.currentTimeMillis();if(signature.equals(savedSignature)&&now-savedAt<5000)return;savedAt=now;savedSignature=signature;snapshots.execute(()->{try{new SecretStore(c).put("network-ui",value.toString().getBytes(StandardCharsets.UTF_8));}catch(Exception ignored){}});}catch(Exception ignored){}}
 }

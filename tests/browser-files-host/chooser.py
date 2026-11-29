@@ -232,17 +232,18 @@ def main():
     handoff=member(source,'void handoff(')
     chooser=prefix+'  '+handoff+'\n  '+destroyed+'\n}\n'
     native_names=('BrowserDownloadTransfer.java','BrowserDownloadStore.java','BrowserAddressPolicy.java','DownloadFileFormat.java','DownloadMetadataValues.java','DownloadTaskRevisions.java')
-    resolver_path=PROD/'SavedDownloadProvider.java';legacy_path=PROD/'FileDownloads.java'
-    resolved=member(resolver_path.read_text(),'static File resolve(')
-    safe_name=member(legacy_path.read_text(),'static String safeName(')
-    inputs=[files_path,*[PROD/name for name in native_names],resolver_path,legacy_path,HERE/'ChooserCases.java.in',Path(__file__).resolve()]
+    resolver_path=PROD/'SavedDownloadProvider.java'
+    resolver_source=resolver_path.read_text()
+    resolved=member(resolver_source,'static File resolve(')
+    legacy_name=member(resolver_source,'static String legacyName(')
+    inputs=[files_path,*[PROD/name for name in native_names],resolver_path,HERE/'ChooserCases.java.in',Path(__file__).resolve()]
     hashes={str(path.relative_to(ROOT)):sha(path.read_bytes()) for path in inputs}
     with tempfile.TemporaryDirectory(prefix='browser-chooser-host-') as raw:
         temp=Path(raw)
         generated=dict(STUBS)
         generated['local/pocketchat/BrowserFiles.java']=chooser
         for name in native_names:generated['local/pocketchat/'+name]=(PROD/name).read_text()
-        generated['local/pocketchat/SavedDownloadResolve.java']='package local.pocketchat;\nimport android.content.Context;import android.net.Uri;import java.io.*;import java.util.*;\nfinal class SavedDownloadResolve {\n'+resolved+'\n}\nfinal class FileDownloads {\n'+safe_name+'\n}\n'
+        generated['local/pocketchat/SavedDownloadResolve.java']='package local.pocketchat;\nimport android.content.Context;import android.net.Uri;import java.io.*;import java.util.*;\nfinal class SavedDownloadResolve {\n'+resolved+'\n'+legacy_name+'\n}\n'
         generated['local/pocketchat/ChooserCases.java']=(HERE/'ChooserCases.java.in').read_text()
         for name,text in generated.items():
             target=temp/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_text(text)
@@ -253,8 +254,8 @@ def main():
         (args.output/'stdout.txt').write_text(run.stdout);(args.output/'stderr.txt').write_text(run.stderr);run.check_returncode()
         report=json.loads(run.stdout)
     unchanged=all(sha((ROOT/path).read_bytes())==value for path,value in hashes.items())
-    report.update(sourceSha256=hashes,chooserPrefixSha256=sha(prefix.encode()),destroyMemberSha256=sha(destroyed.encode()),handoffMemberSha256=sha(handoff.encode()),generatedChooserSha256=sha(chooser.encode()),resolveMemberSha256=sha(resolved.encode()),legacySafeNameMemberSha256=sha(safe_name.encode()),executionInputsUnchanged=unchanged,
-        scope='Exact production BrowserFiles chooser/handoff/destroy, actual BrowserDownloadTransfer/BrowserAddressPolicy, full BrowserDownloadStore save/copy/publish/confirm/rollback/rows with real legacy local-file bytes, actual DownloadMetadataValues/DownloadTaskRevisions, exact SavedDownloadProvider.resolve/FileDownloads.safeName; controlled global DownloadLibrary, reentrant deletion lease/remove and Android Activity/Intent/URI/provider/MediaStore/WebView/Profiles/catalog adapters; not actual Android chooser resolution, SQLite or OS permission/provider acceptance',
+    report.update(sourceSha256=hashes,chooserPrefixSha256=sha(prefix.encode()),destroyMemberSha256=sha(destroyed.encode()),handoffMemberSha256=sha(handoff.encode()),generatedChooserSha256=sha(chooser.encode()),resolveMemberSha256=sha(resolved.encode()),legacySafeNameMemberSha256=sha(legacy_name.encode()),executionInputsUnchanged=unchanged,
+        scope='Exact production BrowserFiles chooser/handoff/destroy, BrowserDownloadTransfer, BrowserAddressPolicy, BrowserDownloadStore and SavedDownloadProvider resolver with controlled Android, catalogue and global DownloadLibrary adapters.',
         actualAndroidExecution=False,actualPickerExecution=False,actualProviderPermissionExecution=False)
     assert unchanged,'Production or test source changed while verifying'
     (args.output/'results.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')

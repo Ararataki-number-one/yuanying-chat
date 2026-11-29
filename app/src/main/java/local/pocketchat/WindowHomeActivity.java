@@ -533,13 +533,11 @@ public class WindowHomeActivity extends ThemedActivity {
     name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
     name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
     dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    Spinner enginePicker=BrowserSettingsUi.creationPicker(this,card,EnvironmentEngine.GECKO);
-    ReferenceUi.modalFooterNote(dialog.body,"复制已保存的浏览器模板、网络和使用偏好。账号、聊天和草稿在新环境独立，不会复制。");
+    ReferenceUi.modalFooterNote(dialog.body,"复制网页显示、网络和使用偏好。新环境需要单独登录。");
     dialog.buttons("取消",dialog::dismiss,"创建副本",()->{
       String title=name.getText().toString().trim();
       if(title.isEmpty()){name.setError("请输入环境名称");ReferenceUi.hapticReject(name);name.requestFocus();return;}
       if(preparing)return;
-      EnvironmentEngine chosen=BrowserSettingsUi.creationSelection(enginePicker);
       preparing=true;
       dialog.dismiss();
       createButton.setEnabled(false);
@@ -547,7 +545,7 @@ public class WindowHomeActivity extends ThemedActivity {
       new Thread(()->{
         String error="";
         try{
-          Profiles.copyConfigurationWithEngine(Profiles.context(this,expected.slot),destination,generation,expected,title,chosen);
+          Profiles.copyConfiguration(Profiles.context(this,expected.slot),destination,generation,expected,title);
         }catch(Exception failure){
           error=failure.getMessage()==null?"复制未完成，请重试":failure.getMessage();
         }
@@ -633,7 +631,6 @@ public class WindowHomeActivity extends ThemedActivity {
     final int id,generation;final Dialog dialog;
     LinearLayout body,actions;TextView stepCaption;EditText name;ReferenceUi.Modal exitPrompt;
     int step,sourceType,sourceSlot;String title,group="";boolean makeDefault,desktop;
-    Spinner enginePicker;EnvironmentEngine engine=EnvironmentEngine.GECKO;
     JSONObject selectedNetworkRow;
     EnvironmentSpec.Identity shownNetworkSource;
     Wizard(int id,int generation){
@@ -679,8 +676,7 @@ public class WindowHomeActivity extends ThemedActivity {
     }
     void back(){if(step>0){step--;render();}else close();}
     void close(){
-      if(step==0&&enginePicker!=null)engine=BrowserSettingsUi.creationSelection(enginePicker);
-      boolean dirty=!title.equals("环境 "+(id+1))||!group.isEmpty()||sourceType!=0||makeDefault||desktop||engine!=EnvironmentEngine.GECKO;
+      boolean dirty=!title.equals("环境 "+(id+1))||!group.isEmpty()||sourceType!=0||makeDefault||desktop;
       if(!dirty){dialog.dismiss();return;}
       if(exitPrompt!=null&&exitPrompt.isShowing())return;
       exitPrompt=new ReferenceUi.Modal(WindowHomeActivity.this,"放弃创建环境？").hideClose();
@@ -717,11 +713,10 @@ public class WindowHomeActivity extends ThemedActivity {
       input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
       watch(input,()->group=input.getText().toString().trim());
       body.addView(form,new LinearLayout.LayoutParams(-1,-2));
-      enginePicker=BrowserSettingsUi.creationPicker(WindowHomeActivity.this,body,engine);
       ReferenceUi.modalSection(body,"网页显示方式");
       LinearLayout modeCard=ReferenceUi.modalGroup(WindowHomeActivity.this);
-      ReferenceUi.modalChoice(modeCard,"手机版网站","默认排版，适合单手阅读与快速回复",!desktop,()->{engine=BrowserSettingsUi.creationSelection(enginePicker);desktop=false;render();});
-      ReferenceUi.modalChoice(modeCard,"电脑版网站","内容更密、展示侧栏与工具，可双指缩放",desktop,()->{engine=BrowserSettingsUi.creationSelection(enginePicker);desktop=true;render();});
+      ReferenceUi.modalChoice(modeCard,"手机版网站","默认排版，适合单手阅读与快速回复",!desktop,()->{desktop=false;render();});
+      ReferenceUi.modalChoice(modeCard,"电脑版网站","展示电脑版网页，支持双指缩放",desktop,()->{desktop=true;render();});
       body.addView(modeCard,new LinearLayout.LayoutParams(-1,-2));
     }
     void watch(EditText input,Runnable changed){input.addTextChangedListener(new TextWatcher(){
@@ -772,7 +767,6 @@ public class WindowHomeActivity extends ThemedActivity {
       LinearLayout card=ReferenceUi.modalGroup(WindowHomeActivity.this);
       ReferenceUi.modalFieldRow(card,"环境名称",title,false);
       if(!group.isEmpty())ReferenceUi.modalFieldRow(card,"分组",group,false);
-      ReferenceUi.modalFieldRow(card,"浏览器内核",engine.label,false);
       ReferenceUi.modalFieldRow(card,"网页显示方式",BrowserDisplay.label(desktop),false);
       JSONObject source=null;
       if(sourceType==0){
@@ -792,11 +786,10 @@ public class WindowHomeActivity extends ThemedActivity {
       ReferenceUi.modalFooterNote(body,sourceType==2?"创建后会打开网络配置页。保存网络方式后，再登录 ChatGPT。":"创建后会使用复制的网络配置打开浏览器，请在新环境单独登录 ChatGPT。");
     }
     void next(){
-      if(step==0){engine=BrowserSettingsUi.creationSelection(enginePicker);if(title.trim().isEmpty()||title.trim().length()>24){name.setError("名称需要 1–24 字");ReferenceUi.hapticReject(name);name.requestFocus();return;}title=title.trim();}
+      if(step==0){if(title.trim().isEmpty()||title.trim().length()>24){name.setError("名称需要 1–24 字");ReferenceUi.hapticReject(name);name.requestFocus();return;}title=title.trim();}
       if(step<2){step++;render();}else create();
     }
     void create(){
-      // The engine is bound before publishing the new environment.
       if(preparing)return;
       boolean clone=sourceType!=2;
       EnvironmentSpec.Identity networkSource=shownNetworkSource;
@@ -807,13 +800,12 @@ public class WindowHomeActivity extends ThemedActivity {
       showProblem("");preparing=true;createButton.setEnabled(false);preparation.setVisibility(View.VISIBLE);
       Context source=clone?Profiles.context(WindowHomeActivity.this,networkSource.slot):Profiles.global(WindowHomeActivity.this);dialog.dismiss();
       final boolean desktopSetting=desktop,setDefault=makeDefault;
-      final EnvironmentEngine chosen=engine;
       final String proposedTitle=title,proposedGroup=group;
       new Thread(()->{
         EnvironmentSpec.Identity created=null;
         String error="";
         try{
-          created=Profiles.create(source,id,generation,networkSource,proposedTitle,proposedGroup,desktopSetting,setDefault,chosen);
+          created=Profiles.create(source,id,generation,networkSource,proposedTitle,proposedGroup,desktopSetting,setDefault);
         }catch(Exception failure){
           error=failure.getMessage()==null?"环境准备失败，请重试":failure.getMessage();
         }

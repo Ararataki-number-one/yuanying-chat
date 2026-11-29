@@ -90,6 +90,20 @@ public final class ChromiumFingerprintStoreHost {
     rejects("Restricted page cannot publish after allow revision",()->ChromiumFingerprintStore.record(context,saved.identity,saved.revision,binding,fields()));
   }
   static void run()throws Exception{
+    TestContext desktop=context("desktop-migration");
+    desktop.catalog.desktop=true;
+    ChromiumFingerprintStore.State initialDesktop=ChromiumFingerprintStore.load(desktop);
+    check("First Chromium launch preserves the environment's saved desktop display",initialDesktop.spec().optString("display").equals("desktop"));
+    byte[] initialDesktopBytes=raw(desktop);
+    desktop.catalog.desktop=false;
+    check("Existing Chromium display remains authoritative",ChromiumFingerprintStore.load(desktop).spec().optString("display").equals("desktop"));
+    unchanged("Subsequent launch does not replace existing Chromium choices",desktop,initialDesktopBytes);
+    ChromiumFingerprintStore.save(desktop,initialDesktop.identity,initialDesktop.revision,initialDesktop.spec());
+    check("An explicit save synchronizes the catalog display",desktop.catalog.desktop);
+    desktop.vault.failPut=true;
+    rejects("Failure updating Chromium display leaves device settings intact",()->ChromiumFingerprintStore.save(desktop,initialDesktop.identity,initialDesktop.revision,spec("mobile")));
+    check("A failed vault write rolls back catalog display",desktop.catalog.desktop);
+    unchanged("A failed change retains the provider preferences",desktop,initialDesktopBytes);
     TestContext context=context("basic");ChromiumFingerprintStore.State initial=ChromiumFingerprintStore.load(context);
     check("Fresh state has exact environment identity and revision1",initial.identity.equals(context.catalog.current)&&initial.revision==1);
     check("Fresh state has strong64hex seed",initial.seed.matches("[0-9a-f]{64}"));
@@ -181,10 +195,12 @@ final class TestContext extends Context {
 final class VaultFaults {boolean failPut,failRead;long puts;}
 final class Profiles {static int slot(Context context){return ((TestContext)context).catalog.current.slot;}}
 final class ProfileCatalog {
-  EnvironmentSpec.Identity current;final Object gate=new Object();ProfileCatalog(EnvironmentSpec.Identity current){this.current=current;}
+  EnvironmentSpec.Identity current;boolean desktop;final Object gate=new Object();ProfileCatalog(EnvironmentSpec.Identity current){this.current=current;}
   static ProfileCatalog get(Context context){return ((TestContext)context).catalog;}EnvironmentSpec.Identity identity(int slot)throws IOException{if(current.slot!=slot)throw new IOException("Wrong slot");return current;}
+  JSONObject item(int slot){if(current.slot!=slot)throw new IllegalArgumentException("Wrong slot");return J.obj("desktopSite",desktop);}
+  void browserDisplay(int slot,boolean value){if(current.slot!=slot)throw new IllegalArgumentException("Wrong slot");desktop=value;}
   interface IdentityAction<T>{T run()throws Exception;}
-  <T>T withIdentity(EnvironmentSpec.Identity expected,IdentityAction<T> action)throws Exception{synchronized(gate){if(!current.equals(expected))throw new IOException("Environment identity changed");return action.run();}}
+  <T>T withIdentity(EnvironmentSpec.Identity expected,IdentityAction<T> action)throws Exception{synchronized(gate){if(!current.equals(expected))throw new IOException("Environment identity changed");boolean before=desktop;try{return action.run();}catch(Exception failure){desktop=before;throw failure;}}}
 }
 final class SecretStore {
   final TestContext context;SecretStore(Context context){this.context=(TestContext)context;}

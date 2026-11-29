@@ -9,7 +9,7 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 
-/** A small environment-scoped form, usable before either browser is initialized. */
+/** Environment-scoped homepage and current Chromium provider. */
 final class BrowserSettingsUi {
   private static final String OWNER_SLOT="browserSettingsOwnerSlot";
   private static final String OWNER_GENERATION="browserSettingsOwnerGeneration";
@@ -87,50 +87,19 @@ final class BrowserSettingsUi {
     show(activity,expected,refresh);
   }
 
-  static Spinner creationPicker(Activity activity,LinearLayout form,EnvironmentEngine initial){
-    DesignUi.note(form,"浏览器内核 · 仅创建时可选");
-    Spinner picker=new Spinner(activity);
-    picker.setContentDescription("新环境的浏览器内核");
-    picker.setMinimumHeight(DesignUi.dp(activity,48));
-    boolean available=ChromiumModuleInstaller.selectableForNewEnvironment(activity);
-    picker.setAdapter(DesignUi.spinnerAdapter(activity,available
-      ?new String[]{EnvironmentEngine.GECKO.label,EnvironmentEngine.CHROMIUM.label}
-      :new String[]{EnvironmentEngine.GECKO.label}));
-    picker.setSelection(available&&initial==EnvironmentEngine.CHROMIUM?1:0);
-    form.addView(picker,new LinearLayout.LayoutParams(-1,-2));
-    if(!available)DesignUi.note(form,"此设备或当前安装不提供独立 Chromium，新环境可使用 Firefox（Gecko）。");
-    return picker;
-  }
-
-  static EnvironmentEngine creationSelection(Spinner picker){
-    return picker.getSelectedItemPosition()==1?EnvironmentEngine.CHROMIUM:EnvironmentEngine.GECKO;
-  }
-
   private static void show(Activity activity,EnvironmentSpec.Identity expected,Runnable refresh){
     if(activity.isFinishing()||activity.isDestroyed())return;
     if(!current(activity,expected)||expected.slot!=Profiles.slot(activity)){unavailable(activity);return;}
     Context profile=Profiles.context(activity,expected.slot);
-    EnvironmentEngine engine=BrowserPreferences.engine(profile);
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(activity,"此环境的浏览器与启动");
     dialog.note(Profiles.display(activity,expected.slot));
     LinearLayout form=DesignUi.column(activity);dialog.body.addView(form);
-    DesignUi.field(form,"已绑定浏览器内核",engine.label);
-    dialog.note("内核只在创建时选择。修改首页不会更换内核或影响登录。");
+    DesignUi.field(form,"浏览器内核","Chromium");
+    DesignUi.field(form,"系统 WebView",BrowserActivity.providerVersion());
     EditText home=DesignUi.input(form,"默认网站",BrowserPreferences.home(profile),BrowserPreferences.DEFAULT_URL);
     home.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);home.setSingleLine(true);
     home.setImeOptions(EditorInfo.IME_ACTION_DONE);home.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8192)});
     DesignUi.action(form,"恢复默认网站为 ChatGPT",false,()->home.setText(BrowserPreferences.DEFAULT_URL));
-    if(engine==EnvironmentEngine.CHROMIUM&&!ChromiumModuleInstaller.installed(activity)){
-      if(ChromiumModuleInstaller.available(activity)){
-        DesignUi.action(form,"安装 Chromium 组件",false,()->{
-          if(!current(activity,expected)){unavailable(activity);return;}
-          if(browserWorkPending(activity)){DesignUi.message(activity,"Chromium 组件","请完成当前网页或文件操作后再安装。");return;}
-          String issue=ChromiumEntry.networkIssue(profile);
-          if(!issue.isEmpty()){DesignUi.message(activity,"Chromium 组件",issue);return;}
-          dialog.dismiss();ChromiumModuleInstaller.show(activity,expected);
-        });
-      }else DesignUi.note(form,"当前安装不提供此 Chromium 组件。原有内核绑定不会改变。");
-    }
     TextView problem=DesignUi.text(activity,"",13,DesignUi.RED);problem.setVisibility(View.GONE);
     problem.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);form.addView(problem);
     dialog.buttons("取消",dialog::dismiss,"保存",()->{
@@ -145,15 +114,5 @@ final class BrowserSettingsUi {
       }catch(Exception changed){problem.setText("环境已变化或暂时无法保存，请重新打开浏览器设置。");problem.setVisibility(View.VISIBLE);}
     });
     dialog.show();
-  }
-  static boolean browserWorkPending(Activity activity){
-    ChatSession session=ChatSession.peek();
-    MainActivity main=activity instanceof MainActivity?(MainActivity)activity:null;
-    ChromiumRuntime chromium=ChromiumRuntime.owner;
-    return session!=null&&!session.deleted&&(ProfileUi.working(session)||session.currentReplyActive())
-      ||main!=null&&(main.geckoWorkPending()||main.nativeFileWorkPending())
-      ||chromium!=null&&!chromium.closed&&chromium.activity instanceof BrowserActivity
-        &&((BrowserActivity)chromium.activity).fileOperationPending()
-      ||ChromiumRouteLease.snapshot().downloads>0;
   }
 }

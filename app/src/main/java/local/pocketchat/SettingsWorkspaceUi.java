@@ -10,7 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** One settings presentation for the independent activity and the live-chat hub. */
+/** One settings presentation for the independent activity and the workspace hub. */
 final class SettingsWorkspaceUi {
   final Activity activity;
   final FrameLayout host;

@@ -41,7 +41,7 @@ final class DesignDownloads {
     row.addView(label,new LinearLayout.LayoutParams(0,-2,1));Button manage=DesignUi.button(a,"管理",false,()->AppUpdates.open(a));manage.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(manage);manage.setContentDescription("管理更新安装包");
     row.addView(manage,new LinearLayout.LayoutParams(DesignUi.dp(a,64),DesignUi.dp(a,44)));box.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
-  static void open(Activity a,JSONObject r,SavedFileActions actions){if("saved".equals(r.optString("state"))){actions.show(r);return;}int slot=r.optInt("slot");if(a instanceof MainActivity&&slot==Profiles.slot(a)){MainActivity main=(MainActivity)a;for(int i=0;i<main.downloads.tasks.rows.length();i++){JSONObject actual=main.downloads.tasks.rows.optJSONObject(i);if(actual.optString("id").equals(r.optString("id"))){main.downloads.taskActions(actual);return;}}}a.startActivity(new Intent(a,Profiles.activity(slot)).putExtra("openDownload",r.optString("id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
+  static void open(Activity a,JSONObject r,SavedFileActions actions){if("saved".equals(r.optString("state"))){actions.show(r);return;}int slot=r.optInt("slot");a.startActivity(new Intent(a,Profiles.activity(slot)).putExtra("openDownload",r.optString("id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
   static void render(Activity a,LinearLayout box,int filter,java.util.function.IntConsumer choose,SavedFileActions actions){new Controller(a,box,filter,choose,actions);}
 
   /** One controller per visible workspace; byte changes never replace its scroll view. */

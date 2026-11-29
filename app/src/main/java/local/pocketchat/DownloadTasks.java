@@ -165,6 +165,6 @@ final class DownloadTasks {
  }
  File partial(JSONObject r){String n=r.optString("partial");if(!n.matches("download-[A-Za-z0-9-]+[.]part"))return null;File f=new File(context.getCacheDir(),n);return f.isFile()?f:null;}
  static String label(String state){switch(state){case "preparing":return "获取链接中";case "downloading":return "下载中";case "paused":return "已暂停";case "choosing":return "等待选择保存位置";case "saving":return "保存中";case "saved":return "已保存";case "cancelled":return "已取消";default:return "失败待处理";}}
- static String amount(long n){return Attachments.sizeLabel(n);}
+ static String amount(long n){return BrowserFiles.bytes(n);}
  static String progress(JSONObject r){long received=r.optLong("received"),total=r.optLong("total",-1);return total>=0?amount(received)+" / "+amount(total):amount(received);}
 }

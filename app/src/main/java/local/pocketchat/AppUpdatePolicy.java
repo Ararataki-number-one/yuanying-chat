@@ -3,31 +3,45 @@ package local.pocketchat;
 import java.io.*;
 import java.net.URI;
 import java.security.MessageDigest;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** The update channel accepts only the original production package and release assets. */
 final class AppUpdatePolicy {
   static final String REPO="Ararataki-number-one/yuanying-chat";
   static final String FEED="https://raw.githubusercontent.com/"+REPO+"/app-updates/latest.json";
   static final String SIGNER="f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434";
+  static final String RELEASE_DOWNLOAD="https://github.com/"+REPO+"/releases/download/";
+  static final Pattern RELEASE_TAG=Pattern.compile("v([0-9]+[.][0-9]+(?:[.][0-9]+)?)(?:-candidate([1-9][0-9]{0,2}))?-(gecko|chromium)");
   static final long MAX_APK=512L*1024*1024, DAY=24L*60*60*1000;
   static boolean channel(String value){return "stable".equals(value)||"beta".equals(value)||"candidate".equals(value);}
   static String versionChannel(String version){return version!=null&&version.matches("2[.]0[.][0-9]+")?"beta":"stable";}
   static String channelName(String channel){return "candidate".equals(channel)?"候选版":"beta".equals(channel)?"测试版":"正式版";}
   static boolean version(String version){return version!=null&&version.matches("(0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})([.](0|[1-9][0-9]{0,8}))?");}
-  static String tag(String version,String channel,int number){return "v"+version+("candidate".equals(channel)?"-candidate"+number:"")+"-gecko";}
-  static String asset(String version,String channel,int number){return "https://github.com/"+REPO+"/releases/download/"+tag(version,channel,number)+"/PocketChat-"+version+"-gecko-arm64.apk";}
+  static String engineName(String value){
+    if(!version(value))return "gecko";
+    String[] parts=value.split("[.]");
+    int major=Integer.parseInt(parts[0]),minor=Integer.parseInt(parts[1]),patch=parts.length==3?Integer.parseInt(parts[2]):0;
+    return major>2||major==2&&(minor>1||minor==1&&patch>=21)?"chromium":"gecko";
+  }
+  static String tag(String version,String channel,int number){return "v"+version+("candidate".equals(channel)?"-candidate"+number:"")+"-"+engineName(version);}
+  static String filename(String version){return "PocketChat-"+version+"-"+engineName(version)+"-arm64.apk";}
+  static String asset(String version,String channel,int number){return RELEASE_DOWNLOAD+tag(version,channel,number)+"/"+filename(version);}
+  static boolean validTag(Matcher match){return match.matches()&&version(match.group(1))&&engineName(match.group(1)).equals(match.group(3));}
   static String display(String version,String channel,int number){return version+("candidate".equals(channel)?" 候选"+number:"")+" · "+channelName(channel);}
   static boolean metadataOrigin(String url){
     if(url==null)return false;
     if(url.matches("https://api[.]github[.]com/"+"repos/"+REPO+"/releases[?]per_page=50&page=[1-4]"))return true;
-    return url.matches("https://github[.]com/"+REPO+"/releases/download/v[0-9]+[.][0-9]+(?:[.][0-9]+)?(?:-candidate[1-9][0-9]{0,2})?-gecko/release-manifest[.]json");
+    if(!url.startsWith(RELEASE_DOWNLOAD)||!url.endsWith("/release-manifest.json"))return false;
+    String tag=url.substring(RELEASE_DOWNLOAD.length(),url.length()-"/release-manifest.json".length());
+    return validTag(RELEASE_TAG.matcher(tag));
   }
   static boolean metadataTarget(String url,String origin){
     if(!metadataOrigin(origin))return false;if(origin.startsWith("https://api.github.com/"))return origin.equals(url);
     try{URI u=new URI(url);if(!"https".equals(u.getScheme())||u.getUserInfo()!=null||u.getFragment()!=null||u.getPort()!=-1&&u.getPort()!=443)return false;return url.equals(origin)||("release-assets.githubusercontent.com".equals(u.getHost())||"objects.githubusercontent.com".equals(u.getHost()))&&u.getRawPath()!=null&&u.getRawPath().startsWith("/github-production-release-asset");}catch(Exception invalid){return false;}
   }
   static boolean due(long now,long last,long interval){return last<=0||now<last||now-last>=interval;}
-  static String asset(String version){return "https://github.com/"+REPO+"/releases/download/v"+version+"-gecko/PocketChat-"+version+"-gecko-arm64.apk";}
+  static String asset(String version){return asset(version,versionChannel(version),0);}
   static void validate(String version,long code,long bytes,String sha,String signer,String url,String pkg,String abi,int minSdk)throws IOException {
     validate(version,code,bytes,sha,signer,url,pkg,abi,minSdk,versionChannel(version),0);
   }

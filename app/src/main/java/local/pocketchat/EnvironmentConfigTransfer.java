@@ -11,19 +11,18 @@ import org.json.JSONObject;
 final class EnvironmentConfigTransfer {
   static EnvironmentConfigBackup.Config capture(Context context,EnvironmentSpec.Identity expected)throws Exception{
     return EnvironmentSpecRuntime.withIntent(context,()->{
-      EnvironmentSpecRuntime.requireIdentity(context,expected);EnvironmentSpec state=new EnvironmentSpecRepository(context).load();
+      EnvironmentSpecRuntime.requireIdentity(context,expected);
+      EnvironmentSpec state=new EnvironmentSpecRepository(context).load();
       if(!state.identity.equals(expected))throw new IOException("环境已改变，请重新选择");
       JSONObject row=ProfileCatalog.get(context).item(expected.slot);
       JSONObject portablePreferences=new JSONObject();
       for(String key:EnvironmentConfigBackup.PREFERENCES)portablePreferences.put(key,AppPrefs.enabled(context,key));
-      EnvironmentConfigBackup.Config captured=new EnvironmentConfigBackup.Config(row.optString("name"),state.desired().browser(),portablePreferences);
+      JSONObject browser=BrowserIdentitySpec.legacy(row.optBoolean("desktopSite"),1).json();
+      EnvironmentConfigBackup.Config captured=new EnvironmentConfigBackup.Config(row.optString("name"),browser,portablePreferences);
       EnvironmentSpecRuntime.requireIdentity(context,expected);return captured;
     });
   }
   static EnvironmentSpec.Identity restore(Context root,int slot,EnvironmentConfigBackup.Config config,BooleanSupplier current)throws Exception{
-    return restore(root,slot,config,EnvironmentEngine.GECKO,current);
-  }
-  static EnvironmentSpec.Identity restore(Context root,int slot,EnvironmentConfigBackup.Config config,EnvironmentEngine engine,BooleanSupplier current)throws Exception{
     // Revalidate at the mutation boundary, including supported template fields.
     EnvironmentConfigBackup.Config safe=EnvironmentConfigBackup.Config.read(config.bytes());
     if(slot<0||slot>=Profiles.MAX)throw new IOException("目标环境不可用");
@@ -35,13 +34,14 @@ final class EnvironmentConfigTransfer {
           EnvironmentSpec.Identity identity=catalog.identity(slot);staged[0]=identity;SecretStore vault=new SecretStore(destination);SharedPreferences preferences=destination.getSharedPreferences("chat",0);
           // The marker is committed before any vault mutation. A later failed
           // batch may clean only its exact marker under a new writer lease.
-          SharedPreferences.Editor edit=EnvironmentEngine.stageNew(preferences.edit().clear(),engine).putBoolean("environmentInitialized",true).putBoolean("pageMode",true)
+          SharedPreferences.Editor edit=EnvironmentEngine.stageNew(preferences.edit().clear()).putBoolean("environmentInitialized",true).putBoolean("pageMode",true)
             .putString("networkMode","external").putBoolean("requireExternalVpn",true).putBoolean("networkConfigured",false)
-            .putInt("privacyLevel",safe.browser.protectionLevel()).putString("configRestoreBatch",batch)
+            .putString("configRestoreBatch",batch)
             .putString("configRestoreIdentity",identity.environmentId).putInt("configRestoreGeneration",identity.generation);
           JSONObject options=safe.preferences();for(String key:EnvironmentConfigBackup.PREFERENCES)edit.putBoolean(key,options.getBoolean(key));
           if(!edit.commit())throw new IOException("环境配置未能保存，请重试");
-          Profiles.clearConfiguration(vault);new EnvironmentSpecRepository(destination).initializeCopy(identity,safe.browser.json());
+          Profiles.clearConfiguration(vault);
+          new EnvironmentSpecRepository(destination).initializeCopy(identity,BrowserIdentitySpec.legacy(safe.browser.desktop(),1).json());
           catalog.rename(slot,safe.name);catalog.browserDisplay(slot,safe.browser.desktop());requireCurrent(current);return identity;
       });}catch(Exception failure){
         if(staged[0]!=null)try{discardUnused(catalog,destination,staged[0],batch);}catch(Exception cleanup){failure.addSuppressed(cleanup);}

@@ -12,24 +12,23 @@ final class Profiles {
   static Context global(Context c){Context app=c.getApplicationContext();while(app instanceof ProfileContext)app=((ProfileContext)app).getBaseContext();return app;}
   static Context context(Context c,int id){Context root=global(c);return root instanceof PocketApplication?((PocketApplication)root).profile(id):new ProfileContext(root,id);}
   static Class<?> activity(int id){return new Class<?>[]{MainActivity.class,ProfileActivity1.class,ProfileActivity2.class,ProfileActivity3.class,ProfileActivity4.class,ProfileActivity5.class,ProfileActivity6.class,ProfileActivity7.class}[id];}
-  static Class<?> service(Context c){int id=slot(c);return new Class<?>[]{ChatService.class,ProfileChatService1.class,ProfileChatService2.class,ProfileChatService3.class,ProfileChatService4.class,ProfileChatService5.class,ProfileChatService6.class,ProfileChatService7.class}[id];}
   static int notification(Context c,int original){return original+slot(c)*100;}
   static String display(Context c,int id){return ProfileCatalog.get(c).name(id);}
   static void rename(Context c,int id,String name){String trimmed=name.trim();if(!trimmed.isEmpty()&&trimmed.length()<=24){ProfileCatalog.get(c).rename(id,trimmed);global(c).getSharedPreferences("browser-environment-names",0).edit().putString("name"+id,trimmed).apply();}}
   static void prepare(Context c,int target,boolean copyNetwork)throws Exception{
-    prepare(c,target,-1,copyNetwork,null,EnvironmentEngine.GECKO,()->null);
+    prepare(c,target,-1,copyNetwork,null,()->null);
   }
   static EnvironmentSpec.Identity create(Context c,int target,int generation,EnvironmentSpec.Identity networkSource,
-      String title,String group,boolean desktop,boolean makeDefault,EnvironmentEngine engine)throws Exception{
+      String title,String group,boolean desktop,boolean makeDefault)throws Exception{
     if(generation<0)throw new java.io.IOException("目标槽位已变化，请重新选择");
     ProfileCatalog catalog=ProfileCatalog.get(c);
-    return prepare(c,target,generation,networkSource!=null,networkSource,engine,()->{
+    return prepare(c,target,generation,networkSource!=null,networkSource,()->{
       catalog.writeNewPresentation(target,title,group,"",desktop,makeDefault);
       return catalog.identity(target);
     });
   }
   private static <T>T prepare(Context c,int target,int generation,boolean copyNetwork,
-      EnvironmentSpec.Identity networkSource,EnvironmentEngine engine,ProfileCatalog.IdentityAction<T> stagePresentation)throws Exception{
+      EnvironmentSpec.Identity networkSource,ProfileCatalog.IdentityAction<T> stagePresentation)throws Exception{
     EnvironmentResetActivity.verifyRoots(c,target);
     Context dest=context(c,target);
     ProfileCatalog catalog=ProfileCatalog.get(c);
@@ -47,7 +46,7 @@ final class Profiles {
       SharedPreferences prefs=dest.getSharedPreferences("chat",0);
       SecretStore vault=new SecretStore(dest);
       clearConfiguration(vault);
-      SharedPreferences.Editor edit=EnvironmentEngine.stageNew(prefs.edit().clear(),engine).putBoolean("environmentInitialized",true).putBoolean("pageMode",true);
+      SharedPreferences.Editor edit=EnvironmentEngine.stageNew(prefs.edit().clear()).putBoolean("environmentInitialized",true).putBoolean("pageMode",true);
       if(copy!=null){
         for(java.util.Map.Entry<String,byte[]> record:copy.records.entrySet())vault.put(record.getKey(),record.getValue());
         edit.putString("networkMode",copy.mode).putString("proxy",copy.proxy).putBoolean("requireExternalVpn",copy.requireVpn)
@@ -63,8 +62,10 @@ final class Profiles {
     NetworkCopy(android.content.SharedPreferences prefs){mode=prefs.getString("networkMode","external");proxy=prefs.getString("proxy","");entry=prefs.getString("lastGoodEntry","");requireVpn=prefs.getBoolean("requireExternalVpn",true);configured=prefs.getBoolean("networkConfigured",false);}
   }
   static final class ConfigurationCopy {
-    final EnvironmentSpec source;final NetworkCopy network;final JSONObject preferences;final float zoom;final boolean hasZoom;
-    ConfigurationCopy(EnvironmentSpec source,NetworkCopy network,JSONObject preferences,android.content.SharedPreferences prefs){this.source=source;this.network=network;this.preferences=preferences;hasZoom=prefs.contains(BrowserReadingPolicy.ZOOM_KEY);zoom=hasZoom?prefs.getFloat(BrowserReadingPolicy.ZOOM_KEY,1f):1f;}
+    final EnvironmentSpec source;final NetworkCopy network;final JSONObject preferences;final boolean desktop;
+    ConfigurationCopy(EnvironmentSpec source,NetworkCopy network,JSONObject preferences,boolean desktop){
+      this.source=source;this.network=network;this.preferences=preferences;this.desktop=desktop;
+    }
   }
   /** Explicit configuration copy. The creation wizard may still borrow only a
    * network; this separate action copies the template without an implicit display override. */
@@ -76,10 +77,6 @@ final class Profiles {
   }
   static EnvironmentSpec.Identity copyConfiguration(Context source,int target,int generation,
       EnvironmentSpec.Identity confirmedSource,String name)throws Exception{
-    return copyConfigurationWithEngine(source,target,generation,confirmedSource,name,null);
-  }
-  static EnvironmentSpec.Identity copyConfigurationWithEngine(Context source,int target,int generation,
-      EnvironmentSpec.Identity confirmedSource,String name,EnvironmentEngine chosen)throws Exception{
     if(name!=null&&generation<0)throw new java.io.IOException("目标槽位已变化，请重新选择");
     if(target==slot(source))throw new java.io.IOException("请选择另一个环境槽位");
     EnvironmentResetActivity.verifyRoots(source,target);
@@ -90,8 +87,7 @@ final class Profiles {
       if(NetworkChanges.pendingStrict(source).length()>0)throw new java.io.IOException("请先应用或取消待应用的网络设置，再复制环境配置");
       NetworkCopy network=captureNetwork(source);EnvironmentSpec spec=new EnvironmentSpecRepository(source).load();
       EnvironmentSpecRuntime.requireIdentity(source,identity);if(!spec.identity.equals(identity))throw new java.io.IOException("源环境身份已变化");
-      BrowserIdentitySpec browser=BrowserIdentitySpec.from(spec.desired().browser());if(!browser.validate().isEmpty())throw new java.io.IOException(browser.validate());
-      return new ConfigurationCopy(spec,network,AppPrefs.values(source),source.getSharedPreferences("chat",0));
+      return new ConfigurationCopy(spec,network,AppPrefs.values(source),catalog.item(identity.slot).optBoolean("desktopSite"));
     });
     Context dest=context(source,target);ProfileCatalog catalog=ProfileCatalog.get(source);
     int first=Math.min(slot(source),target),second=Math.max(slot(source),target);
@@ -99,25 +95,24 @@ final class Profiles {
     return catalog.createNew(target,generation,()->catalog.withIdentity(copy.source.identity,()->{
       EnvironmentSpec current=new EnvironmentSpecRepository(source).load();EnvironmentSpec.requireRevision(copy.source.desiredRevision,current.desiredRevision);
       FileCheck.requireUnusedBrowser(dest);
-      BrowserIdentitySpec browser=BrowserIdentitySpec.from(copy.source.desired().browser());
       if(name==null){
-        catalog.browserDisplay(target,browser.desktop());
+        catalog.browserDisplay(target,copy.desktop);
       }else{
         JSONObject metadata=catalog.item(confirmedSource.slot);
-        catalog.writeNewPresentation(target,name,metadata.optString("group"),metadata.optString("notes"),browser.desktop(),false);
+        catalog.writeNewPresentation(target,name,metadata.optString("group"),metadata.optString("notes"),copy.desktop,false);
       }
       android.content.SharedPreferences prefs=dest.getSharedPreferences("chat",0);SecretStore vault=new SecretStore(dest);
       // Only configuration records are copied/re-encrypted under the destination
       // key. A failed reservation is still uncreated, and can be retried safely.
       clearConfiguration(vault);
       for(java.util.Map.Entry<String,byte[]> record:copy.network.records.entrySet())vault.put(record.getKey(),record.getValue());
-      android.content.SharedPreferences.Editor edit=prefs.edit().clear().putString("networkMode",copy.network.mode).putString("proxy",copy.network.proxy).putBoolean("requireExternalVpn",copy.network.requireVpn).putBoolean("networkConfigured",copy.network.configured).putString("lastGoodEntry",copy.network.entry).putInt("privacyLevel",browser.protectionLevel()).putBoolean("environmentInitialized",true).putBoolean("pageMode",true);
-      for(String key:AppPrefs.KEYS)edit.putBoolean(key,copy.preferences.optBoolean(key));if(copy.hasZoom)edit.putFloat(BrowserReadingPolicy.ZOOM_KEY,copy.zoom);
-      EnvironmentEngine.stageNew(edit,chosen==null?BrowserPreferences.engine(source):chosen)
+      android.content.SharedPreferences.Editor edit=prefs.edit().clear().putString("networkMode",copy.network.mode).putString("proxy",copy.network.proxy).putBoolean("requireExternalVpn",copy.network.requireVpn).putBoolean("networkConfigured",copy.network.configured).putString("lastGoodEntry",copy.network.entry).putBoolean("environmentInitialized",true).putBoolean("pageMode",true);
+      for(String key:AppPrefs.KEYS)edit.putBoolean(key,copy.preferences.optBoolean(key));
+      EnvironmentEngine.stageNew(edit)
         .putString(BrowserPreferences.KEY_HOME,BrowserPreferences.home(source));
       if(!edit.commit())throw new java.io.IOException("环境配置未能复制");
       EnvironmentSpec.Identity next=catalog.identity(target);
-      new EnvironmentSpecRepository(dest).initializeCopy(next,copy.source.desired().browser());
+      new EnvironmentSpecRepository(dest).initializeCopy(next,BrowserIdentitySpec.legacy(copy.desktop,1).json());
       return next;
     }));
     }}

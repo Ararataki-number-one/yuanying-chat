@@ -9,17 +9,7 @@ import java.util.*;
 
 /** Process-local request gate. It is not a device VPN or a kernel kill switch. */
 final class BrowserNetworkGuard {
-  final ChatSession session;
-  volatile boolean blocked=true;
-  final boolean workerProtection=true;
-  BrowserNetworkGuard(ChatSession s){session=s;}
-  void setBlocked(boolean value){blocked=value;session.web.getSettings().setBlockNetworkLoads(value);session.web.routeAdmissionChanged();}
   static boolean needsVpn(boolean internal,String proxy,boolean required){return !internal&&proxy.trim().isEmpty()&&required;}
-  boolean requiresVpn(){return needsVpn(session.internalNetwork(),session.prefs.getString("proxy",""),session.prefs.getBoolean("requireExternalVpn",true));}
-  boolean vpnActive(){try{ConnectivityManager cm=(ConnectivityManager)session.context.getSystemService(Context.CONNECTIVITY_SERVICE);Network n=cm.getActiveNetwork();NetworkCapabilities caps=n==null?null:cm.getNetworkCapabilities(n);return caps!=null&&caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)&&caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);}catch(Exception e){return false;}}
-  String vpnDefaultRouteIssue(){
-    return vpnDefaultRouteIssue(session.context);
-  }
   static String vpnDefaultRouteIssue(Context context){
     // getType() is public only from API 33. Older public snapshots cannot
     // distinguish excluded routes; never infer protection or silently downgrade.
@@ -51,15 +41,8 @@ final class BrowserNetworkGuard {
       return "";
     }catch(Exception error){return "vpn-route-inspection-failed";}
   }
-  String vpnProtectionFailureMessage(){
-    if(android.os.Build.VERSION.SDK_INT<33)return "当前系统无法确认 VPN 路由覆盖，已阻止新请求。请使用应用内线路或显式代理。";
-    return "VPN 路由覆盖尚未确认，已阻止新请求。请检查 VPN 完整覆盖，或使用应用内线路／显式代理。";
-  }
-  boolean routeProtected(){if(requiresVpn())return vpnDefaultRouteIssue().isEmpty();if(session.internalNetwork()){NativeNetwork n=NativeNetwork.get(session.context);return n.connectionAdmission().usable();}return true;}
-  boolean allowed(){return !blocked&&routeProtected();}
-  WebResourceResponse intercept(Uri uri){return !allowed()||!publicHttps(uri)?denied():null;}
   static WebResourceResponse denied(){return new WebResourceResponse("text/plain","UTF-8",403,"Network protection",Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));}
-  static boolean publicWeb(Uri uri){return uri!=null&&GeckoNavigationPolicy.publicWeb(uri.toString());}
+  static boolean publicWeb(Uri uri){return uri!=null&&BrowserAddressPolicy.allowed(uri.toString());}
   static boolean publicHttps(Uri uri){return uri!=null&&"https".equalsIgnoreCase(uri.getScheme())&&uri.getUserInfo()==null&&!localHost(uri.getHost());}
   static boolean localHost(String value){
     if(value==null||value.isEmpty())return true;String h=value.toLowerCase(Locale.ROOT);while(h.endsWith("."))h=h.substring(0,h.length()-1);

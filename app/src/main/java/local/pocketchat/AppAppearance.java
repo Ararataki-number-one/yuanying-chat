@@ -27,26 +27,20 @@ final class AppAppearance {
   static int text(int value){return AppearanceColors.text(value,dark);}
   static int theme(){return dark?R.style.AppThemeDark:R.style.AppThemeLight;}
   static void install(Application app){
-    // Gecko renderers run the same Application under an isolated UID. They must
-    // never open the catalogue or register the UI settings receiver.
+    // UI preferences belong to the application's own activity processes.
     if(android.os.Process.myUid()!=app.getApplicationInfo().uid)return;
     if(Build.VERSION.SDK_INT>=28&&!AppearanceColors.ownsUi(app.getPackageName(),Application.getProcessName()))return;
     installed=true;
     refresh(app);
     IntentFilter filter=new IntentFilter(app.getPackageName()+".APPEARANCE_CHANGED");
-    BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){refresh(c);if(i.getBooleanExtra("resynchronize",false))synchronizeCurrent();}};
+    BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){refresh(c);}};
     if(Build.VERSION.SDK_INT>=33)app.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED);else app.registerReceiver(receiver,filter);
   }
   static void choose(Activity a,String value){
-    String selected=AppearanceColors.mode(value);if(selected.equals(mode)){resynchronize(a);return;}
+    String selected=AppearanceColors.mode(value);if(selected.equals(mode))return;
     AppSettings.put(a,KEY,selected);refresh(a);
     a.sendBroadcast(new Intent(a.getPackageName()+".APPEARANCE_CHANGED").setPackage(a.getPackageName()));
   }
-  static void resynchronize(Activity a){
-    // The same selection is an explicit retry, including other open environment processes.
-    a.sendBroadcast(new Intent(a.getPackageName()+".APPEARANCE_CHANGED").setPackage(a.getPackageName()).putExtra("resynchronize",true));
-  }
-  private static void synchronizeCurrent(){ChatSession session=ChatSession.peek();if(session!=null&&!session.deleted&&session.web!=null)session.web.applyAppearance();}
   static void refresh(Context context){
     if(!installed)return;
     String selected=AppearanceColors.mode(AppSettings.get(context,KEY,"system"));
@@ -56,7 +50,6 @@ final class AppAppearance {
     if(!changed)return;
     for(Activity a:new ArrayList<>(activities))if(!a.isDestroyed()){a.setTheme(theme());window(a.getWindow());apply(a.getWindow().getDecorView());}
     for(Dialog d:new ArrayList<>(dialogs))if(d.isShowing()){dialogWindow(d);apply(d.getWindow().getDecorView(),true);}
-    ChatSession session=ChatSession.peek();if(session!=null&&!session.deleted&&session.web!=null)session.web.applyAppearance();
   }
   private static void palette(){
     DesignUi.BG=color(0xfff4f7fb);DesignUi.CARD=color(Color.WHITE);DesignUi.FIELD=color(0xfff8fafc);DesignUi.LINE=color(0xffe0e7f0);
@@ -114,7 +107,7 @@ final class AppAppearance {
     apply(v,v.getContext() instanceof AppUpdateActivity || v.getContext() instanceof EnvironmentConfigBackupActivity);
   }
   private static void apply(View v,boolean secondary){
-    if(v instanceof GeckoWebView||v instanceof org.mozilla.geckoview.GeckoView||v instanceof android.webkit.WebView)return;
+    if(v instanceof android.webkit.WebView)return;
     NativeControls.prepare(v,secondary);
     drawable(v.getBackground());
     if(v instanceof TextView){

@@ -20,10 +20,14 @@ final class ReleaseHistoryPolicy {
   static long time(String value){try{return value!=null&&value.length()<=40&&value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T.*Z")?Instant.parse(value).toEpochMilli():0;}catch(Exception ignored){return 0;}}
   static final class Entry {
     final long id,published;final String tag,version,body,url;final ReleaseNotes notes;
-    Entry(long id,String tag,String body,long published){this.id=id;this.tag=tag;this.version=tag.substring(1,tag.length()-6);this.body=body;this.published=published;url=WEB+"/tag/"+tag;notes=ReleaseNotes.legacy(body);}
+    Entry(long id,String tag,String body,long published){this.id=id;this.tag=tag;this.version=tag.substring(1,tag.lastIndexOf('-'));this.body=body;this.published=published;url=WEB+"/tag/"+tag;notes=ReleaseNotes.legacy(body);}
     JSONObject json()throws JSONException{return new JSONObject().put("id",id).put("tag",tag).put("body",body).put("published",published);}
   }
-  static boolean stableTag(String tag){return tag!=null&&tag.startsWith("v")&&tag.endsWith("-gecko")&&VERSION.matcher(tag.substring(1,tag.length()-6)).matches();}
+  static boolean stableTag(String tag){
+    if(tag==null)return false;
+    Matcher match=AppUpdatePolicy.RELEASE_TAG.matcher(tag);
+    return AppUpdatePolicy.validTag(match)&&match.group(2)==null&&VERSION.matcher(match.group(1)).matches();
+  }
   static Entry entry(JSONObject j){
     if(j==null||!Boolean.FALSE.equals(j.opt("draft"))||!Boolean.FALSE.equals(j.opt("prerelease")))return null;
     String tag=j.optString("tag_name",""),name=j.optString("name","");if(!stableTag(tag)||name.length()>512||name.toLowerCase(Locale.ROOT).matches(".*(?:候选|开发版|预览版|\\b(?:candidate|preview|alpha|beta|dev|rc)[0-9]*\\b).*"))return null;

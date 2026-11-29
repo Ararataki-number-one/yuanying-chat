@@ -23,17 +23,15 @@ class EnvironmentConfigBackupTest(unittest.TestCase):
         android = '{http://schemas.android.com/apk/res/android}'
         application = root.find('application')
         self.assertEqual(application.get(android + 'allowBackup'), 'false')
-        # Both general browsing surfaces admit public HTTP(S). The independent
-        # audit/resource interception boundary still requires public HTTPS.
+        # The active WebView accepts public HTTP(S) after checking the route.
         self.assertEqual(application.get(android + 'usesCleartextTraffic'), 'true')
         self.assertEqual(application.get(android + 'networkSecurityConfig'), '@xml/network_security')
-        guard=(PRODUCTION/'BrowserNetworkGuard.java').read_text()
-        self.assertIn('return !allowed()||!publicHttps(uri)?denied():null;',guard)
-        self.assertIn('"https".equalsIgnoreCase(uri.getScheme())',guard)
-        gecko=(PRODUCTION/'GeckoWebView.java').read_text()
-        self.assertIn('protected boolean allowedUrl(String target){return target!=null&&BrowserNetworkGuard.publicWeb(Uri.parse(target));}',gecko)
-        self.assertIn('static boolean publicWeb(Uri uri){return uri!=null&&GeckoNavigationPolicy.publicWeb(uri.toString());}',guard)
-        self.assertIn('static boolean publicWeb(String url){return BrowserAddressPolicy.allowed(url);}',(PRODUCTION/'GeckoNavigationPolicy.java').read_text())
+        browser_source=(PRODUCTION/'BrowserActivity.java').read_text()
+        self.assertIn('shouldInterceptRequest(WebView source,WebResourceRequest request)',browser_source)
+        self.assertIn('!fingerprintTraffic(tab,source)',browser_source)
+        self.assertIn('!BrowserAddressPolicy.allowed(request.getUrl().toString())',browser_source)
+        self.assertIn('onReceivedSslError(WebView source,SslErrorHandler handler,SslError error){handler.cancel();',browser_source)
+        self.assertFalse(any('ChatService' in component.get(android+'name','') for component in application.findall('service')))
         browser=[a for a in application.findall('activity') if a.get(android+'name')=='local.pocketchat.BrowserActivity']
         self.assertEqual(len(browser),1)
         self.assertEqual(browser[0].get(android+'exported'),'true')

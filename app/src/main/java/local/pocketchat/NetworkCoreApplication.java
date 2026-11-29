@@ -13,7 +13,7 @@ final class NetworkCoreApplication {
     NetworkCoreApplication previous=observed;long revision=NetworkApplicationReceipt.sameNetwork(model.desired().network,actual)?model.desiredRevision:model.applied()!=null&&NetworkApplicationReceipt.sameNetwork(model.applied().network,actual)?model.appliedRevision:previous!=null&&model.identity.equals(previous.identity)&&NetworkApplicationReceipt.sameNetwork(previous.network,actual)?previous.savedRevision:-1;
     if(revision<0)return;NetworkCoreApplication proof=captureRoute(model.identity,"",revision,NetworkChanges.hash(n.context),n);
     NetworkShareSelection.runningApplied(n.context,proof);
-  }catch(Exception unavailable){/* Missing proof stays unknown, never synthesized. */}finally{NetworkUiProvider.sessionAvailable();}}
+  }catch(Exception unavailable){/* Missing proof stays unknown, never synthesized. */}finally{NetworkUiProvider.chromiumRouteReady();}}
   final EnvironmentSpec.Identity identity;
   final String candidateId,activeHash,configuration;
   final long savedRevision,verifiedAt;

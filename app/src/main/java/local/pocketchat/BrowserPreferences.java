@@ -5,11 +5,10 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 
-/** Entry preferences belong to one environment; neither engine's login data is touched. */
+/** Entry preferences remain scoped to the environment across upgrades. */
 final class BrowserPreferences {
   static final String DEFAULT_URL="https://chatgpt.com/";
-  static final String START_CHAT=EnvironmentEngine.GECKO_TOKEN,START_BROWSER=EnvironmentEngine.CHROMIUM_TOKEN;
-  static final String KEY_START=EnvironmentEngine.KEY,KEY_HOME="browserHomeUrl";
+  static final String KEY_HOME="browserHomeUrl";
   private BrowserPreferences() {}
   private static SharedPreferences preferences(Context context){return context.getSharedPreferences("chat",Context.MODE_PRIVATE);}
   static EnvironmentEngine engine(Context context){

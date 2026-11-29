@@ -1,18 +1,27 @@
 package local.pocketchat;
 
-/** AndroidX Startup must run in each activity process, not only the launcher process. */
-public class EnvironmentLifecycleProvider extends androidx.startup.InitializationProvider {
-  @Override public android.os.Bundle call(String method,String arg,android.os.Bundle extras){
-    if(ChromiumProfileCleanup.CALL.equals(method)){
-      if(android.os.Binder.getCallingUid()!=android.os.Process.myUid())throw new SecurityException("仅应用可清理环境资料");
-      return ChromiumProfileCleanup.dispatch(getContext(),extras);
-    }
-    boolean policy="backgroundReplyPolicyChanged".equals(method);
-    if(!"appVisibility".equals(method)&&!policy)return super.call(method,arg,extras);
-    if(android.os.Binder.getCallingUid()!=android.os.Process.myUid())throw new SecurityException("仅应用可读取界面状态");
-    android.os.Bundle value=AppVisibility.snapshot();
-    if(extras==null||extras.getInt("expectedPid",-1)!=android.os.Process.myPid())value.putBoolean("known",false);
-    if(policy&&value.getBoolean("known"))BackgroundReplyPolicy.policyChanged(getContext(),extras.getLong("revision",0));
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.Process;
+
+/** Routes local lifecycle calls to the selected environment process. */
+public class EnvironmentLifecycleProvider extends ContentProvider {
+  @Override public boolean onCreate(){return true;}
+  @Override public String getType(Uri uri){throw new UnsupportedOperationException();}
+  @Override public Cursor query(Uri uri,String[] projection,String selection,String[] selectionArgs,String sortOrder){throw new UnsupportedOperationException();}
+  @Override public Uri insert(Uri uri,ContentValues values){throw new UnsupportedOperationException();}
+  @Override public int delete(Uri uri,String selection,String[] selectionArgs){throw new UnsupportedOperationException();}
+  @Override public int update(Uri uri,ContentValues values,String selection,String[] selectionArgs){throw new UnsupportedOperationException();}
+
+  @Override public Bundle call(String method,String arg,Bundle extras){
+    if(!"appVisibility".equals(method))return super.call(method,arg,extras);
+    if(Binder.getCallingUid()!=Process.myUid())throw new SecurityException("仅应用可读取界面状态");
+    Bundle value=AppVisibility.snapshot();
+    if(extras==null||extras.getInt("expectedPid",-1)!=Process.myPid())value.putBoolean("known",false);
     return value;
   }
   public static final class Profile1 extends EnvironmentLifecycleProvider {}

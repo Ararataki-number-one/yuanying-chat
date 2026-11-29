@@ -17,7 +17,7 @@ final class EnvironmentPresentation {
     if(elapsed<60000)return "刚刚";if(elapsed<3600000)return elapsed/60000+" 分钟前";if(elapsed<86400000)return elapsed/3600000+" 小时前";if(elapsed<604800000)return elapsed/86400000+" 天前";
     return new java.text.SimpleDateFormat("MM-dd HH:mm",Locale.getDefault()).format(new Date(opened));
   }
-  static String status(JSONObject row,boolean active,boolean fresh){boolean problem=!row.optString("problem").isEmpty();return problem?(active?"需处理":"上次异常"):active?(row.optBoolean("waiting")?"等待回复":fresh?"运行中":"待核对"):"未运行";}
+  static String status(JSONObject row,boolean active,boolean fresh){boolean problem=!row.optString("problem").isEmpty();return problem?(active?"需处理":"上次异常"):active?(fresh?"运行中":"待核对"):"未运行";}
   static String network(JSONObject row,boolean active,boolean fresh){String mode=row.optString("mode");if(mode.isEmpty())return "暂无网络记录";if(!active)return mode;if(!fresh)return mode+" · 状态待核对";String problem=row.optString("problem");return mode+" · "+(!problem.isEmpty()?problem:row.optBoolean("connected")?"已连接":"待连接");}
   static String stamp(JSONObject row,Set<Integer> running,long now,int defaultSlot,boolean selecting,boolean selected){
     boolean active=active(row,running),fresh=fresh(row,now),problem=!row.optString("problem").isEmpty();

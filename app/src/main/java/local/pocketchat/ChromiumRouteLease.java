@@ -6,7 +6,7 @@ import java.util.*;
  * No website content or reply state is inferred. Change handles fence new
  * work; existing network workers/coordinators still serialize route mutations. */
 final class ChromiumRouteLease {
-  static final String REASON="浏览器有网页或下载，已保留线路；请关闭 Chromium 网页或在 Gecko 菜单中关闭网站，再应用线路";
+  static final String REASON="浏览器有网页或下载，已保留线路。关闭相关网页或等待下载完成后，线路可自动应用。";
   static final Registry PROCESS=new Registry();
   static boolean held(){return PROCESS.held();}
   static Snapshot snapshot(){return PROCESS.snapshot();}

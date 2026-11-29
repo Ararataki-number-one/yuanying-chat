@@ -35,15 +35,13 @@ final class EnvironmentWorkspacePolicy {
   static int priority(JSONObject row,Set<Integer> live,long now){
     if(row!=null&&!row.optString("problem").trim().isEmpty())return 0;
     if(row!=null&&!row.optString("draft").trim().isEmpty())return 1;
-    if(row!=null&&row.optBoolean("waiting")&&running(row,live,now))return 2;
     return 3;
   }
   static String task(JSONObject row,Set<Integer> live,long now){
     int value=priority(row,live,now);
     if(value==0)return "需要检查网络";
     if(value==1)return "有配置草稿";
-    if(value==2)return "正在等待回复";
-    return row!=null&&row.optBoolean("waiting")?"上次等待状态待核对":"继续会话";
+    return "继续浏览";
   }
   static List<JSONObject> actionable(JSONArray rows,Set<Integer> live,long now){
     List<JSONObject> out=new ArrayList<>();

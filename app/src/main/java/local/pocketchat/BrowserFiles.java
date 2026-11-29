@@ -144,6 +144,7 @@ final class BrowserFiles {
         }
         BrowserDownloadTransfer.Result formatted=new BrowserDownloadTransfer.Result(result.file,result.url,result.disposition,mimeForName,result.bytes);
         JSONObject saved=store.save(formatted,name,()->!destroyed&&!selected.cancelled&&protectedRoute.current());
+        DownloadNotifications.completed(activity,saved);
         main.post(()->{if(transfer==selected){transfer=null;message("已保存 · "+saved.optString("name")+" · 可在浏览器下载列表打开");}});
       }catch(Exception error){String reason=selected.cancelled&&!(error instanceof BrowserDownloadStore.Unconfirmed)?"下载已取消":error.getMessage()==null?"下载失败，未保存文件":error.getMessage();main.post(()->{if(transfer==selected){transfer=null;message(reason);}});}
       finally{try{if(result!=null)result.file.delete();}finally{if(lease!=null)lease.close();}}

@@ -101,6 +101,6 @@ final class ChromiumFingerprintUi {
         "\nCanvas：页面中的二维图像读出和导出保护。WebGL：限制调试显卡标识，不保护 readPixels。音频：保护 copyFromChannel 复制读出，不改变实时缓冲和播放。WebRTC：限制页面连接构造器，不覆盖 Worker。"+
         "\n\nWorker 限制分为页面新建守卫和原生 Service Worker 后续联网开关，原生回读、页面实际拒绝分别确认。它不终止已有/缓存 Worker，不保证取消在途请求，也不伪装 Worker 指纹。选择允许并重新加载可恢复新建和已核验线路上的后台联网。"+
         "\n\nWorker 指纹、OffscreenCanvas、AudioWorklet、字体、硬件、独立时区、系统语言、TLS 与 HTTP/2 指纹未覆盖。电脑版不会把 Android 内核变成桌面操作系统。"+
-        "\n\n页面自检只观察当前页面能读到的结果，不能证明服务端请求、所有框架或完整指纹均受到保护。其他网站的脚本也可能修改页面环境。Gecko 原生模板及其自检独立管理。";
+        "\n\n页面自检显示当前页面观察到的结果。服务端请求和未采样框架的状态仍需单独核验。";
   }
 }

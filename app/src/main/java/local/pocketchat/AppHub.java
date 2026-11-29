@@ -5,17 +5,16 @@ import android.view.*;
 import android.widget.*;
 import java.util.WeakHashMap;
 
-/** Native workspaces can open independently or preserve an attached Gecko document. */
+/** Hosts the native management pages alongside the separate browser activity. */
 final class AppHub {
   static final int CHAT=0, DOWNLOADS=1, ENVIRONMENTS=2, SETTINGS=3, NETWORK=4;
   final MainActivity a;
-  final LinearLayout root,bar,conversationBar,workspaceBar,feedbackBar,footer;
+  final LinearLayout root,bar,workspaceBar,feedbackBar,footer;
   final TextView feedbackText;
-  final View chat,divider;
+  final View divider;
   final FrameLayout workspace;
   final GlassBackdrop panel;
   int page,settingsTab,networkTab,downloadFilter;
-  long navigation;
   String rendered="";
   private boolean feedbackError;
   private final boolean feedbackFallbackLineSpacing;
@@ -28,8 +27,8 @@ final class AppHub {
   View downloadScreen;
   final Runnable tick=this::updateTick;
 
-  AppHub(MainActivity a,LinearLayout root,View chat){
-    this.a=a;this.root=root;this.chat=chat;
+  AppHub(MainActivity a,LinearLayout root){
+    this.a=a;this.root=root;
     workspace=new FrameLayout(a);
     workspace.setClipChildren(false);workspace.setClipToPadding(false);
     panel=new GlassBackdrop(a);panel.setVisibility(View.GONE);
@@ -52,10 +51,7 @@ final class AppHub {
     footer.addView(feedbackBar,new LinearLayout.LayoutParams(-1,-2));
     divider=new View(a);footer.addView(divider,new LinearLayout.LayoutParams(-1,0));
     bar=DesignUi.column(a);bar.setClipChildren(false);bar.setClipToPadding(false);
-    conversationBar=DesignUi.column(a);
-    if(a.geckoAddress!=null)conversationBar.addView(a.geckoAddress.row,new LinearLayout.LayoutParams(-1,-2));
     workspaceBar=ReferenceUi.workspaceNav(a,CHAT,this::select,workspaceTabs);workspaceBar.setVisibility(View.GONE);
-    bar.addView(conversationBar,new LinearLayout.LayoutParams(-1,-2));
     bar.addView(workspaceBar,new LinearLayout.LayoutParams(-1,-2));
     bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     footer.addView(bar,new LinearLayout.LayoutParams(-1,-2));panel.bindControls(bar);
@@ -66,31 +62,20 @@ final class AppHub {
   void select(int target){
     if(target<CHAT||target>NETWORK)return;
     if(target==ENVIRONMENTS){a.startActivity(new Intent(a,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));return;}
-    long token=++navigation;
-    if(target==DOWNLOADS&&(chat==null||BrowserPreferences.startBrowser(a))){
+    if(target==DOWNLOADS){
       a.startActivity(new Intent(a,DownloadCenterActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
       return;
     }
     if(target==CHAT){
-      if(chat==null||BrowserPreferences.startBrowser(a)){a.openBoundBrowser();return;}
-      a.designChrome.reveal();if(page==CHAT)return;
+      a.openBoundBrowser();return;
     }
-    if(chat!=null&&page==CHAT&&target!=CHAT)a.session.pageMemory.capture(()->{if(token==navigation)show(target);});
-    else show(target);
+    show(target);
   }
   void show(int target){
     if(target!=page||target==CHAT)feedbackBar.setVisibility(View.GONE);
     page=target;placeFeedback();downloadsVisible(a.active);
-    if(chat!=null){
-      chat.setVisibility(page==CHAT?View.VISIBLE:View.GONE);
-      if(page!=CHAT)a.designChrome.cancelWebGesture();
-      if(a.chatDownloadProgress!=null)a.chatDownloadProgress.update();
-      a.status.setVisibility(View.GONE);
-      a.session.foreground(a.active&&!BrowserPreferences.startBrowser(a));
-    }
-    workspaceMode();mark();a.updateReadingLayout();a.handler.removeCallbacks(tick);
+    workspaceMode();mark();a.handler.removeCallbacks(tick);
     if(page!=CHAT){a.hideKeyboard();refresh();a.handler.postDelayed(tick,2500);}
-    else if(chat!=null){a.showSessionStatus();a.session.pageMemory.restorePending=true;if(a.session.networkReady&&MainActivity.chatUrl(a.remote.getUrl()))a.session.pageMemory.restore(a.remote.getUrl(),a.session.navigationEpoch);a.session.wakePolling();}
   }
   private void workspaceMode(){
     boolean nativePage=page!=CHAT;
@@ -133,12 +118,10 @@ final class AppHub {
     int base,applied;
     ScrollPadding(int bottom){base=applied=bottom;}
   }
-  void keyboard(){a.applyFocusLayout();}
   void mark(){
     boolean dark=AppAppearance.dark();
     if(marked&&markedPage==page&&markedDark==dark)return;
     marked=true;markedPage=page;markedDark=dark;
-    conversationBar.setVisibility(page==CHAT?View.VISIBLE:View.GONE);
     workspaceBar.setVisibility(page==CHAT?View.GONE:View.VISIBLE);
     // Keep the native scroll edge consistent outside and inside the clear lens.
     // GlassBackdrop draws only this background, never the footer's controls.
@@ -208,7 +191,7 @@ final class AppHub {
   void downloads(){
     if(downloadController==null||panel.getChildCount()==0||panel.getChildAt(0)!=downloadScreen){
       LinearLayout box=layout("下载",true);downloadScreen=panel.getChildAt(0);
-      downloadController=new DesignDownloads.Controller(a,box,downloadFilter,n->{downloadFilter=n;downloads();},a.downloads.savedActions);
+      downloadController=new DesignDownloads.Controller(a,box,downloadFilter,n->{downloadFilter=n;downloads();},a.nativeSavedFiles);
       if(a.downloadUiState!=null){downloadController.restoreState(a.downloadUiState);a.downloadUiState=null;}
     }else downloadController.refresh(downloadFilter);
     downloadsVisible(a.active);
@@ -251,28 +234,13 @@ final class AppHub {
       {"globe","登录、网络与下载","各环境分别登录，网络页对应所属环境；应用设置管理默认入口与权限，下载页统一汇总全部文件。"},
       {"shield","保护等级与边界","保护等级改变后会重新加载连接。草稿保存不会应用设置。尚未开放的能力列在功能支持范围。"}
     }));
-    ReferenceUi.modalRowAction(docs,"file","第三方许可",false,()->topicSheet("第三方许可",ChromiumEntry.managed(a)
-      ?new String[][]{
-        {"file","核心开源组件","源码和许可随源码包提供。内置 GeckoView、Mihomo、AndroidX 等组件保留原有许可说明。"},
-        {"browser","选装 Chromium 组件","选装 Chromium 使用 Cefrium 0.21.0（LGPL-3.0-or-later）。组件包附带原始许可声明，发布说明提供对应源码。"}
-      }
-      :new String[][]{
-        {"file","核心开源组件","源码和许可随源码包提供。内置 GeckoView、Mihomo、AndroidX 等组件保留原有许可说明。"}
-      }));
+    ReferenceUi.modalRowAction(docs,"file","第三方许可",false,()->topicSheet("第三方许可",new String[][]{
+      {"file","核心开源组件","内置 Mihomo 和 AndroidX 随软件保留各自许可。网页由设备的 Chromium WebView 渲染。"}
+    }));
     ReferenceUi.modalRowAction(docs,"shield","隐私说明",false,()->topicSheet("隐私说明",new String[][]{
       {"shield","零广告零遥测","没有广告或遥测。网络配置与检查基线按环境加密保存。"},
       {"globe","授权联网自检","联网自检每次需要授权，结果只覆盖对应路径。"}
     }));
     box.addView(docs,new LinearLayout.LayoutParams(-1,-2));
-    if(chat!=null){
-      ReferenceUi.modalSection(box,"诊断工具");
-      LinearLayout diag=ReferenceUi.modalGroup(a);
-      ReferenceUi.modalRowAction(diag,"clipboard","复制本机耗时诊断",false,()->{ChatSession owner=a.session;owner.trace.copyTextAsync(a,GeckoWebView.active(a.remote),text->{
-        if(a.isDestroyed()||a.isFinishing()||a.session!=owner||owner.deleted)return;
-        ClipboardManager clipboard=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
-        if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("耗时诊断",text));a.status("已复制本机耗时诊断");}
-      });});
-      box.addView(diag,new LinearLayout.LayoutParams(-1,-2));
-    }
   }
 }

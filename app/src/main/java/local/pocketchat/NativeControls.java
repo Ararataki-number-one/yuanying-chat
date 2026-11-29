@@ -82,9 +82,9 @@ final class NativeControls {
   }
   private static void collect(View view,List<EditText> out){
     if(view.getVisibility()!=View.VISIBLE)return;
-    if(view instanceof GeckoWebView||view instanceof org.mozilla.geckoview.GeckoView||view instanceof android.webkit.WebView)return;
+    if(view instanceof android.webkit.WebView)return;
     if(view instanceof EditText){prepare(view);if(view.getVisibility()==View.VISIBLE)out.add((EditText)view);}
-    if(view instanceof ViewGroup&&!(view instanceof android.webkit.WebView)&&!(view instanceof org.mozilla.geckoview.GeckoView)){
+    if(view instanceof ViewGroup){
       ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)collect(group.getChildAt(i),out);
     }
   }

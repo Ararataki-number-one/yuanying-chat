@@ -17,10 +17,13 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.*;
 
-/** General Chromium browsing stays separate from the ChatGPT automation bridge. */
+/** The browser for each environment, backed by the device's Chromium WebView. */
 @SuppressWarnings("deprecation")
 public class BrowserActivity extends ThemedActivity {
   static final int MAX_TABS=8;
+  private static final String OPEN_DIAGNOSTICS="chromiumDiagnostics";
+  private static final String NETWORK_CHECK="network", FINGERPRINT_CHECK="fingerprint";
+  EnvironmentSpec.Identity openedEnvironment;
   final ArrayList<Tab> tabs=new ArrayList<>();
   LinearLayout root,findBar;FrameLayout content;EditText address,findText;TextView environmentName,networkLine,notice,findCount;Button home,windows,tools,menu;
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
@@ -28,7 +31,14 @@ public class BrowserActivity extends ThemedActivity {
   ProgressBar progress;ChromiumRuntime runtime;BrowserFiles files;BrowserLibrary library;BrowserPermissions permissions;
   final ExecutorService cookieWorker=Executors.newSingleThreadExecutor(r->new Thread(r,"browser-cookie-save"));final AtomicBoolean flushingCookies=new AtomicBoolean();
   final Handler fingerprintMain=new Handler(Looper.getMainLooper());
-  final Runnable networkTick=new Runnable(){public void run(){if(!foreground||destroyed)return;if(networkUi!=null)networkUi.update();fingerprintMain.postDelayed(this,1000);}};
+  private long lastHeartbeat=-60000;
+  private boolean closingBrowser;
+  final Runnable networkTick=new Runnable(){public void run(){
+    if(!foreground||destroyed)return;
+    if(networkUi!=null)networkUi.update();
+    if(runtime!=null&&SystemClock.elapsedRealtime()-lastHeartbeat>=60000)publishHeartbeat(runtime.allowed(),runtime.status(),false);
+    fingerprintMain.postDelayed(this,1000);
+  }};
   ChromiumFingerprintJobs fingerprintJobs;
   final String fingerprintRuntimeEpoch=UUID.randomUUID().toString();
   volatile ChromiumFingerprintStore.State fingerprintState;
@@ -62,9 +72,27 @@ public class BrowserActivity extends ThemedActivity {
   public static class Profile6 extends BrowserActivity {}
   public static class Profile7 extends BrowserActivity {}
   static Class<?> activity(int slot){return new Class<?>[]{BrowserActivity.class,Profile1.class,Profile2.class,Profile3.class,Profile4.class,Profile5.class,Profile6.class,Profile7.class}[slot];}
-  static void open(Activity host,String url){host.startActivity(new Intent(host,activity(Profiles.slot(host))).putExtra("url",url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
+  static boolean open(Activity host,String url){return open(host,url,null);}
+  static boolean open(Activity host,String url,Intent request){return launch(host,url,request,null);}
   /** Environment re-entry resumes its existing tabs; only a cold start chooses home. */
-  static void resume(Activity host){host.startActivity(new Intent(host,activity(Profiles.slot(host))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
+  static boolean resume(Activity host){return open(host,null);}
+  static boolean openNetworkDiagnostics(Activity host,Intent request){return launch(host,null,request,NETWORK_CHECK);}
+  static boolean openFingerprintDiagnostics(Activity host,Intent request){return launch(host,null,request,FINGERPRINT_CHECK);}
+  private static boolean launch(Activity host,String url,Intent request,String diagnostics){
+    int slot=Profiles.slot(host);
+    if(slot<0||slot>=Profiles.MAX||slot>0&&Build.VERSION.SDK_INT<28)return false;
+    try{
+      EnvironmentSpec.Identity identity=ProfileCatalog.get(host).identity(slot);
+      if(!EnvironmentOverviewUi.matchesBrowserRequest(request,identity)||!BrowserPreferences.startBrowser(Profiles.context(host,slot)))return false;
+      Intent next=new Intent(host,activity(slot)).putExtra(EnvironmentOverviewUi.SLOT,slot)
+        .putExtra(EnvironmentOverviewUi.ID,identity.environmentId).putExtra(EnvironmentOverviewUi.GENERATION,identity.generation)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+      if(BrowserAddressPolicy.allowed(url))next.putExtra("url",url);
+      if(diagnostics!=null)next.putExtra(OPEN_DIAGNOSTICS,diagnostics);
+      host.startActivity(next);
+      return true;
+    }catch(java.io.IOException|RuntimeException unavailable){return false;}
+  }
   @Override protected void attachBaseContext(Context base){super.attachBaseContext(new ProfileContext(base,Profiles.processSlot()));}
   ChromiumFingerprintJobs createFingerprintJobs(){
     return new ChromiumFingerprintJobs(getApplicationContext(),fingerprintMain::post);
@@ -72,14 +100,16 @@ public class BrowserActivity extends ThemedActivity {
   @Override protected void onCreate(Bundle state){
     super.onCreate(state);
     if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
-    if(!ProfileCatalog.get(this).available(Profiles.slot(this))){finish();return;}
-    if(dispatchBoundEngine(state==null?getIntent():null))return;
+    openedEnvironment=environmentIdentity();
+    if(openedEnvironment==null||!acceptsOpening(getIntent())){finish();return;}
     fingerprintJobs=createFingerprintJobs();
     library=new BrowserLibrary(this);
     buildUi();runtime=new ChromiumRuntime(this,this::routeChanged);files=new BrowserFiles(this,this::message,runtime);permissions=new BrowserPermissions(this,this::web,this::message);
     loadFingerprintState();
     String initial=intentAddress(getIntent());
-    if(state!=null&&state.getStringArrayList("browser.urls")!=null){
+    if(state!=null&&openedEnvironment.environmentId.equals(state.getString(EnvironmentOverviewUi.ID))
+        &&openedEnvironment.generation==state.getInt(EnvironmentOverviewUi.GENERATION,-1)
+        &&state.getStringArrayList("browser.urls")!=null){
       ArrayList<String> urls=state.getStringArrayList("browser.urls");int at=state.getInt("browser.selected");
       for(String url:urls)if(tabs.size()<MAX_TABS&&BrowserAddressPolicy.allowed(url))tabs.add(new Tab(url));
       if(!tabs.isEmpty())select(tabs.get(Math.max(0,Math.min(at,tabs.size()-1))));
@@ -95,22 +125,41 @@ public class BrowserActivity extends ThemedActivity {
     Bundle flags=AppVersion.metadata(context);
     return flags!=null&&flags.getBoolean("local.pocketchat.LEGACY_WEBVIEW_FIXTURE");
   }
-  boolean dispatchBoundEngine(Intent intent){
-    if(!ProfileCatalog.get(this).available(Profiles.slot(this))){finish();return true;}
-    if(legacyFixtureEnabled(this)&&BrowserPreferences.startBrowser(this))return false;
-    if(fileOperationPending()){
-      message("请完成当前文件操作，然后重新打开此环境。");return true;
-    }
-    Intent target=new Intent(this,Profiles.activity(Profiles.slot(this))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-    String url=intentAddress(intent);if(url!=null)target.putExtra("url",url);
-    startActivity(target);finish();return true;
+  private EnvironmentSpec.Identity environmentIdentity(){
+    int slot=Profiles.slot(this);
+    try{
+      return BrowserPreferences.startBrowser(this)?ProfileCatalog.get(this).identity(slot):null;
+    }catch(java.io.IOException|RuntimeException unavailable){return null;}
+  }
+  private boolean acceptsOpening(Intent intent){
+    if(intent==null)return true;
+    if(Intent.ACTION_VIEW.equals(intent.getAction()))return Profiles.slot(this)==0;
+    if(!intent.hasExtra(EnvironmentOverviewUi.SLOT)&&!intent.hasExtra(EnvironmentOverviewUi.ID)&&!intent.hasExtra(EnvironmentOverviewUi.GENERATION))
+      return !intent.hasExtra(OPEN_DIAGNOSTICS);
+    return openedEnvironment.slot==intent.getIntExtra(EnvironmentOverviewUi.SLOT,-1)
+      &&openedEnvironment.generation==intent.getIntExtra(EnvironmentOverviewUi.GENERATION,-1)
+      &&openedEnvironment.environmentId.equals(intent.getStringExtra(EnvironmentOverviewUi.ID));
+  }
+  private void showRequestedDiagnostics(){
+    Intent intent=getIntent();
+    if(intent==null||Intent.ACTION_VIEW.equals(intent.getAction()))return;
+    String diagnostics=intent.getStringExtra(OPEN_DIAGNOSTICS);
+    intent.removeExtra(OPEN_DIAGNOSTICS);
+    if(NETWORK_CHECK.equals(diagnostics)&&networkUi!=null)networkUi.show(true);
+    else if(FINGERPRINT_CHECK.equals(diagnostics))showFingerprintSettings();
   }
   void openAddress(String url){
     if(url==null)return;
     for(Tab tab:tabs)if(url.equals(tab.url)){select(tab);return;}
     newTab(url);
   }
-  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(!dispatchBoundEngine(intent)&&runtime!=null)openAddress(intentAddress(intent));}
+  @Override protected void onNewIntent(Intent intent){
+    super.onNewIntent(intent);
+    if(openedEnvironment==null||!openedEnvironment.equals(environmentIdentity())){leaveBrowser();return;}
+    if(!acceptsOpening(intent))return;
+    setIntent(intent);
+    if(runtime!=null)openAddress(intentAddress(intent));
+  }
   int dp(int value){return ReferenceUi.dp(this,value);}
   void buildUi(){
     root=DesignUi.column(this);root.setBackgroundColor(ReferenceUi.CHAT_BG);root.setClipChildren(false);root.setClipToPadding(false);
@@ -485,10 +534,28 @@ public class BrowserActivity extends ThemedActivity {
     return fingerprintObservationCurrent(tab,view,state,binding,url,operation);
   }
   void routeChanged(boolean ready,String reason){
+    publishHeartbeat(ready,reason,true);
     if(destroyed)return;message(ready?"":reason);
     if(!ready){if(files!=null)files.cancelActiveDownload();hideCustomView();for(Tab tab:tabs)retire(tab);content.removeAllViews();}
     else if(selected!=null)showSelected();
     updateChrome();
+  }
+  private void publishHeartbeat(boolean ready,String reason,boolean force){
+    if(closingBrowser||destroyed||openedEnvironment==null||runtime==null||ChromiumRuntime.owner!=runtime)return;
+    lastHeartbeat=SystemClock.elapsedRealtime();
+    String mode;
+    try{
+      if("internal".equals(runtime.prefs.getString("networkMode","external")))mode="内置网络";
+      else if(!runtime.prefs.getString("proxy","").trim().isEmpty())mode="应用代理";
+      else mode=runtime.prefs.getBoolean("requireExternalVpn",true)?"手机 VPN":"手机网络";
+    }catch(RuntimeException unavailable){mode="线路待核实";}
+    ProfileCatalog.get(this).heartbeat(openedEnvironment,ready,mode,ready?"":reason,force);
+  }
+
+  private void clearHeartbeat(){
+    closingBrowser=true;
+    if(openedEnvironment!=null&&runtime!=null&&ChromiumRuntime.owner==runtime)
+      ProfileCatalog.get(this).clearHeartbeat(openedEnvironment);
   }
   void newTab(String input){
     if(tabs.size()>=MAX_TABS){message("最多打开 8 个标签页，请先关闭一个标签页");showTabs();return;}
@@ -708,10 +775,12 @@ public class BrowserActivity extends ThemedActivity {
     TextView envCaption=ReferenceUi.workspaceText(this,"当前环境："+Profiles.display(this,Profiles.slot(this)),ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
     envCaption.setPadding(dp(16),0,dp(16),dp(8));dialog.body.addView(envCaption,new LinearLayout.LayoutParams(-1,-2));
     action(dialog,"下载文件",files::showDownloads);
+    action(dialog,"下载中心",()->startActivity(new Intent(this,DownloadCenterActivity.class)
+      .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
     action(dialog,"环境管理",this::showEnvironments);
     action(dialog,"此环境的网络设置",this::openNetworkSettings);
     action(dialog,"设置",()->openWorkspace("settings"));
-    action(dialog,"此环境的浏览器内核",()->BrowserSettingsUi.show(this));
+    action(dialog,"此环境的浏览器与启动",()->BrowserSettingsUi.show(this));
     action(dialog,"收藏夹",()->showLibrary("bookmarks","收藏夹"));action(dialog,"浏览历史",()->showLibrary("history","浏览历史"));
     action(dialog,"Chromium 指纹配置与当前网页自测",this::showFingerprintSettings);
     action(dialog,"设为系统默认浏览器",this::defaultBrowser);action(dialog,"内核信息",this::engineInfo);
@@ -720,7 +789,11 @@ public class BrowserActivity extends ThemedActivity {
   }
   boolean fileOperationPending(){return files!=null&&(files.pending!=null||files.hasActiveDownload()||fingerprintFileResult!=null);}
   void openNetworkSettings(){openWorkspace("network");}
-  void openWorkspace(String page){startActivity(new Intent(this,Profiles.activity(Profiles.slot(this))).putExtra("openWindowAction",page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
+  void openWorkspace(String page){
+    if(openedEnvironment==null||!openedEnvironment.equals(environmentIdentity())){leaveBrowser();return;}
+    startActivity(new Intent(this,Profiles.activity(openedEnvironment.slot)).putExtra("openWindowAction",page)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+  }
   void action(ReferenceUi.Modal dialog,String title,Runnable run){ReferenceUi.menuAction(dialog,title,()->{dialog.dismiss();run.run();});}
   void linkMenu(String url){
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"链接").asSheet();
@@ -776,14 +849,18 @@ public class BrowserActivity extends ThemedActivity {
     }
     dialog.buttons("关闭",dialog::dismiss,"",()->{});dialog.show();
   }
+  static String providerVersion(){
+    try{
+      PackageInfo provider=WebView.getCurrentWebViewPackage();
+      return provider==null||provider.versionName==null?"系统 WebView 信息暂不可用":provider.packageName+" · "+provider.versionName;
+    }catch(RuntimeException unavailable){return "系统 WebView 信息暂不可用";}
+  }
   void engineInfo(){
-    PackageInfo provider=WebView.getCurrentWebViewPackage();
-    String version=provider==null?"组件信息暂不可用":provider.packageName+" · "+provider.versionName;
     String fingerprint=fingerprintState==null?"此环境指纹配置尚未确认":"此环境独立指纹配置 · 版本 "+fingerprintState.revision;
     ReferenceUi.Modal d=new ReferenceUi.Modal(this,"Chromium 内核");
     LinearLayout spec=ReferenceUi.modalGroup(this);
     ReferenceUi.modalFieldRow(spec,"引擎","Blink / V8",false);
-    ReferenceUi.modalFieldRow(spec,"系统组件",version,true);
+    ReferenceUi.modalFieldRow(spec,"系统组件",providerVersion(),true);
     ReferenceUi.modalFieldRow(spec,"指纹状态",fingerprint,false);
     d.body.addView(spec,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"说明与边界");
@@ -791,7 +868,7 @@ public class BrowserActivity extends ThemedActivity {
     String[][] sections={
       {"browser","内核来源与默认首页","由 Android System WebView 或 Chrome 提供，随系统组件更新。默认首页为 ChatGPT，地址栏可访问其他网站。"},
       {"shield","指纹与自检边界","原生 UA / UA-CH 回读、文档起始脚本注册与当前网页自测分开记录；脚本已注册不等于保护已验证。Worker、Service Worker、OffscreenCanvas、AudioWorklet、字体、时区、硬件及 TLS 暂不具备完整覆盖确认。"},
-      {"globe","网络与隔离范围","Chromium 与 Gecko 的配置、种子、登录与 Cookie 均独立保存。网页 HTTP 请求使用此环境的线路；文档 WebRTC 限制不等于设备级网络保护，完整覆盖仍需设备级 VPN，应用不会自动开启 VPN。"},
+      {"globe","网络与隔离范围","不同环境分别保存网站登录和 Cookie。网页 HTTP 请求使用已核验的环境线路。设备级网络保护由系统 VPN 提供。"},
       {"lock","权限与扩展限制","摄像头、麦克风和大致位置按网站逐次授权。Chrome 扩展尚不支持。"}
     };
     for(String[] s:sections)ReferenceUi.modalTopicItem(notes,s[0],s[1],s[2]);
@@ -850,12 +927,25 @@ public class BrowserActivity extends ThemedActivity {
   void hideCustomView(){if(customView==null)return;View view=customView;customView=null;if(view.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)view.getParent()).removeView(view);WebChromeClient.CustomViewCallback callback=customCallback;customCallback=null;if(callback!=null)callback.onCustomViewHidden();}
   @Override protected void onActivityResult(int request,int result,Intent data){if(fingerprintFileResult(request,result,data))return;super.onActivityResult(request,result,data);}
   @Override public void onRequestPermissionsResult(int request,String[] names,int[] grants){if(permissions!=null&&permissions.result(request,names,grants))return;super.onRequestPermissionsResult(request,names,grants);}
-  @Override protected void onResume(){super.onResume();if(isFinishing()||runtime==null)return;foreground=true;if(dispatchBoundEngine(null)&&isFinishing())return;loadFingerprintState();if(runtime!=null)runtime.refresh();if(web()!=null)web().onResume();if(permissions!=null)permissions.resume();fingerprintMain.removeCallbacks(networkTick);networkTick.run();}
+  @Override protected void onResume(){
+    super.onResume();
+    if(isFinishing()||runtime==null)return;
+    if(openedEnvironment==null||!openedEnvironment.equals(environmentIdentity())){leaveBrowser();return;}
+    foreground=true;
+    AppPrefs.maintainCache(this);
+    loadFingerprintState();
+    runtime.refresh();
+    if(web()!=null)web().onResume();
+    if(permissions!=null)permissions.resume();
+    fingerprintMain.removeCallbacks(networkTick);
+    networkTick.run();
+    showRequestedDiagnostics();
+  }
   @Override protected void onStop(){if(permissions!=null)permissions.stopped();super.onStop();}
   void saveCookies(){if(!createdSurface||!flushingCookies.compareAndSet(false,true))return;cookieWorker.execute(()->{try{CookieManager.getInstance().flush();}catch(RuntimeException unavailable){}finally{flushingCookies.set(false);}});}
   @Override protected void onPause(){foreground=false;fingerprintMain.removeCallbacks(networkTick);invalidateFingerprintObservation();if(selected!=null)retireFingerprintBinding(selected);hideCustomView();if(web()!=null)web().onPause();saveCookies();super.onPause();}
-  @Override protected void onSaveInstanceState(Bundle state){ArrayList<String> urls=new ArrayList<>();for(Tab tab:tabs)urls.add(tab.url);state.putStringArrayList("browser.urls",urls);state.putInt("browser.selected",tabs.indexOf(selected));super.onSaveInstanceState(state);}
-  void leaveBrowser(){if(runtime!=null)runtime.close();if(files!=null)files.destroy();for(Tab tab:tabs)retire(tab);finish();}
+  @Override protected void onSaveInstanceState(Bundle state){ArrayList<String> urls=new ArrayList<>();for(Tab tab:tabs)urls.add(tab.url);state.putStringArrayList("browser.urls",urls);state.putInt("browser.selected",tabs.indexOf(selected));if(openedEnvironment!=null){state.putString(EnvironmentOverviewUi.ID,openedEnvironment.environmentId);state.putInt(EnvironmentOverviewUi.GENERATION,openedEnvironment.generation);}super.onSaveInstanceState(state);}
+  void leaveBrowser(){clearHeartbeat();if(runtime!=null)runtime.close();if(files!=null)files.destroy();for(Tab tab:tabs)retire(tab);finish();}
   void confirmCloseBrowser(){
     boolean downloading=files!=null&&files.hasActiveDownload();
     ReferenceUi.Modal d=new ReferenceUi.Modal(this,"关闭浏览器？").hideClose();
@@ -866,5 +956,5 @@ public class BrowserActivity extends ThemedActivity {
   }
   @Override public void onBackPressed(){if(customView!=null){hideCustomView();return;}if(findBar!=null&&findBar.getVisibility()==View.VISIBLE){closeFind();return;}if(address.hasFocus()){hideKeyboard();updateChrome();return;}if(web()!=null&&web().canGoBack()){history(-1);return;}confirmCloseBrowser();}
   @Override public boolean dispatchKeyEvent(KeyEvent event){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.isCtrlPressed()){switch(event.getKeyCode()){case KeyEvent.KEYCODE_L:focusAddress();return true;case KeyEvent.KEYCODE_T:newTab(BrowserPreferences.home(this));focusAddress();return true;case KeyEvent.KEYCODE_W:if(selected!=null)closeTab(selected);return true;case KeyEvent.KEYCODE_F:findBar.setVisibility(View.VISIBLE);findText.requestFocus();return true;case KeyEvent.KEYCODE_R:reloadOrStop();return true;}}return super.dispatchKeyEvent(event);}
-  @Override protected void onDestroy(){destroyed=true;if(toolsPanel!=null)toolsPanel.panel.dismiss();if(networkUi!=null)networkUi.close();fingerprintStateReady=false;invalidateFingerprintObservation();hideCustomView();if(runtime!=null)runtime.close();for(Tab tab:tabs)retire(tab);if(permissions!=null)permissions.close();if(files!=null)files.destroy();saveCookies();fingerprintMain.removeCallbacksAndMessages(null);if(fingerprintJobs!=null)fingerprintJobs.close();cookieWorker.shutdown();super.onDestroy();}
+  @Override protected void onDestroy(){clearHeartbeat();destroyed=true;if(toolsPanel!=null)toolsPanel.panel.dismiss();if(networkUi!=null)networkUi.close();fingerprintStateReady=false;invalidateFingerprintObservation();hideCustomView();if(runtime!=null)runtime.close();for(Tab tab:tabs)retire(tab);if(permissions!=null)permissions.close();if(files!=null)files.destroy();saveCookies();fingerprintMain.removeCallbacksAndMessages(null);if(fingerprintJobs!=null)fingerprintJobs.close();cookieWorker.shutdown();super.onDestroy();}
 }

@@ -1,81 +1,104 @@
 package local.pocketchat;
 
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.webkit.WebView;
 import java.text.SimpleDateFormat;
-import java.util.*;
-import org.json.*;
+import java.util.Date;
+import java.util.Locale;
+import org.json.JSONObject;
 
-/** Read-only presentation. Saved settings, native receipts and page observations stay distinct. */
+/** A read-only view of configured settings and independently confirmed Chromium state. */
 final class EnvironmentOverviewInfo {
-  static String clean(String value){return value==null?"":value.replaceAll("[\\p{Cntrl}]"," ").trim();}
-  static String time(long at){return at<=0?"时间未记录":new SimpleDateFormat("MM-dd HH:mm:ss",Locale.getDefault()).format(new Date(at));}
   static final class Snapshot {
-    String ip="",ipLabel="出口 IP",ipValue="尚未观测",ipSource="",ipTime="",region="",regionSource="",regionTime="";
-    String browser="等待浏览器确认",language="等待浏览器确认",pageLanguage="尚未观测",zone="尚未观测",observedAt="",connection="正在准备环境";
-    boolean verified,observed,current;
+    String ip="", ipLabel="出口 IP", ipValue="尚未核验", ipSource="", ipTime="";
+    String region="", regionSource="", regionTime="";
+    String provider="", browser="浏览器未打开", language="跟随系统 WebView", zone="尚未观测", agent="尚未观测";
+    String connection="尚未配置网络";
+    boolean connected, verified;
   }
-  static Snapshot read(ChatSession s){
-    Snapshot value=new Snapshot();if(s==null)return value;
-    NativeNetwork n=NativeNetwork.peek();
-    if(s.internalNetwork()){
-      String ip=n==null?"":n.exitIp;value.verified=n!=null&&s.networkReady&&!s.offline&&!s.connecting&&s.guard.allowed()&&s.appliedIdentity.equals(s.networkIdentity())&&!n.starting&&n.connectionAdmission()==NetworkHealthPolicy.Admission.VERIFIED;
-      value.ipLabel="固定出口 IP";value.ipValue=ip.isEmpty()||n==null||n.lastVerified<=0?"尚未核验":(value.verified?"":"上次核实 ")+clean(ip);
-      if(n!=null&&!ip.isEmpty()&&n.lastVerified>0){value.ip=clean(ip);String host=Uri.parse(n.exitCheckUrl()).getHost();value.ipSource="固定出口核验 · "+(host==null?"来源未记录":host);value.ipTime=time(n.lastVerified);}
-    }else{
-      JSONObject ip=NetworkRegion.read(s.context);String address=ip.optString("ip");boolean owned=s.networkIdentity().equals(ip.optString("route"));
-      value.ipValue=!owned||address.isEmpty()?"尚未观测":"上次观测 "+clean(address);
-      if(owned&&!address.isEmpty()){value.ip=clean(address);value.ipSource=ip.optString("source").isEmpty()?"未记录":clean(ip.optString("source"));value.ipTime=time(ip.optLong("at"));}
-    }
-    JSONObject regionRecord=NetworkRegion.read(s.context);value.region=value.ip.isEmpty()?"":clean(NetworkRegion.region(s.context,value.ip));
-    if(!value.region.isEmpty()){value.regionSource=regionRecord.optString("regionSource").isEmpty()?"未记录":clean(regionRecord.optString("regionSource"));value.regionTime=time(regionRecord.optLong("at"));}
-    GeckoSettings settings=s.web.getSettings();JSONObject accepted=settings.acceptedBrowserIdentity;
-    try{value.browser=settings.policyAcknowledged&&accepted.length()>0?BrowserIdentitySpec.from(accepted).label():"等待浏览器确认";}catch(Exception unavailable){value.browser="尚未确认";}
-    value.language=settings.requestedLocales.length==0?"等待浏览器确认":android.text.TextUtils.join("、",settings.requestedLocales);
-    JSONObject report=s.audit.report,metadata=report.optJSONObject("observationMetadata"),signals=report.optJSONObject("signals");
-    JSONObject main=signals==null?null:signals.optJSONObject("mainWorld"),page=signals==null?null:signals.optJSONObject("parent");
-    boolean owned=metadata!=null&&s.environmentId.equals(metadata.opt("environmentId"))&&FingerprintObservationHistory.integer(metadata.opt("environmentGeneration"),s.environmentGeneration,s.environmentGeneration);
-    boolean observed=owned&&signals!=null&&"page-main-world".equals(signals.optString("provenance"))&&main!=null&&Boolean.TRUE.equals(main.opt("observed"))&&page!=null;
-    value.observed=observed;value.current=observed&&s.audit.deepObservationCurrent();String label=value.current?"网页观测":"上次网页观测";
-    value.pageLanguage=observed&&AuditReport.observedField(page,"language")?clean(page.optString("language"))+"（"+label+"）":"尚未观测";
-    value.zone=observed&&AuditReport.observedField(page,"zone")?clean(page.optString("zone"))+"（"+label+"）":"尚未观测";
-    if(observed)value.observedAt=time(report.optLong("at"));value.connection=clean(s.connectionStage);return value;
-  }
-  static Snapshot readConfiguration(SharedPreferences prefs,EnvironmentEngine engine){
+
+  static String clean(String value){return value==null?"":value.replaceAll("[\\p{Cntrl}]"," ").trim();}
+  private static String time(long at){return at<=0?"时间未记录":new SimpleDateFormat("MM-dd HH:mm:ss",Locale.getDefault()).format(new Date(at));}
+
+  static Snapshot read(Context host,EnvironmentSpec.Identity identity){
     Snapshot value=new Snapshot();
-    value.ipValue="尚未核验";
-    value.browser=engine==EnvironmentEngine.CHROMIUM?"Chromium · 网页指纹尚未观测":"内核绑定无法读取";
-    value.language="尚未观测";
-    value.connection="网络配置未确认";
-    try{
-      Map<String,?> saved=prefs.getAll();
-      CefriumRoutePolicy.Selection selection=CefriumRoutePolicy.selection(saved);
-      if(selection==null){
-        if(!Boolean.TRUE.equals(saved.get("networkConfigured")))value.connection="尚未配置网络";
-        return value;
+    value.provider=clean(BrowserActivity.providerVersion());
+    Context context=Profiles.context(host,identity.slot);
+    SharedPreferences preferences=context.getSharedPreferences("chat",Context.MODE_PRIVATE);
+    value.connection=configuredRoute(preferences);
+
+    ChromiumRuntime runtime=ChromiumRuntime.owner;
+    if(runtime==null||runtime.closed||!(runtime.activity instanceof BrowserActivity))return value;
+    BrowserActivity browser=(BrowserActivity)runtime.activity;
+    if(browser.destroyed||!identity.equals(browser.openedEnvironment))return value;
+
+    ChromiumFingerprintSpec spec=browser.fingerprintSpec;
+    if(spec!=null&&browser.fingerprintStateReady&&browser.fingerprintState!=null
+        &&identity.equals(browser.fingerprintState.identity))
+      value.browser=(spec.desktop()?"请求桌面版":"手机版")+" · Chromium";
+    WebView view=browser.web();
+    if(view!=null&&browser.selected!=null&&browser.selected.fingerprintReady){
+      String actualAgent=clean(view.getSettings().getUserAgentString());
+      if(!actualAgent.isEmpty())value.agent=actualAgent;
+    }
+
+    value.connection=clean(runtime.status());
+    ChromiumRuntime.Route route=runtime.route;
+    if(route==null||!identity.equals(route.identity)||!runtime.policy.current(route.ticket))return value;
+    try{value.connected=route.evidenceCurrent();}
+    catch(RuntimeException unavailable){value.connection="线路状态待核实";}
+    if(!value.connected||route.receipt==null)return value;
+
+    NativeNetwork network=runtime.network;
+    String address=network.exitIp;
+    long verifiedAt=network.lastVerified;
+    if(runtime.route!=route||!runtime.internalCurrent(route.receipt)){
+      value.connected=false;
+      value.connection="线路状态待核实";
+      return value;
+    }
+    value.ipLabel="固定出口 IP";
+    if(address.isEmpty()||verifiedAt<=0)return value;
+    value.ip=clean(address);
+    value.verified=network.connectionAdmission()==NetworkHealthPolicy.Admission.VERIFIED;
+    value.ipValue=(value.verified?"":"上次核实 ")+value.ip;
+    String source=Uri.parse(network.exitCheckUrl()).getHost();
+    value.ipSource="固定出口核验 · "+(source==null?"来源未记录":clean(source));
+    value.ipTime=time(verifiedAt);
+    JSONObject region=NetworkRegion.read(context);
+    if(address.equals(region.optString("ip"))&&System.currentTimeMillis()-region.optLong("at")<7*86400000L){
+      value.region=clean(region.optString("region"));
+      if(!value.region.isEmpty()){
+        value.regionSource=clean(region.optString("regionSource","未记录"));
+        value.regionTime=time(region.optLong("at"));
       }
-      String mode;
-      switch(selection.mode){
-        case INTERNAL: mode="内置网络";break;
-        case FIXED_PROXY: mode=selection.requireVpn?"应用专用代理 · 需要手机 VPN":"应用专用代理";break;
-        case VPN: mode="手机 VPN";break;
-        case DIRECT: mode="手机网络";break;
-        default:return value;
-      }
-      value.connection=mode+"（已配置，线路状态尚未核验）";
-    }catch(RuntimeException unavailable){value.connection="网络配置无法读取";}
+    }
     return value;
   }
-  static String text(ChatSession s){return text(read(s));}
-  static String text(Snapshot v){
-    StringBuilder out=new StringBuilder(v.ipLabel+"："+v.ipValue);
-    if(!v.ip.isEmpty())out.append("\n来源：").append(v.ipSource).append(v.ipLabel.equals("固定出口 IP")?"\n核验时间：":"\n观测时间：").append(v.ipTime);
-    out.append("\n出口地区：").append(v.region.isEmpty()?"未取得":"上次 IP 定位 "+v.region);
-    if(!v.region.isEmpty())out.append("\n地区来源：").append(v.regionSource).append("\n地区观测时间：").append(v.regionTime);
-    out.append("\n\n浏览器模板：").append(v.browser).append("\n请求语言：").append(v.language);
-    out.append("\n网页实际语言：").append(v.pageLanguage).append("\n网页实际时区：").append(v.zone);
-    if(v.observed)out.append("\n网页观测时间：").append(v.observedAt);
-    out.append("\n\n连接进度：").append(v.connection);
-    return out.toString();
+
+  private static String configuredRoute(SharedPreferences prefs){
+    try{
+      if(!prefs.getBoolean("networkConfigured",false))return "尚未配置网络";
+      String mode=prefs.getString("networkMode","external");
+      String proxy=prefs.getString("proxy","").trim();
+      boolean requireVpn=prefs.getBoolean("requireExternalVpn",true);
+      if("internal".equals(mode))return "内置网络（已配置，线路尚未核验）";
+      if(!"external".equals(mode)||!proxy.isEmpty()&&!ChromiumRuntime.validProxy(proxy))return "网络配置无效";
+      if(!proxy.isEmpty())return "应用专用代理（已配置，线路尚未核验）";
+      return (requireVpn?"手机 VPN":"手机网络")+"（已配置，线路尚未核验）";
+    }catch(RuntimeException unavailable){return "网络配置无法读取";}
+  }
+
+  static String text(Snapshot value){
+    StringBuilder out=new StringBuilder(value.ipLabel+"："+value.ipValue);
+    if(!value.ip.isEmpty())out.append("\n来源：").append(value.ipSource).append("\n核验时间：").append(value.ipTime);
+    out.append("\n出口地区：").append(value.region.isEmpty()?"未取得":"上次 IP 定位 "+value.region);
+    if(!value.region.isEmpty())out.append("\n地区来源：").append(value.regionSource).append("\n地区观测时间：").append(value.regionTime);
+    return out.append("\n\n系统 Chromium 组件：").append(value.provider)
+      .append("\n浏览器模板：").append(value.browser).append("\n请求语言：").append(value.language)
+      .append("\n网页时区：").append(value.zone).append("\n请求 User Agent：").append(value.agent)
+      .append("\n\n连接状态：").append(value.connection).toString();
   }
 }
