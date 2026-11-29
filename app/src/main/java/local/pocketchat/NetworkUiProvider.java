@@ -43,9 +43,64 @@ public class NetworkUiProvider extends ContentProvider {
   @Override public boolean onCreate(){profile=Profiles.context(getContext(),Profiles.processSlot());updateRoutes=new AppUpdateRoute.Server(profile);instance=this;ChromiumRouteLease.addListener(NetworkUiProvider::chromiumLeaseChanged);observeChromiumLease();return true;}
   @Override public Bundle call(String method,String arg,Bundle extras){
     if(Binder.getCallingUid()!=android.os.Process.myUid())throw new SecurityException();Bundle result=new Bundle();
+    if("deleteCefriumProfile".equals(method)){
+      if(extras==null)throw new IllegalArgumentException();
+      EnvironmentSpec.Identity older=new EnvironmentSpec.Identity(extras.getInt("slot",-1),extras.getInt("generation",-1),extras.getString("environmentId",""));
+      CountDownLatch latch=new CountDownLatch(1);
+      java.util.concurrent.atomic.AtomicBoolean deleted=new java.util.concurrent.atomic.AtomicBoolean();
+      main.post(()->{try{deleted.set(CefriumEngine.deleteLiveProfile(profile,older));}catch(Exception ignored){}finally{latch.countDown();}});
+      try{latch.await(15,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+      result.putBoolean("deleted",deleted.get());return result;
+    }
+    if("stopChromiumSlot".equals(method)){
+      int targetSlot=extras==null?-1:extras.getInt("slot",-1);
+      if(targetSlot>=0&&targetSlot<Profiles.MAX)main.post(()->ChromiumRuntime.stopSlot(targetSlot));
+      result.putBoolean("stopped",true);return result;
+    }
+    if("chromiumRouteCurrent".equals(method)){
+      if(extras==null){result.putBoolean("current",false);return result;}
+      EnvironmentSpec.Identity target=new EnvironmentSpec.Identity(extras.getInt("slot",-1),extras.getInt("generation",-1),extras.getString("environmentId",""));
+      result.putBoolean("current",ChromiumRuntime.currentRoute(profile,target));return result;
+    }
+    if("chromiumRouteRefresh".equals(method)){
+      int targetSlot=extras==null?-1:extras.getInt("slot",-1);
+      ChromiumRuntime active=ChromiumRuntime.owner(targetSlot);
+      if(active!=null&&!active.closed){active.changedRoute();result.putBoolean("refreshed",true);}
+      else result.putBoolean("refreshed",false);
+      return result;
+    }
+    if("startChromiumInternal".equals(method)){
+      if(extras==null){result.putBoolean("ok",false);result.putString("message","环境参数无效");return result;}
+      EnvironmentSpec.Identity target=new EnvironmentSpec.Identity(extras.getInt("slot",-1),extras.getInt("generation",-1),extras.getString("environmentId",""));
+      try{EnvironmentSpecRuntime.requireIdentity(profile,target);}catch(Exception changed){result.putBoolean("ok",false);result.putString("message","环境已变化，请重新打开");return result;}
+      NativeNetwork n=NativeNetwork.get(profile);
+      if(n.recoveryBlocked){result.putBoolean("ok",false);result.putString("message","固定出口尚未确认，请先检查环境网络");return result;}
+      CountDownLatch latch=new CountDownLatch(1);
+      java.util.concurrent.atomic.AtomicBoolean startedOk=new java.util.concurrent.atomic.AtomicBoolean();
+      java.util.concurrent.atomic.AtomicReference<String> startMsg=new java.util.concurrent.atomic.AtomicReference<>("内置网络尚未通过线路核验");
+      main.post(()->n.start((ok,text)->{startedOk.set(ok);if(text!=null&&!text.isEmpty())startMsg.set(text);latch.countDown();}));
+      try{latch.await(30,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+      NativeNetwork.ExitRouteReceipt receipt=n.verifiedRoute;
+      boolean usable=startedOk.get()&&receipt!=null&&n.ready&&!n.starting&&!n.recoveryBlocked&&n.connectionAdmission().usable();
+      result.putBoolean("ok",usable);
+      result.putString("message",usable?n.message:startMsg.get());
+      if(usable){
+        result.putInt("proxyPort",receipt.proxy);
+        result.putString("generation",n.coreGeneration);
+        result.putString("exitIp",n.exitIp==null?"":n.exitIp);
+        result.putLong("verifiedAt",n.lastVerified);
+        result.putBoolean("degraded",n.connectionAdmission()==NetworkHealthPolicy.Admission.DEGRADED_VERIFICATION);
+        result.putString("entry",n.currentEntry==null?"":n.currentEntry);
+      }
+      return result;
+    }
     if("stopForDelete".equals(method)||"stopForReset".equals(method)){
-      if(!ProfileCatalog.get(profile).item(Profiles.slot(profile)).optBoolean("stopForReset".equals(method)?"resetting":"deleting"))throw new IllegalStateException();
-      java.util.concurrent.CountDownLatch stopped=new java.util.concurrent.CountDownLatch(1);java.util.concurrent.atomic.AtomicBoolean confirmed=new java.util.concurrent.atomic.AtomicBoolean();main.post(()->{maintenanceStopped=true;ChromiumRuntime.stopProcess();main.removeCallbacks(drain);main.removeCallbacks(pendingWake);retry.clear();bindings.clear();jobs.clear();drainRevision++;saveRevision++;Transition transition=activeTransition;if(transition!=null)transition.cancelled=true;NativeNetwork n=NativeNetwork.get(profile);n.cancelMaintenance();io.execute(()->n.worker.execute(()->{try{confirmed.set(n.stopNow());}finally{stopped.countDown();}}));});
+      int targetSlot=Profiles.slot(profile);
+      if(!ProfileCatalog.get(profile).item(targetSlot).optBoolean("stopForReset".equals(method)?"resetting":"deleting"))throw new IllegalStateException();
+      if(targetSlot>0){
+        try{Bundle stopArgs=new Bundle();stopArgs.putInt("slot",targetSlot);Profiles.global(profile).getContentResolver().call(NetworkBridge.uri(profile,0),"stopChromiumSlot",null,stopArgs);}catch(RuntimeException ignored){}
+      }
+      java.util.concurrent.CountDownLatch stopped=new java.util.concurrent.CountDownLatch(1);java.util.concurrent.atomic.AtomicBoolean confirmed=new java.util.concurrent.atomic.AtomicBoolean();main.post(()->{maintenanceStopped=true;ChromiumRuntime.stopSlot(targetSlot);main.removeCallbacks(drain);main.removeCallbacks(pendingWake);retry.clear();bindings.clear();jobs.clear();drainRevision++;saveRevision++;Transition transition=activeTransition;if(transition!=null)transition.cancelled=true;NativeNetwork n=NativeNetwork.get(profile);n.cancelMaintenance();io.execute(()->n.worker.execute(()->{try{confirmed.set(n.stopNow());}finally{stopped.countDown();}}));});
       try{if(!stopped.await(20,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("停止环境超时");}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}if(!confirmed.get()||NativeNetwork.get(profile).coreAlive())throw new IllegalStateException("独立网络尚未停止，请重试删除");result.putBoolean("stopped",true);return result;
     }
     if(maintenanceStopped||!ProfileCatalog.get(profile).available(Profiles.slot(profile))){result.putInt("slot",Profiles.slot(profile));result.putBoolean("ready",false);result.putBoolean("valid",false);result.putString("message","此环境正在维护，完成后可重新打开");result.putString("json",J.obj("connected",false,"done",true,"ok",false,"message","此环境正在维护").toString());return result;}

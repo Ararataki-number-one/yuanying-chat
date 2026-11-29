@@ -107,7 +107,7 @@ final class AppAppearance {
     apply(v,v.getContext() instanceof AppUpdateActivity || v.getContext() instanceof EnvironmentConfigBackupActivity);
   }
   private static void apply(View v,boolean secondary){
-    if(v instanceof android.webkit.WebView)return;
+    if(v instanceof com.cefrium.CefriumSurfaceContainer)return;
     NativeControls.prepare(v,secondary);
     drawable(v.getBackground());
     if(v instanceof TextView){

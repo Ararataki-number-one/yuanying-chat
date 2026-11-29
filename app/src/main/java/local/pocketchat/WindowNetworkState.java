@@ -77,7 +77,7 @@ final class WindowNetworkState {
     JSONObject running=runningCore(n,proof);
     if(!sameEnvironment(row,running))running=new JSONObject();
 
-    ChromiumRuntime browser=ChromiumRuntime.owner;
+    ChromiumRuntime browser=ChromiumRuntime.owner(slot);
     EnvironmentSpec.Identity browserIdentity=browser==null?null:browser.identity;
     boolean ownsBrowser=browserIdentity!=null&&browserIdentity.slot==slot
         &&sameEnvironment(row,browserIdentity.json());
@@ -86,7 +86,7 @@ final class WindowNetworkState {
     if(!internal&&browserConnected){
       running=J.obj("environmentId",browserIdentity.environmentId,"generation",browserIdentity.generation,"mode","external",
           "proxy",!prefs.getString("proxy","").isEmpty(),"configurationFingerprint",NetworkChanges.hash(context),
-          "verified",false,"scope","webview");
+          "verified",false,"scope","cefrium");
     }
 
     long now=System.currentTimeMillis();

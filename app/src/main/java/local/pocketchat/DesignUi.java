@@ -51,6 +51,7 @@ final class DesignUi {
     @Override public android.view.View getDropDownView(int position,android.view.View reused,android.view.ViewGroup parent){return style(super.getDropDownView(position,reused,parent));}
   };}
   static void addCard(LinearLayout parent,View card){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(parent.getContext(),10);parent.addView(card,p);}
+  @android.annotation.SuppressLint("AppCompatCustomView")
   static final class ActionButton extends Button {
     private View pressedSurface;
     private float[] surfaceHotspot;

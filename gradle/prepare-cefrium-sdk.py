@@ -11,8 +11,8 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = 'https://maven.cefrium.com/'
-NOTICE = PurePosixPath('notice/licenses/cefrium-sdk-0.21.0-NOTICE.txt')
-NOTICE_URL = 'https://codeberg.org/cefrium/cef-android/releases/download/v0.21.0/' + NOTICE.name
+NOTICE = PurePosixPath('notice/licenses/cefrium-sdk-0.22.0-NOTICE.txt')
+NOTICE_URL = 'https://codeberg.org/cefrium/cef-android/releases/download/v0.22.0/' + NOTICE.name
 
 
 def digest(path: Path) -> str:
@@ -26,7 +26,7 @@ def main() -> None:
     parser.add_argument('--gradle-cache', type=Path, help='Use verified local files without network')
     args = parser.parse_args()
 
-    for line in (ROOT / 'gradle/cefrium-0.21.0.sha256').read_text().splitlines():
+    for line in (ROOT / 'gradle/cefrium-0.22.0.sha256').read_text().splitlines():
         expected, filename = line.split(maxsplit=1)
         relative = PurePosixPath(filename)
         target = args.repository / relative

@@ -15,7 +15,7 @@ final class NetworkDiagnosticsText {
   private static final Handler main=new Handler(Looper.getMainLooper());
 
   static String windowDiagnostics(Context context,WindowNetworkState window){
-    String text="元婴期院士 "+AppVersion.name(context)+"\nAndroid "+Build.VERSION.RELEASE+" · Chromium WebView"
+    String text="元婴期院士 "+AppVersion.name(context)+"\nAndroid "+Build.VERSION.RELEASE+" · 独立 Chromium "+CefriumEngine.chromiumVersion()
       +"\n窗口编号："+(window.slot+1)+"\n网络状态："+window.state+"\n线路延迟："+window.latency;
     if(!window.internal)return text+"\n线路模式：手机网络 / 外部代理";
     JSONObject runtime=window.runtime;

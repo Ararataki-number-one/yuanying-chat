@@ -89,7 +89,7 @@ final class DesignSettingsUi {
     d.body.addView(hero,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"使用说明");
     LinearLayout notes=ReferenceUi.modalGroup(a);
-    ReferenceUi.modalTopicItem(notes,"browser","系统 Chromium","由 Android System WebView 或系统选择的 Chromium 组件提供，随系统组件更新。默认打开 ChatGPT，也可用地址栏访问其他网站。");
+    ReferenceUi.modalTopicItem(notes,"browser","独立 Chromium","直接内置真实 Chromium "+CefriumEngine.chromiumVersion()+" 引擎（Cefrium "+CefriumEngine.sdkVersion()+"），不依赖手机系统 WebView。默认打开 ChatGPT，也可用地址栏访问其他网站。");
     ReferenceUi.modalTopicItem(notes,"window","独立环境","每个环境分别保存网页登录和网络配置。可在环境设置中修改首页。");
     ReferenceUi.modalTopicItem(notes,"file","下载中心","在下载中心查看和管理已保存的文件。下载完成提醒可在设置中开启。");
     d.body.addView(notes,new LinearLayout.LayoutParams(-1,-2));
@@ -191,7 +191,7 @@ final class DesignSettingsUi {
     renderModes[0].run();
     d.body.addView(modes,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"网页配色");
-    ReferenceUi.StatusStrip webColors=new ReferenceUi.StatusStrip(a,ReferenceUi.brandAccent(),"网页配色由网站和设备的 WebView 决定。");
+    ReferenceUi.StatusStrip webColors=new ReferenceUi.StatusStrip(a,ReferenceUi.brandAccent(),"网页配色随深浅色同步通知内置 Chromium 引擎。");
     d.body.addView(webColors.view,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout launchCard=ReferenceUi.modalGroup(a);
     ReferenceUi.modalRowAction(launchCard,"appearance","查看品牌启动页",false,()->{d.dismiss();a.startActivity(new android.content.Intent(a,BrandLaunchActivity.class).putExtra("previewBrand",true));});

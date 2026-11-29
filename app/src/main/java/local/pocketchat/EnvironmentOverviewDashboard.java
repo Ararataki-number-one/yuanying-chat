@@ -37,7 +37,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
 
     LinearLayout window=card(body);heading(window,"窗口信息",null);notes=row(window,"备注","—");group=row(window,"分组","未分组");progress=row(window,"网络状态","正在准备环境");
     LinearLayout identity=card(body);audit=ReferenceUi.small(a,"指纹检测 ↗",false,inspectIdentity);heading(identity,"指纹信息",audit);
-    row(identity,"系统 / 内核","Android "+Build.VERSION.RELEASE+" / Chromium");browser=row(identity,"浏览器模板","浏览器未打开");language=row(identity,"请求语言","跟随系统 WebView");zone=row(identity,"网页时区","尚未观测");agent=row(identity,"User Agent","尚未观测");agent.setMaxLines(3);agent.setEllipsize(TextUtils.TruncateAt.END);agent.setTextIsSelectable(true);
+    row(identity,"系统 / 内核","Android "+Build.VERSION.RELEASE+" / 独立 Chromium "+CefriumEngine.chromiumVersion());browser=row(identity,"浏览器模板","浏览器未打开");language=row(identity,"请求语言","跟随独立 Chromium");zone=row(identity,"网页时区","尚未观测");agent=row(identity,"User Agent","尚未观测");agent.setMaxLines(3);agent.setEllipsize(TextUtils.TruncateAt.END);agent.setTextIsSelectable(true);
     Button technical=ReferenceUi.small(a,"查看来源与详细信息",false,details);identity.addView(technical,new LinearLayout.LayoutParams(-1,-2));
     TextView credit=label("IP 网页查询：ip123.in · 使用当前环境线路",11,DesignUi.MUTED,false);
     credit.setPadding(a.dp(2),a.dp(14),a.dp(2),a.dp(6));body.addView(credit);

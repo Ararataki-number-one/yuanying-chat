@@ -82,7 +82,7 @@ final class NativeControls {
   }
   private static void collect(View view,List<EditText> out){
     if(view.getVisibility()!=View.VISIBLE)return;
-    if(view instanceof android.webkit.WebView)return;
+    if(view instanceof com.cefrium.CefriumSurfaceContainer)return;
     if(view instanceof EditText){prepare(view);if(view.getVisibility()==View.VISIBLE)out.add((EditText)view);}
     if(view instanceof ViewGroup){
       ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)collect(group.getChildAt(i),out);

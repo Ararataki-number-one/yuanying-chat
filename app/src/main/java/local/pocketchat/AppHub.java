@@ -222,11 +222,8 @@ final class AppHub {
     ImageView led=new ImageView(a);led.setImageDrawable(new ReferenceUi.HaloDotDrawable(a,ReferenceUi.greenInk()));
     led.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(10),a.dp(10));lp.setMarginEnd(a.dp(6));
-    android.content.pm.PackageInfo provider;
-    try{provider=android.webkit.WebView.getCurrentWebViewPackage();}
-    catch(RuntimeException unavailable){provider=null;}
-    if(provider!=null)statusRow.addView(led,lp);
-    TextView sub=ReferenceUi.crisp(ReferenceUi.workspaceText(a,provider!=null?"系统 Chromium":"WebView 暂不可用",ReferenceUi.SECONDARY_SIZE,provider!=null?ReferenceUi.greenInk():ReferenceUi.secondaryInk(),false));
+    statusRow.addView(led,lp);
+    TextView sub=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"独立 Chromium "+CefriumEngine.chromiumVersion(),ReferenceUi.SECONDARY_SIZE,ReferenceUi.greenInk(),false));
     sub.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
     statusRow.addView(sub,new LinearLayout.LayoutParams(-2,-2));
     TextView pledge=ReferenceUi.crisp(ReferenceUi.workspaceText(a," · 零广告零遥测",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
@@ -252,7 +249,7 @@ final class AppHub {
       {"shield","保护等级与边界","保护等级改变后会重新加载连接。草稿保存不会应用设置。尚未开放的能力列在功能支持范围。"}
     }));
     ReferenceUi.modalRowAction(docs,"file","第三方许可",false,()->topicSheet("第三方许可",new String[][]{
-      {"file","核心开源组件","内置 Mihomo 和 AndroidX 随软件保留各自许可。网页由设备的 Chromium WebView 渲染。"}
+      {"file","核心开源组件","内置 Mihomo（GPL-3.0）、Cefrium（LGPL-3.0，内嵌 Chromium "+CefriumEngine.chromiumVersion()+"）与 AndroidX 随软件保留各自许可。"}
     }));
     ReferenceUi.modalRowAction(docs,"shield","隐私说明",false,()->topicSheet("隐私说明",new String[][]{
       {"shield","零广告零遥测","没有广告或遥测。网络配置与检查基线按环境加密保存。"},

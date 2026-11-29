@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'com.cefrium'
+}
 
 android {
     namespace 'local.pocketchat'
@@ -15,6 +18,10 @@ android {
             candidateNumber: providers.gradleProperty('candidateNumber').orElse('0').get()
         ]
     }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
     signingConfigs {
         debug {
             if (providers.gradleProperty('testSigningKey').isPresent()) {
@@ -26,7 +33,9 @@ android {
         debug { applicationIdSuffix '.debug' }
         release { minifyEnabled false; debuggable false }
     }
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
     splits {
         abi {
             enable true
@@ -35,9 +44,25 @@ android {
             universalApk false
         }
     }
+    if (gradle.ext.has('pocketChatCefriumRepository')) {
+        def noticeDir = new File(gradle.ext.pocketChatCefriumRepository, 'notice')
+        if (noticeDir.isDirectory()) {
+            sourceSets.main.assets.srcDir noticeDir
+        }
+    }
 }
 
 dependencies {
     implementation 'org.yaml:snakeyaml:2.3'
-    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'com.cefrium:cefrium-sdk-core:0.22.0'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
+    constraints {
+        implementation('org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.2.10')
+        implementation('org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.2.10')
+        implementation('org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2')
+        implementation('org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2')
+        implementation('org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2')
+    }
+    runtimeOnly 'com.cefrium:cefrium-native-libre-arm64-v8a:0.22.0'
+    runtimeOnly 'com.cefrium:cefrium-native-libre-x86_64:0.22.0'
 }

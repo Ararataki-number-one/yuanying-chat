@@ -3,7 +3,6 @@ package local.pocketchat;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.webkit.WebView;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -14,7 +13,7 @@ final class EnvironmentOverviewInfo {
   static final class Snapshot {
     String ip="", ipLabel="出口 IP", ipValue="尚未核验", ipSource="", ipTime="";
     String region="", regionSource="", regionTime="";
-    String provider="", browser="浏览器未打开", language="跟随系统 WebView", zone="尚未观测", agent="尚未观测";
+    String provider="", browser="浏览器未打开", language="独立 Chromium 默认", zone="尚未观测", agent="尚未观测";
     String connection="尚未配置网络";
     boolean connected, verified;
   }
@@ -29,7 +28,7 @@ final class EnvironmentOverviewInfo {
     SharedPreferences preferences=context.getSharedPreferences("chat",Context.MODE_PRIVATE);
     value.connection=configuredRoute(preferences);
 
-    ChromiumRuntime runtime=ChromiumRuntime.owner;
+    ChromiumRuntime runtime=ChromiumRuntime.owner(identity.slot);
     if(runtime==null||runtime.closed||!(runtime.activity instanceof BrowserActivity))return value;
     BrowserActivity browser=(BrowserActivity)runtime.activity;
     if(browser.destroyed||!identity.equals(browser.openedEnvironment))return value;
@@ -37,10 +36,9 @@ final class EnvironmentOverviewInfo {
     ChromiumFingerprintSpec spec=browser.fingerprintSpec;
     if(spec!=null&&browser.fingerprintStateReady&&browser.fingerprintState!=null
         &&identity.equals(browser.fingerprintState.identity))
-      value.browser=(spec.desktop()?"请求桌面版":"手机版")+" · Chromium";
-    WebView view=browser.web();
-    if(view!=null&&browser.selected!=null&&browser.selected.fingerprintReady){
-      String actualAgent=clean(view.getSettings().getUserAgentString());
+      value.browser=(spec.desktop()?"电脑版 (1024px)":"手机版")+" · 独立 Chromium";
+    if(browser.selected!=null&&browser.selected.fingerprintReady){
+      String actualAgent=clean(browser.activeUserAgent());
       if(!actualAgent.isEmpty())value.agent=actualAgent;
     }
 
@@ -96,7 +94,7 @@ final class EnvironmentOverviewInfo {
     if(!value.ip.isEmpty())out.append("\n来源：").append(value.ipSource).append("\n核验时间：").append(value.ipTime);
     out.append("\n出口地区：").append(value.region.isEmpty()?"未取得":"上次 IP 定位 "+value.region);
     if(!value.region.isEmpty())out.append("\n地区来源：").append(value.regionSource).append("\n地区观测时间：").append(value.regionTime);
-    return out.append("\n\n系统 Chromium 组件：").append(value.provider)
+    return out.append("\n\n内置 Chromium 引擎：").append(value.provider)
       .append("\n浏览器模板：").append(value.browser).append("\n请求语言：").append(value.language)
       .append("\n网页时区：").append(value.zone).append("\n请求 User Agent：").append(value.agent)
       .append("\n\n连接状态：").append(value.connection).toString();

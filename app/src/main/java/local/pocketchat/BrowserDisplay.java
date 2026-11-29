@@ -5,6 +5,7 @@ import java.util.regex.*;
 /** Desktop presentation policy; browser identity and viewport have one owner. */
 final class BrowserDisplay {
   static final int DESKTOP_WIDTH=1024;
+  static final int DESKTOP_VIEWPORT_WIDTH=1080;
   static String label(boolean desktop){return desktop?"电脑版":"手机版";}
   static boolean busy(boolean working,boolean navigating,boolean connecting,boolean recovering,boolean webBusy){return working||webBusy;}
   static String agent(String original,int protection,boolean desktop){
