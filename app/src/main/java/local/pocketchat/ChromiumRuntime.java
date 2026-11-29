@@ -100,7 +100,9 @@ final class ChromiumRuntime implements AutoCloseable {
       if(proxy.isEmpty()&&!required&&(!prefs.contains("proxy")||!prefs.contains("networkMode")))
         throw new IOException("请先在网络设置确认此环境使用直连");
       Network vpn=null;
-      if(required){
+      // A saved explicit application proxy is its own protected route. The VPN-only
+      // setting applies to the system route even if the old proxy form retained it.
+      if(BrowserNetworkGuard.needsVpn(false,proxy,required)){
         if(!BrowserNetworkGuard.vpnDefaultRouteIssue(context).isEmpty())throw new IOException("VPN 路由覆盖尚未确认，请使用完整覆盖的 VPN、应用内线路或显式代理");
         vpn=connectivity.getActiveNetwork();if(vpn==null)throw new IOException("VPN 已断开");
       }
@@ -215,7 +217,7 @@ final class ChromiumRuntime implements AutoCloseable {
       if(closed||!policy.pending(ticket)||!mode.equals(prefs.getString("networkMode","external"))||!proxyAddress.equals(prefs.getString("proxy","").trim())||requireVpn!=prefs.getBoolean("requireExternalVpn",true)||!prefs.getBoolean("networkConfigured",false))return false;
       if(receipt!=null)return internalCurrent(receipt);
       if(vpn!=null)return vpn.equals(connectivity.getActiveNetwork())&&BrowserNetworkGuard.vpnDefaultRouteIssue(context).isEmpty();
-      return !requireVpn;
+      return !BrowserNetworkGuard.needsVpn(false,proxyAddress,requireVpn);
     }
     String proxyRule(){
       if(receipt!=null)return "http://127.0.0.1:"+receipt.proxy;
