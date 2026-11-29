@@ -7,6 +7,7 @@ import android.content.*;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.graphics.text.LineBreaker;
 import android.os.Build;
 import android.text.Layout;
 import android.text.TextUtils;
@@ -72,12 +73,12 @@ final class ReferenceUi {
     view.setLineSpacing(0f,1f);
     return view;
   }
-  /** Multi-line CJK prose and banners: airy 1.45x line height + balanced wrapping to eliminate orphans. */
   @android.annotation.SuppressLint("InlinedApi")
   static void balancedBreaks(TextView view){
     // TextView supports this strategy since API 23; javac inlines the SDK's int constant.
     view.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
   }
+  /** Multi-line CJK prose and banners: airy 1.45x line height + balanced wrapping to eliminate orphans. */
   static <T extends TextView> T prose(T view){
     view.setIncludeFontPadding(false);
     if(Build.VERSION.SDK_INT>=28)view.setFallbackLineSpacing(true);
@@ -120,7 +121,7 @@ final class ReferenceUi {
     v.setTextColor(secondaryInk());crisp(v);single(v);return v;
   }
   static void hapticTick(View v){if(v!=null)v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
-  static void hapticClick(View v){if(v!=null)v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);}
+  static void hapticClick(View v){if(v!=null)v.performHapticFeedback(Build.VERSION.SDK_INT>=23?HapticFeedbackConstants.CONTEXT_CLICK:HapticFeedbackConstants.VIRTUAL_KEY);}
   static void hapticConfirm(View v){if(v!=null)v.performHapticFeedback(Build.VERSION.SDK_INT>=30?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.VIRTUAL_KEY);}
   static void hapticReject(View v){
     if(v==null)return;
@@ -144,7 +145,7 @@ final class ReferenceUi {
   static int frostBg(){return tone(0xfff7f8fa,0xff13151c);}
   static int inkPrimary(){return tone(0xff141518,0xfff3f4f7);}
   static int secondaryInk(){return tone(0xff565b66,0xffa4aab6);}
-  static int specKeyInk(){return tone(0xff565b66,0xffd4d8e2);}
+  static int specKeyInk(){return tone(0xff565b66,0xffa4aab6);}
   static int brandAccent(){return tone(0xff0067d8,0xff6da4ff);}
   static int brandBlue(){return tone(0xff0052b4,0xff8cbaff);}
   static int brandBlueSolid(){return tone(0xff16171a,0xfff6f7f9);}
@@ -152,7 +153,7 @@ final class ReferenceUi {
   static int greenInk(){return tone(0xff15804e,0xff34d38b);}
   static int amberAccent(){return tone(0xffd97706,0xffff852e);}
   static int amberInk(){return tone(0xffb54200,0xffffaa66);}
-  static int redInk(){return tone(0xffdc2626,0xffff7a82);}
+  static int redInk(){return tone(0xffc41c24,0xffff7a82);}
   static int redSolid(){return tone(0xffdc2626,0xffd42a36);}
   static int chevronInk(){return tone(0xff8c919c,0xff787f8d);}
   static int dividerColor(){return tone(0x1a0f172a,0x1effffff);}
@@ -180,7 +181,7 @@ final class ReferenceUi {
     }
     @Override public void draw(Canvas canvas){sync();super.draw(canvas);}
   }
-  /** Zero-elevation Horology card: 0.55dp hairline + light 1dp bottom contact line + dark 0.65dp CNC top-spine highlight. */
+  /** Zero-elevation Horology card: continuous 360° hairline + dark 0.65dp CNC top-spine highlight. */
   static final class CardSurfaceDrawable extends Drawable {
     private final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG),rim=new Paint(Paint.ANTI_ALIAS_FLAG),spine=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF face=new RectF(),edge=new RectF();
@@ -193,7 +194,7 @@ final class ReferenceUi {
       fill.setStyle(Paint.Style.FILL);rim.setStyle(Paint.Style.STROKE);spine.setStyle(Paint.Style.STROKE);
     }
     @Override protected void onBoundsChange(Rect b){
-      face.set(b);edge.set(face);float inset=0.28f*density;edge.inset(inset,inset);
+      face.set(b);edge.set(face);float inset=0.38f*density;edge.inset(inset,inset);
       float r=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
       if(face.width()>r*2f+2f){
         darkTopSpine=new LinearGradient(face.left+r,face.top,face.right-r,face.top,
@@ -206,20 +207,14 @@ final class ReferenceUi {
       float r=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
       fill.setColor(dark?darkBg:lightBg);
       canvas.drawRoundRect(face,r,r,fill);
-      rim.setStrokeWidth(Math.max(1f,0.55f*density));
-      rim.setColor(dark?0x1affffff:0x12111827);
-      canvas.drawRoundRect(edge,Math.max(0f,r-0.28f*density),Math.max(0f,r-0.28f*density),rim);
-      if(face.width()>r*2f+2f){
-        if(dark&&darkTopSpine!=null){
-          spine.setShader(darkTopSpine);spine.setStrokeWidth(Math.max(1f,0.65f*density));
-          float y=face.top+0.45f*density;
-          canvas.drawLine(face.left+r,y,face.right-r,y,spine);
-          spine.setShader(null);
-        }else if(!dark){
-          spine.setShader(null);spine.setColor(0x10111827);spine.setStrokeWidth(Math.max(1f,1f*density));
-          float y=face.bottom-0.5f*density;
-          canvas.drawLine(face.left+r,y,face.right-r,y,spine);
-        }
+      rim.setStrokeWidth(Math.max(1f,(dark?0.55f:0.75f)*density));
+      rim.setColor(dark?0x1affffff:0x1e111827);
+      canvas.drawRoundRect(edge,Math.max(0f,r-0.38f*density),Math.max(0f,r-0.38f*density),rim);
+      if(dark&&darkTopSpine!=null&&face.width()>r*2f+2f){
+        spine.setShader(darkTopSpine);spine.setStrokeWidth(Math.max(1f,0.65f*density));
+        float y=face.top+0.45f*density;
+        canvas.drawLine(face.left+r,y,face.right-r,y,spine);
+        spine.setShader(null);
       }
     }
     @Override public void getOutline(Outline outline){
@@ -264,16 +259,26 @@ final class ReferenceUi {
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
   }
   static class FieldWell extends RecessedBoxDrawable {
-    private final boolean danger;
-    private boolean focused,enabled=true;
+    private boolean danger,focused,enabled=true;
     FieldWell(Context c){this(c,false);}
     FieldWell(Context c,boolean danger){super(c,14f);this.danger=danger;}
+    void setError(boolean error){if(danger==error)return;danger=error;invalidateSelf();}
     @Override public boolean isStateful(){return true;}
     @Override protected boolean onStateChange(int[] states){
       boolean nextFocus=false,nextEnabled=false;
       for(int s:states){if(s==android.R.attr.state_focused)nextFocus=true;if(s==android.R.attr.state_enabled)nextEnabled=true;}
       if(nextFocus==focused&&nextEnabled==enabled)return false;
       focused=nextFocus;enabled=nextEnabled;invalidateSelf();return true;
+    }
+    @Override protected void drawBase(Canvas canvas,boolean dark,float r){
+      fill.setColor(dark?0xff232734:0xffffffff);
+      canvas.drawRoundRect(face,r,r,fill);
+      if(face.width()>r*2f+2f){
+        rim.setStrokeWidth(Math.max(1f,0.65f*density));
+        rim.setColor(dark?0x10ffffff:0x0f111827);
+        float y=face.top+0.6f*density;
+        canvas.drawLine(face.left+r,y,face.right-r,y,rim);
+      }
     }
     @Override public void draw(Canvas canvas){
       if(face.isEmpty())return;
@@ -286,6 +291,10 @@ final class ReferenceUi {
         rim.setColor(danger?(dark?0xffff5c64:0xffdc2626):(dark?0xff6da4ff:0xff0067d8));
         RectF focusRect=new RectF(face);float ins=0.75f*density;focusRect.inset(ins,ins);
         canvas.drawRoundRect(focusRect,Math.max(0f,r-ins),Math.max(0f,r-ins),rim);
+      }else{
+        rim.setStrokeWidth(Math.max(1f,1.0f*density));
+        rim.setColor(danger?(dark?0xffff5c64:0xffdc2626):(dark?0x42ffffff:0x42111827));
+        canvas.drawRoundRect(edge,Math.max(0f,r-0.35f*density),Math.max(0f,r-0.35f*density),rim);
       }
     }
   }
@@ -372,9 +381,9 @@ final class ReferenceUi {
       if(face.isEmpty())return;
       boolean dark=AppAppearance.dark();
       float r=Math.min(14f*density,Math.min(face.width(),face.height())*.5f);
-      int bg=level>0?(dark?0xff13221c:0xfff1fbf5):level==0?(dark?0xff211a12:0xfffff8f0):(dark?0xff241518:0xfffff3f4);
-      int bar=level>0?(dark?0xff34d38b:0xff15804e):level==0?(dark?0xffff852e:0xffd97706):(dark?0xffff7a82:0xffdc2626);
-      int border=level>0?(dark?0x3334d38b:0x2415804e):level==0?(dark?0x33ff852e:0x28d97706):(dark?0x33ff7a82:0x26dc2626);
+      int bg=level==2?(dark?0xff141e2e:0xfff0f6ff):level>0?(dark?0xff13221c:0xfff1fbf5):level==0?(dark?0xff211a12:0xfffff8f0):(dark?0xff241518:0xfffff3f4);
+      int bar=level==2?(dark?0xff6da4ff:0xff0067d8):level>0?(dark?0xff34d38b:0xff15804e):level==0?(dark?0xffff852e:0xffd97706):(dark?0xffff7a82:0xffdc2626);
+      int border=level==2?(dark?0x366da4ff:0x240067d8):level>0?(dark?0x3334d38b:0x2415804e):level==0?(dark?0x33ff852e:0x28d97706):(dark?0x33ff7a82:0x26dc2626);
       fill.setColor(bg);canvas.drawRoundRect(face,r,r,fill);
       float barInsetV=Math.min(11f*density,face.height()*0.22f);
       float barL=face.left+5f*density,barR=barL+3f*density;
@@ -387,7 +396,7 @@ final class ReferenceUi {
     @Override public void setColorFilter(ColorFilter f){fill.setColorFilter(f);invalidateSelf();}
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
   }
-  /** The content row determines the header height. The decorative frost fills only that area. */
+  /** Scroll-linked subpage header: content row determines header height; frost fills only that area. */
   static FrameLayout horologyHeader(Activity a,String title,String subtitle,Runnable back,ScrollView scroll){
     LinearLayout row=DesignUi.row(a);
     FrameLayout header=new FrameLayout(a){
@@ -398,7 +407,7 @@ final class ReferenceUi {
       }
     };
     header.setClipChildren(false);header.setClipToPadding(false);
-    View frost=new View(a);frost.setBackground(new AdaptiveSurface(a,0,0xfff7f8fa,0xff13151c));frost.setAlpha(0f);
+    View frost=new View(a);frost.setBackground(new AdaptiveSurface(a,0,0xccf7f8fa,0xc413151c));frost.setAlpha(0f);
     frost.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     header.addView(frost,new FrameLayout.LayoutParams(-1,-1));
     View seam=new View(a);seam.setBackground(new AdaptiveSurface(a,0,0x14111827,0x1affffff));seam.setAlpha(0f);
@@ -410,7 +419,7 @@ final class ReferenceUi {
     if(back!=null){
       Button backBtn=iconButton(a,"back","返回",()->{hapticClick(row);back.run();});
       backBtn.setPadding(0,0,0,0);backBtn.setElevation(0f);
-      backBtn.setBackground(new AdaptiveSurface(a,22,0xfffbfcfe,0xff1c1f27,0x1a111827,0x22ffffff));
+      backBtn.setBackground(new AdaptiveSurface(a,22,0xfffbfcfe,0xff1c1f27,0x21111827,0x22ffffff,Math.max(1,Math.round(dpF(a,0.75f)))));
       GlassMotion.press(backBtn,true);
       LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(dp(a,44),dp(a,44));bp.setMarginEnd(dp(a,10));
       row.addView(backBtn,bp);
@@ -520,7 +529,7 @@ final class ReferenceUi {
   }
   static View modalDivider(Context c,int startDp){
     View line=new View(c);
-    line.setBackground(new AdaptiveSurface(c,0,0x14111827,0x18ffffff));
+    line.setBackground(new AdaptiveSurface(c,0,0x1d111827,0x18ffffff));
     line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(dpF(c,0.5f))));
     p.setMarginStart(dp(c,startDp));
@@ -596,7 +605,8 @@ final class ReferenceUi {
   }
   static LinearLayout modalFieldRow(LinearLayout group,String key,String value,boolean selectable){
     Context c=group.getContext();
-    if(group.getChildCount()>0)group.addView(modalDivider(c,16));
+    Object prevTag=group.getChildCount()>0?group.getChildAt(group.getChildCount()-1).getTag():null;
+    if(group.getChildCount()>0&&!"horology.topo".equals(prevTag)&&!"horology.spec".equals(prevTag))group.addView(modalDivider(c,16));
     boolean urlStack=value!=null&&(value.startsWith("http://")||value.startsWith("https://"))&&value.length()>24;
     boolean proseStack=value!=null&&value.length()>=28;
     boolean large=urlStack||proseStack||c.getResources().getConfiguration().fontScale>=1.4f;
@@ -647,19 +657,100 @@ final class ReferenceUi {
     group.addView(block,new LinearLayout.LayoutParams(-1,-2));
     return e;
   }
+  /** Machined recessed 46x26dp switch track: carved inner-top shade when off, crisp emerald when on. */
+  private static final class SwitchTrackDrawable extends Drawable {
+    private final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG),rim=new Paint(Paint.ANTI_ALIAS_FLAG),shade=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF box=new RectF(),edge=new RectF();
+    private final float density;
+    private final int wPx,hPx;
+    private final boolean checked;
+    SwitchTrackDrawable(Context c,boolean checked){
+      this.density=c.getResources().getDisplayMetrics().density;
+      this.wPx=dp(c,46);this.hPx=dp(c,26);this.checked=checked;
+      fill.setStyle(Paint.Style.FILL);rim.setStyle(Paint.Style.STROKE);shade.setStyle(Paint.Style.STROKE);
+    }
+    @Override public int getIntrinsicWidth(){return wPx;}
+    @Override public int getIntrinsicHeight(){return hPx;}
+    @Override public void draw(Canvas canvas){
+      Rect b=getBounds();if(b.isEmpty())return;
+      boolean dark=AppAppearance.dark();
+      float top=b.centerY()-hPx*.5f,bottom=top+hPx;
+      box.set(b.left,top,b.right,bottom);
+      float r=hPx*.5f;
+      fill.setColor(checked?(dark?0xff2bb673:0xff15804e):(dark?0xff2b2f3b:0xffd6d9e0));
+      canvas.drawRoundRect(box,r,r,fill);
+      if(!checked){
+        edge.set(box);edge.inset(0.3f*density,0.3f*density);
+        rim.setStrokeWidth(Math.max(1f,0.55f*density));
+        rim.setColor(dark?0x1affffff:0x14111827);
+        canvas.drawRoundRect(edge,r-0.3f*density,r-0.3f*density,rim);
+      }
+      if(box.width()>hPx){
+        shade.setStrokeWidth(Math.max(1f,0.9f*density));
+        shade.setColor(checked?0x22000000:(dark?0x50000000:0x1e111827));
+        float y=box.top+0.7f*density;
+        canvas.drawLine(box.left+r,y,box.right-r,y,shade);
+      }
+    }
+    @Override public void setAlpha(int a){fill.setAlpha(a);rim.setAlpha(a);shade.setAlpha(a);invalidateSelf();}
+    @Override public void setColorFilter(ColorFilter f){fill.setColorFilter(f);invalidateSelf();}
+    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+  }
+  /** Precision 20dp white thumb optically inset 3dp inside 26dp switch track with subtle contact shadow. */
+  private static final class SwitchThumbDrawable extends Drawable {
+    private final Paint shadow=new Paint(Paint.ANTI_ALIAS_FLAG),disc=new Paint(Paint.ANTI_ALIAS_FLAG),rim=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float density;
+    private final int sizePx;
+    SwitchThumbDrawable(Context c){
+      density=c.getResources().getDisplayMetrics().density;
+      sizePx=dp(c,26);
+      shadow.setStyle(Paint.Style.FILL);shadow.setColor(0x28000000);
+      disc.setStyle(Paint.Style.FILL);disc.setColor(Color.WHITE);
+      rim.setStyle(Paint.Style.STROKE);rim.setStrokeWidth(Math.max(1f,0.5f*density));rim.setColor(0x14000000);
+    }
+    @Override public int getIntrinsicWidth(){return sizePx;}
+    @Override public int getIntrinsicHeight(){return sizePx;}
+    @Override public void draw(Canvas canvas){
+      Rect b=getBounds();if(b.isEmpty())return;
+      float cx=b.exactCenterX(),cy=b.exactCenterY(),r=10f*density;
+      canvas.drawCircle(cx,cy+0.9f*density,r,shadow);
+      canvas.drawCircle(cx,cy,r,disc);
+      canvas.drawCircle(cx,cy,r-0.25f*density,rim);
+    }
+    @Override public void setAlpha(int a){shadow.setAlpha(a);disc.setAlpha(a);rim.setAlpha(a);invalidateSelf();}
+    @Override public void setColorFilter(ColorFilter f){disc.setColorFilter(f);invalidateSelf();}
+    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+  }
   static void styleSwitch(Switch s){
     if(s==null)return;
     Context c=s.getContext();
-    AdaptiveSurface onTrack=new AdaptiveSurface(c,999,0xff15804e,0xff2bb673);
-    onTrack.setSize(dp(c,46),dp(c,26));
-    AdaptiveSurface offTrack=new AdaptiveSurface(c,999,0xffd6d9e0,0xff2b2f3b,0x14111827,0x18ffffff);
-    offTrack.setSize(dp(c,46),dp(c,26));
     StateListDrawable tracks=new StateListDrawable();
-    tracks.addState(new int[]{android.R.attr.state_checked},onTrack);
-    tracks.addState(new int[]{},offTrack);
+    tracks.addState(new int[]{android.R.attr.state_checked},new SwitchTrackDrawable(c,true));
+    tracks.addState(new int[]{},new SwitchTrackDrawable(c,false));
+    s.setShowText(false);
+    s.setSwitchMinWidth(dp(c,46));
     s.setTrackTintList(null);
+    s.setThumbTintList(null);
     s.setTrackDrawable(tracks);
-    s.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+    s.setThumbDrawable(new SwitchThumbDrawable(c));
+  }
+  static final int HOROLOGY_PROGRESS_TAG=0x50435042;
+  /** Pill-capped machined horizontal progress track (zero sharp Material corners). */
+  static void styleProgressBar(ProgressBar bar,int fillColor){
+    if(bar==null)return;
+    Context c=bar.getContext();
+    AdaptiveSurface track=new AdaptiveSurface(c,999,0x17111827,0x1fffffff);
+    GradientDrawable fill=new GradientDrawable();
+    fill.setCornerRadius(dp(c,999));
+    fill.setColor(fillColor);
+    ClipDrawable progress=new ClipDrawable(fill,Gravity.START,ClipDrawable.HORIZONTAL);
+    LayerDrawable layers=new LayerDrawable(new Drawable[]{track,progress});
+    layers.setId(0,android.R.id.background);
+    layers.setId(1,android.R.id.progress);
+    bar.setTag(HOROLOGY_PROGRESS_TAG);
+    bar.setProgressTintList(null);
+    bar.setProgressBackgroundTintList(null);
+    bar.setProgressDrawable(layers);
   }
   static Switch modalSwitchRow(LinearLayout group,String label,boolean checked){
     Context c=group.getContext();
@@ -682,7 +773,10 @@ final class ReferenceUi {
     b.setBackground(new RippleDrawable(ColorStateList.valueOf(tone(0x10111827,0x1cffffff)),new ColorDrawable(Color.TRANSPARENT),new ColorDrawable(Color.WHITE)));
     IconTileDrawable tile=new IconTileDrawable(c,glyph,26,destructive,false);
     Drawable chevron=null;
-    boolean immediateAction=label!=null&&(label.startsWith("复制")||label.startsWith("重新同步")||label.startsWith("加入本页"));
+    boolean immediateAction=label!=null&&(label.startsWith("复制")||label.startsWith("重新同步")||label.startsWith("加入本页")
+        ||label.startsWith("收藏")||label.startsWith("取消收藏")||label.startsWith("设为默认")||label.startsWith("当前默认")
+        ||label.startsWith("选择此环境")||label.startsWith("取消选择")||label.startsWith("测速")||label.startsWith("重新连接")
+        ||label.startsWith("恢复默认"));
     if(!destructive&&!immediateAction){Ui.Icon arrow=new Ui.Icon("chevron-right",chevronInk());arrow.setBounds(0,0,dp(c,14),dp(c,14));chevron=arrow;}
     b.setCompoundDrawables(tile,null,chevron,null);b.setCompoundDrawablePadding(dp(c,12));
     group.addView(b,new LinearLayout.LayoutParams(-1,-2));
@@ -694,11 +788,14 @@ final class ReferenceUi {
   static LinearLayout modalWarning(Context c,String glyph,String title,String detail){
     return modalBannerTone(c,glyph,title,detail,0);
   }
+  static LinearLayout modalInfo(Context c,String glyph,String title,String detail){
+    return modalBannerTone(c,glyph,title,detail,2);
+  }
   private static LinearLayout modalBannerTone(Context c,String glyph,String title,String detail,int level){
     LinearLayout banner=DesignUi.row(c);banner.setGravity(Gravity.TOP);
     banner.setBackground(new AccentBannerDrawable(c,level));
     banner.setPadding(dp(c,15),dp(c,11),dp(c,13),dp(c,11));
-    int ink=level>0?greenInk():level==0?amberInk():redInk();
+    int ink=level==2?brandAccent():level>0?greenInk():level==0?amberInk():redInk();
     ImageView icon=new ImageView(c);icon.setImageDrawable(new Ui.Icon(glyph,ink));
     icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(c,16),dp(c,16));ip.topMargin=dp(c,2);ip.setMarginEnd(dp(c,9));
@@ -706,7 +803,7 @@ final class ReferenceUi {
     LinearLayout copy=DesignUi.column(c);
     if(title!=null&&!title.isEmpty()){
       TextView h=new TextView(c);h.setText(title);h.setTextSize(TypedValue.COMPLEX_UNIT_SP,13.5f);
-      h.setTypeface(TYPE_SEMIBOLD);h.setTextColor(ink);crisp(h);
+      h.setTypeface(TYPE_SEMIBOLD);h.setTextColor(level==2?inkPrimary():ink);crisp(h);
       copy.addView(h,new LinearLayout.LayoutParams(-1,-2));
     }
     if(detail!=null&&!detail.isEmpty()){
@@ -743,20 +840,33 @@ final class ReferenceUi {
   }
   static LinearLayout modalTopicItem(LinearLayout group,String glyph,String title,String detail){
     Context c=group.getContext();
+    int itemIndex=1;
+    for(int i=0;i<group.getChildCount();i++)if(group.getChildAt(i) instanceof LinearLayout)itemIndex++;
     if(group.getChildCount()>0)group.addView(modalDivider(c,56));
     LinearLayout row=DesignUi.row(c);row.setGravity(Gravity.TOP);
-    row.setPadding(dp(c,16),dp(c,12),dp(c,16),dp(c,12));
+    row.setPadding(dp(c,16),dp(c,13),dp(c,16),dp(c,13));
     ImageView tile=new ImageView(c);tile.setImageDrawable(new IconTileDrawable(c,glyph,28,false,false));
     tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(c,28),dp(c,28));tp.topMargin=dp(c,1);tp.setMarginEnd(dp(c,12));
+    LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(dp(c,28),dp(c,28));tp.topMargin=0;tp.setMarginEnd(dp(c,12));
     row.addView(tile,tp);
     LinearLayout copy=DesignUi.column(c);
-    if(title!=null&&!title.isEmpty())copy.addView(workspaceText(c,title,ACTION_SIZE,TEXT,true),new LinearLayout.LayoutParams(-1,-2));
+    if(title!=null&&!title.isEmpty()){
+      LinearLayout head=DesignUi.row(c);head.setGravity(Gravity.CENTER_VERTICAL);
+      TextView h=crisp(workspaceText(c,title,ACTION_SIZE,inkPrimary(),true));
+      h.setTextSize(TypedValue.COMPLEX_UNIT_SP,14.5f);h.setTypeface(TYPE_SEMIBOLD);
+      head.addView(h,new LinearLayout.LayoutParams(0,-2,1));
+      TextView idx=mono(crisp(workspaceText(c,(itemIndex<10?"0":"")+itemIndex,11,secondaryInk(),false)));
+      idx.setBackground(new AdaptiveSurface(c,5,0x10111827,0x18ffffff));
+      idx.setPadding(dp(c,5),dp(c,1),dp(c,5),dp(c,1));
+      idx.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      LinearLayout.LayoutParams ixp=new LinearLayout.LayoutParams(-2,-2);ixp.setMarginStart(dp(c,8));
+      head.addView(idx,ixp);
+      copy.addView(head,new LinearLayout.LayoutParams(-1,-2));
+    }
     if(detail!=null&&!detail.isEmpty()){
-      TextView sub=workspaceText(c,detail,SECONDARY_SIZE,secondaryInk(),false);
-      balancedBreaks(sub);
+      TextView sub=prose(workspaceText(c,detail,SECONDARY_SIZE,secondaryInk(),false));
       sub.setTextIsSelectable(true);sub.setFontFeatureSettings("tnum");
-      if(title!=null&&!title.isEmpty())sub.setPadding(0,dp(c,3),0,0);
+      if(title!=null&&!title.isEmpty())sub.setPadding(0,dp(c,4),0,0);
       copy.addView(sub,new LinearLayout.LayoutParams(-1,-2));
     }
     row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
@@ -786,6 +896,10 @@ final class ReferenceUi {
     if(view instanceof Switch)styleSwitch((Switch)view);
     else if(view instanceof ViewGroup){
       ViewGroup group=(ViewGroup)view;
+      Object tag=group.getTag();
+      if((MENU_DANGER_TAG.equals(tag)||MENU_GROUP_TAG.equals(tag))&&group.getChildCount()==1){
+        group.setBackground(new CardSurfaceDrawable(group.getContext(),15f));
+      }
       for(int i=0;i<group.getChildCount();i++)restyleModalControls(group.getChildAt(i));
     }
   }
@@ -807,6 +921,510 @@ final class ReferenceUi {
     }
     String glyph=inferMenuGlyph(label,destructive);
     return modalRowAction(group,glyph,label,destructive,run);
+  }
+  private static final int FIELD_ERR_WATCH_TAG=0x50434645;
+  /** Inset 3dp vertical red pill-bar error banner replacing legacy Android EditText.setError() popups. */
+  static TextView modalErrorBanner(LinearLayout parent){
+    Context c=parent.getContext();
+    TextView err=prose(workspaceText(c,"",ACTION_SIZE,redInk(),false));
+    err.setTypeface(TYPE_MEDIUM);
+    err.setPadding(dp(c,18),dp(c,9),dp(c,14),dp(c,9));
+    err.setBackground(new AccentBannerDrawable(c,-1));
+    err.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    err.setVisibility(View.GONE);
+    LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,-2);
+    ep.topMargin=dp(c,10);
+    parent.addView(err,ep);
+    return err;
+  }
+  static void fieldError(EditText field,TextView banner,String message){
+    if(field!=null){
+      if(field.getBackground() instanceof FieldWell)((FieldWell)field.getBackground()).setError(true);
+      field.requestFocus();
+      hapticReject(field);
+      if(!Boolean.TRUE.equals(field.getTag(FIELD_ERR_WATCH_TAG))){
+        field.setTag(FIELD_ERR_WATCH_TAG,Boolean.TRUE);
+        field.addTextChangedListener(new android.text.TextWatcher(){
+          @Override public void beforeTextChanged(CharSequence s,int st,int c,int a){}
+          @Override public void onTextChanged(CharSequence s,int st,int b,int c){}
+          @Override public void afterTextChanged(android.text.Editable s){
+            if(field.getBackground() instanceof FieldWell)((FieldWell)field.getBackground()).setError(false);
+            if(banner!=null&&banner.getVisibility()==View.VISIBLE)banner.setVisibility(View.GONE);
+          }
+        });
+      }
+    }
+    if(banner!=null){banner.setText(message);banner.setTextColor(redInk());banner.setVisibility(View.VISIBLE);}
+  }
+  /** Swiss 3-segment instrument progress rail: unidirectional hierarchy (pending < done < sole cobalt active). */
+  static LinearLayout stepRail(Context c,String[] steps,int current,java.util.function.IntConsumer jump){
+    LinearLayout wrap=DesignUi.column(c);
+    LinearLayout bars=DesignUi.row(c);
+    for(int i=0;i<steps.length;i++){
+      View seg=new View(c);
+      boolean done=i<current,active=i==current;
+      seg.setBackground(active
+          ?new AdaptiveSurface(c,999,0xff0067d8,0xff6da4ff)
+          :done
+              ?new AdaptiveSurface(c,999,0x55111827,0x52ffffff)
+              :new AdaptiveSurface(c,999,0x1a111827,0x1cffffff));
+      seg.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(c,active?4:3),1);
+      if(i>0)bp.setMarginStart(dp(c,6));
+      bars.addView(seg,bp);
+    }
+    bars.setGravity(Gravity.CENTER_VERTICAL);
+    wrap.addView(bars,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout labels=DesignUi.row(c);
+    labels.setPadding(0,dp(c,7),0,0);
+    for(int i=0;i<steps.length;i++){
+      final int idx=i;boolean done=i<current,active=i==current;
+      LinearLayout cell=DesignUi.row(c);cell.setGravity(Gravity.CENTER_VERTICAL);
+      int numInk=active?brandBlue():done?tone(0xff374151,0xffc2c7d4):tone(0xff5f6673,0xff8d94a3);
+      int txtInk=active?inkPrimary():done?tone(0xff374151,0xffc2c7d4):tone(0xff5f6673,0xff8d94a3);
+      TextView num=mono(crisp(workspaceText(c,"0"+(i+1),11,numInk,active)));
+      num.setPaddingRelative(0,0,dp(c,4),0);
+      cell.addView(num,new LinearLayout.LayoutParams(-2,-2));
+      TextView txt=crisp(workspaceText(c,steps[i],12,txtInk,active));
+      txt.setTypeface(active?TYPE_SEMIBOLD:done?TYPE_MEDIUM:TYPE_REGULAR);single(txt);
+      cell.addView(txt,new LinearLayout.LayoutParams(0,-2,1));
+      if(done&&jump!=null){
+        cell.setClickable(true);cell.setFocusable(true);
+        cell.setContentDescription("返回步骤 "+(i+1)+"："+steps[i]);
+        cell.setOnClickListener(v->{hapticTick(v);jump.accept(idx);});
+      }
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+      if(i>0)lp.setMarginStart(dp(c,6));
+      labels.addView(cell,lp);
+    }
+    wrap.addView(labels,new LinearLayout.LayoutParams(-1,-2));
+    return wrap;
+  }
+  /** Elastic vector signal bridge (left trace + centered halo LED + symmetrical right trace + vector arrowhead). */
+  static final class RouteBridgeView extends View {
+    private final Paint line=new Paint(Paint.ANTI_ALIAS_FLAG),halo=new Paint(Paint.ANTI_ALIAS_FLAG),core=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float d;private final int toneColor;
+    RouteBridgeView(Context c,int toneColor){
+      super(c);this.d=c.getResources().getDisplayMetrics().density;this.toneColor=toneColor;
+      line.setStyle(Paint.Style.STROKE);line.setStrokeCap(Paint.Cap.ROUND);line.setStrokeJoin(Paint.Join.ROUND);
+      halo.setStyle(Paint.Style.FILL);core.setStyle(Paint.Style.FILL);
+      setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+    @Override protected void onMeasure(int ws,int hs){
+      setMeasuredDimension(resolveSize(Math.round(44*d),ws),resolveSize(Math.round(18*d),hs));
+    }
+    @Override protected void onDraw(Canvas canvas){
+      float w=getWidth(),cy=getHeight()*.5f,cx=w*.5f;
+      if(w<20*d)return;
+      boolean dark=AppAppearance.dark();
+      float sw=Math.max(1.25f,1.2f*d),pad=4*d,gap=7.5f*d,tip=3.5f*d;
+      line.setStrokeWidth(sw);
+      line.setColor(dark?0x48ffffff:0x38111827);
+      if(cx-gap>pad)canvas.drawLine(pad,cy,cx-gap,cy,line);
+      float rightEnd=w-pad-1f*d;
+      if(rightEnd>cx+gap){
+        canvas.drawLine(cx+gap,cy,rightEnd,cy,line);
+        canvas.drawLine(rightEnd-tip,cy-tip,rightEnd,cy,line);
+        canvas.drawLine(rightEnd-tip,cy+tip,rightEnd,cy,line);
+      }
+      halo.setColor((toneColor&0x00ffffff)|0x36000000);
+      core.setColor(toneColor);
+      canvas.drawCircle(cx,cy,5.2f*d,halo);
+      canvas.drawCircle(cx,cy,2.65f*d,core);
+    }
+  }
+  /** Recessed 14dp machined 2-node route topology schematic strip (Entry -- Halo LED --> Exit). */
+  static LinearLayout routeTopologyStrip(Context c,String entryName,String entryMeta,String exitName,String exitMeta,int statusTone){
+    LinearLayout strip=DesignUi.row(c);
+    strip.setTag("horology.topo");
+    strip.setGravity(Gravity.CENTER_VERTICAL);
+    strip.setBackground(new RecessedBoxDrawable(c,14f));
+    strip.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,10));
+    LinearLayout left=DesignUi.column(c);
+    TextView lTag=crisp(workspaceText(c,"入口节点",11,secondaryInk(),false));lTag.setTypeface(TYPE_SEMIBOLD);lTag.setLetterSpacing(0.03f);
+    left.addView(lTag);
+    TextView lName=mono(crisp(workspaceText(c,entryName,12,inkPrimary(),true)));single(lName);lName.setPadding(0,dp(c,3),0,0);
+    left.addView(lName);
+    if(entryMeta!=null&&!entryMeta.isEmpty()){
+      TextView lSub=tabular(crisp(workspaceText(c,entryMeta,11,secondaryInk(),false)));single(lSub);lSub.setPadding(0,dp(c,3),0,dp(c,2));
+      left.addView(lSub);
+    }
+    strip.addView(left,new LinearLayout.LayoutParams(0,-2,1f));
+    RouteBridgeView bridge=new RouteBridgeView(c,statusTone);
+    float bridgeWeight=c.getResources().getConfiguration().screenWidthDp<360?0.65f:1.22f;
+    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(c,18),bridgeWeight);
+    bp.setMarginStart(dp(c,4));bp.setMarginEnd(dp(c,4));
+    strip.addView(bridge,bp);
+    LinearLayout right=DesignUi.column(c);right.setGravity(Gravity.END);
+    TextView rTag=crisp(workspaceText(c,"固定出口",11,secondaryInk(),false));rTag.setTypeface(TYPE_SEMIBOLD);rTag.setLetterSpacing(0.03f);rTag.setGravity(Gravity.END);
+    right.addView(rTag,new LinearLayout.LayoutParams(-2,-2));
+    TextView rName=mono(crisp(workspaceText(c,exitName,12,inkPrimary(),true)));single(rName);rName.setGravity(Gravity.END);rName.setPadding(0,dp(c,3),0,0);
+    right.addView(rName,new LinearLayout.LayoutParams(-2,-2));
+    if(exitMeta!=null&&!exitMeta.isEmpty()){
+      TextView rSub=crisp(workspaceText(c,exitMeta,11,secondaryInk(),false));
+      if(exitMeta.matches("[0-9a-zA-Z.:\\- ]+"))mono(rSub);else tabular(rSub);
+      single(rSub);rSub.setGravity(Gravity.END);rSub.setPadding(0,dp(c,3),0,dp(c,2));
+      right.addView(rSub,new LinearLayout.LayoutParams(-2,-2));
+    }
+    strip.addView(right,new LinearLayout.LayoutParams(0,-2,1f));
+    return strip;
+  }
+  /** Machined recessed horizontal telemetry spec strip separated by 0.5dp vertical hairlines. */
+  static LinearLayout specStrip(Context c,String[][] pairs){
+    LinearLayout strip=DesignUi.row(c);
+    strip.setTag("horology.spec");
+    strip.setGravity(Gravity.CENTER_VERTICAL);
+    strip.setBackground(new RecessedBoxDrawable(c,14f));
+    strip.setPadding(dp(c,6),dp(c,10),dp(c,6),dp(c,10));
+    for(int i=0;i<pairs.length;i++){
+      if(i>0){
+        View vDiv=new View(c);vDiv.setBackground(new AdaptiveSurface(c,0,0x24111827,0x29ffffff));
+        vDiv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        strip.addView(vDiv,new LinearLayout.LayoutParams(Math.max(1,Math.round(dpF(c,0.5f))),dp(c,24)));
+      }
+      LinearLayout cell=DesignUi.column(c);cell.setGravity(Gravity.CENTER_HORIZONTAL);cell.setPadding(dp(c,6),0,dp(c,6),0);
+      TextView k=crisp(workspaceText(c,pairs[i][0],11,secondaryInk(),false));k.setTypeface(TYPE_SEMIBOLD);k.setLetterSpacing(0.03f);k.setGravity(Gravity.CENTER);
+      cell.addView(k,new LinearLayout.LayoutParams(-1,-2));
+      TextView v=crisp(workspaceText(c,pairs[i][1],12,inkPrimary(),true));
+      if(pairs[i][1].matches("[0-9a-zA-Z._\\-/: ]+"))mono(v);else{v.setTypeface(TYPE_SEMIBOLD);tabular(v);}
+      single(v);v.setGravity(Gravity.CENTER);v.setPadding(0,dp(c,3),0,0);
+      cell.addView(v,new LinearLayout.LayoutParams(-1,-2));
+      strip.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
+    }
+    return strip;
+  }
+  /** Precision segmented capacity gauge for bounded queues (tabs 3/8, basket 3/10). */
+  static LinearLayout capacityBar(Context c,String label,int used,int max){
+    int safeMax=Math.max(1,max),clamped=Math.max(0,Math.min(safeMax,used));
+    boolean nearFull=clamped>=Math.max(1,safeMax-1);
+    LinearLayout plate=DesignUi.column(c);
+    plate.setBackground(new RecessedBoxDrawable(c,14f));
+    plate.setPadding(dp(c,12),dp(c,10),dp(c,12),dp(c,11));
+    LinearLayout head=DesignUi.row(c);head.setGravity(Gravity.CENTER_VERTICAL);
+    TextView lbl=crisp(workspaceText(c,label,12,secondaryInk(),false));
+    lbl.setTypeface(TYPE_MEDIUM);single(lbl);
+    head.addView(lbl,new LinearLayout.LayoutParams(0,-2,1));
+    TextView ratio=mono(crisp(workspaceText(c,clamped+" / "+safeMax,12,nearFull?amberInk():inkPrimary(),true)));
+    ratio.setPaddingRelative(dp(c,8),0,0,0);
+    head.addView(ratio,new LinearLayout.LayoutParams(-2,-2));
+    plate.addView(head,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout rail=DesignUi.row(c);rail.setGravity(Gravity.CENTER_VERTICAL);rail.setPadding(0,dp(c,8),0,0);
+    int segLight=nearFull?0xffd97706:0xff0067d8,segDark=nearFull?0xffff9248:0xff6da4ff;
+    for(int i=0;i<safeMax;i++){
+      View seg=new View(c);
+      seg.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      seg.setBackground(i<clamped
+          ?new AdaptiveSurface(c,999,segLight,segDark)
+          :new AdaptiveSurface(c,999,0x28111827,0x1cffffff));
+      LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(0,dp(c,4),1);
+      if(i>0)sp.setMarginStart(dp(c,3));
+      rail.addView(seg,sp);
+    }
+    plate.addView(rail,new LinearLayout.LayoutParams(-1,-2));
+    plate.setContentDescription(label+"，已用 "+clamped+" / "+safeMax);
+    return plate;
+  }
+  /** Compact 3-column recessed site permission posture plate with status Halo LEDs. */
+  static LinearLayout permissionPostureStrip(Context c,String[][] items){
+    LinearLayout strip=DesignUi.row(c);
+    strip.setTag("horology.spec");
+    strip.setGravity(Gravity.CENTER_VERTICAL);
+    strip.setBackground(new RecessedBoxDrawable(c,14f));
+    strip.setPadding(dp(c,6),dp(c,10),dp(c,6),dp(c,10));
+    for(int i=0;i<items.length;i++){
+      if(i>0){
+        View vDiv=new View(c);vDiv.setBackground(new AdaptiveSurface(c,0,0x24111827,0x29ffffff));
+        vDiv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        strip.addView(vDiv,new LinearLayout.LayoutParams(Math.max(1,Math.round(dpF(c,0.5f))),dp(c,24)));
+      }
+      LinearLayout cell=DesignUi.column(c);cell.setGravity(Gravity.CENTER_HORIZONTAL);cell.setPadding(dp(c,4),0,dp(c,4),0);
+      TextView k=crisp(workspaceText(c,items[i][0],11,secondaryInk(),false));
+      k.setTypeface(TYPE_SEMIBOLD);k.setLetterSpacing(0.03f);k.setGravity(Gravity.CENTER);single(k);
+      cell.addView(k,new LinearLayout.LayoutParams(-1,-2));
+      LinearLayout valRow=DesignUi.row(c);valRow.setGravity(Gravity.CENTER);valRow.setPadding(0,dp(c,4),0,0);
+      ImageView dot=new ImageView(c);dot.setImageDrawable(new HaloDotDrawable(c,brandAccent()));
+      dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      LinearLayout.LayoutParams dpLed=new LinearLayout.LayoutParams(dp(c,8),dp(c,8));dpLed.setMarginEnd(dp(c,4));
+      valRow.addView(dot,dpLed);
+      TextView v=crisp(workspaceText(c,items[i][1],11,inkPrimary(),true));
+      v.setTypeface(TYPE_SEMIBOLD);single(v);
+      valRow.addView(v,new LinearLayout.LayoutParams(-2,-2));
+      cell.addView(valRow,new LinearLayout.LayoutParams(-2,-2));
+      strip.addView(cell,new LinearLayout.LayoutParams(0,-2,1));
+    }
+    return strip;
+  }
+  /** Compact uppercase protocol or file-extension micro-badge (ASCII mono or CJK tabular). */
+  static TextView microTag(Context c,String text,int tone){
+    int ink=tone==1?greenInk():tone==-1?amberInk():tone==2?brandBlue():secondaryInk();
+    int bgL=tone==1?0x1615804e:tone==-1?0x18d97706:tone==2?0x140067d8:0x10111827;
+    int bgD=tone==1?0x2634d38b:tone==-1?0x26ff9248:tone==2?0x246da4ff:0x1affffff;
+    TextView tag=crisp(workspaceText(c,text,11,ink,true));
+    if(text!=null&&text.matches("[0-9a-zA-Z._\\-/: ]+"))mono(tag);else{tag.setTypeface(TYPE_SEMIBOLD);tabular(tag);}
+    tag.setPadding(dp(c,6),dp(c,2),dp(c,6),dp(c,2));
+    tag.setBackground(new AdaptiveSurface(c,5,bgL,bgD));
+    single(tag);
+    return tag;
+  }
+  /** Proportional pill bar segment for Horology latency waterfall tracks. */
+  private static final class WaterfallTrackView extends View {
+    private final Paint track=new Paint(Paint.ANTI_ALIAS_FLAG),fill=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF box=new RectF(),seg=new RectF();
+    private final float d,startFrac,spanFrac;private final int toneColor;
+    WaterfallTrackView(Context c,float startFrac,float spanFrac,int toneColor){
+      super(c);this.d=c.getResources().getDisplayMetrics().density;
+      this.startFrac=Math.max(0f,Math.min(0.92f,startFrac));
+      this.spanFrac=Math.max(0.06f,Math.min(1f-this.startFrac,spanFrac));
+      this.toneColor=toneColor;
+      track.setStyle(Paint.Style.FILL);fill.setStyle(Paint.Style.FILL);
+      setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+    @Override protected void onMeasure(int ws,int hs){
+      setMeasuredDimension(resolveSize(Math.round(80*d),ws),resolveSize(Math.round(6*d),hs));
+    }
+    @Override protected void onDraw(Canvas canvas){
+      float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
+      boolean dark=AppAppearance.dark();
+      float r=h*.5f;
+      box.set(0,0,w,h);
+      track.setColor(dark?0x1effffff:0x14111827);
+      canvas.drawRoundRect(box,r,r,track);
+      float x0=startFrac*w,x1=Math.max(x0+Math.max(h,5*d),Math.min(w,(startFrac+spanFrac)*w));
+      if(x1>w){x0=Math.max(0,w-Math.max(h,5*d));x1=w;}
+      seg.set(x0,0,x1,h);
+      fill.setColor(toneColor);
+      canvas.drawRoundRect(seg,r,r,fill);
+    }
+  }
+  private static int parseDiagMs(String raw,String[] keys){
+    if(raw==null||raw.isEmpty())return -1;
+    String[] lines=raw.split("\n");
+    for(String line:lines){
+      String low=line.trim().toLowerCase(java.util.Locale.ROOT);
+      for(String key:keys){
+        if(low.startsWith(key+":")||low.startsWith(key+" ")||low.startsWith(key+"=")){
+          int i=key.length();
+          while(i<low.length()&&(low.charAt(i)<'0'||low.charAt(i)>'9'))i++;
+          if(i>=low.length())continue;
+          int j=i;while(j<low.length()&&low.charAt(j)>='0'&&low.charAt(j)<='9')j++;
+          String tail=low.substring(j).trim();
+          if(tail.isEmpty()||tail.startsWith("ms")){
+            try{return Integer.parseInt(low.substring(i,j));}catch(NumberFormatException ignored){}
+          }
+        }
+      }
+    }
+    return -1;
+  }
+  private static CharSequence formatMs(int value){
+    String num=Integer.toString(value);
+    android.text.SpannableString s=new android.text.SpannableString(num+"\u2009ms");
+    int uStart=num.length()+1;
+    s.setSpan(new android.text.style.RelativeSizeSpan(0.86f),uStart,s.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    s.setSpan(new android.text.style.ForegroundColorSpan(secondaryInk()),uStart,s.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    return s;
+  }
+  /** Precision Horology latency waterfall built directly from numeric diagnostic telemetry lines. */
+  static LinearLayout latencyWaterfall(Context c,String rawDiagnostics){
+    if(rawDiagnostics==null||rawDiagnostics.isEmpty())return null;
+    int dns=parseDiagMs(rawDiagnostics,new String[]{"dns"});
+    int tcp=parseDiagMs(rawDiagnostics,new String[]{"connect","tcp"});
+    int tls=parseDiagMs(rawDiagnostics,new String[]{"tls","handshake"});
+    int ttfb=parseDiagMs(rawDiagnostics,new String[]{"ttfb","first-byte"});
+    int total=parseDiagMs(rawDiagnostics,new String[]{"total","elapsed"});
+    java.util.List<String> labels=new java.util.ArrayList<>();
+    java.util.List<Integer> values=new java.util.ArrayList<>();
+    if(dns>=0){labels.add("DNS");values.add(dns);}
+    if(tcp>=0){labels.add("TCP");values.add(tcp);}
+    if(tls>=0){labels.add("TLS");values.add(tls);}
+    if(ttfb>=0){labels.add("TTFB");values.add(ttfb);}
+    if(labels.size()<2)return null;
+    int sum=0;for(int v:values)sum+=v;
+    int scale=Math.max(1,Math.max(total,sum));
+    String low=rawDiagnostics.toLowerCase(java.util.Locale.ROOT);
+    boolean verifyOk=low.contains("verify")&&(low.contains("ok")||low.contains("pass")||low.contains("通过"));
+    boolean verifyFail=low.contains("verify")&&!verifyOk&&(low.contains("fail")||low.contains("err")||low.contains("失败"));
+    LinearLayout plate=DesignUi.column(c);
+    plate.setBackground(new RecessedBoxDrawable(c,14f));
+    plate.setPadding(dp(c,12),dp(c,11),dp(c,12),dp(c,11));
+    LinearLayout head=DesignUi.row(c);head.setGravity(Gravity.CENTER_VERTICAL);
+    int headTone=verifyOk?greenInk():verifyFail?redInk():brandAccent();
+    ImageView dot=new ImageView(c);dot.setImageDrawable(new HaloDotDrawable(c,headTone));
+    dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams dpLed=new LinearLayout.LayoutParams(dp(c,10),dp(c,10));dpLed.setMarginEnd(dp(c,6));
+    head.addView(dot,dpLed);
+    TextView hTitle=crisp(workspaceText(c,verifyOk?"链路核验通过":verifyFail?"链路核验异常":"连接阶段耗时",12,verifyOk?greenInk():verifyFail?redInk():inkPrimary(),true));
+    hTitle.setTypeface(TYPE_SEMIBOLD);
+    head.addView(hTitle,new LinearLayout.LayoutParams(0,-2,1));
+    TextView hTotal=mono(crisp(workspaceText(c,"",13,inkPrimary(),true)));
+    hTotal.setText(formatMs(total>0?total:sum));
+    head.addView(hTotal,new LinearLayout.LayoutParams(-2,-2));
+    plate.addView(head,new LinearLayout.LayoutParams(-1,-2));
+    View rule=new View(c);rule.setBackground(new AdaptiveSurface(c,0,0x14111827,0x1cffffff));
+    rule.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(dpF(c,0.5f))));
+    rp.topMargin=dp(c,9);rp.bottomMargin=dp(c,8);
+    plate.addView(rule,rp);
+    int offset=0;
+    for(int i=0;i<labels.size();i++){
+      int val=values.get(i);
+      LinearLayout row=DesignUi.row(c);row.setGravity(Gravity.CENTER_VERTICAL);
+      if(i>0)row.setPadding(0,dp(c,7),0,0);
+      TextView k=mono(crisp(workspaceText(c,labels.get(i),11,secondaryInk(),false)));
+      row.addView(k,new LinearLayout.LayoutParams(dp(c,40),-2));
+      int barColor=val>=150?amberAccent():brandAccent();
+      WaterfallTrackView bar=new WaterfallTrackView(c,offset/(float)scale,val/(float)scale,barColor);
+      LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(c,6),1);
+      bp.setMarginStart(dp(c,4));bp.setMarginEnd(dp(c,8));
+      row.addView(bar,bp);
+      TextView ms=mono(crisp(workspaceText(c,"",11,inkPrimary(),false)));
+      ms.setText(formatMs(val));
+      ms.setGravity(Gravity.END);
+      row.addView(ms,new LinearLayout.LayoutParams(dp(c,46),-2));
+      plate.addView(row,new LinearLayout.LayoutParams(-1,-2));
+      offset+=val;
+    }
+    return plate;
+  }
+  /** Live 4-segment Swiss encryption password strength meter anchored directly to primary password field. */
+  static final class PasswordMeter {
+    final LinearLayout view;
+    private final Context c;
+    private final View[] bars=new View[4];
+    private final ImageView dot;
+    private final TextView status,counter;
+    PasswordMeter(Context c){
+      this.c=c;
+      view=DesignUi.column(c);
+      view.setPadding(dp(c,16),0,dp(c,16),dp(c,8));
+      LinearLayout rail=DesignUi.row(c);rail.setGravity(Gravity.CENTER_VERTICAL);
+      for(int i=0;i<4;i++){
+        View seg=new View(c);
+        seg.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(c,3),1);
+        if(i>0)lp.setMarginStart(dp(c,5));
+        rail.addView(seg,lp);bars[i]=seg;
+      }
+      view.addView(rail,new LinearLayout.LayoutParams(-1,-2));
+      LinearLayout meta=DesignUi.row(c);meta.setGravity(Gravity.CENTER_VERTICAL);meta.setPadding(0,dp(c,6),0,0);
+      dot=new ImageView(c);dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      LinearLayout.LayoutParams dpLed=new LinearLayout.LayoutParams(dp(c,10),dp(c,10));dpLed.setMarginEnd(dp(c,6));
+      meta.addView(dot,dpLed);
+      status=crisp(workspaceText(c,"",12,secondaryInk(),false));
+      status.setTypeface(TYPE_MEDIUM);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+      meta.addView(status,new LinearLayout.LayoutParams(0,-2,1));
+      counter=mono(crisp(workspaceText(c,"",11,secondaryInk(),false)));
+      counter.setPaddingRelative(dp(c,8),0,0,0);
+      meta.addView(counter,new LinearLayout.LayoutParams(-2,-2));
+      view.addView(meta,new LinearLayout.LayoutParams(-1,-2));
+      update("");
+    }
+    void update(CharSequence pwd){
+      int len=pwd==null?0:pwd.length();
+      boolean hasLow=false,hasUp=false,hasDig=false,hasSym=false;
+      for(int i=0;i<len;i++){
+        char ch=pwd.charAt(i);
+        if(ch>='a'&&ch<='z')hasLow=true;
+        else if(ch>='A'&&ch<='Z')hasUp=true;
+        else if(ch>='0'&&ch<='9')hasDig=true;
+        else hasSym=true;
+      }
+      int classes=(hasLow?1:0)+(hasUp?1:0)+(hasDig?1:0)+(hasSym?1:0);
+      int level=len==0?0:len<10?1:(classes<=1&&len<14)?2:((classes>=3&&len>=12)||(classes>=2&&len>=16))?4:3;
+      int barLight=level==1?0xffdc2626:level==2?0xffd97706:level==3?0xff0067d8:0xff15804e;
+      int barDark=level==1?0xffff7a82:level==2?0xffff9248:level==3?0xff6da4ff:0xff34d38b;
+      for(int i=0;i<4;i++){
+        bars[i].setBackground(i<level
+            ?new AdaptiveSurface(c,999,barLight,barDark)
+            :new AdaptiveSurface(c,999,0x18111827,0x1cffffff));
+      }
+      String msg;int ink;
+      if(len==0){msg="需 10–256 位密码，本地 AES 加密";ink=secondaryInk();}
+      else if(len<10){msg="密码过短 · 还差 "+(10-len)+" 位";ink=redInk();}
+      else if(level==2){msg="强度一般 · 建议混合数字或符号";ink=amberInk();}
+      else if(level==3){msg="强度良好";ink=brandBlue();}
+      else{msg="高强度密码";ink=greenInk();}
+      dot.setImageDrawable(new HaloDotDrawable(c,ink));
+      status.setText(msg);status.setTextColor(ink);
+      counter.setText(len<10?(len+"/10+"):(len+"位"));
+      counter.setTextColor(len>=10?inkPrimary():secondaryInk());
+    }
+  }
+  /** Inline confirmation match row anchored directly beneath confirm-password field (zero green/red clash). */
+  static final class MatchStatus {
+    final LinearLayout view;private final Context c;private final ImageView dot;private final TextView label;
+    MatchStatus(Context c){
+      this.c=c;
+      view=DesignUi.row(c);view.setGravity(Gravity.CENTER_VERTICAL);
+      view.setPadding(dp(c,16),0,dp(c,16),dp(c,12));
+      dot=new ImageView(c);dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(c,10),dp(c,10));lp.setMarginEnd(dp(c,6));
+      view.addView(dot,lp);
+      label=crisp(workspaceText(c,"",12,secondaryInk(),false));
+      label.setTypeface(TYPE_MEDIUM);label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+      view.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+      view.setVisibility(View.GONE);
+    }
+    void update(CharSequence pwd,CharSequence repeat,boolean forceError){
+      int len=pwd==null?0:pwd.length(),rlen=repeat==null?0:repeat.length();
+      if(rlen==0&&!forceError){view.setVisibility(View.GONE);return;}
+      boolean match=len>0&&rlen==len;
+      for(int i=0;match&&i<len;i++)if(pwd.charAt(i)!=repeat.charAt(i))match=false;
+      if(match&&len>=10){
+        dot.setImageDrawable(new HaloDotDrawable(c,greenInk()));
+        label.setText("两次输入一致");label.setTextColor(greenInk());
+        view.setVisibility(View.VISIBLE);
+      }else if(!match||forceError){
+        dot.setImageDrawable(new HaloDotDrawable(c,redInk()));
+        label.setText(forceError?"两次输入的密码不一致，请重新核对":"两次输入不一致");label.setTextColor(redInk());
+        view.setVisibility(View.VISIBLE);
+      }else{
+        view.setVisibility(View.GONE);
+      }
+    }
+  }
+  /** Highlight case-insensitive query tokens in Mineral Cobalt + Bold for command search rows. */
+  static CharSequence highlightMatch(String text,String query,int accentColor){
+    if(text==null||text.isEmpty()||query==null)return text==null?"":text;
+    String trimmed=query.trim();
+    if(trimmed.isEmpty())return text;
+    String lowText=text.toLowerCase(java.util.Locale.ROOT);
+    android.text.SpannableString span=new android.text.SpannableString(text);
+    boolean hit=false;
+    for(String token:trimmed.toLowerCase(java.util.Locale.ROOT).split("\\s+")){
+      if(token.isEmpty())continue;
+      int from=0;
+      while(from<lowText.length()){
+        int at=lowText.indexOf(token,from);
+        if(at<0)break;
+        span.setSpan(new android.text.style.ForegroundColorSpan(accentColor),at,at+token.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),at,at+token.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        hit=true;from=at+token.length();
+      }
+    }
+    return hit?span:text;
+  }
+  /** Compact recessed live status strip with Halo LED for real-time telemetry readouts. */
+  static final class StatusStrip {
+    final LinearLayout view;private final Context c;private final ImageView dot;final TextView label;
+    StatusStrip(Context c,int initialTone,String initialText){
+      this.c=c;
+      view=DesignUi.row(c);view.setGravity(Gravity.CENTER_VERTICAL);
+      view.setBackground(new RecessedBoxDrawable(c,12f));
+      view.setPadding(dp(c,16),dp(c,11),dp(c,16),dp(c,11));
+      dot=new ImageView(c);dot.setImageDrawable(new HaloDotDrawable(c,initialTone));
+      dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(c,10),dp(c,10));lp.setMarginEnd(dp(c,8));
+      view.addView(dot,lp);
+      label=prose(workspaceText(c,initialText,ACTION_SIZE,inkPrimary(),false));
+      label.setTypeface(TYPE_MEDIUM);
+      label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+      view.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+    }
+    void update(int toneColor,String text){
+      dot.setImageDrawable(new HaloDotDrawable(c,toneColor));
+      if(!text.contentEquals(label.getText()))label.setText(text);
+    }
   }
   static LinearLayout card(Context c){return DesignUi.card(c);}
   static void add(LinearLayout box,View card){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(box.getContext(),10);box.addView(card,p);}
@@ -1016,7 +1634,7 @@ final class ReferenceUi {
       head.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
       close=iconButton(a,"close","关闭"+title,()->{hapticTick(root);cancel.run();});
       int closeInset=dp(a,8);
-      AdaptiveSurface disc=new AdaptiveSurface(a,999,0xffe8eaef,0xff252935,0x10111827,0x1cffffff);
+      AdaptiveSurface disc=new AdaptiveSurface(a,999,0xffe8eaef,0xff252935,0x1c111827,0x1cffffff,Math.max(1,Math.round(dpF(a,0.75f))));
       close.setBackground(new RippleDrawable(ColorStateList.valueOf(tone(0x14111827,0x24ffffff)),
           new InsetDrawable(disc,closeInset,closeInset,closeInset,closeInset),
           new InsetDrawable(new AdaptiveSurface(a,999,Color.WHITE,Color.WHITE),closeInset,closeInset,closeInset,closeInset)));
@@ -1040,6 +1658,13 @@ final class ReferenceUi {
       if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,in)->{v.post(this::resize);return in;});
     }
     Modal hideClose(){close.setVisibility(View.GONE);return this;}
+    Modal anchorTop(int topDp){
+      getWindow().setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+      WindowManager.LayoutParams attrs=getWindow().getAttributes();
+      attrs.y=dp(a,topDp);
+      getWindow().setAttributes(attrs);
+      return this;
+    }
     Modal asSheet(){
       if(sheet)return this;sheet=true;
       root.setPadding(dp(a,18),dp(a,8),dp(a,18),dp(a,18));
@@ -1071,7 +1696,6 @@ final class ReferenceUi {
     Button primary(){return footer.getChildCount()==0?null:(Button)footer.getChildAt(footer.getChildCount()-1);}
     void resize(){
       if(!isShowing())return;Rect visible=new Rect();getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
-      footer.setVisibility(footer.getChildCount()==0?View.GONE:View.VISIBLE);
       int width=Math.min(dp(a,sheet?480:420),Math.max(dp(a,200),visible.width()-dp(a,sheet?20:32))),available=visible.height();
       if(available<=0)available=a.getResources().getDisplayMetrics().heightPixels;
       int max=Math.max(dp(a,160),(int)(available*.84)),inner=width-root.getPaddingLeft()-root.getPaddingRight();
@@ -1085,7 +1709,15 @@ final class ReferenceUi {
       if(footer.getBackground()!=edge){footer.setBackground(edge);footer.setPadding(0,dp(a,14),0,0);}
       scroll.getLayoutParams().height=Math.min(cap,body.getMeasuredHeight());scroll.requestLayout();getWindow().setLayout(width,-2);
     }
-    @Override public void show(){super.show();if(getWindow()!=null)getWindow().setDimAmount(AppAppearance.dark()?.58f:.32f);restyleModalControls(root);resize();}
+    @Override public void show(){
+      super.show();
+      if(getWindow()!=null)getWindow().setDimAmount(AppAppearance.dark()?.58f:.32f);
+      restyleModalControls(root);resize();
+      if(!sheet&&(Build.VERSION.SDK_INT<26||ValueAnimator.areAnimatorsEnabled())){
+        root.setAlpha(0f);root.setScaleX(0.965f);root.setScaleY(0.965f);
+        root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190).setInterpolator(DAMPED).start();
+      }
+    }
     @Override public void onBackPressed(){cancel.run();}
     void note(String s){
       TextView t=workspaceText(a,"",13,secondaryInk(),false);DesignUi.readable(t,s,"重新加载","配色");

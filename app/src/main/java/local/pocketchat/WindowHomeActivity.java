@@ -397,13 +397,13 @@ public class WindowHomeActivity extends ThemedActivity {
       };
       for(int i=0;i<limit;i++){
         final String value=groups.get(i);
-        Button chip=ReferenceUi.link(this,value,()->{group.setText(value);group.setSelection(value.length());});
+        Button chip=ReferenceUi.link(this,value,()->{ReferenceUi.hapticTick(group);group.setText(value);group.setSelection(value.length());});
         chip.setTextSize(ReferenceUi.ACTION_SIZE);chip.setMinHeight(dp(44));chip.setMinimumHeight(dp(44));
         chip.setPadding(dp(13),dp(8),dp(13),dp(8));
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);if(i>0)cp.setMarginStart(dp(6));
         chips.addView(chip,cp);chipButtons.add(chip);chipValues.add(value);
       }
-      Button clearChip=ReferenceUi.link(this,"清空分组",()->group.setText(""));
+      Button clearChip=ReferenceUi.link(this,"清空分组",()->{ReferenceUi.hapticTick(group);group.setText("");});
       clearChip.setTextSize(ReferenceUi.SECONDARY_SIZE);clearChip.setTextColor(ReferenceUi.secondaryInk());
       clearChip.setMinHeight(dp(44));clearChip.setMinimumHeight(dp(44));
       clearChip.setPadding(dp(10),dp(8),dp(10),dp(8));
@@ -418,14 +418,14 @@ public class WindowHomeActivity extends ThemedActivity {
       syncAll.run();
       chipScroll.addView(chips);card.addView(chipScroll,new LinearLayout.LayoutParams(-1,-2));
       if(groups.size()>5){
-        LinearLayout pickCard=ReferenceUi.modalGroup(this);
+        LinearLayout pickCard=ReferenceUi.modalActionCard(this);
         ReferenceUi.modalRowAction(pickCard,"window","查看全部已有分组（"+groups.size()+"）",false,()->{
           ReferenceUi.Modal picker=new ReferenceUi.Modal(this,"已有分组").asSheet();
           LinearLayout list=ReferenceUi.modalGroup(this);
           String active=group.getText().toString().trim();
           for(String value:groups)ReferenceUi.modalChoice(list,value,"",value.equals(active),()->{group.setText(value);picker.dismiss();});
           picker.body.addView(list,new LinearLayout.LayoutParams(-1,-2));
-          picker.buttons("取消",picker::dismiss,"",()->{});picker.show();
+          picker.show();
         });
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.topMargin=dp(10);
         box.addView(pickCard,pp);
@@ -435,6 +435,7 @@ public class WindowHomeActivity extends ThemedActivity {
       .setPositiveButton("保存分组",null).setNegativeButton("取消",null).create();
     dialog.show();
     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+      ReferenceUi.hapticConfirm(v);
       int changed=catalog.group(selection,group.getText().toString());
       dialog.dismiss();finishSelectionUpdate(changed,selection.size());
     });
@@ -534,10 +535,12 @@ public class WindowHomeActivity extends ThemedActivity {
     name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
     dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(dialog.body,"复制网页显示、网络和使用偏好。新环境需要单独登录。");
+    TextView copyErr=ReferenceUi.modalErrorBanner(dialog.body);
     dialog.buttons("取消",dialog::dismiss,"创建副本",()->{
       String title=name.getText().toString().trim();
-      if(title.isEmpty()){name.setError("请输入环境名称");ReferenceUi.hapticReject(name);name.requestFocus();return;}
+      if(title.isEmpty()){ReferenceUi.fieldError(name,copyErr,"请输入 1–24 字的新环境名称。");dialog.resize();return;}
       if(preparing)return;
+      ReferenceUi.hapticConfirm(dialog.root);
       preparing=true;
       dialog.dismiss();
       createButton.setEnabled(false);
@@ -582,13 +585,12 @@ public class WindowHomeActivity extends ThemedActivity {
     notes.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
     notes.setSingleLine(false);notes.setMinLines(2);notes.setMaxLines(4);notes.setGravity(Gravity.TOP|Gravity.START);
     dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
+    TextView metaErr=ReferenceUi.modalErrorBanner(dialog.body);
     Runnable close=()->{
       boolean dirty=!group.getText().toString().equals(row.optString("group"))||!notes.getText().toString().equals(row.optString("notes"));
       if(!dirty){dialog.dismiss();return;}
       ReferenceUi.Modal confirm=new ReferenceUi.Modal(this,"保留正在填写的内容？").hideClose();
-      LinearLayout descCard=ReferenceUi.modalGroup(this);descCard.setPadding(dp(16),dp(14),dp(16),dp(14));
-      descCard.addView(ReferenceUi.workspaceText(this,"继续编辑可保留本次填写；放弃修改后会退出此表单。",ReferenceUi.BODY_SIZE,DesignUi.TEXT,false));
-      confirm.body.addView(descCard,new LinearLayout.LayoutParams(-1,-2));
+      confirm.body.addView(ReferenceUi.modalWarning(this,"file","当前修改尚未保存","继续编辑可保留本次填写；放弃修改后会退出此表单。"),new LinearLayout.LayoutParams(-1,-2));
       confirm.buttons("放弃修改",()->{confirm.dismiss();dialog.dismiss();},"继续编辑",confirm::dismiss);
       confirm.show();
     };
@@ -597,9 +599,10 @@ public class WindowHomeActivity extends ThemedActivity {
       ProfileCatalog catalog=ProfileCatalog.get(this);
       try{
         boolean saved=catalog.withIdentity(expected,()->catalog.details(expected.slot,group.getText().toString(),notes.getText().toString()));
-        if(saved){dialog.dismiss();refresh();return;}
+        if(saved){ReferenceUi.hapticConfirm(dialog.root);dialog.dismiss();refresh();return;}
       }catch(Exception unavailable){}
-      notes.setError("环境已变化或暂时无法保存，请重新选择");
+      ReferenceUi.fieldError(notes,metaErr,"环境已变化或暂时无法保存，请重新选择。");
+      dialog.resize();
     });
     dialog.show();
   }
@@ -629,7 +632,7 @@ public class WindowHomeActivity extends ThemedActivity {
   }
   final class Wizard {
     final int id,generation;final Dialog dialog;
-    LinearLayout body,actions;TextView stepCaption;EditText name;ReferenceUi.Modal exitPrompt;
+    LinearLayout body,actions;TextView stepCaption,stepError;EditText name;ReferenceUi.Modal exitPrompt;
     int step,sourceType,sourceSlot;String title,group="";boolean makeDefault,desktop;
     JSONObject selectedNetworkRow;
     EnvironmentSpec.Identity shownNetworkSource;
@@ -688,16 +691,16 @@ public class WindowHomeActivity extends ThemedActivity {
       String[] stepNames={"基本信息","网络来源","确认创建"};
       if(stepCaption!=null)stepCaption.setText(getString(R.string.environment_wizard_step,step+1,stepNames.length,stepNames[step]));
       DesignUi.rebuild(body,false,()->{
-        LinearLayout tabs=DesignUi.tabs(WindowHomeActivity.this,stepNames,step,n->{if(n<step){step=n;render();}});
+        LinearLayout rail=ReferenceUi.stepRail(WindowHomeActivity.this,stepNames,step,n->{if(n<step){step=n;render();}});
         LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-1,-2);tp.bottomMargin=dp(12);
-        body.addView(tabs,tp);
+        body.addView(rail,tp);
         if(step==0)basic();else if(step==1)network();else summary();
       });
       actions.removeAllViews();
       Button back=ReferenceUi.link(WindowHomeActivity.this,step==0?"取消创建":"上一步",this::back);
       back.setTextSize(15);back.setTextColor(DesignUi.MUTED);back.setMinHeight(dp(48));back.setMinimumHeight(dp(48));
       back.setGravity(Gravity.CENTER);back.setBackground(Ui.ripple(WindowHomeActivity.this,android.graphics.Color.TRANSPARENT,999));
-      Button next=DesignUi.button(WindowHomeActivity.this,step==2?"创建并打开":"下一步",true,this::next);
+      Button next=DesignUi.button(WindowHomeActivity.this,step==2?"创建并打开":"下一步",true,()->{ReferenceUi.hapticClick(actions);this.next();});
       ReferenceUi.stylePill(next,true,false);
       actions.addView(back,new LinearLayout.LayoutParams(0,dp(48),1));
       LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1.35f);p.setMarginStart(dp(6));actions.addView(next,p);
@@ -713,6 +716,7 @@ public class WindowHomeActivity extends ThemedActivity {
       input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
       watch(input,()->group=input.getText().toString().trim());
       body.addView(form,new LinearLayout.LayoutParams(-1,-2));
+      stepError=ReferenceUi.modalErrorBanner(body);
       ReferenceUi.modalSection(body,"网页显示方式");
       LinearLayout modeCard=ReferenceUi.modalGroup(WindowHomeActivity.this);
       ReferenceUi.modalChoice(modeCard,"手机版网站","默认排版，适合单手阅读与快速回复",!desktop,()->{desktop=false;render();});
@@ -765,9 +769,12 @@ public class WindowHomeActivity extends ThemedActivity {
     void summary(){
       ReferenceUi.modalSection(body,"配置核对");
       LinearLayout card=ReferenceUi.modalGroup(WindowHomeActivity.this);
+      String slotTag="槽 "+((id+1)<10?"0":"")+(id+1);
+      LinearLayout strip=ReferenceUi.specStrip(WindowHomeActivity.this,new String[][]{{"环境槽位",slotTag},{"网页显示",BrowserDisplay.label(desktop)},{"浏览器","Chromium"}});
+      LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,-2);stp.setMargins(dp(12),dp(12),dp(12),dp(2));
+      card.addView(strip,stp);
       ReferenceUi.modalFieldRow(card,"环境名称",title,false);
       if(!group.isEmpty())ReferenceUi.modalFieldRow(card,"分组",group,false);
-      ReferenceUi.modalFieldRow(card,"网页显示方式",BrowserDisplay.label(desktop),false);
       JSONObject source=null;
       if(sourceType==0){
         int defaultSlot=AppSettings.defaultSlot(WindowHomeActivity.this);
@@ -779,15 +786,15 @@ public class WindowHomeActivity extends ThemedActivity {
       ReferenceUi.modalFieldRow(card,"网络来源",sourceType==2?"创建后手动配置":shownNetworkSource==null?"来源环境暂不可用":source.optString("name"),false);
       body.addView(card,new LinearLayout.LayoutParams(-1,-2));
       ReferenceUi.modalSection(body,"启动偏好");
-      LinearLayout prefCard=ReferenceUi.modalGroup(WindowHomeActivity.this);
+      LinearLayout prefCard=ReferenceUi.modalActionCard(WindowHomeActivity.this);
       Switch selected=ReferenceUi.modalSwitchRow(prefCard,"设为默认环境",makeDefault);
       selected.setOnCheckedChangeListener((b,c)->makeDefault=c);
       body.addView(prefCard,new LinearLayout.LayoutParams(-1,-2));
-      ReferenceUi.modalFooterNote(body,sourceType==2?"创建后会打开网络配置页。保存网络方式后，再登录 ChatGPT。":"创建后会使用复制的网络配置打开浏览器，请在新环境单独登录 ChatGPT。");
+      ReferenceUi.modalFooterNote(body,sourceType==2?"创建后会打开网络配置页。保存网络方式后，再登录 ChatGPT。":"创建后将沿用所选网络打开浏览器，请单独登录 ChatGPT。");
     }
     void next(){
-      if(step==0){if(title.trim().isEmpty()||title.trim().length()>24){name.setError("名称需要 1–24 字");ReferenceUi.hapticReject(name);name.requestFocus();return;}title=title.trim();}
-      if(step<2){step++;render();}else create();
+      if(step==0){if(title.trim().isEmpty()||title.trim().length()>24){ReferenceUi.fieldError(name,stepError,"名称需要 1–24 字，请填写后继续。");return;}title=title.trim();}
+      if(step<2){step++;render();}else{ReferenceUi.hapticConfirm(actions);create();}
     }
     void create(){
       if(preparing)return;

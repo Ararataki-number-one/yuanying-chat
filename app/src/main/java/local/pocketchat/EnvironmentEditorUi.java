@@ -2,6 +2,7 @@ package local.pocketchat;
 
 import android.app.*;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
@@ -248,6 +249,7 @@ final class EnvironmentEditorUi {
       String value=values[i];
       boolean clearAction=value.isEmpty();
       Button shortcut=ReferenceUi.link(context,labels[i],()->{
+        ReferenceUi.hapticTick(group);
         group.setText(value);
         group.setSelection(group.length());
       });
@@ -353,13 +355,37 @@ final class EnvironmentEditorUi {
     ReferenceUi.readable(notes);
     DesignUi.addCard(basic,info);
 
+    appleSection(network,"当前环境线路");
     LinearLayout net=editorCard(a);
-    net.setPadding(a.dp(16),a.dp(14),a.dp(16),a.dp(16));
+    net.setPadding(a.dp(16),a.dp(10),a.dp(16),a.dp(16));
     DesignUi.field(net,"网络方式",DesignNetworkUi.mode(a));
+    EnvironmentOverviewInfo.Snapshot route=EnvironmentOverviewInfo.read(a,identity);
+    ReferenceUi.StatusStrip status=new ReferenceUi.StatusStrip(a,
+        route.connected?appleGreenText():ReferenceUi.amberInk(),route.connection);
+    LinearLayout.LayoutParams statusParams=new LinearLayout.LayoutParams(-1,-2);
+    statusParams.topMargin=a.dp(8);
+    net.addView(status.view,statusParams);
+    SharedPreferences routePrefs=Profiles.context(a,identity.slot).getSharedPreferences("chat",0);
+    String configuredProxy=routePrefs.getString("proxy","");
+    if(!"internal".equals(routePrefs.getString("networkMode","external"))&&ChromiumRuntime.validProxy(configuredProxy)){
+      cardDivider(net,0);
+      DesignUi.field(net,"代理地址",configuredProxy);
+    }
     DesignUi.addCard(network,net);
+    LinearLayout netNote=ReferenceUi.modalInfo(a,"shield","按环境独立保存线路","每个环境独立保存网络方式与代理凭据，修改本环境线路不会影响其他窗口或手机全局网络。");
+    LinearLayout.LayoutParams netNoteParams=new LinearLayout.LayoutParams(-1,-2);
+    netNoteParams.topMargin=a.dp(12);
+    network.addView(netNote,netNoteParams);
 
     LinearLayout kernelCard=SettingsWorkspaceStyle.group(a);
     polishSettingsGroup(kernelCard);
+    LinearLayout browserSpecs=ReferenceUi.specStrip(a,new String[][]{
+        {"内核","Chromium"},{"网页显示",BrowserDisplay.label(existing.optBoolean("desktopSite"))},
+        {"设备系统","API "+Build.VERSION.SDK_INT}
+    });
+    LinearLayout.LayoutParams browserSpecsParams=new LinearLayout.LayoutParams(-1,-2);
+    browserSpecsParams.setMargins(a.dp(12),a.dp(12),a.dp(12),a.dp(2));
+    kernelCard.addView(browserSpecs,browserSpecsParams);
     SettingsWorkspaceStyle.row(a,kernelCard,"浏览器与首页","查看 Chromium 组件，修改默认首页","browser",()->BrowserSettingsUi.show(a));
     polishRowIcon(kernelCard,"browser");
     DesignUi.addCard(browser,kernelCard);
@@ -426,18 +452,27 @@ final class EnvironmentEditorUi {
     LinearLayout.LayoutParams netBtnParams=new LinearLayout.LayoutParams(-1,-2);
     netBtnParams.topMargin=a.dp(14);
     net.addView(netButton,netBtnParams);
-    appleFooterNote(network,"网络线路按环境独立配置；点击“配置网络”会先暂存当前编辑内容为草稿，再跳转至网络页。");
+    appleFooterNote(network,"点击“配置网络”会先暂存草稿，再跳转。");
     updateTabs(a,tabs,host,tab);
-    TextView validation=ReferenceUi.workspaceText(a,"",ReferenceUi.ACTION_SIZE,appleRedText(),false);
-    validation.setPadding(a.dp(14),a.dp(9),a.dp(14),a.dp(9));
+    TextView validation=ReferenceUi.prose(ReferenceUi.workspaceText(a,"",ReferenceUi.ACTION_SIZE,appleRedText(),false));
+    validation.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    validation.setPadding(a.dp(18),a.dp(9),a.dp(14),a.dp(9));
     validation.setVisibility(android.view.View.GONE);
     validation.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    name.addTextChangedListener(new TextWatcher(){
+      @Override public void beforeTextChanged(CharSequence s,int st,int c,int af){}
+      @Override public void onTextChanged(CharSequence s,int st,int b,int c){}
+      @Override public void afterTextChanged(Editable s){
+        if(name.getBackground() instanceof ReferenceUi.FieldWell)((ReferenceUi.FieldWell)name.getBackground()).setError(false);
+        if(validation.getVisibility()==android.view.View.VISIBLE&&!saving[0])validation.setVisibility(android.view.View.GONE);
+      }
+    });
     LinearLayout dockHost=DesignUi.column(a);
     dockHost.setClipChildren(false);dockHost.setClipToPadding(false);
     dockHost.setBackground(EnvironmentWorkspaceStyle.scrollEdge(a));
-    dockHost.setPadding(a.dp(10),a.dp(18),a.dp(10),a.dp(10));
+    dockHost.setPadding(a.dp(16),a.dp(18),a.dp(16),a.dp(12));
     LinearLayout.LayoutParams valParams=new LinearLayout.LayoutParams(-1,-2);
-    valParams.setMargins(a.dp(4),0,a.dp(4),a.dp(8));
+    valParams.setMargins(0,0,0,a.dp(8));
     dockHost.addView(validation,valParams);
     LinearLayout actions=new LinearLayout(a){
       @Override protected int[] onCreateDrawableState(int extraSpace){
@@ -458,7 +493,7 @@ final class EnvironmentEditorUi {
       JSONObject value=read.get();java.util.function.Consumer<Boolean> done=ok->{
         saving[0]=false;if(a.isDestroyed())return;if(ok){ReferenceUi.hapticConfirm(root);dialog.dismiss();return;}
         editingEnabled(root,true);
-        if(value.optString("name").isEmpty()){updateTabs(a,tabs,host,BASIC);name.requestFocus();ReferenceUi.hapticReject(name);validation.setText("先给环境填写一个名称，再保存。");}
+        if(value.optString("name").isEmpty()){updateTabs(a,tabs,host,BASIC);ReferenceUi.fieldError(name,validation,"先给环境填写一个名称，再保存。");}
         else{ReferenceUi.hapticReject(validation);validation.setText("配置未能保存，请核对填写内容后重试。");}
         validation.setTextColor(appleRedText());validation.setBackground(new ReferenceUi.AccentBannerDrawable(a,-1));validation.setVisibility(android.view.View.VISIBLE);
       };
@@ -547,7 +582,7 @@ final class EnvironmentEditorUi {
   }
   static boolean validMetadata(MainActivity a,JSONObject value,EditText name){
     String title=value.optString("name").trim();
-    if(title.isEmpty()||title.length()>24){name.setError("请输入 1–24 字名称");return false;}
+    if(title.isEmpty()||title.length()>24){a.status("请输入 1–24 字名称");return false;}
     if(value.optString("group").length()>12||value.optString("notes").length()>120){a.status("分组最多 12 字，备注最多 120 字");return false;}
     return true;
   }
@@ -593,12 +628,20 @@ final class EnvironmentEditorUi {
     JSONObject scan=AppPrefs.temporaryCache(a,System.currentTimeMillis(),false);
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"数据与存储 · "+Profiles.display(a,Profiles.slot(a)));
     LinearLayout summary=ReferenceUi.modalGroup(a);
+    LinearLayout strip=ReferenceUi.specStrip(a,new String[][]{
+        {"旧临时文件",DownloadTasks.amount(scan.optLong("bytes"))},
+        {"任务受保护",scan.optInt("protected")+" 个"},
+        {"清理阈值","> 30 天"}
+    });
+    LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,-2);stp.setMargins(a.dp(12),a.dp(12),a.dp(12),a.dp(2));
+    summary.addView(strip,stp);
     ReferenceUi.modalFieldRow(summary,"下载位置",DefaultDownloads.description(a),true);
-    ReferenceUi.modalFieldRow(summary,"可清理旧临时文件",scan.optInt("count")+" 个",false);
+    ReferenceUi.modalFieldRow(summary,"可清理旧临时文件",scan.optInt("count")+" 个 / "+DownloadTasks.amount(scan.optLong("bytes")),false);
     ReferenceUi.modalFieldRow(summary,"任务引用中间文件",scan.optInt("protected")+" 个",false);
     dialog.body.addView(summary,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(dialog.body,"清理超过 30 天且未被任务引用的下载中间文件。");
     dialog.buttons("关闭",dialog::dismiss,"清理旧临时文件",()->{
+      ReferenceUi.hapticConfirm(dialog.root);
       dialog.dismiss();
       if(!editorCurrent(a,identity))return;
       try{

@@ -210,17 +210,34 @@ final class AppHub {
   void about(){
     LinearLayout box=layout("关于元婴期院士","版本信息、功能说明与隐私边界",false);
     LinearLayout hero=ReferenceUi.modalGroup(a);
-    LinearLayout head=DesignUi.row(a);head.setPadding(a.dp(16),a.dp(14),a.dp(16),a.dp(14));
-    ImageView mark=new ImageView(a);mark.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"brand",40,false,true));
+    hero.setPadding(a.dp(16),a.dp(16),a.dp(16),a.dp(14));
+    LinearLayout head=DesignUi.row(a);head.setGravity(Gravity.CENTER_VERTICAL);
+    ImageView mark=new ImageView(a);mark.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"brand",44,false,true));
     mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(a.dp(40),a.dp(40));mp.setMarginEnd(a.dp(12));
+    LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(a.dp(44),a.dp(44));mp.setMarginEnd(a.dp(13));
     head.addView(mark,mp);
     LinearLayout titles=DesignUi.column(a);
     titles.addView(ReferenceUi.heroTitle(a,"元婴期院士"));
-    TextView sub=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(a,"Android ChatGPT 客户端 · v"+AppVersion.name(a),ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false)));
-    sub.setPadding(0,a.dp(4),0,0);titles.addView(sub);
+    LinearLayout statusRow=DesignUi.row(a);statusRow.setGravity(Gravity.CENTER_VERTICAL);statusRow.setPadding(0,a.dp(5),0,0);
+    ImageView led=new ImageView(a);led.setImageDrawable(new ReferenceUi.HaloDotDrawable(a,ReferenceUi.greenInk()));
+    led.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(10),a.dp(10));lp.setMarginEnd(a.dp(6));
+    android.content.pm.PackageInfo provider;
+    try{provider=android.webkit.WebView.getCurrentWebViewPackage();}
+    catch(RuntimeException unavailable){provider=null;}
+    if(provider!=null)statusRow.addView(led,lp);
+    TextView sub=ReferenceUi.crisp(ReferenceUi.workspaceText(a,provider!=null?"系统 Chromium":"WebView 暂不可用",ReferenceUi.SECONDARY_SIZE,provider!=null?ReferenceUi.greenInk():ReferenceUi.secondaryInk(),false));
+    sub.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    statusRow.addView(sub,new LinearLayout.LayoutParams(-2,-2));
+    TextView pledge=ReferenceUi.crisp(ReferenceUi.workspaceText(a," · 零广告零遥测",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
+    statusRow.addView(pledge,new LinearLayout.LayoutParams(0,-2,1));
+    titles.addView(statusRow,new LinearLayout.LayoutParams(-1,-2));
     head.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
     hero.addView(head,new LinearLayout.LayoutParams(-1,-2));
+    String abi=android.os.Build.SUPPORTED_ABIS!=null&&android.os.Build.SUPPORTED_ABIS.length>0?android.os.Build.SUPPORTED_ABIS[0]:"未知";
+    LinearLayout specs=ReferenceUi.specStrip(a,new String[][]{{"版本","v"+AppVersion.name(a)},{"设备架构",abi},{"隔离","多环境独立"}});
+    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.topMargin=a.dp(13);
+    hero.addView(specs,sp);
     box.addView(hero,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(box,"帮助与说明");
     LinearLayout docs=ReferenceUi.modalGroup(a);

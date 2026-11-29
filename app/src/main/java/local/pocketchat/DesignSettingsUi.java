@@ -38,18 +38,35 @@ final class DesignSettingsUi {
     group(a,help,"功能支持范围","查看支持的功能","shield",()->capabilities(a));
   }
   static void group(Activity a,LinearLayout box,String title,String detail,String icon,Runnable click){SettingsWorkspaceStyle.row(a,box,title,detail,icon,click);}
-  private static void capabilityItem(LinearLayout group,String glyph,String title,String detail){
+  private static void capabilityItem(LinearLayout group,String glyph,String title,String detail,String badge,int badgeTone){
     Context c=group.getContext();
     if(group.getChildCount()>0)group.addView(ReferenceUi.modalDivider(c,58));
     LinearLayout row=DesignUi.row(c);row.setGravity(android.view.Gravity.TOP);
     row.setPadding(DesignUi.dp(c,16),DesignUi.dp(c,13),DesignUi.dp(c,16),DesignUi.dp(c,13));
     ImageView icon=new ImageView(c);icon.setImageDrawable(new ReferenceUi.IconTileDrawable(c,glyph,30,false,false));
     icon.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(DesignUi.dp(c,30),DesignUi.dp(c,30));ip.topMargin=DesignUi.dp(c,1);ip.setMarginEnd(DesignUi.dp(c,12));
+    LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(DesignUi.dp(c,30),DesignUi.dp(c,30));ip.topMargin=0;ip.setMarginEnd(DesignUi.dp(c,12));
     row.addView(icon,ip);
     LinearLayout copy=DesignUi.column(c);
-    TextView h=ReferenceUi.workspaceText(c,title,15,DesignUi.TEXT,true);
-    copy.addView(h,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout head=DesignUi.row(c);head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    TextView h=ReferenceUi.crisp(ReferenceUi.workspaceText(c,title,15,ReferenceUi.inkPrimary(),true));
+    h.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    head.addView(h,new LinearLayout.LayoutParams(0,-2,1));
+    if(badge!=null&&!badge.isEmpty()){
+      int fg=badgeTone==2?ReferenceUi.greenInk():badgeTone==1?ReferenceUi.brandBlue():ReferenceUi.secondaryInk();
+      ReferenceUi.AdaptiveSurface bg=badgeTone==2
+          ?new ReferenceUi.AdaptiveSurface(c,7,0x1815804e,0x2634d38b)
+          :badgeTone==1
+              ?new ReferenceUi.AdaptiveSurface(c,7,0x160067d8,0x266da4ff)
+              :new ReferenceUi.AdaptiveSurface(c,7,0x12111827,0x1cffffff);
+      TextView pill=ReferenceUi.crisp(ReferenceUi.workspaceText(c,badge,ReferenceUi.STATUS_SIZE,fg,true));
+      pill.setTypeface(ReferenceUi.TYPE_SEMIBOLD);pill.setLetterSpacing(0.025f);
+      pill.setPadding(DesignUi.dp(c,7),DesignUi.dp(c,2),DesignUi.dp(c,7),DesignUi.dp(c,2));
+      pill.setBackground(bg);pill.setSingleLine(true);
+      LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);bp.setMarginStart(DesignUi.dp(c,8));
+      head.addView(pill,bp);
+    }
+    copy.addView(head,new LinearLayout.LayoutParams(-1,-2));
     TextView sub=ReferenceUi.prose(ReferenceUi.workspaceText(c,detail,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
     sub.setPadding(0,DesignUi.dp(c,4),0,0);copy.addView(sub);
     row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
@@ -72,19 +89,23 @@ final class DesignSettingsUi {
     d.body.addView(hero,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"使用说明");
     LinearLayout notes=ReferenceUi.modalGroup(a);
-    capabilityItem(notes,"browser","系统 Chromium","由 Android System WebView 或系统选择的 Chromium 组件提供，随系统组件更新。默认打开 ChatGPT，也可用地址栏访问其他网站。");
-    capabilityItem(notes,"window","独立环境","每个环境分别保存网页登录和网络配置。可在环境设置中修改首页。");
-    capabilityItem(notes,"file","下载中心","在下载中心查看和管理已保存的文件。下载完成提醒可在设置中开启。");
+    ReferenceUi.modalTopicItem(notes,"browser","系统 Chromium","由 Android System WebView 或系统选择的 Chromium 组件提供，随系统组件更新。默认打开 ChatGPT，也可用地址栏访问其他网站。");
+    ReferenceUi.modalTopicItem(notes,"window","独立环境","每个环境分别保存网页登录和网络配置。可在环境设置中修改首页。");
+    ReferenceUi.modalTopicItem(notes,"file","下载中心","在下载中心查看和管理已保存的文件。下载完成提醒可在设置中开启。");
     d.body.addView(notes,new LinearLayout.LayoutParams(-1,-2));
     d.buttons("关闭",d::dismiss,"",()->{});d.show();
   }
   static void capabilities(Activity a){
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"功能支持范围");
+    LinearLayout summaryStrip=ReferenceUi.specStrip(a,new String[][]{{"浏览器","Chromium"},{"独立隔离","8 环境"},{"权限策略","按次确认"}});
+    summaryStrip.setBackground(new ReferenceUi.CardSurfaceDrawable(a,16f));
+    LinearLayout.LayoutParams sLp=new LinearLayout.LayoutParams(-1,-2);sLp.bottomMargin=DesignUi.dp(a,4);
+    d.body.addView(summaryStrip,sLp);
     ReferenceUi.modalSection(d.body,"核心能力");
     LinearLayout core=ReferenceUi.modalGroup(a);
-    capabilityItem(core,"browser","Chromium 浏览器","支持多标签、收藏与历史、页内查找、文件上传与下载。");
-    capabilityItem(core,"shield","环境自检","可查看当前页面的浏览器信息和已测项目。检查结果以页面实测为准。");
-    capabilityItem(core,"window","多环境隔离","在支持独立网页存储的系统上，可使用最多 8 个隔离环境。");
+    capabilityItem(core,"browser","Chromium 浏览器","支持多标签、收藏与历史、页内查找、文件上传与下载。","系统组件",1);
+    capabilityItem(core,"shield","环境自检","可查看当前页面的浏览器信息和已测项目。检查结果以页面实测为准。","按需检查",1);
+    capabilityItem(core,"window","多环境隔离","在支持独立网页存储的系统上，可使用最多 8 个隔离环境。","独立存储",2);
     d.body.addView(core,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"网站权限与网络");
     LinearLayout limits=ReferenceUi.modalGroup(a);
@@ -95,7 +116,7 @@ final class DesignSettingsUi {
   }
   static void completionReminders(Activity a,Runnable refresh){
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"下载完成提醒");
-    LinearLayout card=ReferenceUi.modalGroup(a);
+    LinearLayout card=ReferenceUi.modalActionCard(a);
     Switch enabled=ReferenceUi.modalSwitchRow(card,"离开应用后提醒下载完成",AppSettings.backgroundCompletionNotice(a));
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(d.body,"下载完成后可提醒；网页回复状态请直接查看原网页。使用应用时保持安静；系统仍可能显示后台服务的静默提示。");
@@ -131,14 +152,11 @@ final class DesignSettingsUi {
     renderChoices[0].run();
     d.body.addView(envGroup,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"启动行为");
-    LinearLayout behavior=ReferenceUi.modalGroup(a);
+    LinearLayout behavior=ReferenceUi.modalActionCard(a);
     Switch direct=ReferenceUi.modalSwitchRow(behavior,"启动时显示默认环境的仪表盘",AppSettings.bool(a,"startupDirect",true));
     d.body.addView(behavior,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(d.body,"关闭后先进入环境管理。底部“浏览器”会回到正在使用的环境。");
-    TextView issue=ReferenceUi.workspaceText(a,"",ReferenceUi.ACTION_SIZE,ReferenceUi.redInk(),false);
-    issue.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,8),DesignUi.dp(a,16),0);
-    issue.setVisibility(android.view.View.GONE);issue.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    d.body.addView(issue,new LinearLayout.LayoutParams(-1,-2));
+    TextView issue=ReferenceUi.modalErrorBanner(d.body);
     d.buttons("取消",d::dismiss,"保存",()->{
       int position=selected[0];
       if(position<0||position>=choices.size())return;
@@ -147,9 +165,10 @@ final class DesignSettingsUi {
       try{saved=AppSettings.saveStartup(a,identity.slot,identity.generation,identity.environmentId,direct.isChecked());}
       catch(RuntimeException unavailable){}
       if(!saved){
-        issue.setText("环境已变化或设置暂时无法保存，请重新选择或重试。");
-        issue.setVisibility(android.view.View.VISIBLE);d.resize();return;
+        ReferenceUi.fieldError(null,issue,"环境已变化或设置暂时无法保存，请重新选择或重试。");
+        ReferenceUi.hapticReject(d.root);d.resize();return;
       }
+      ReferenceUi.hapticConfirm(d.root);
       d.dismiss();refresh.run();
     });
     d.show();
@@ -171,7 +190,9 @@ final class DesignSettingsUi {
     };
     renderModes[0].run();
     d.body.addView(modes,new LinearLayout.LayoutParams(-1,-2));
-    ReferenceUi.modalFooterNote(d.body,"网页配色由网站和系统浏览组件决定。");
+    ReferenceUi.modalSection(d.body,"网页配色");
+    ReferenceUi.StatusStrip webColors=new ReferenceUi.StatusStrip(a,ReferenceUi.brandAccent(),"网页配色由网站和设备的 WebView 决定。");
+    d.body.addView(webColors.view,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout launchCard=ReferenceUi.modalGroup(a);
     ReferenceUi.modalRowAction(launchCard,"appearance","查看品牌启动页",false,()->{d.dismiss();a.startActivity(new android.content.Intent(a,BrandLaunchActivity.class).putExtra("previewBrand",true));});
     d.body.addView(launchCard,new LinearLayout.LayoutParams(-1,-2));

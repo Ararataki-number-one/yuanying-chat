@@ -38,13 +38,13 @@ public final class EnvironmentWorkspaceHost {
     JSONObject problem=row(0,"Issue").put("problem","offline").put("opened",20),draft=row(1,"Draft").put("draft","{}").put("opened",50),waiting=row(2,"Waiting").put("waiting",true).put("opened",90),stale=row(3,"Stale").put("waiting",true).put("seen",1),idle=row(4,"Idle");
     check(EnvironmentWorkspacePolicy.priority(problem,live,now)==0,"issue priority");
     check(EnvironmentWorkspacePolicy.priority(draft,live,now)==1,"configuration draft priority");
-    check(EnvironmentWorkspacePolicy.priority(waiting,live,now)==2,"fresh waiting priority");
-    check(EnvironmentWorkspacePolicy.priority(stale,live,now)==3,"stale waiting excluded from inbox");
+    check(EnvironmentWorkspacePolicy.priority(waiting,live,now)==3,"saved reply state does not rank a current Chromium workspace");
+    check(EnvironmentWorkspacePolicy.priority(stale,live,now)==3,"stale reply state stays outside the inbox");
     check(EnvironmentWorkspacePolicy.task(draft,live,now).equals("有配置草稿"),"configuration draft is not chat draft");
-    check(EnvironmentWorkspacePolicy.task(stale,live,now).equals("上次等待状态待核对"),"historical waiting labeled explicitly");
+    check(EnvironmentWorkspacePolicy.task(stale,live,now).equals("继续浏览"),"historical reply state leaves browsing available");
     List<JSONObject> inbox=EnvironmentWorkspacePolicy.actionable(J.arr(waiting,idle,stale,draft,problem,new JSONObject(problem.toString()).put("deleting",true)),live,now);
-    check(inbox.size()==3,"inbox only contains current eligible actionable records");
-    check(inbox.get(0)==problem&&inbox.get(1)==draft&&inbox.get(2)==waiting,"inbox priority ordering");
+    check(inbox.size()==2,"inbox only contains current eligible actionable records");
+    check(inbox.get(0)==problem&&inbox.get(1)==draft,"inbox priority ordering");
     JSONObject second=row(1,"Second issue").put("problem","error").put("opened",21);
     check(EnvironmentWorkspacePolicy.actionable(J.arr(problem,second),live,now).get(0)==second,"same priority newest first");
     second.put("opened",20);check(EnvironmentWorkspacePolicy.actionable(J.arr(second,problem),live,now).get(0)==problem,"equal timestamp stable slot order");

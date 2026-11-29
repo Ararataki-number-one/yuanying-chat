@@ -133,9 +133,9 @@ final class DesignUi {
   }
   static LinearLayout modalProgress(Context c,String title,String detail){
     LinearLayout card=ReferenceUi.modalGroup(c),row=row(c);card.setPadding(dp(c,16),dp(c,14),dp(c,16),dp(c,14));
-    ProgressBar spinner=new ProgressBar(c);spinner.setIndeterminateTintList(ColorStateList.valueOf(BLUE));
+    ProgressBar spinner=new ProgressBar(c);spinner.setIndeterminateTintList(ColorStateList.valueOf(ReferenceUi.brandAccent()));
     row.addView(spinner,new LinearLayout.LayoutParams(dp(c,20),dp(c,20)));
-    TextView label=ReferenceUi.workspaceText(c,title,15,TEXT,true);label.setPadding(dp(c,12),0,0,0);label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    TextView label=ReferenceUi.crisp(ReferenceUi.workspaceText(c,title,15,TEXT,true));label.setTypeface(ReferenceUi.TYPE_SEMIBOLD);label.setPadding(dp(c,12),0,0,0);label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     row.addView(label,new LinearLayout.LayoutParams(0,-2,1));card.addView(row);
     if(!detail.isEmpty()){
       TextView sub=ReferenceUi.workspaceText(c,detail,ReferenceUi.SECONDARY_SIZE,MUTED,false);
@@ -196,6 +196,7 @@ final class DesignUi {
     input.setPadding(input.getPaddingLeft(),input.getPaddingTop(),dp(c,68),input.getPaddingBottom());row.addView(input,new FrameLayout.LayoutParams(-1,-2));
     Button toggle=ReferenceUi.link(c,"隐藏",()->{});toggle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13f);toggle.setTypeface(ReferenceUi.TYPE_SEMIBOLD);ReferenceUi.crisp(toggle);toggle.setTextColor(ReferenceUi.brandBlue());toggle.setContentDescription("隐藏密码");
     toggle.setOnClickListener(v->{
+      ReferenceUi.hapticTick(v);
       int start=input.getSelectionStart(),end=input.getSelectionEnd();boolean hide=input.getTransformationMethod()==null;
       input.setTransformationMethod(hide?android.text.method.PasswordTransformationMethod.getInstance():null);
       if(start>=0&&end>=0)input.setSelection(Math.min(start,input.length()),Math.min(end,input.length()));
@@ -256,8 +257,8 @@ final class DesignUi {
   static AlertDialog message(Activity a,String title,String text){
     LinearLayout wrap=column(a);wrap.setPadding(dp(a,20),dp(a,8),dp(a,20),dp(a,8));
     LinearLayout card=ReferenceUi.modalGroup(a);card.setPadding(dp(a,16),dp(a,14),dp(a,16),dp(a,14));
-    TextView body=ReferenceUi.workspaceText(a,text,ReferenceUi.BODY_SIZE,TEXT,false);
-    body.setTextIsSelectable(true);ReferenceUi.balancedBreaks(body);
+    TextView body=ReferenceUi.prose(ReferenceUi.workspaceText(a,text,ReferenceUi.BODY_SIZE,TEXT,false));
+    body.setTextIsSelectable(true);
     card.addView(body,new LinearLayout.LayoutParams(-1,-2));
     wrap.addView(card,new LinearLayout.LayoutParams(-1,-2));
     ScrollView scroll=new ScrollView(a);NativeControls.prepare(scroll);scroll.addView(wrap);

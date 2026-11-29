@@ -120,7 +120,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     String ch=trimmed.isEmpty()?"环":trimmed.substring(0,trimmed.offsetByCodePoints(0,1));
     TextView badge=ReferenceUi.workspaceText(this,ch,14,tone(0xff4a4e59,0xffd0d4de),true);
     badge.setGravity(Gravity.CENTER);
-    badge.setBackground(new AppleSurface(this,9,0xfff8f9fb,0xff20222a,0x140f172a,0x1affffff));
+    badge.setBackground(new AppleSurface(this,9,0xfff6f7f9,0xff232732,0x12111827,0x1affffff));
     badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     int sz=dp(32);
     row.removeViewAt(0);
@@ -168,6 +168,11 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     appleSection(body,"加密范围");
     LinearLayout scope=SettingsWorkspaceStyle.group(this);
     polishSettingsGroup(scope);
+    LinearLayout cryptoPlate=ReferenceUi.specStrip(this,new String[][]{{"加密","AES-256"},{"存储","本地零上传"},{"防护","防截屏保护"}});
+    cryptoPlate.setTag("horology.spec");
+    LinearLayout.LayoutParams cpLp=new LinearLayout.LayoutParams(-1,-2);
+    cpLp.setMargins(dp(12),dp(12),dp(12),dp(2));
+    scope.addView(cryptoPlate,cpLp);
     int green=appleGreenText();
     scopeRow(scope,"check",green,green,true,"随备份导出","环境名称、网页显示方式和使用偏好。");
     scopeRow(scope,"lock",appleSecondary(),DesignUi.TEXT,false,"不随备份","网络账号、订阅、固定出口、登录状态、Cookie、聊天、草稿、附件和设备密钥。");
@@ -189,7 +194,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
   }
   private int dp(int size){return DesignUi.dp(this,size);}
   private void scopeRow(LinearLayout group,String glyph,int iconTone,int titleTone,boolean included,String label,String value){
-    if(group.getChildCount()>0){
+    if(group.getChildCount()>0&&!"horology.spec".equals(group.getChildAt(group.getChildCount()-1).getTag())){
       View rule=new View(this);
       rule.setBackgroundColor(ReferenceUi.dividerColor());
       rule.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -287,12 +292,14 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,creating?"加密备份":"打开加密备份");
     dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     LinearLayout card=ReferenceUi.modalGroup(this);
-    EditText password=ReferenceUi.modalInput(card,"备份密码","","10–256 个字符",true);
+    EditText password=ReferenceUi.modalInput(card,"备份密码","","10–256 个字符",false);
     password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
     password.setSaveEnabled(false);
     password.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
     DesignUi.visiblePassword(password);
-    EditText repeat=creating?ReferenceUi.modalInput(card,"再次输入密码","","再次输入相同密码",true):null;
+    ReferenceUi.PasswordMeter meter=creating?new ReferenceUi.PasswordMeter(this):null;
+    if(meter!=null)card.addView(meter.view,new LinearLayout.LayoutParams(-1,-2));
+    EditText repeat=creating?ReferenceUi.modalInput(card,"再次输入密码","","再次输入相同密码",false):null;
     if(repeat!=null){
       repeat.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
       repeat.setSaveEnabled(false);
@@ -300,19 +307,32 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
       repeat.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
       DesignUi.visiblePassword(repeat);
     }else password.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+    ReferenceUi.MatchStatus matchStatus=creating?new ReferenceUi.MatchStatus(this):null;
+    if(matchStatus!=null)card.addView(matchStatus.view,new LinearLayout.LayoutParams(-1,-2));
     dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    ReferenceUi.modalFooterNote(dialog.body,creating?"请妥善保管加密密码，遗忘后无法找回或解密备份。":"输入创建备份时使用的密码，解密后可先查看恢复预览。");
-    TextView error=ReferenceUi.workspaceText(this,"",ReferenceUi.ACTION_SIZE,appleRedText(),false);
-    error.setPadding(dp(16),dp(8),dp(16),0);
-    error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    error.setVisibility(View.GONE);
-    dialog.body.addView(error,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalFooterNote(dialog.body,creating?"请妥善保管加密密码，遗忘后将无法找回或解密。":"输入创建备份时使用的密码，解密后可先查看恢复预览。");
+    TextView error=ReferenceUi.modalErrorBanner(dialog.body);
+    android.text.TextWatcher clearFieldErr=new android.text.TextWatcher(){
+      @Override public void beforeTextChanged(CharSequence s,int st,int c,int a){}
+      @Override public void onTextChanged(CharSequence s,int st,int b,int c){
+        if(password.getBackground() instanceof ReferenceUi.FieldWell)((ReferenceUi.FieldWell)password.getBackground()).setError(false);
+        if(repeat!=null&&repeat.getBackground() instanceof ReferenceUi.FieldWell)((ReferenceUi.FieldWell)repeat.getBackground()).setError(false);
+        if(error.getVisibility()==View.VISIBLE)error.setVisibility(View.GONE);
+        if(meter!=null)meter.update(password.getText());
+        if(matchStatus!=null)matchStatus.update(password.getText(),repeat!=null?repeat.getText():"",false);
+      }
+      @Override public void afterTextChanged(android.text.Editable e){}
+    };
+    password.addTextChangedListener(clearFieldErr);
+    if(repeat!=null)repeat.addTextChangedListener(clearFieldErr);
     dialog.setOnDismissListener(d->{password.setText("");if(repeat!=null)repeat.setText("");});
     dialog.buttons("取消",dialog::dismiss,creating?"选择保存位置":"解密并预览",()->{
       int length=password.length();
       if(length<10||length>256){
-        error.setText(R.string.backup_password_length_error);error.setVisibility(View.VISIBLE);
-        password.setError("请输入 10–256 个字符");ReferenceUi.hapticReject(password);password.requestFocus();dialog.resize();return;
+        if(meter!=null)meter.update(password.getText());
+        else{error.setText(R.string.backup_password_length_error);error.setVisibility(View.VISIBLE);}
+        if(password.getBackground() instanceof ReferenceUi.FieldWell)((ReferenceUi.FieldWell)password.getBackground()).setError(true);
+        ReferenceUi.hapticReject(password);password.requestFocus();dialog.resize();return;
       }
       boolean matching=true;
       if(repeat!=null){
@@ -320,9 +340,12 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
         for(int i=0;matching&&i<length;i++)matching=password.getText().charAt(i)==repeat.getText().charAt(i);
       }
       if(!matching){
-        error.setText(R.string.backup_password_mismatch);error.setVisibility(View.VISIBLE);
-        repeat.setError("两次密码不一致");ReferenceUi.hapticReject(repeat);repeat.requestFocus();dialog.resize();return;
+        if(matchStatus!=null)matchStatus.update(password.getText(),repeat.getText(),true);
+        else{error.setText(R.string.backup_password_mismatch);error.setVisibility(View.VISIBLE);}
+        if(repeat.getBackground() instanceof ReferenceUi.FieldWell)((ReferenceUi.FieldWell)repeat.getBackground()).setError(true);
+        ReferenceUi.hapticReject(repeat);repeat.requestFocus();dialog.resize();return;
       }
+      ReferenceUi.hapticConfirm(dialog.root);
       char[] secret=new char[length];password.getText().getChars(0,length,secret,0);dialog.dismiss();action.run(secret);
     });
     dialog.show();
@@ -380,15 +403,11 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     LinearLayout.LayoutParams gParams=new LinearLayout.LayoutParams(-1,-2);
     gParams.topMargin=dp(12);
     dialog.body.addView(guarantee,gParams);
-    TextView error=ReferenceUi.workspaceText(this,"",ReferenceUi.ACTION_SIZE,appleRedText(),false);
-    error.setPadding(dp(4),dp(8),dp(4),0);
-    error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    error.setVisibility(View.GONE);
-    dialog.body.addView(error,new LinearLayout.LayoutParams(-1,-2));
+    TextView error=ReferenceUi.modalErrorBanner(dialog.body);
     dialog.buttons("取消",dialog::dismiss,"创建新环境",()->{
       if(busy)return;busy=true;long serial=owner;dialog.primary().setEnabled(false);error.setTextColor(appleSecondary());error.setText("正在创建新环境…");error.setVisibility(View.VISIBLE);dialog.resize();
       worker.execute(()->{EnvironmentSpec.Identity restored=null;String issue="";try{if(!active(serial))return;JSONArray rows=ProfileCatalog.get(this).list();int slot=-1;for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&!row.optBoolean("created")&&!row.optBoolean("deleting")&&!row.optBoolean("resetting")){slot=row.optInt("slot",-1);break;}}if(slot<0)throw new IOException("没有可用的环境槽位；现有环境未改变");if(!active(serial))return;restored=EnvironmentConfigTransfer.restore(this,slot,config,()->active(serial)&&visible.get());}catch(Exception failure){issue="恢复结果尚未确认，现有环境未被覆盖。请先查看环境列表，再决定是否重试。";}
-        EnvironmentSpec.Identity completed=restored;String problem=issue;runOnUiThread(()->{if(!active(serial))return;busy=false;if(completed==null){if(dialog.isShowing()){dialog.primary().setEnabled(true);error.setTextColor(appleRedText());error.setText(problem);error.setVisibility(View.VISIBLE);dialog.resize();}else message(problem);return;}dialog.dismiss();message("新环境已创建，尚未联网。请前往环境列表重新配置网络并登录。");});
+        EnvironmentSpec.Identity completed=restored;String problem=issue;runOnUiThread(()->{if(!active(serial))return;busy=false;if(completed==null){if(dialog.isShowing()){dialog.primary().setEnabled(true);error.setTextColor(appleRedText());error.setText(problem);error.setVisibility(View.VISIBLE);ReferenceUi.hapticReject(dialog.root);dialog.resize();}else message(problem);return;}ReferenceUi.hapticConfirm(dialog.root);dialog.dismiss();message("新环境已创建，尚未联网。请前往环境列表重新配置网络并登录。");});
       });
     });
     styleGrayButton((Button)dialog.footer.getChildAt(0));

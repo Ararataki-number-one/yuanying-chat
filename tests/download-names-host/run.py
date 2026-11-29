@@ -11,6 +11,8 @@ import tempfile
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
 BASELINE='da5004111eaf3e20322ca1fca3f756db82f44c90'
+UI_PACKAGE_BASE='ef8c5a637c296c1b0a36f8bf015f5053afe9d1e5'
+CHROMIUM_BASE='c8628ee5bdc9d65a320bf02946fc2d2157ca8216'
 
 _review_spec=importlib.util.spec_from_file_location('reviewed_download38_inverse',HERE/'reviewed38.py')
 _review=importlib.util.module_from_spec(_review_spec);_review_spec.loader.exec_module(_review)
@@ -45,6 +47,27 @@ def member(text,needle):
     raise ValueError(needle)
 
 def digest(raw):return hashlib.sha256(raw).hexdigest()
+
+def project_chromium_migration(text,name,selected):
+    """Keep the pre-migration scope checks after verifying the reviewed migration bytes."""
+    if name=='DesignDownloads.java':
+        extract=lambda source:member(source,'static void open(Activity a,JSONObject r,SavedFileActions actions)')
+    elif name=='ProfileCatalog.java':
+        # The migration changed only the heartbeat implementation at the end of
+        # this file. The catalogue/database methods above it remain guarded.
+        marker='  static final class Heartbeat {\n'
+        def extract(source):
+            assert source.count(marker)==1,'Expected one reviewed heartbeat implementation'
+            return source[source.index(marker):]
+    else:
+        raise ValueError(name)
+    prior=extract(selected(name,UI_PACKAGE_BASE).decode())
+    actual=extract(text)
+    if actual==prior:
+        return text
+    expected=extract(selected(name,CHROMIUM_BASE).decode())
+    assert actual==expected and text.count(actual)==1,'Unreviewed Chromium migration change: '+name
+    return text.replace(actual,prior,1)
 
 def install_workspace_file_helpers(fixture,downloads,style):
     """Keep filename classification real; only Android View factories are stubs."""
@@ -143,7 +166,7 @@ def main():
     unchanged={}
     if not before:
         baseline=selected('DesignDownloads.java',BASELINE).decode()
-        guard_text=remove_reviewed38(text['DesignDownloads.java'])
+        guard_text=project_chromium_migration(remove_reviewed38(text['DesignDownloads.java']),'DesignDownloads.java',selected)
         guard_apply=member(guard_text,'void apply(JSONArray data,')
         guard_bind=member(guard_text,'void bind(JSONObject row,')
         restored_apply=guard_apply.replace('Map<Integer,String> environmentNames=null;','').replace('if(environmentNames==null)environmentNames=ProfileCatalog.get(a).names();','').replace('row.bind(value,now,ProfileCatalog.displayName(environmentNames,value.optInt("slot")));','row.bind(value,now);')
@@ -153,7 +176,7 @@ def main():
         removed=guard_text.replace(guard_apply,member(baseline,'void apply(JSONArray data,')).replace(guard_bind,member(baseline,'void bind(JSONObject row,'))
         unchanged['allOtherDownloadUiBytes']=removed==baseline
         baseline_catalog=selected('ProfileCatalog.java',BASELINE).decode()
-        catalog_for_history=restore_reviewed_batch_selection(text['ProfileCatalog.java'])
+        catalog_for_history=restore_reviewed_batch_selection(project_chromium_migration(text['ProfileCatalog.java'],'ProfileCatalog.java',selected))
         stripped=remove_reviewed46(catalog_for_history,'ProfileCatalog.java').replace('  /** Refresh-local labels only; do not load private drafts/notes or cache across renames. */\n','').replace('  '+extracts['names']+'\n','').replace('  '+extracts['displayName']+'\n','')
         stripped=remove_reviewed_delete_identity(stripped)
         unchanged['allExistingCatalogBytes']=stripped==baseline_catalog

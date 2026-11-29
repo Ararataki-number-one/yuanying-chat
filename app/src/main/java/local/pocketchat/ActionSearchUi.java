@@ -39,27 +39,52 @@ final class ActionSearchUi {
       default:return "info";
     }
   }
-  private static LinearLayout commandRow(Activity a,ActionSearchPolicy.Item item,Runnable run){
+  private static String categoryFor(String id){
+    if(id==null)return "系统";
+    switch(id){
+      case "chat":case "switch":case "drafts":case "history":case "focus":
+      case "edit":case "permissions":case "zoom":case "reload":return "会话";
+      case "connection":case "network":case "ip":return "网络";
+      default:return "系统";
+    }
+  }
+  private static LinearLayout commandRow(Activity a,ActionSearchPolicy.Item item,String query,boolean isRecent,Runnable run){
+    boolean narrow=a.getResources().getConfiguration().screenWidthDp<360;
     LinearLayout row=DesignUi.row(a);row.setGravity(Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(DesignUi.dp(a,58));
-    row.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,11),DesignUi.dp(a,14),DesignUi.dp(a,11));
+    row.setMinimumHeight(DesignUi.dp(a,56));
+    row.setPadding(DesignUi.dp(a,narrow?12:16),DesignUi.dp(a,11),DesignUi.dp(a,narrow?10:14),DesignUi.dp(a,11));
     row.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x2682b3ff)),new ColorDrawable(Color.TRANSPARENT),new ColorDrawable(Color.WHITE)));
     ImageView icon=new ImageView(a);icon.setImageDrawable(new ReferenceUi.IconTileDrawable(a,glyphFor(item.id),30,false,false));
     icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(DesignUi.dp(a,30),DesignUi.dp(a,30));ip.setMarginEnd(DesignUi.dp(a,12));
+    LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(DesignUi.dp(a,30),DesignUi.dp(a,30));ip.setMarginEnd(DesignUi.dp(a,narrow?9:12));
     row.addView(icon,ip);
     LinearLayout copy=DesignUi.column(a);
-    TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,item.label,15,ReferenceUi.inkPrimary(),true));
+    TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"",15,ReferenceUi.inkPrimary(),true));
     title.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    title.setText(ReferenceUi.highlightMatch(item.label,query,ReferenceUi.brandBlue()));
     copy.addView(title);
     if(item.detail!=null&&!item.detail.isEmpty()){
-      TextView sub=ReferenceUi.prose(ReferenceUi.workspaceText(a,item.detail,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
+      TextView sub=ReferenceUi.prose(ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
+      sub.setText(ReferenceUi.highlightMatch(item.detail,query,ReferenceUi.brandBlue()));
       sub.setPadding(0,DesignUi.dp(a,3),0,0);copy.addView(sub);
     }
     row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+    boolean recentBadge=isRecent&&(query==null||query.trim().isEmpty());
+    String tagLabel=recentBadge?"最近":categoryFor(item.id);
+    TextView tag=new TextView(a);tag.setText(tagLabel);
+    tag.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,10.5f);
+    tag.setTypeface(ReferenceUi.TYPE_SEMIBOLD);tag.setLetterSpacing(0.02f);ReferenceUi.crisp(tag);
+    tag.setTextColor(recentBadge?ReferenceUi.brandBlue():ReferenceUi.secondaryInk());
+    tag.setBackground(recentBadge
+        ?new ReferenceUi.AdaptiveSurface(a,6,0x160067d8,0x266da4ff)
+        :new ReferenceUi.AdaptiveSurface(a,6,0x10111827,0x18ffffff));
+    tag.setPadding(DesignUi.dp(a,6),DesignUi.dp(a,2),DesignUi.dp(a,6),DesignUi.dp(a,2));
+    tag.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-2,-2);tp.setMarginStart(DesignUi.dp(a,8));
+    row.addView(tag,tp);
     ImageView arrow=new ImageView(a);arrow.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
     arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(DesignUi.dp(a,14),DesignUi.dp(a,14));ap.setMarginStart(DesignUi.dp(a,8));
+    LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(DesignUi.dp(a,14),DesignUi.dp(a,14));ap.setMarginStart(DesignUi.dp(a,6));
     row.addView(arrow,ap);
     row.setClickable(true);row.setFocusable(true);
     row.setContentDescription(item.label+(item.detail==null||item.detail.isEmpty()?"":"，"+item.detail));
@@ -88,7 +113,7 @@ final class ActionSearchUi {
     if(a.isFinishing()||a.isDestroyed())return;
     List<Command> commands=commands(a);List<ActionSearchPolicy.Item> items=new ArrayList<>();Map<String,Command> byId=new HashMap<>();for(Command c:commands){items.add(c.item);byId.put(c.item.id,c);}
     List<String> recent=ActionSearchPolicy.recent(AppSettings.get(a,RECENTS,""),items);
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"搜索操作");
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"搜索操作").anchorTop(52);
     LinearLayout heading=DesignUi.row(a);heading.setClipChildren(false);heading.setClipToPadding(false);
     while(dialog.head.getChildCount()>0){View child=dialog.head.getChildAt(0);android.view.ViewGroup.LayoutParams params=child.getLayoutParams();dialog.head.removeView(child);heading.addView(child,params);}
     dialog.head.setOrientation(LinearLayout.VERTICAL);dialog.head.addView(heading,new LinearLayout.LayoutParams(-1,-2));
@@ -103,33 +128,43 @@ final class ActionSearchUi {
       @Override protected void drawBase(android.graphics.Canvas canvas,boolean dark,float r){
         if(!dark){
           fill.setColor(0xffffffff);canvas.drawRoundRect(face,r,r,fill);
-          rim.setStrokeWidth(Math.max(1f,0.55f*density));rim.setColor(0x18111827);
-          canvas.drawRoundRect(edge,Math.max(0f,r-0.35f*density),Math.max(0f,r-0.35f*density),rim);
+          rim.setStrokeWidth(Math.max(1f,0.75f*density));rim.setColor(0x24111827);
+          canvas.drawRoundRect(edge,Math.max(0f,r-0.38f*density),Math.max(0f,r-0.38f*density),rim);
         }else super.drawBase(canvas,true,r);
       }
     });
     Ui.Icon lens=new Ui.Icon("search",ReferenceUi.secondaryInk());lens.setBounds(0,0,DesignUi.dp(a,17),DesignUi.dp(a,17));
     search.setCompoundDrawables(lens,null,null,null);search.setCompoundDrawablePadding(DesignUi.dp(a,8));
     searchHost.addView(search,new FrameLayout.LayoutParams(-1,-2));
-    Button clear=ReferenceUi.iconButton(a,"close","清除搜索内容",()->search.setText(""));clear.setVisibility(View.GONE);
+    Button clear=ReferenceUi.iconButton(a,"close","清除搜索内容",()->{ReferenceUi.hapticTick(search);search.setText("");});clear.setVisibility(View.GONE);
     searchHost.addView(clear,new FrameLayout.LayoutParams(DesignUi.dp(a,46),DesignUi.dp(a,46),Gravity.END|Gravity.CENTER_VERTICAL));
     field.addView(searchHost,new LinearLayout.LayoutParams(-1,-2));
     TextView count=ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
-    count.setFontFeatureSettings("tnum");count.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,8),DesignUi.dp(a,4),0);
+    count.setFontFeatureSettings("tnum");count.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,8),DesignUi.dp(a,12),0);
     count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);field.addView(count);
     dialog.head.addView(field,new LinearLayout.LayoutParams(-1,-2));
     final List<ActionSearchPolicy.Item> shown=new ArrayList<>();
     java.util.function.Consumer<String> execute=id->{Command command=byId.get(id);if(command==null)return;dialog.dismiss();AppSettings.put(a,RECENTS,ActionSearchPolicy.remember(id,recent));command.run.run();};
-    Runnable render=()->{List<ActionSearchPolicy.Item> result=ActionSearchPolicy.search(items,search.getText().toString(),recent);shown.clear();shown.addAll(result);dialog.body.removeAllViews();
+    Runnable render=()->{String query=search.getText().toString();List<ActionSearchPolicy.Item> result=ActionSearchPolicy.search(items,query,recent);shown.clear();shown.addAll(result);dialog.body.removeAllViews();
       count.setText(result.size()+" 项操作"+(search.length()==0&&!recent.isEmpty()?" · 最近使用优先":""));
       if(result.isEmpty()){
-        dialog.body.addView(ReferenceUi.modalEmpty(a,"search","没有匹配的操作","试试“文件”“草稿”“账号”或“设置”。"),new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout emptyCard=ReferenceUi.modalEmpty(a,"search","没有匹配的操作","试试“网络”“文件”或“设置”。");
+        if(search.length()>0){
+          Button reset=DesignUi.button(a,"清空搜索条件",false,()->{ReferenceUi.hapticTick(search);search.setText("");});
+          ReferenceUi.stylePill(reset,false,false);
+          reset.setMinHeight(DesignUi.dp(a,40));reset.setMinimumHeight(DesignUi.dp(a,40));
+          reset.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,8),DesignUi.dp(a,16),DesignUi.dp(a,8));
+          LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-2,-2);rp.topMargin=DesignUi.dp(a,14);
+          emptyCard.addView(reset,rp);
+        }
+        dialog.body.addView(emptyCard,new LinearLayout.LayoutParams(-1,-2));
       }else{
         LinearLayout group=ReferenceUi.modalGroup(a);
+        group.setPadding(0,DesignUi.dp(a,2),0,DesignUi.dp(a,4));
         for(int i=0;i<result.size();i++){
           if(i>0)group.addView(ReferenceUi.modalDivider(a,58));
           ActionSearchPolicy.Item item=result.get(i);
-          group.addView(commandRow(a,item,()->execute.accept(item.id)),new LinearLayout.LayoutParams(-1,-2));
+          group.addView(commandRow(a,item,query,recent.contains(item.id),()->execute.accept(item.id)),new LinearLayout.LayoutParams(-1,-2));
         }
         dialog.body.addView(group,new LinearLayout.LayoutParams(-1,-2));
       }

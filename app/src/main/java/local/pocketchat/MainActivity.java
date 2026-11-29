@@ -119,35 +119,31 @@ public class MainActivity extends ThemedActivity {
     if(DesignNetworkUi.busy(this)){status("请等待当前操作完成，再修改网络。");return;}
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"应用专用代理");
     TextView envLine=ReferenceUi.workspaceText(this,Profiles.display(this,Profiles.slot(this))+" · 使用已配置好完整链路的应用代理。",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
-    envLine.setPadding(dp(4),0,dp(4),dp(10));dialog.body.addView(envLine,new LinearLayout.LayoutParams(-1,-2));
+    envLine.setPadding(0,0,0,dp(12));dialog.body.addView(envLine,new LinearLayout.LayoutParams(-1,-2));
     String saved=prefs.getString("proxy","");
     LinearLayout card=ReferenceUi.modalGroup(this);
-    EditText proxy=ReferenceUi.modalInput(card,"代理地址",saved,"http://主机:端口 或 socks://主机:端口",true);
+    EditText proxy=ReferenceUi.mono(ReferenceUi.modalInput(card,"代理地址",saved,"http://主机:端口 或 socks://主机:端口",true));
     proxy.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
     proxy.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
     dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(dialog.body,"本机代理可填写 http://127.0.0.1:7890，其中 127.0.0.1 指这部手机。保存后会重新连接此环境。");
-    TextView notice=ReferenceUi.workspaceText(this,"",ReferenceUi.ACTION_SIZE,DesignUi.RED,false);
-    notice.setPadding(dp(16),dp(8),dp(16),0);notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    notice.setVisibility(View.GONE);dialog.body.addView(notice,new LinearLayout.LayoutParams(-1,-2));
+    TextView notice=ReferenceUi.modalErrorBanner(dialog.body);
     Runnable close=()->{
       if(saved.equals(proxy.getText().toString())){dialog.dismiss();return;}
       ReferenceUi.Modal confirm=new ReferenceUi.Modal(this,"保留正在填写的内容？").hideClose();
-      LinearLayout descCard=ReferenceUi.modalGroup(this);descCard.setPadding(dp(16),dp(14),dp(16),dp(14));
-      descCard.addView(ReferenceUi.workspaceText(this,"继续编辑可保留本次填写；放弃修改后会退出此表单。",ReferenceUi.BODY_SIZE,DesignUi.TEXT,false));
-      confirm.body.addView(descCard,new LinearLayout.LayoutParams(-1,-2));
+      confirm.body.addView(ReferenceUi.modalWarning(this,"file","当前修改尚未保存","继续编辑可保留本次填写；放弃修改后会退出此表单。"),new LinearLayout.LayoutParams(-1,-2));
       confirm.buttons("放弃修改",()->{confirm.dismiss();dialog.dismiss();},"继续编辑",confirm::dismiss);
       confirm.show();
     };
     dialog.cancel=close;
     dialog.buttons("取消",close,"保存并连接",()->{
-      if(DesignNetworkUi.busy(this)){notice.setText("当前操作还未完成，请稍后再保存。");notice.setVisibility(View.VISIBLE);dialog.resize();return;}
+      if(DesignNetworkUi.busy(this)){ReferenceUi.fieldError(null,notice,"当前操作还未完成，请稍后再保存。");dialog.resize();return;}
       String value=proxy.getText().toString().trim();
-      if(!validProxy(value)){notice.setText(R.string.proxy_endpoint_hint);notice.setVisibility(View.VISIBLE);proxy.setError("填写有效代理地址");proxy.requestFocus();dialog.resize();return;}
+      if(!validProxy(value)){ReferenceUi.fieldError(proxy,notice,getString(R.string.proxy_endpoint_hint));dialog.resize();return;}
       if(!prefs.edit().putBoolean("networkConfigured",true).putString("proxy",value).putString("networkMode","external").commit()){
-        notice.setText("网络设置未能保存，请重试");notice.setVisibility(View.VISIBLE);dialog.resize();return;
+        ReferenceUi.fieldError(null,notice,"网络设置未能保存，请重试");dialog.resize();return;
       }
-      dialog.dismiss();
+      ReferenceUi.hapticConfirm(dialog.root);dialog.dismiss();
     });
     dialog.show();
   }

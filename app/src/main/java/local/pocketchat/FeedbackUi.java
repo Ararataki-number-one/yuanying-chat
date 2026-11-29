@@ -92,6 +92,7 @@ final class FeedbackUi {
     typeSwitch.setPadding(inset,inset,inset,inset);
     String[] kindLabels={"遇到问题","改进建议"};
     Button[] kindButtons=new Button[kindLabels.length];
+    EditText[] hintFields=new EditText[2];
     Runnable[] syncKinds={null};
     syncKinds[0]=()->{
       for(int i=0;i<kindButtons.length;i++){
@@ -109,6 +110,8 @@ final class FeedbackUi {
           option.setElevation(0f);
         }
       }
+      if(hintFields[0]!=null)hintFields[0].setHint(suggestion[0]?"例如：希望资料列表先显示文件大小":"例如：选择图片后没有出现附件");
+      if(hintFields[1]!=null)hintFields[1].setHint(suggestion[0]?"描述使用场景，以及你希望怎样改进…":"做了什么、实际发生什么、能否稳定复现？");
     };
     for(int i=0;i<kindLabels.length;i++){
       final boolean isSuggestion=i==1;
@@ -138,9 +141,12 @@ final class FeedbackUi {
     fieldsCard.setPadding(DesignUi.dp(activity,14),DesignUi.dp(activity,14),
         DesignUi.dp(activity,14),DesignUi.dp(activity,14));
     EditText title=countedInput(fieldsCard,"一句话说明",saved.optString("title"),
-        "例如：选择图片后没有出现附件",FeedbackReport.TITLE_LIMIT);
+        suggestion[0]?"例如：希望资料列表先显示文件大小":"例如：选择图片后没有出现附件",FeedbackReport.TITLE_LIMIT);
+    TextView titleError=ReferenceUi.modalErrorBanner(fieldsCard);
     EditText details=countedInput(fieldsCard,"详细说明",saved.optString("details"),
-        "做了什么、实际发生什么、希望怎样改善？",FeedbackReport.DETAIL_LIMIT);
+        suggestion[0]?"描述使用场景，以及你希望怎样改进…":"做了什么、实际发生什么、能否稳定复现？",FeedbackReport.DETAIL_LIMIT);
+    TextView detailError=ReferenceUi.modalErrorBanner(fieldsCard);
+    hintFields[0]=title;hintFields[1]=details;
     details.setSingleLine(false);
     details.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE
         |InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -172,7 +178,43 @@ final class FeedbackUi {
     styleAppleSwitch(system);
     optionsCard.addView(system,new LinearLayout.LayoutParams(-1,-2));
 
-    TextView error=notice(activity);
+    String appVer=AppVersion.name(activity);
+    String deviceMeta=Build.MANUFACTURER+" "+Build.MODEL+" · Android "+Build.VERSION.RELEASE;
+    LinearLayout payloadChip=DesignUi.row(activity);
+    payloadChip.setGravity(Gravity.CENTER_VERTICAL);
+    payloadChip.setBackground(new ReferenceUi.RecessedBoxDrawable(activity,10f));
+    payloadChip.setPadding(DesignUi.dp(activity,10),DesignUi.dp(activity,7),DesignUi.dp(activity,10),DesignUi.dp(activity,7));
+    android.widget.ImageView payloadDot=new android.widget.ImageView(activity);
+    payloadDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams pdp=new LinearLayout.LayoutParams(DesignUi.dp(activity,10),DesignUi.dp(activity,10));
+    pdp.setMarginEnd(DesignUi.dp(activity,6));
+    payloadChip.addView(payloadDot,pdp);
+    TextView payloadPrefix=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",11,appleSecondary(),false));
+    payloadPrefix.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    payloadPrefix.setPaddingRelative(0,0,DesignUi.dp(activity,4),0);
+    payloadChip.addView(payloadPrefix,new LinearLayout.LayoutParams(-2,-2));
+    TextView payloadText=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",11,appleSecondary(),false)));
+    ReferenceUi.single(payloadText);
+    payloadChip.addView(payloadText,new LinearLayout.LayoutParams(0,-2,1));
+    Runnable syncPayload=()->{
+      boolean on=system.isChecked();
+      payloadDot.setImageDrawable(new ReferenceUi.HaloDotDrawable(activity,on?ReferenceUi.brandAccent():appleChevron()));
+      payloadPrefix.setText(on?"附带":"仅版本");
+      payloadText.setText(on?("v"+appVer+" · "+deviceMeta):("v"+appVer));
+      payloadText.setTextColor(on?ReferenceUi.inkPrimary():appleSecondary());
+    };
+    syncPayload.run();
+    system.setOnCheckedChangeListener((btn,checked)->{ReferenceUi.hapticTick(btn);syncPayload.run();});
+    LinearLayout.LayoutParams plp=new LinearLayout.LayoutParams(-1,-2);
+    plp.topMargin=DesignUi.dp(activity,2);plp.bottomMargin=DesignUi.dp(activity,10);
+    optionsCard.addView(payloadChip,plp);
+
+    TextView error=ReferenceUi.prose(ReferenceUi.workspaceText(activity,"",ReferenceUi.ACTION_SIZE,appleRedText(),false));
+    error.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    error.setPadding(DesignUi.dp(activity,18),DesignUi.dp(activity,9),DesignUi.dp(activity,14),DesignUi.dp(activity,9));
+    error.setBackground(new ReferenceUi.AccentBannerDrawable(activity,-1));
+    error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    error.setVisibility(View.GONE);
     Runnable save=()->AppSettings.put(activity,DRAFT,J.obj(
         "suggestion",suggestion[0],
         "title",title.getText().toString(),
@@ -182,12 +224,15 @@ final class FeedbackUi {
 
     divider(optionsCard,0,0);
     Button progress=ReferenceUi.link(activity,"查看反馈与处理进度",()->{
+      ReferenceUi.hapticClick(optionsCard);
       save.run();
       if(!openUrl(activity,FeedbackReport.ISSUES,error))showNotice(form,error,error.getText(),true);
     });
-    progress.setTextSize(ReferenceUi.BODY_SIZE);
-    progress.setTextColor(appleBlue());
-    progress.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+    progress.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,14.5f);
+    progress.setTextColor(ReferenceUi.inkPrimary());
+    progress.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    progress.setLetterSpacing(0.005f);
+    ReferenceUi.crisp(progress);
     progress.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
     progress.setMinHeight(DesignUi.dp(activity,48));
     progress.setMinimumHeight(DesignUi.dp(activity,48));
@@ -197,12 +242,12 @@ final class FeedbackUi {
     progressArrow.setBounds(0,0,arrowSize,arrowSize);
     progress.setCompoundDrawables(null,null,progressArrow,null);
     progress.setCompoundDrawablePadding(DesignUi.dp(activity,6));
-    ReferenceUi.readable(progress);
     optionsCard.addView(progress,new LinearLayout.LayoutParams(-1,-2));
     form.body.addView(optionsCard,new LinearLayout.LayoutParams(-1,-2));
 
     Button clear=ReferenceUi.link(activity,"清空草稿",()->{
       if(title.length()==0&&details.length()==0)return;
+      ReferenceUi.hapticTick(form.root);
       ReferenceUi.Modal confirm=new ReferenceUi.Modal(activity,"清空反馈草稿？").hideClose();
       styleAppleSheet(activity,confirm,false);
       confirm.body.addView(ReferenceUi.modalImpactPair(activity,
@@ -216,13 +261,14 @@ final class FeedbackUi {
       });
       confirm.show();
     });
-    clear.setTextSize(ReferenceUi.ACTION_SIZE);
-    clear.setTextColor(appleRedText());
+    clear.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13.5f);
+    clear.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    clear.setTextColor(appleSecondary());
+    ReferenceUi.crisp(clear);
     clear.setGravity(Gravity.CENTER);
     clear.setMinHeight(DesignUi.dp(activity,48));
     clear.setMinimumHeight(DesignUi.dp(activity,48));
     clear.setPadding(DesignUi.dp(activity,16),DesignUi.dp(activity,8),DesignUi.dp(activity,16),DesignUi.dp(activity,8));
-    ReferenceUi.readable(clear);
     Runnable syncClear=()->clear.setEnabled(title.length()>0||details.length()>0);
     syncClear.run();
     TextWatcher clearWatcher=new TextWatcher(){
@@ -237,7 +283,9 @@ final class FeedbackUi {
     dangerLayout.topMargin=DesignUi.dp(activity,10);
     dangerLayout.bottomMargin=DesignUi.dp(activity,8);
     form.body.addView(clear,dangerLayout);
-    form.body.addView(error,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout.LayoutParams errLp=new LinearLayout.LayoutParams(-1,-2);
+    errLp.topMargin=DesignUi.dp(activity,4);
+    form.body.addView(error,errLp);
 
     actions(form,"保存草稿",()->{save.run();form.dismiss();},"预览反馈",true,()->{
       save.run();
@@ -245,11 +293,17 @@ final class FeedbackUi {
           title.getText().toString(),details.getText().toString(),AppVersion.name(activity),
           system.isChecked()?Build.MANUFACTURER+" "+Build.MODEL+" / Android "+Build.VERSION.RELEASE:"");
       String problem=report.error();
-      showNotice(form,error,problem,true);
+      titleError.setVisibility(View.GONE);
+      detailError.setVisibility(View.GONE);
+      error.setVisibility(View.GONE);
       if(!problem.isEmpty()){
-        // Make validation feedback visible even after the form has started scrolling.
-        error.post(()->error.requestRectangleOnScreen(new android.graphics.Rect(
-            0,0,error.getWidth(),error.getHeight()),true));
+        boolean missingTitle=title.getText().toString().trim().isEmpty();
+        EditText bad=missingTitle?title:details;
+        TextView targetErr=missingTitle?titleError:detailError;
+        ReferenceUi.fieldError(bad,targetErr,problem);
+        form.resize();
+        targetErr.post(()->targetErr.requestRectangleOnScreen(new android.graphics.Rect(
+            0,0,targetErr.getWidth(),targetErr.getHeight()),true));
         return;
       }
       preview(activity,report,form);
@@ -268,17 +322,31 @@ final class FeedbackUi {
     LinearLayout payload=sheetCard(activity);
     payload.setPadding(DesignUi.dp(activity,16),DesignUi.dp(activity,14),
         DesignUi.dp(activity,16),DesignUi.dp(activity,14));
-    TextView heading=ReferenceUi.workspaceText(activity,report.issueTitle(),15,DesignUi.TEXT,true);
+    String issueTitleText=report.issueTitle(),issueBodyText=report.body();
+    boolean isSuggest=issueTitleText!=null&&issueTitleText.contains("建议");
+    boolean hasSysInfo=issueBodyText!=null&&issueBodyText.contains("Android");
+    LinearLayout metaBar=DesignUi.row(activity);metaBar.setGravity(Gravity.CENTER_VERTICAL);
+    metaBar.setPadding(0,0,0,DesignUi.dp(activity,10));
+    TextView kindTag=ReferenceUi.microTag(activity,isSuggest?"改进建议":"遇到问题",2);
+    LinearLayout.LayoutParams ktp=new LinearLayout.LayoutParams(-2,-2);ktp.setMarginEnd(DesignUi.dp(activity,6));
+    metaBar.addView(kindTag,ktp);
+    metaBar.addView(ReferenceUi.microTag(activity,hasSysInfo?"含设备信息":"仅版本号",0),new LinearLayout.LayoutParams(-2,-2));
+    View metaSpacer=new View(activity);
+    metaBar.addView(metaSpacer,new LinearLayout.LayoutParams(0,1,1));
+    TextView repoTag=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"GitHub Issues",11,appleSecondary(),false)));
+    metaBar.addView(repoTag,new LinearLayout.LayoutParams(-2,-2));
+    payload.addView(metaBar,new LinearLayout.LayoutParams(-1,-2));
+    TextView heading=ReferenceUi.workspaceText(activity,issueTitleText,15,DesignUi.TEXT,true);
     heading.setTextIsSelectable(true);
     if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
     payload.addView(heading);
     divider(payload,10,0);
-    addPreviewBody(activity,payload,report.body());
+    addPreviewBody(activity,payload,issueBodyText);
     preview.body.addView(payload,new LinearLayout.LayoutParams(-1,-2));
 
     String url=report.url();
     if(url==null){
-      LinearLayout longHint=ReferenceUi.modalBanner(activity,"info","内容较长，建议复制后粘贴提交","在 GitHub 提交页粘贴已复制的正文，可添加截图后提交。草稿仍保存在本机。",true);
+      LinearLayout longHint=ReferenceUi.modalInfo(activity,"info","内容较长，建议复制后粘贴提交","在 GitHub 提交页粘贴已复制正文并可附截图，本机草稿继续保留。");
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=DesignUi.dp(activity,10);
       preview.body.addView(longHint,lp);
     }
@@ -293,14 +361,14 @@ final class FeedbackUi {
     copyAction.setTextColor(copyInk);
     copyAction.setTypeface(ReferenceUi.TYPE_SEMIBOLD);copyAction.setLetterSpacing(0.010f);ReferenceUi.crisp(copyAction);
     copyAction.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-    copyAction.setPadding(DesignUi.dp(activity,16),DesignUi.dp(activity,10),DesignUi.dp(activity,16),DesignUi.dp(activity,6));
+    copyAction.setPadding(DesignUi.dp(activity,16),DesignUi.dp(activity,12),DesignUi.dp(activity,16),DesignUi.dp(activity,4));
     Ui.Icon clipboard=new Ui.Icon("clipboard",copyInk);
     int iconSize=DesignUi.dp(activity,16);
     clipboard.setBounds(0,0,iconSize,iconSize);
     copyAction.setCompoundDrawables(clipboard,null,null,null);
     copyAction.setCompoundDrawablePadding(DesignUi.dp(activity,6));
     LinearLayout.LayoutParams copyLayout=new LinearLayout.LayoutParams(-2,-2);
-    copyLayout.topMargin=DesignUi.dp(activity,4);
+    copyLayout.topMargin=DesignUi.dp(activity,6);
     preview.body.addView(copyAction,copyLayout);
     status.setPadding(DesignUi.dp(activity,16),DesignUi.dp(activity,2),DesignUi.dp(activity,16),0);
     preview.body.addView(status,new LinearLayout.LayoutParams(-1,-2));
@@ -359,11 +427,16 @@ final class FeedbackUi {
     heading.addView(label,new LinearLayout.LayoutParams(0,-2,1));
     heading.addView(count,new LinearLayout.LayoutParams(-2,-2));
     box.addView(heading,labelIndex,new LinearLayout.LayoutParams(-1,-2));
-    count.setText(context.getString(R.string.secondary_character_count,input.length(),limit));
+    Runnable syncCount=()->{
+      int n=input.length();
+      count.setText(context.getString(R.string.secondary_character_count,n,limit));
+      count.setTextColor(n>=limit?appleRedText():n*100>=limit*85?ReferenceUi.amberInk():appleSecondary());
+    };
+    syncCount.run();
     input.addTextChangedListener(new TextWatcher(){
       @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
       @Override public void onTextChanged(CharSequence s,int start,int before,int count){}
-      @Override public void afterTextChanged(Editable s){count.setText(context.getString(R.string.secondary_character_count,s.length(),limit));}
+      @Override public void afterTextChanged(Editable s){syncCount.run();}
     });
     return input;
   }
@@ -424,13 +497,13 @@ final class FeedbackUi {
 
   private static void addPreviewBody(Activity activity,LinearLayout issue,String markdown){
     StringBuilder paragraph=new StringBuilder();
-    boolean codeBlock=false;
+    boolean codeBlock=false,afterDivider=false;
     for(String line:markdown.split("\n",-1)){
       String marker=line.trim();
       boolean heading=!codeBlock&&line.startsWith("## ");
       boolean separator=!codeBlock&&marker.equals("---");
       if(heading||separator){
-        addPreviewParagraph(activity,issue,paragraph);
+        addPreviewParagraph(activity,issue,paragraph,afterDivider);
         if(heading){
           TextView section=ReferenceUi.workspaceText(activity,line.substring(3).trim(),
               ReferenceUi.ACTION_SIZE,DesignUi.MUTED,true);
@@ -439,21 +512,23 @@ final class FeedbackUi {
           issue.addView(section);
         }else{
           divider(issue,10,4);
+          afterDivider=true;
         }
         continue;
       }
       if(marker.startsWith("```")||marker.startsWith("~~~"))codeBlock=!codeBlock;
       if(paragraph.length()>0||!marker.isEmpty())paragraph.append(line).append('\n');
     }
-    addPreviewParagraph(activity,issue,paragraph);
+    addPreviewParagraph(activity,issue,paragraph,afterDivider);
   }
 
-  private static void addPreviewParagraph(Activity activity,LinearLayout issue,StringBuilder paragraph){
+  private static void addPreviewParagraph(Activity activity,LinearLayout issue,StringBuilder paragraph,boolean footnote){
     int end=paragraph.length();
     while(end>0&&paragraph.charAt(end-1)=='\n')end--;
     if(end>0){
       TextView body=ReferenceUi.workspaceText(activity,paragraph.substring(0,end),
-          ReferenceUi.BODY_SIZE,DesignUi.TEXT,false);
+          footnote?ReferenceUi.SECONDARY_SIZE:ReferenceUi.BODY_SIZE,
+          footnote?appleSecondary():DesignUi.TEXT,false);
       body.setPadding(0,DesignUi.dp(activity,4),0,0);
       body.setTextIsSelectable(true);
       body.setHorizontallyScrolling(false);

@@ -118,7 +118,13 @@ final class AppAppearance {
     if(v instanceof CompoundButton){CompoundButton b=(CompoundButton)v;b.setButtonTintList(controlColors());
       if(v instanceof Switch){Switch s=(Switch)v;if(secondary)ReferenceUi.styleSwitch(s);
         else {s.setThumbTintList(controlColors());s.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{color(0xff8fb4ff),DesignUi.LINE}));}}}
-    if(v instanceof ProgressBar){((ProgressBar)v).setIndeterminateTintList(ColorStateList.valueOf(DesignUi.BLUE));((ProgressBar)v).setProgressTintList(ColorStateList.valueOf(DesignUi.BLUE));}
+    if(v instanceof ProgressBar){
+      ProgressBar pb=(ProgressBar)v;
+      pb.setIndeterminateTintList(ColorStateList.valueOf(secondary?ReferenceUi.brandAccent():DesignUi.BLUE));
+      if(!Integer.valueOf(ReferenceUi.HOROLOGY_PROGRESS_TAG).equals(pb.getTag())){
+        pb.setProgressTintList(ColorStateList.valueOf(secondary?ReferenceUi.brandAccent():DesignUi.BLUE));
+      }
+    }
     if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++)apply(group.getChildAt(i),secondary);}
     v.invalidate();
   }

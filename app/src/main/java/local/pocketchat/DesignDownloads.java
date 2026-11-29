@@ -145,7 +145,7 @@ final class DesignDownloads {
         ReferenceUi.modalChoice(group,DownloadQuery.SORTS[i],"",query.sort==i,()->{d.dismiss();changeQuery(query.sort(idx),false);});
       }
       d.body.addView(group,new LinearLayout.LayoutParams(-1,-2));
-      d.buttons("取消",d::dismiss,"",()->{});d.show();
+      d.show();
     }
     void toggleCollection(JSONObject row){if(actions.busy){syncCollection();return;}collectionNotice="";if(!collection.toggle(row))SavedFileActions.problem(a,"最多收集 "+DownloadCollection.LIMIT+" 个已完成文件；同一文件不能重复加入");syncCollection();}
     void syncCollection(){collectionSession.collecting=collecting;Row.text(collectButton,collecting?"完成选择":"收集文件");Row.text(basketButton,"收集篮 · "+collection.size());Row.visible(basketButton,collecting||collection.size()>0);if(collectButton.isEnabled()==actions.busy)collectButton.setEnabled(!actions.busy);if(basketButton.isEnabled()==actions.busy)basketButton.setEnabled(!actions.busy);for(Row row:views.values())row.selection(collecting,collection.size()>0&&collection.containsKey(row.collectionKey()),!actions.busy,this);}
@@ -153,11 +153,16 @@ final class DesignDownloads {
     void showCollection(){
       JSONArray selected=collection.snapshot();
       ReferenceUi.Modal d=new ReferenceUi.Modal(a,"文件收集篮").asSheet();
-      TextView summary=ReferenceUi.workspaceText(a,
-          selected.length()==0?"点击“收集文件”，可跨页、跨筛选选择已保存文件，一次分享。":"已收集 "+selected.length()+" / "+DownloadCollection.LIMIT+" 个文件。搜索或翻页会保留选择；分享前会核对文件是否仍可读取。",
-          ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
-      summary.setFontFeatureSettings("tnum");summary.setPadding(DesignUi.dp(a,4),0,DesignUi.dp(a,4),DesignUi.dp(a,10));
-      d.body.addView(summary,new LinearLayout.LayoutParams(-1,-2));
+      LinearLayout cap=ReferenceUi.capacityBar(a,"收集篮容量",selected.length(),DownloadCollection.LIMIT);
+      LinearLayout.LayoutParams capLp=new LinearLayout.LayoutParams(-1,-2);capLp.bottomMargin=DesignUi.dp(a,10);
+      d.body.addView(cap,capLp);
+      if(selected.length()==0){
+        TextView summary=ReferenceUi.prose(ReferenceUi.workspaceText(a,
+            "点击“收集文件”，可跨页、跨筛选选择已保存文件，一次分享。",
+            ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
+        summary.setPadding(DesignUi.dp(a,4),0,DesignUi.dp(a,4),DesignUi.dp(a,12));
+        d.body.addView(summary,new LinearLayout.LayoutParams(-1,-2));
+      }
       if(!collectionNotice.isEmpty()){
         LinearLayout notice=ReferenceUi.modalBanner(a,"info","",collectionNotice,true);
         LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2);np.bottomMargin=DesignUi.dp(a,10);
@@ -174,8 +179,20 @@ final class DesignDownloads {
           glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
           LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(DesignUi.dp(a,28),DesignUi.dp(a,28));gp.setMarginEnd(DesignUi.dp(a,12));
           row.addView(glyph,gp);
-          TextView label=ReferenceUi.workspaceText(a,fileName,ReferenceUi.BODY_SIZE,DesignUi.TEXT,false);label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-          row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+          LinearLayout copy=DesignUi.column(a);
+          TextView label=ReferenceUi.crisp(ReferenceUi.workspaceText(a,fileName,ReferenceUi.BODY_SIZE,ReferenceUi.inkPrimary(),false));
+          label.setTypeface(ReferenceUi.TYPE_MEDIUM);label.setMaxLines(2);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+          copy.addView(label,new LinearLayout.LayoutParams(-1,-2));
+          int dotIdx=fileName==null?-1:fileName.lastIndexOf('.');
+          if(dotIdx>0&&dotIdx<fileName.length()-1){
+            String ext=fileName.substring(dotIdx+1).toUpperCase(java.util.Locale.ROOT);
+            if(ext.length()<=6&&ext.matches("[A-Z0-9]+")){
+              TextView extTag=ReferenceUi.microTag(a,ext,0);
+              LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-2,-2);ep.topMargin=DesignUi.dp(a,4);
+              copy.addView(extTag,ep);
+            }
+          }
+          row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
           Button remove=ReferenceUi.link(a,"移除",()->{ReferenceUi.hapticTick(filesCard);collection.toggle(value);syncCollection();d.dismiss();showCollection();});
           remove.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13.5f);remove.setTypeface(ReferenceUi.TYPE_SEMIBOLD);ReferenceUi.crisp(remove);
           remove.setTextColor(ReferenceUi.redInk());remove.setPadding(DesignUi.dp(a,10),0,DesignUi.dp(a,10),0);
@@ -198,9 +215,10 @@ final class DesignDownloads {
         ReferenceUi.modalRowAction(dangerCard,"trash","清空收集篮",true,()->{collection.clear();collectionNotice="";syncCollection();d.dismiss();});
         LinearLayout.LayoutParams dpL=new LinearLayout.LayoutParams(-1,-2);dpL.topMargin=DesignUi.dp(a,10);
         d.body.addView(dangerCard,dpL);
+        ReferenceUi.modalFooterNote(d.body,"搜索或翻页保留选择；分享前核对文件可读性。");
       }
       d.buttons("继续选择",()->{collecting=true;syncCollection();d.dismiss();},"分享 "+selected.length()+" 个文件",()->{
-        d.dismiss();DownloadCollectionShare.share(a,actions,selected,this::syncCollection);syncCollection();
+        ReferenceUi.hapticConfirm(d.root);d.dismiss();DownloadCollectionShare.share(a,actions,selected,this::syncCollection);syncCollection();
       });
       d.primary().setEnabled(selected.length()>0&&!actions.busy);
       d.show();
@@ -287,14 +305,23 @@ final class DesignDownloads {
   }
   static AlertDialog folder(Activity a){
     LinearLayout box=DesignUi.column(a);box.setPadding(DesignUi.dp(a,20),DesignUi.dp(a,8),DesignUi.dp(a,20),DesignUi.dp(a,8));
-    LinearLayout card=ReferenceUi.modalGroup(a);
-    String path=Build.VERSION.SDK_INT>=29?"Download/元婴期院士/窗口_编号/":"各窗口的应用内文件目录";
-    LinearLayout row=ReferenceUi.modalFieldRow(card,"默认位置",path,true);
-    if(row.getChildCount()>1&&row.getChildAt(1) instanceof TextView){
-      ReferenceUi.mono((TextView)row.getChildAt(1));
-    }
+    LinearLayout card=ReferenceUi.modalGroup(a);card.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,12),DesignUi.dp(a,14),DesignUi.dp(a,12));
+    boolean scoped=Build.VERSION.SDK_INT>=29;
+    String path=scoped?"Download/元婴期浏览器/窗口_编号/":"各环境的应用内文件目录";
+    LinearLayout head=DesignUi.row(a);head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(DesignUi.dp(a,2),0,DesignUi.dp(a,2),DesignUi.dp(a,8));
+    TextView cap=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"默认保存路径",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),true));
+    cap.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    head.addView(cap,new LinearLayout.LayoutParams(0,-2,1));
+    head.addView(ReferenceUi.microTag(a,scoped?"共享下载":"应用目录",0),new LinearLayout.LayoutParams(-2,-2));
+    card.addView(head,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout well=DesignUi.column(a);well.setBackground(new ReferenceUi.RecessedBoxDrawable(a,12f));
+    well.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,10),DesignUi.dp(a,12),DesignUi.dp(a,10));
+    TextView pathView=ReferenceUi.tabular(ReferenceUi.workspaceText(a,path,ReferenceUi.ACTION_SIZE,ReferenceUi.inkPrimary(),false));
+    pathView.setTypeface(ReferenceUi.TYPE_MEDIUM);pathView.setTextIsSelectable(true);
+    well.addView(pathView,new LinearLayout.LayoutParams(-1,-2));
+    card.addView(well,new LinearLayout.LayoutParams(-1,-2));
     box.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    ReferenceUi.modalFooterNote(box,"点文件右侧菜单可打开、分享、另存为或删除。每个文件菜单的“详细信息”显示实际保存位置，并可复制位置。");
+    ReferenceUi.modalFooterNote(box,"文件菜单的“详细信息”显示实际保存位置，可复制。共享下载目录不可用时，文件保存在应用内。");
     ScrollView scroll=new ScrollView(a);NativeControls.prepare(scroll);scroll.addView(box);
     return AppAppearance.dialog(a).setTitle("保存位置").setView(scroll).setPositiveButton("知道了",null).show();
   }

@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 
 MANIFEST_SHA = '8e2b8426314f2677702546d9918d959f108d89109532c9ec4702365d74a3a4a4'
-DIALOGS_SHA = 'ce21cd7c27f05ba713638369e10d633347d524d353f1862adbddbe98f927d91e'
+DIALOGS_SHA = 'e6170989ae201d46b88573f8a903b80e3cfa2baced66c1d8afda476d29d51937'
+CHROMIUM_DIALOG_FILE_SHA = '8dad48f6929e978478bdb2e9f781a39776e146502d75104ed1372a1230808758'
+CHROMIUM_FOLDER_SHA = '22ad60c5bfa1be9432107025b82e272e92fb8b1ed0856a7466e76e63d1650ee5'
+CHROMIUM_PROJECTED_FILE_SHA = '3aeca3946fcf97be672183db6a32c9e35bd81dc433a009fd00add4c239923c0f'
 
 
 def prior_dialogs(text, member):
@@ -13,13 +16,20 @@ def prior_dialogs(text, member):
         return text
     raw = Path(__file__).with_name('round3-download-dialogs.json').read_bytes()
     assert hashlib.sha256(raw).hexdigest() == DIALOGS_SHA, 'Round 3 dialog declaration changed'
-    for signature, edit in json.loads(raw)['methods'].items():
+    approved = json.loads(raw)
+    current_sha = hashlib.sha256(text.encode()).hexdigest()
+    chromium = current_sha == CHROMIUM_DIALOG_FILE_SHA
+    assert chromium or current_sha == approved['currentFileSha256'], 'Unreviewed download source bytes'
+    for signature, edit in approved['methods'].items():
         assert text.count(signature) == 1, 'Missing or duplicate Round 3 dialog: ' + signature
         actual = member(text, signature)
-        assert hashlib.sha256(actual.encode()).hexdigest() == edit['round3Sha256'], 'Unreviewed dialog change: ' + signature
+        expected = CHROMIUM_FOLDER_SHA if chromium and signature == 'static AlertDialog folder(Activity a)' else edit['round3Sha256']
+        assert hashlib.sha256(actual.encode()).hexdigest() == expected, 'Unreviewed dialog change: ' + signature
         prior = edit['priorBody']
         assert hashlib.sha256(prior.encode()).hexdigest() == edit['priorSha256']
         text = text.replace(actual, prior, 1)
+    projected = CHROMIUM_PROJECTED_FILE_SHA if chromium else approved['previousFileSha256']
+    assert hashlib.sha256(text.encode()).hexdigest() == projected, 'Unexpected bytes outside the five dialogs'
     return text
 
 

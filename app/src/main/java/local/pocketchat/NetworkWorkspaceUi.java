@@ -318,10 +318,16 @@ final class NetworkWorkspaceUi {
     }return n;
   }
   String updated(long at){if(at<=0)return "未记录";Calendar now=Calendar.getInstance(),date=Calendar.getInstance();date.setTimeInMillis(at);boolean today=now.get(Calendar.YEAR)==date.get(Calendar.YEAR)&&now.get(Calendar.DAY_OF_YEAR)==date.get(Calendar.DAY_OF_YEAR);return new java.text.SimpleDateFormat(today?"'今天' HH:mm":"MM-dd HH:mm",Locale.getDefault()).format(new Date(at));}
-  void more(JSONObject item){WindowNetworkState s=state(item);ReferenceUi.Modal d=new ReferenceUi.Modal(a,s.name).asSheet();String[] labels={"测速","分享整条线路","窗口详情","重新连接","网络方式","打开会话"};Runnable[] actions={()->operate(s,"measure"),()->NetworkShareUi.route(a,s),()->details(item),()->operate(s,"reconnect"),()->networkMode(s),()->openChat(s.slot)};for(int i=0;i<labels.length;i++){final int n=i;ReferenceUi.menuAction(d,labels[i],()->{d.dismiss();actions[n].run();});}d.buttons("取消",d::dismiss,"",()->{});d.show();}
+  void more(JSONObject item){WindowNetworkState s=state(item);ReferenceUi.Modal d=new ReferenceUi.Modal(a,s.name).asSheet();String[] labels={"测速","分享整条线路","窗口详情","重新连接","网络方式","打开会话"};Runnable[] actions={()->operate(s,"measure"),()->NetworkShareUi.route(a,s),()->details(item),()->operate(s,"reconnect"),()->networkMode(s),()->openChat(s.slot)};for(int i=0;i<labels.length;i++){final int n=i;ReferenceUi.menuAction(d,labels[i],()->{d.dismiss();actions[n].run();});}d.show();}
   void openChat(int slot){if(a instanceof MainActivity&&slot==Profiles.slot(a)){((MainActivity)a).hub.select(AppHub.CHAT);return;}a.startActivity(EnvironmentOverviewUi.opening(a,slot));}
   void details(JSONObject item){
     WindowNetworkState s=state(item);ReferenceUi.Modal d=new ReferenceUi.Modal(a,"窗口详情 · "+s.name);JSONObject running=runningConfiguration(s);
+    if(running!=null&&"internal".equals(running.optString("mode"))){
+      LinearLayout kvCard=modalSectionGroup(d,"net.kv");
+      LinearLayout topo=ReferenceUi.routeTopologyStrip(a,displayEntry(running),running.optString("subscriptionName","入口订阅"),displayExit(running),s.ip.isEmpty()?(s.region.isEmpty()?"待核验":s.region):s.ip,s.connected?ReferenceUi.greenInk():ReferenceUi.amberAccent());
+      LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-1,-2);tp.setMargins(dp(12),dp(12),dp(12),dp(4));
+      kvCard.addView(topo,tp);
+    }
     field(d,"网络状态",s.state);field(d,"运行线路",windowSubline(s));field(d,"出口地区",s.region.isEmpty()?"未标注":s.region);field(d,"出口 IP",s.ip.isEmpty()?"未核验":s.ip);field(d,s.internal?"完整线路延迟":"连接响应",s.latency);
     if(running!=null&&"internal".equals(running.optString("mode"))){JSONObject site=s.runtime.optJSONObject("website");field(d,"ChatGPT 网站响应",site!=null&&running.optString("entry").equals(site.optString("entry"))?WebsiteProbe.line(site,System.currentTimeMillis()):"网站响应未测");field(d,"运行入口订阅",running.optString("subscriptionName","待确认"));field(d,"运行入口选择",entryModeLabel(running.optString("entryMode")));field(d,"运行入口",displayEntry(running));field(d,"运行固定出口",displayExit(running));field(d,"出口核验",running.optBoolean("verified")?updated(s.runtime.optLong("verifiedAt")):"核验未完成");}
     field(d,"配置版本",metadataSummary(item));
@@ -353,19 +359,55 @@ final class NetworkWorkspaceUi {
   void diagnostics(JSONObject item){
     WindowNetworkState window=state(item);String[] text={NetworkDiagnosticsText.windowDiagnostics(a,window)};
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"耗时诊断 · "+window.name);
-    LinearLayout card=ReferenceUi.modalGroup(a);card.setPadding(dp(16),dp(14),dp(16),dp(14));
-    TextView content=ReferenceUi.workspaceText(a,text[0],13,ReferenceUi.TEXT,false);
-    content.setTypeface(android.graphics.Typeface.MONOSPACE);content.setFontFeatureSettings("tnum");content.setTextIsSelectable(true);
-    card.addView(content,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout card=ReferenceUi.modalGroup(a);card.setPadding(dp(14),dp(14),dp(14),dp(14));
+    LinearLayout phaseHost=DesignUi.column(a);
+    card.addView(phaseHost,new LinearLayout.LayoutParams(-1,-2));
+    TextView content=ReferenceUi.workspaceText(a,text[0],12,ReferenceUi.TEXT,false);
+    ReferenceUi.mono(content);content.setTextIsSelectable(true);
+    content.setPadding(dp(2),0,dp(2),0);
+    LinearLayout.LayoutParams rawLp=new LinearLayout.LayoutParams(-1,-2);
+    card.addView(content,rawLp);
+    Runnable syncDiag=()->{
+      phaseHost.removeAllViews();
+      LinearLayout phases=diagnosticWindowCurrent(window)?diagnosticPhases(window):null;
+      if(phases!=null){
+        phaseHost.addView(phases,new LinearLayout.LayoutParams(-1,-2));
+        rawLp.topMargin=dp(12);
+      }else{
+        rawLp.topMargin=0;
+      }
+      content.setLayoutParams(rawLp);
+      content.setText(text[0]);
+    };
+    syncDiag.run();
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     d.buttons("返回",()->{d.dismiss();details(item);},"复制诊断",()->{
+      ReferenceUi.hapticConfirm(d.root);
       ClipboardManager clipboard=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
       if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("窗口耗时诊断",diagnosticWindowCurrent(window)?text[0]:"环境已变化，诊断不可用"));d.primary().setText("已复制");}
     });d.show();d.primary().setEnabled(false);
     NetworkDiagnosticsText.windowDiagnosticsAsync(a,window,value->{
       if(!active()||!d.isShowing())return;
-      text[0]=diagnosticWindowCurrent(window)?value:"环境已变化，诊断不可用";content.setText(text[0]);d.primary().setEnabled(true);d.resize();
+      text[0]=diagnosticWindowCurrent(window)?value:"环境已变化，诊断不可用";syncDiag.run();d.primary().setEnabled(true);d.resize();
     });
+  }
+  private LinearLayout diagnosticPhases(WindowNetworkState window){
+    JSONObject running=runningConfiguration(window),sample=window.runtime;
+    long measured=sample.optLong("delayAt");
+    if(!window.internal||!window.connected||running==null||measured<=0
+        ||window.now<measured-60000||window.now-measured>=LatencyRefreshPolicy.INTERVAL
+        ||!window.entry.equals(sample.optString("delayEntry"))
+        ||!running.optString("exitId").equals(sample.optString("exitId"))
+        ||!running.optString("subscriptionId").equals(sample.optString("subscriptionId")))return null;
+    LatencyProbePolicy.Trace trace=NativeNetwork.probeTrace(sample.optJSONObject("delayProbe"),sample.optInt("delay",-1));
+    if(trace==null)return null;
+    List<String[]> phases=new ArrayList<>();
+    String[] keys={"chainMs","tlsMs","responseWaitMs"},labels={"代理建链","TLS 握手","响应等待"};
+    for(int i=0;i<keys.length;i++){
+      long duration=LatencyProbePolicy.integer(trace.phases.get(keys[i]));
+      if(duration>=0)phases.add(new String[]{labels[i],duration+" ms"});
+    }
+    return phases.size()<2?null:ReferenceUi.specStrip(a,phases.toArray(new String[0][]));
   }
   boolean diagnosticWindowCurrent(WindowNetworkState window){
     for(int i=0;i<windows.length();i++){
@@ -395,7 +437,8 @@ final class NetworkWorkspaceUi {
     row.setPadding(dp(16),dp(12),dp(16),dp(12));row.setMinimumHeight(dp(56));
     row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x2682b3ff)),new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT),new android.graphics.drawable.ColorDrawable(Color.WHITE)));
     LinearLayout labels=DesignUi.column(a);
-    TextView title=ReferenceUi.workspaceText(a,name,15,ReferenceUi.TEXT,selected);title.setMaxLines(3);
+    TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,name,15,ReferenceUi.inkPrimary(),selected));
+    title.setTypeface(selected?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);title.setMaxLines(3);
     if(glyph!=null)NetworkCountryIcon.bind(title,country,glyph);
     labels.addView(title);
     String summary=NetworkWorkspaceStyle.countrySummary(detail,country);
@@ -410,7 +453,7 @@ final class NetworkWorkspaceUi {
     LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(18),dp(18));cp.setMarginStart(dp(10));
     row.addView(check,cp);
     row.setClickable(true);row.setFocusable(true);row.setSelected(selected);
-    row.setOnClickListener(v->run.run());
+    row.setOnClickListener(v->{ReferenceUi.hapticTick(v);run.run();});
     row.setContentDescription(name+(summary.isEmpty()?"":"，"+summary)+(selected?"，已选择":""));
     group.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
@@ -423,14 +466,15 @@ final class NetworkWorkspaceUi {
     LinearLayout labels=DesignUi.column(a);
     String region=NetworkCountryHint.country(country);
     labels.addView(ReferenceUi.workspaceText(a,key+(region.isEmpty()?"":" · "+region),ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
-    TextView title=ReferenceUi.workspaceText(a,value,15,ReferenceUi.TEXT,true);title.setMaxLines(3);title.setPadding(0,dp(4),0,0);
+    TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,value,15,ReferenceUi.inkPrimary(),true));
+    title.setTypeface(ReferenceUi.TYPE_SEMIBOLD);title.setMaxLines(3);title.setPadding(0,dp(4),0,0);
     NetworkCountryIcon.bind(title,country,glyph);labels.addView(title);
     row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
     ImageView arrow=new ImageView(a);arrow.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
     arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(dp(14),dp(14));ap.setMarginStart(dp(8));
     row.addView(arrow,ap);
-    row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->select.run());
+    row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->{ReferenceUi.hapticTick(v);select.run();});
     group.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
   static final class EditorSession {final ReferenceUi.Modal dialog;final NetworkDraft draft;final Runnable refresh;JSONObject operationResult;boolean completed;EditorSession(ReferenceUi.Modal dialog,NetworkDraft draft,Runnable refresh){this.dialog=dialog;this.draft=draft;this.refresh=refresh;}}
@@ -482,19 +526,33 @@ final class NetworkWorkspaceUi {
       if(!key.isEmpty()&&draft.entryPoolKeys.contains(key))draft.chooseEntry(state.entry,catalog);
     }
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"编辑网络 · "+state.name);final Runnable[] render={null};final boolean[] saving={false},preparing={false};
-    EditorSession editor=new EditorSession(d,draft,()->render[0].run());TextView error=ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false);error.setPadding(dp(16),dp(8),dp(16),0);error.setVisibility(View.GONE);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);TextView context=ReferenceUi.secondary(a,editingContext(item,"apply".equals(pending.optString("action"))));context.setSingleLine(false);
+    EditorSession editor=new EditorSession(d,draft,()->render[0].run());
+    TextView error=ReferenceUi.prose(ReferenceUi.workspaceText(a,"",ReferenceUi.ACTION_SIZE,ReferenceUi.redInk(),false));
+    error.setTypeface(ReferenceUi.TYPE_MEDIUM);error.setPadding(dp(18),dp(9),dp(14),dp(9));
+    error.setBackground(new ReferenceUi.AccentBannerDrawable(a,-1));error.setVisibility(View.GONE);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    LinearLayout.LayoutParams errLp=new LinearLayout.LayoutParams(-1,-2);errLp.topMargin=dp(8);
+    TextView context=ReferenceUi.prose(ReferenceUi.workspaceText(a,editingContext(item,"apply".equals(pending.optString("action"))),ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));context.setPadding(0,0,0,dp(10));
     render[0]=()->{
       draft.normalize(catalog);d.body.removeAllViews();d.body.addView(context);JSONObject source=catalog.subscription(NetworkCatalog.ENTRY,draft.subscriptionId),manual=catalog.exit(draft.exitId),exitSource=catalog.subscription(NetworkCatalog.EXIT,draft.exitSubscriptionId);
+      String entryNodeDisp=draft.entry.isEmpty()?("latency".equals(draft.mode)?"自动优选":"待选择"):nodeName(draft.entry);
+      String sourceDisp=source==null?"待选订阅":source.optString("name");
+      String exitNodeDisp=!draft.exitSubscriptionId.isEmpty()?(draft.exitNodeName.isEmpty()?"待选节点":nodeName(draft.exitNodeName)):(manual==null?"待选出口":manual.optString("name"));
+      String exitMetaDisp=!draft.exitSubscriptionId.isEmpty()?(exitSource==null?"订阅已删":exitSource.optString("name")):(manual==null?"固定出口":(manual.optString("verifiedIp").isEmpty()?"SOCKS5":manual.optString("verifiedIp")));
+      boolean routeReady=source!=null&&((!draft.exitSubscriptionId.isEmpty()&&exitSource!=null&&!draft.exitNodeName.isEmpty())||manual!=null);
+      LinearLayout topoPreview=ReferenceUi.routeTopologyStrip(a,entryNodeDisp,sourceDisp,exitNodeDisp,exitMetaDisp,routeReady?ReferenceUi.brandAccent():ReferenceUi.amberAccent());
+      topoPreview.setBackground(new ReferenceUi.CardSurfaceDrawable(a,16f));
+      LinearLayout.LayoutParams topoLp=new LinearLayout.LayoutParams(-1,-2);topoLp.bottomMargin=dp(10);
+      d.body.addView(topoPreview,topoLp);
       routeRow(d,"入口订阅",source==null?"请选择订阅":source.optString("name"),sourceCountry(source),"source",()->{if(!saving[0]&&!preparing[0])selectSubscription(draft,render[0]);});
       String entrance=entryModeLabel(draft.mode)+(draft.entry.isEmpty()?("latency".equals(draft.mode)?" · 连接后优选":" · 待选择"):" · "+nodeName(draft.entry));
       routeRow(d,"入口选择",entrance,NetworkCountryHint.code(draft.entry),"node",()->{if(!saving[0]&&!preparing[0])selectEntry(draft,render[0]);});
       String exit=!draft.exitSubscriptionId.isEmpty()?(exitSource==null?"出口订阅已删除":exitSource.optString("name")+" · "+(draft.exitNodeName.isEmpty()?"请选择节点":nodeName(draft.exitNodeName))):(manual==null?"请选择固定出口":manual.optString("name"));
       String country=!draft.exitSubscriptionId.isEmpty()?NetworkCountryHint.code(draft.exitNodeName):manual==null?"":NetworkCountryHint.code(manual.optString("name"),manual.optString("region"));
-      routeRow(d,"固定出口",exit,country,"node",()->{if(!saving[0]&&!preparing[0])selectExit(draft,render[0]);});d.body.addView(error);d.resize();
+      routeRow(d,"固定出口",exit,country,"node",()->{if(!saving[0]&&!preparing[0])selectExit(draft,render[0]);});d.body.addView(error,errLp);d.resize();
     };
     d.buttons("取消",d::dismiss,"保存并应用",()->{
       if(saving[0]||preparing[0])return;final JSONObject candidate;
-      try{candidate=draft.candidate(catalog);}catch(Exception invalid){error.setText(invalid.getMessage());error.setTextColor(ReferenceUi.redInk());error.setVisibility(View.VISIBLE);d.resize();return;}
+      try{candidate=draft.candidate(catalog);}catch(Exception invalid){error.setText(invalid.getMessage());error.setTextColor(ReferenceUi.redInk());error.setVisibility(View.VISIBLE);ReferenceUi.hapticReject(d.root);d.resize();return;}
       saving[0]=true;editor.completed=false;editor.operationResult=null;d.primary().setEnabled(false);d.primary().setText("正在保存…");((Button)d.footer.getChildAt(0)).setText("收起");
       for(int i=0;i<d.body.getChildCount();i++)d.body.getChildAt(i).setEnabled(false);
       error.setText("正在保存并应用，收起后操作仍会继续…");error.setTextColor(ReferenceUi.MUTED);error.setVisibility(View.VISIBLE);d.resize();
@@ -604,7 +662,7 @@ final class NetworkWorkspaceUi {
     ImageView arrow=new ImageView(a);arrow.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
     arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(dp(14),dp(14));ap.setMarginStart(dp(8));row.addView(arrow,ap);
-    row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->run.run());
+    row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->{ReferenceUi.hapticClick(v);run.run();});
     row.setContentDescription(name+(detail==null||detail.isEmpty()?"":"，"+detail));
     group.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
@@ -671,16 +729,16 @@ final class NetworkWorkspaceUi {
     boolean editing=existing!=null;ReferenceUi.Modal d=new ReferenceUi.Modal(a,(editing?"编辑":"添加")+roleName(role)+"订阅");
     LinearLayout form=ReferenceUi.modalGroup(a);
     EditText name=ReferenceUi.modalInput(form,"订阅名称",editing?existing.optString("name"):"","例如：工作"+roleName(role),true);
-    EditText url=ReferenceUi.modalInput(form,"订阅地址",editing?existing.optString("url"):"","https://…",true);
+    EditText url=ReferenceUi.mono(ReferenceUi.modalInput(form,"订阅地址",editing?existing.optString("url"):"","https://…",true));
     url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
     url.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
     d.body.addView(form,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(d.body,NetworkCatalog.EXIT.equals(role)
         ?"Clash / Mihomo 格式。可指定其中的 SOCKS5 节点作为固定出口，出口不会参与随机选择。"
         :"支持 Clash / Mihomo 订阅格式。");
-    TextView error=ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false);error.setPadding(dp(16),dp(8),dp(16),0);error.setVisibility(View.GONE);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);d.body.addView(error);final boolean[] saving={false};
+    TextView error=ReferenceUi.modalErrorBanner(d.body);final boolean[] saving={false};
     d.buttons("取消",d::dismiss,"保存订阅",()->{
-      if(saving[0])return;String title=name.getText().toString().trim(),address=url.getText().toString().trim();if(title.isEmpty()){name.setError("填写订阅名称");return;}
+      if(saving[0])return;String title=name.getText().toString().trim(),address=url.getText().toString().trim();if(title.isEmpty()){ReferenceUi.fieldError(name,error,"请填写订阅名称后再保存。");d.resize();return;}
       saving[0]=true;d.primary().setEnabled(false);d.primary().setText("正在保存…");((Button)d.footer.getChildAt(0)).setText("收起");sourceBackground(()->{
         try{
           NetworkCatalog fresh=new NetworkCatalog(a);JSONObject source=editing?fresh.editSubscription(role,existing.optString("id"),title,address):fresh.addSubscription(role,title,address);
@@ -701,18 +759,18 @@ final class NetworkWorkspaceUi {
     d.body.addView(basicCard,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"SOCKS5 连接");
     LinearLayout connCard=ReferenceUi.modalGroup(a);
-    EditText server=ReferenceUi.modalInput(connCard,"服务器地址",editing?existing.optString("host"):"","域名或 IP",true);
-    EditText port=ReferenceUi.modalInput(connCard,"端口",editing?Integer.toString(existing.optInt("port")):"","1–65535",true);
+    EditText server=ReferenceUi.mono(ReferenceUi.modalInput(connCard,"服务器地址",editing?existing.optString("host"):"","域名或 IP",true));
+    EditText port=ReferenceUi.mono(ReferenceUi.modalInput(connCard,"端口",editing?Integer.toString(existing.optInt("port")):"","1–65535",true));
     port.setInputType(InputType.TYPE_CLASS_NUMBER);
     EditText user=ReferenceUi.modalInput(connCard,"用户名",editing?existing.optString("user"):"","留空表示无认证");
     EditText password=ReferenceUi.modalInput(connCard,"密码",editing?existing.optString("password"):"","留空表示无认证");
     password.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
     DesignUi.visiblePassword(password);
     d.body.addView(connCard,new LinearLayout.LayoutParams(-1,-2));
-    TextView error=ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false);error.setPadding(dp(16),dp(8),dp(16),0);error.setVisibility(View.GONE);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);d.body.addView(error);final boolean[] saving={false};
+    TextView error=ReferenceUi.modalErrorBanner(d.body);final boolean[] saving={false};
     d.buttons("取消",d::dismiss,"保存出口",()->{
-      if(saving[0])return;String title=name.getText().toString().trim();if(title.isEmpty()){name.setError("填写出口名称");return;}
-      final int number;try{number=Integer.parseInt(port.getText().toString());if(number<1||number>65535)throw new NumberFormatException();}catch(NumberFormatException invalid){port.setError("端口应为 1–65535");return;}
+      if(saving[0])return;String title=name.getText().toString().trim();if(title.isEmpty()){ReferenceUi.fieldError(name,error,"请填写出口名称后再保存。");d.resize();return;}
+      final int number;try{number=Integer.parseInt(port.getText().toString());if(number<1||number>65535)throw new NumberFormatException();}catch(NumberFormatException invalid){ReferenceUi.fieldError(port,error,"端口应为 1–65535 之间的整数。");d.resize();return;}
       String regionValue=region.getText().toString().trim(),serverValue=server.getText().toString().trim(),userValue=user.getText().toString(),passwordValue=password.getText().toString();
       saving[0]=true;d.primary().setEnabled(false);((Button)d.footer.getChildAt(0)).setText("收起");sourceBackground(()->{try{
         NetworkCatalog fresh=new NetworkCatalog(a);if(editing)fresh.editExit(existing.optString("id"),title,regionValue,serverValue,number,userValue,passwordValue);else fresh.addExit(title,regionValue,serverValue,number,userValue,passwordValue);
@@ -722,8 +780,37 @@ final class NetworkWorkspaceUi {
   }
   void subscriptionDetail(JSONObject selected){
     String role=selected.optString("role",NetworkCatalog.ENTRY),id=selected.optString("id");JSONObject source=catalog.subscription(role,id);if(source==null){reload();return;}
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,roleName(role)+(NetworkCatalog.local(source)?"本地节点":"订阅详情"));field(d,"名称",source.optString("name"));field(d,"状态",sourceSummary(source,role));
-    if(!NetworkCatalog.local(source))field(d,"订阅地址",source.optString("url"));field(d,"更新于",updated(source.optLong("lastSuccessAt",source.optLong("updatedAt"))));field(d,"使用窗口",sourceUses(role,id)+" 个");
+    boolean isLocal=NetworkCatalog.local(source);
+    int nodeCount=NetworkSourceSelection.names(source).size(),usesCount=sourceUses(role,id);
+    String summary=sourceSummary(source,role);
+    String statusShort=summary.split(" · ",2)[0];
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,roleName(role)+(isLocal?"本地节点":"订阅详情"));
+    LinearLayout kvCard=modalSectionGroup(d,"net.kv");
+    LinearLayout strip=ReferenceUi.specStrip(a,new String[][]{{"节点数",nodeCount+" 个"},{"引用窗口",usesCount+" 个"},{"状态",statusShort}});
+    LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,-2);stp.setMargins(dp(12),dp(12),dp(12),dp(2));
+    kvCard.addView(strip,stp);
+    field(d,"名称",source.optString("name"));
+    if(!statusShort.equals(summary))field(d,"状态",summary);
+    field(d,"更新于",updated(source.optLong("lastSuccessAt",source.optLong("updatedAt"))));
+    if(!isLocal){
+      String subUrl=source.optString("url");
+      boolean secure=subUrl.startsWith("https://");
+      kvCard.addView(ReferenceUi.modalDivider(a,16));
+      LinearLayout urlBlock=DesignUi.column(a);urlBlock.setPadding(dp(12),dp(10),dp(12),dp(12));
+      LinearLayout uHead=DesignUi.row(a);uHead.setGravity(Gravity.CENTER_VERTICAL);uHead.setPadding(dp(4),0,dp(4),dp(8));
+      TextView uKey=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"订阅地址",ReferenceUi.ACTION_SIZE,ReferenceUi.specKeyInk(),false));
+      uKey.setTypeface(ReferenceUi.TYPE_REGULAR);
+      uHead.addView(uKey,new LinearLayout.LayoutParams(0,-2,1));
+      uHead.addView(ReferenceUi.microTag(a,secure?"HTTPS":"HTTP",secure?1:-1),new LinearLayout.LayoutParams(-2,-2));
+      urlBlock.addView(uHead,new LinearLayout.LayoutParams(-1,-2));
+      LinearLayout well=DesignUi.column(a);well.setBackground(new ReferenceUi.RecessedBoxDrawable(a,12f));
+      well.setPadding(dp(12),dp(9),dp(12),dp(9));
+      TextView uVal=ReferenceUi.mono(ReferenceUi.workspaceText(a,subUrl,ReferenceUi.SECONDARY_SIZE,ReferenceUi.inkPrimary(),false));
+      uVal.setTextIsSelectable(true);
+      well.addView(uVal,new LinearLayout.LayoutParams(-1,-2));
+      urlBlock.addView(well,new LinearLayout.LayoutParams(-1,-2));
+      kvCard.addView(urlBlock,new LinearLayout.LayoutParams(-1,-2));
+    }
     if(!source.optString("lastError").isEmpty()){
       LinearLayout err=ReferenceUi.modalBanner(a,"info","更新异常",source.optString("lastError"),false);
       LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,-2);ep.topMargin=dp(10);d.body.addView(err,ep);
@@ -731,27 +818,50 @@ final class NetworkWorkspaceUi {
     if(source.optBoolean("stale"))ReferenceUi.modalFooterNote(d.body,"以下是上次成功读取的节点。更新当前地址后，才能用于新的窗口配置。");
     ReferenceUi.modalSection(d.body,"操作");
     LinearLayout actions=ReferenceUi.modalGroup(a);
-    ReferenceUi.modalRowAction(actions,"node","查看节点 · "+NetworkSourceSelection.names(source).size()+" 个",false,()->new ExitNodePickerUi(a,source,null,null).show());
-    if(!NetworkCatalog.local(source))ReferenceUi.modalRowAction(actions,"new","编辑订阅",false,()->{d.dismiss();subscriptionForm(role,source,null);});
-    if(NetworkCatalog.ENTRY.equals(role)&&!NetworkCatalog.local(source))ReferenceUi.modalRowAction(actions,"share","分享入口订阅",false,()->{d.dismiss();final String address=source.optString("url");NetworkShareUi.subscription(a,()->NetworkShareSelection.subscriptionUrl(address));});
+    ReferenceUi.modalRowAction(actions,"node","查看节点 · "+nodeCount+" 个",false,()->new ExitNodePickerUi(a,source,null,null).show());
+    if(!isLocal)ReferenceUi.modalRowAction(actions,"new","编辑订阅",false,()->{d.dismiss();subscriptionForm(role,source,null);});
+    if(NetworkCatalog.ENTRY.equals(role)&&!isLocal)ReferenceUi.modalRowAction(actions,"share","分享入口订阅",false,()->{d.dismiss();final String address=source.optString("url");NetworkShareUi.subscription(a,()->NetworkShareSelection.subscriptionUrl(address));});
     d.body.addView(actions,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout dangerCard=ReferenceUi.modalActionCard(a);
-    ReferenceUi.modalRowAction(dangerCard,"trash",NetworkCatalog.local(source)?"删除本地节点":"删除订阅",true,()->{d.dismiss();deleteSource(role,source);});
+    ReferenceUi.modalRowAction(dangerCard,"trash",isLocal?"删除本地节点":"删除订阅",true,()->{d.dismiss();deleteSource(role,source);});
     LinearLayout.LayoutParams dpCard=new LinearLayout.LayoutParams(-1,-2);dpCard.topMargin=dp(10);
     d.body.addView(dangerCard,dpCard);
-    d.buttons("关闭",d::dismiss,NetworkCatalog.local(source)?"":"更新订阅",()->{d.dismiss();loadPool(role,source,true,null);});d.show();
+    d.buttons("关闭",d::dismiss,isLocal?"":"更新订阅",()->{d.dismiss();loadPool(role,source,true,null);});d.show();
   }
   void deleteSource(String role,JSONObject source){
     String id=source.optString("id");ReferenceUi.Modal d=new ReferenceUi.Modal(a,"删除"+roleName(role)+"订阅？").hideClose();
     d.body.addView(ReferenceUi.modalImpactPair(a,
         "将从资源库移除“"+source.optString("name")+"”","当前有 "+sourceUses(role,id)+" 个窗口引用了此订阅；下次编辑网络时需要重新选择。",
         "当前运行线路不受影响","删除只移除资源库记录，正在运行的窗口会继续使用原线路。"),new LinearLayout.LayoutParams(-1,-2));
-    TextView error=ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false);error.setPadding(dp(16),dp(8),dp(16),0);error.setVisibility(View.GONE);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);d.body.addView(error);
+    TextView error=ReferenceUi.modalErrorBanner(d.body);
     d.buttons("取消",d::dismiss,"删除订阅",()->{d.primary().setEnabled(false);sourceBackground(()->{try{NetworkCatalog fresh=new NetworkCatalog(a);fresh.deleteSubscription(role,id);main.post(()->{if(!active())return;catalog=fresh;d.dismiss();reload();render();});}catch(Exception failed){main.post(()->{if(active()&&d.isShowing()){error.setText("订阅未删除，请重新读取列表后重试。");error.setVisibility(View.VISIBLE);d.primary().setEnabled(true);d.resize();}});}});});d.show();
   }
   void exitDetail(JSONObject selected){
     JSONObject e=catalog.exit(selected.optString("id"));if(e==null){reload();return;}ReferenceUi.Modal d=new ReferenceUi.Modal(a,"出口详情");
-    field(d,"名称",e.optString("name"));field(d,"地区",e.optString("region").isEmpty()?"未标注":e.optString("region"));field(d,"出口 IP",e.optString("verifiedIp").isEmpty()?"待核验":e.optString("verifiedIp"));field(d,"服务器",e.optString("host")+":"+e.optInt("port"));field(d,"使用窗口",uses(e.optString("id"))+" 个");
+    String reg=e.optString("region").isEmpty()?"未标注":e.optString("region");
+    String vip=e.optString("verifiedIp");
+    int useCount=uses(e.optString("id"));
+    LinearLayout kvCard=modalSectionGroup(d,"net.kv");
+    LinearLayout strip=ReferenceUi.specStrip(a,new String[][]{{"地区",reg},{"引用窗口",useCount+" 个"},{"核验状态",vip.isEmpty()?"待核验":"已核验"}});
+    LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,-2);stp.setMargins(dp(12),dp(12),dp(12),dp(2));
+    kvCard.addView(strip,stp);
+    field(d,"名称",e.optString("name"));
+    field(d,"出口 IP",vip.isEmpty()?"待核验":vip);
+    kvCard.addView(ReferenceUi.modalDivider(a,16));
+    LinearLayout epBlock=DesignUi.column(a);epBlock.setPadding(dp(12),dp(10),dp(12),dp(12));
+    LinearLayout epHead=DesignUi.row(a);epHead.setGravity(Gravity.CENTER_VERTICAL);epHead.setPadding(dp(4),0,dp(4),dp(8));
+    TextView epKey=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"服务器",ReferenceUi.ACTION_SIZE,ReferenceUi.specKeyInk(),false));
+    epKey.setTypeface(ReferenceUi.TYPE_REGULAR);
+    epHead.addView(epKey,new LinearLayout.LayoutParams(0,-2,1));
+    epHead.addView(ReferenceUi.microTag(a,"SOCKS5",2),new LinearLayout.LayoutParams(-2,-2));
+    epBlock.addView(epHead,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout epWell=DesignUi.column(a);epWell.setBackground(new ReferenceUi.RecessedBoxDrawable(a,12f));
+    epWell.setPadding(dp(12),dp(9),dp(12),dp(9));
+    TextView epVal=ReferenceUi.mono(ReferenceUi.workspaceText(a,e.optString("host")+":"+e.optInt("port"),ReferenceUi.SECONDARY_SIZE,ReferenceUi.inkPrimary(),false));
+    epVal.setTextIsSelectable(true);
+    epWell.addView(epVal,new LinearLayout.LayoutParams(-1,-2));
+    epBlock.addView(epWell,new LinearLayout.LayoutParams(-1,-2));
+    kvCard.addView(epBlock,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout verifyHint=ReferenceUi.modalWarning(a,"info","尚无已连接窗口","此出口尚无已连接窗口。保存窗口配置并连接后即可核验。");
     verifyHint.setVisibility(View.GONE);
     LinearLayout.LayoutParams vhParams=new LinearLayout.LayoutParams(-1,-2);vhParams.topMargin=dp(10);
@@ -767,7 +877,7 @@ final class NetworkWorkspaceUi {
     d.body.addView(dangerCard,dpCard);
     d.buttons("关闭",d::dismiss,"核验出口",()->{
       List<Integer> owners=new ArrayList<>();for(int i=0;i<windows.length();i++){WindowNetworkState s=state(windows.optJSONObject(i));if(s.internal&&s.connected&&manualReference(s.config,e.optString("id")))owners.add(s.slot);}
-      if(owners.isEmpty()){verifyHint.setVisibility(View.VISIBLE);d.resize();return;}d.dismiss();operate(owners.get(0),"verify");
+      if(owners.isEmpty()){verifyHint.setVisibility(View.VISIBLE);ReferenceUi.hapticTick(d.root);d.resize();return;}d.dismiss();operate(owners.get(0),"verify");
     });d.show();
   }
   void deleteExit(JSONObject exit){
@@ -775,7 +885,7 @@ final class NetworkWorkspaceUi {
     d.body.addView(ReferenceUi.modalImpactPair(a,
         "将从资源库移除“"+exit.optString("name")+"”","当前有 "+uses(id)+" 个窗口引用了此固定出口；下次编辑网络时需要重新选择出口。",
         "当前运行线路不受影响","正在运行的窗口继续沿用原线路，不会断开连接。"),new LinearLayout.LayoutParams(-1,-2));
-    TextView error=ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false);error.setPadding(dp(16),dp(8),dp(16),0);error.setVisibility(View.GONE);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);d.body.addView(error);
+    TextView error=ReferenceUi.modalErrorBanner(d.body);
     d.buttons("取消",d::dismiss,"删除出口",()->{d.primary().setEnabled(false);sourceBackground(()->{try{NetworkCatalog fresh=new NetworkCatalog(a);fresh.deleteExit(id);main.post(()->{if(!active())return;catalog=fresh;d.dismiss();reload();render();});}catch(Exception failed){main.post(()->{if(active()&&d.isShowing()){error.setText("出口未删除，请重新读取列表后重试。");error.setVisibility(View.VISIBLE);d.primary().setEnabled(true);d.resize();}});}});});d.show();
   }
   void operate(int slot,String action){JSONObject item=windowItem(slot);if(item==null){reload();return;}operate(state(item),action);}
@@ -798,21 +908,21 @@ final class NetworkWorkspaceUi {
   void external(JSONObject item,boolean proxy){
     if(!editorReady(item))return;WindowNetworkState expected=state(item);int slot=expected.slot;JSONObject meta=metadata(item),queued=meta.optJSONObject("pending");boolean pending="external".equals(queued.optString("action"));JSONObject draft=pending?queued.optJSONObject("config"):meta.optJSONObject("externalConfig");
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,(proxy?"应用专用代理":"手机网络 / VPN")+" · "+expected.name);
-    TextView context=ReferenceUi.workspaceText(a,editingContext(item,pending),ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);context.setPadding(dp(4),0,dp(4),dp(8));d.body.addView(context);
-    LinearLayout card=ReferenceUi.modalGroup(a);
-    EditText address=proxy?ReferenceUi.modalInput(card,"代理地址",draft.optString("proxy"),"http://主机:端口 或 socks://主机:端口",true):null;
+    TextView context=ReferenceUi.workspaceText(a,editingContext(item,pending),ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);context.setPadding(0,0,0,dp(12));d.body.addView(context);
+    LinearLayout card=proxy?ReferenceUi.modalGroup(a):ReferenceUi.modalActionCard(a);
+    EditText address=proxy?ReferenceUi.mono(ReferenceUi.modalInput(card,"代理地址",draft.optString("proxy"),"http://主机:端口 或 socks://主机:端口",true)):null;
     if(address!=null){address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);address.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);}
     Switch vpn=proxy?new Switch(a):ReferenceUi.modalSwitchRow(card,"手机 VPN 断开时暂停联网",draft.optBoolean("requireExternalVpn",true));
     if(proxy)vpn.setChecked(draft.optBoolean("requireExternalVpn",true));
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     if(proxy){
-      ReferenceUi.modalFooterNote(d.body,"HTTP：http://主机:端口 · SOCKS：socks://主机:端口。代理不可用时暂停联网，不自动切换手机直连。");
+      ReferenceUi.modalFooterNote(d.body,"格式：http://主机:端口 或 socks://主机:端口\n代理不可用时暂停联网，不自动切换手机直连。");
     }else{
       ReferenceUi.modalFooterNote(d.body,"开启后，未连接手机 VPN 就会暂停此环境的所有网页请求；关闭后使用手机当前网络。");
     }
-    TextView error=ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false);error.setPadding(dp(16),dp(8),dp(16),0);error.setVisibility(View.GONE);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);d.body.addView(error);String baseline=meta.optString("baseline");final boolean[] saving={false};
+    TextView error=ReferenceUi.modalErrorBanner(d.body);String baseline=meta.optString("baseline");final boolean[] saving={false};
     d.buttons("取消",d::dismiss,"保存并应用",()->{
-      if(saving[0])return;String value=proxy?address.getText().toString().trim():"";if(proxy&&!MainActivity.validProxy(value)){address.setError("填写有效的 HTTP / SOCKS 代理地址");return;}
+      if(saving[0])return;String value=proxy?address.getText().toString().trim():"";if(proxy&&!MainActivity.validProxy(value)){ReferenceUi.fieldError(address,error,"请填写有效的 HTTP / SOCKS 代理地址。");d.resize();return;}
       saving[0]=true;d.primary().setEnabled(false);d.primary().setText("正在保存…");((Button)d.footer.getChildAt(0)).setText("收起");if(address!=null)address.setEnabled(false);vpn.setEnabled(false);error.setText("正在保存并应用，收起后操作仍会继续…");error.setTextColor(ReferenceUi.MUTED);error.setVisibility(View.VISIBLE);d.resize();
       NetworkBridge.run(a,slot,"external",J.obj("proxy",value,"requireExternalVpn",vpn.isChecked()),baseline,identity(expected),applicationDecision(expected),(ok,message,snapshot)->{
         if(!active())return;saving[0]=false;reload();context.setText("本次保存结果");editorResult(d,error,expected,ok,message,snapshot,()->{context.setText(editingContext(item,pending));d.primary().setEnabled(true);d.primary().setText("保存并应用");((Button)d.footer.getChildAt(0)).setText("取消");if(address!=null)address.setEnabled(true);vpn.setEnabled(true);});

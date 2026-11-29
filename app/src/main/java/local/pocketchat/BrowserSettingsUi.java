@@ -3,8 +3,10 @@ package local.pocketchat;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
@@ -92,26 +94,55 @@ final class BrowserSettingsUi {
     if(!current(activity,expected)||expected.slot!=Profiles.slot(activity)){unavailable(activity);return;}
     Context profile=Profiles.context(activity,expected.slot);
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(activity,"此环境的浏览器与启动");
-    dialog.note(Profiles.display(activity,expected.slot));
-    LinearLayout form=DesignUi.column(activity);dialog.body.addView(form);
-    DesignUi.field(form,"浏览器内核","Chromium");
-    DesignUi.field(form,"系统 WebView",BrowserActivity.providerVersion());
-    EditText home=DesignUi.input(form,"默认网站",BrowserPreferences.home(profile),BrowserPreferences.DEFAULT_URL);
-    home.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);home.setSingleLine(true);
-    home.setImeOptions(EditorInfo.IME_ACTION_DONE);home.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8192)});
-    DesignUi.action(form,"恢复默认网站为 ChatGPT",false,()->home.setText(BrowserPreferences.DEFAULT_URL));
-    TextView problem=DesignUi.text(activity,"",13,DesignUi.RED);problem.setVisibility(View.GONE);
-    problem.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);form.addView(problem);
+    LinearLayout engineCard=ReferenceUi.modalGroup(activity);
+    LinearLayout spec=ReferenceUi.specStrip(activity,new String[][]{
+      {"浏览器内核","Chromium"},{"更新方式","随设备更新"}
+    });
+    int inset=DesignUi.dp(activity,12);
+    LinearLayout.LayoutParams specLayout=new LinearLayout.LayoutParams(-1,-2);
+    specLayout.setMargins(inset,inset,inset,DesignUi.dp(activity,2));
+    engineCard.addView(spec,specLayout);
+    ReferenceUi.modalFieldRow(engineCard,"所属环境",Profiles.display(activity,expected.slot),false);
+    ReferenceUi.modalFieldRow(engineCard,"系统 WebView",BrowserActivity.providerVersion(),true);
+    dialog.body.addView(engineCard,new LinearLayout.LayoutParams(-1,-2));
+
+    ReferenceUi.modalSection(dialog.body,"默认网站");
+    LinearLayout homeCard=ReferenceUi.modalGroup(activity);
+    EditText home=ReferenceUi.mono(ReferenceUi.modalInput(homeCard,"默认首页网址",BrowserPreferences.home(profile),BrowserPreferences.DEFAULT_URL));
+    home.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+    home.setSingleLine(true);
+    home.setImeOptions(EditorInfo.IME_ACTION_DONE);
+    home.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8192)});
+    dialog.body.addView(homeCard,new LinearLayout.LayoutParams(-1,-2));
+    TextView problem=ReferenceUi.modalErrorBanner(dialog.body);
+    home.addTextChangedListener(new TextWatcher(){
+      @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+      @Override public void onTextChanged(CharSequence s,int start,int before,int count){}
+      @Override public void afterTextChanged(Editable s){
+        if(problem.getVisibility()!=View.VISIBLE)return;
+        problem.setVisibility(View.GONE);
+        dialog.resize();
+      }
+    });
+    LinearLayout actionsCard=ReferenceUi.modalGroup(activity);
+    ReferenceUi.modalRowAction(actionsCard,"home","恢复默认网站为 ChatGPT",false,()->{
+      home.setText(BrowserPreferences.DEFAULT_URL);
+      ReferenceUi.hapticClick(home);
+    });
+    LinearLayout.LayoutParams actionsLayout=new LinearLayout.LayoutParams(-1,-2);
+    actionsLayout.topMargin=DesignUi.dp(activity,10);
+    dialog.body.addView(actionsCard,actionsLayout);
     dialog.buttons("取消",dialog::dismiss,"保存",()->{
       if(activity.isFinishing()||activity.isDestroyed())return;
       final String address;
       try{address=BrowserPreferences.normalizeHome(home.getText().toString());}
-      catch(IllegalArgumentException invalid){home.setError(invalid.getMessage());home.requestFocus();return;}
+      catch(IllegalArgumentException invalid){ReferenceUi.fieldError(home,problem,invalid.getMessage());dialog.resize();return;}
       try{
         boolean saved=ProfileCatalog.get(activity).withIdentity(expected,()->BrowserPreferences.saveHome(profile,address));
-        if(!saved){problem.setText("偏好暂时无法保存，请重试。");problem.setVisibility(View.VISIBLE);return;}
+        if(!saved){ReferenceUi.fieldError(null,problem,"偏好暂时无法保存，请重试。");ReferenceUi.hapticReject(dialog.root);dialog.resize();return;}
+        ReferenceUi.hapticConfirm(dialog.root);
         dialog.dismiss();refresh.run();
-      }catch(Exception changed){problem.setText("环境已变化或暂时无法保存，请重新打开浏览器设置。");problem.setVisibility(View.VISIBLE);}
+      }catch(Exception changed){ReferenceUi.fieldError(null,problem,"环境已变化或暂时无法保存，请重新打开浏览器设置。");ReferenceUi.hapticReject(dialog.root);dialog.resize();}
     });
     dialog.show();
   }
