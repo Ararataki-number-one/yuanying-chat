@@ -65,7 +65,19 @@ final class DesignDownloads {
     String stateKey(){return requestedFilter+":"+query.key()+":"+anchor;}
     void saveScroll(){ScrollView scroll=scroll();if(scroll!=null)scrollStates.put(stateKey(),scroll.getScrollY());}
     void page(String selected){saveScroll();anchor=selected;viewed="";anchors.put(requestedFilter,anchor);navigating=true;epoch++;requestScope.invalidate();refresh(requestedFilter);}
-    void setVisible(boolean value){visible=value;if(!value){saveScroll();epoch++;requestScope.invalidate();if(metadata!=null){metadata.close();metadata=null;}}else if(attached){if(metadata==null)metadata=SavedDownloadMetadata.watch(a);refresh(requestedFilter);}}
+    void setVisible(boolean value){
+      boolean returning=value&&!visible;
+      visible=value;
+      if(!value){
+        saveScroll();epoch++;requestScope.invalidate();
+        if(metadata!=null){metadata.close();metadata=null;}
+      }else if(attached){
+        if(metadata==null)metadata=SavedDownloadMetadata.watch(a);
+        // Another process can stop between publishing a file and notifying this view.
+        if(returning)DownloadLibraryChanges.revision.incrementAndGet();
+        refresh(requestedFilter);
+      }
+    }
     void close(){if(!attached)return;discoveryHandler.removeCallbacksAndMessages(null);attached=false;setVisible(false);box.getViewTreeObserver().removeOnScrollChangedListener(scrolled);try{a.getContentResolver().unregisterContentObserver(changes);}catch(RuntimeException ignored){}}
 
     Controller(Activity a,LinearLayout box,int filter,java.util.function.IntConsumer choose,SavedFileActions actions){

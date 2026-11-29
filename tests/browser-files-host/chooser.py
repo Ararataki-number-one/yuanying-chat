@@ -66,6 +66,7 @@ public class Context {
   public String getPackageName(){return "local.pocketchat";}
   public ContentResolver getContentResolver(){return resolver;}
   public java.io.File getFilesDir(){if(directory==null)try{directory=java.nio.file.Files.createTempDirectory("browser-store-context-").toFile();}catch(java.io.IOException error){throw new IllegalStateException(error);}return directory;}
+  public java.io.File getNoBackupFilesDir(){return getFilesDir();}
   public SharedPreferences getSharedPreferences(String name,int mode){preferenceNames.add(name);return preferences;}
   public void clean(){if(directory!=null)try(java.util.stream.Stream<java.nio.file.Path> paths=java.nio.file.Files.walk(directory.toPath())){paths.sorted(java.util.Comparator.reverseOrder()).forEach(path->{try{java.nio.file.Files.delete(path);}catch(java.io.IOException error){throw new IllegalStateException(error);}});}catch(java.io.IOException error){throw new IllegalStateException(error);}}
 }''',
@@ -77,16 +78,18 @@ public final class ContentResolver {
   public Uri insertedCollection;public ContentValues insertedValues;public String displayName;public boolean denyInsert;public int updates,deletes,updateResult=1;private int sequence;
   public final java.util.Set<Uri> rows=new java.util.HashSet<>();
   public final java.util.Map<Uri,byte[]> contents=new java.util.HashMap<>();
-  public Uri insert(Uri collection,ContentValues values){insertedCollection=collection;insertedValues=values;if(denyInsert)return null;Uri row=Uri.parse("content://media/external/downloads/"+(++sequence));rows.add(row);return row;}
-  public Cursor query(Uri uri,String[] projection,String selection,String[] arguments,String sort){return new Cursor(displayName==null?(String)insertedValues.get(android.provider.MediaStore.MediaColumns.DISPLAY_NAME):displayName);}
+  public final java.util.Map<Uri,ContentValues> metadata=new java.util.HashMap<>();
+  public Uri insert(Uri collection,ContentValues values){insertedCollection=collection;insertedValues=values;if(denyInsert)return null;Uri row=Uri.parse("content://media/external/downloads/"+(++sequence));rows.add(row);ContentValues stored=new ContentValues();stored.putAll(values);stored.put("owner_package_name","local.pocketchat");if(displayName!=null)stored.put("display_name",displayName);metadata.put(row,stored);return row;}
+  public Cursor query(Uri uri,String[] projection,String selection,String[] arguments,String sort){ContentValues stored=metadata.get(uri);return new Cursor(stored==null?null:java.util.Arrays.stream(projection).map(stored::get).toArray());}
+  public java.io.InputStream openInputStream(Uri uri)throws java.io.IOException{byte[] data=contents.get(uri);if(data==null)throw new java.io.FileNotFoundException();return new java.io.ByteArrayInputStream(data);}
   public java.io.OutputStream openOutputStream(Uri uri,String mode){return new java.io.ByteArrayOutputStream(){public void close()throws java.io.IOException{super.close();contents.put(uri,toByteArray());}};}
-  public int update(Uri uri,ContentValues values,String selection,String[] arguments){updates++;return updateResult;}
-  public int delete(Uri uri,String selection,String[] arguments){deletes++;rows.remove(uri);contents.remove(uri);return 1;}
+  public int update(Uri uri,ContentValues values,String selection,String[] arguments){updates++;if(updateResult==1)metadata.get(uri).putAll(values);return updateResult;}
+  public int delete(Uri uri,String selection,String[] arguments){deletes++;rows.remove(uri);contents.remove(uri);metadata.remove(uri);return 1;}
 }''',
-'android/database/Cursor.java':'''package android.database;public final class Cursor implements AutoCloseable {final String value;public Cursor(String value){this.value=value;}public boolean moveToFirst(){return true;}public String getString(int index){return value;}public void close(){}}''',
+'android/database/Cursor.java':'''package android.database;public final class Cursor implements AutoCloseable {final Object[] values;public Cursor(Object[] values){this.values=values;}public boolean moveToFirst(){return values!=null;}public String getString(int index){return (String)values[index];}public int getInt(int index){return (Integer)values[index];}public void close(){}}''',
 'android/provider/MediaStore.java':'''package android.provider;
 public final class MediaStore {
-  public static final class MediaColumns {public static final String DISPLAY_NAME="display_name",MIME_TYPE="mime_type",RELATIVE_PATH="relative_path",IS_PENDING="is_pending";}
+  public static final class MediaColumns {public static final String DISPLAY_NAME="display_name",MIME_TYPE="mime_type",RELATIVE_PATH="relative_path",IS_PENDING="is_pending",OWNER_PACKAGE_NAME="owner_package_name";}
   public static final class Downloads {public static final android.net.Uri EXTERNAL_CONTENT_URI=android.net.Uri.parse("content://media/external/downloads");}
 }''',
 'android/content/Intent.java':'''package android.content;
@@ -174,25 +177,38 @@ public final class MimeTypeMap {
 'local/pocketchat/BrowserActivity.java':'''package local.pocketchat;final class BrowserActivity {}''',
 'local/pocketchat/Profiles.java':'''package local.pocketchat;
 final class Profiles {
+  static final int MAX=8;
   static final java.util.Map<Integer,android.content.Context> contexts=new java.util.HashMap<>();static int requestedSlot=-1;
+  static android.content.Context global(android.content.Context context){return context;}
   static int slot(android.content.Context context){return context.slot;}
   static android.content.Context context(android.content.Context caller,int slot){requestedSlot=slot;android.content.Context context=contexts.get(slot);if(context==null)throw new IllegalStateException("Unconfigured profile boundary");return context;}
+}''',
+'local/pocketchat/EnvironmentSpec.java':'''package local.pocketchat;
+final class EnvironmentSpec {
+  static final class Identity {
+    final int slot,generation;final String environmentId;
+    Identity(int slot,int generation,String environmentId){this.slot=slot;this.generation=generation;this.environmentId=environmentId;}
+    public boolean equals(Object value){return value instanceof Identity&&((Identity)value).slot==slot&&((Identity)value).generation==generation&&((Identity)value).environmentId.equals(environmentId);}
+    public int hashCode(){return java.util.Objects.hash(slot,generation,environmentId);}
+  }
 }''',
 'local/pocketchat/DownloadTasks.java':'''package local.pocketchat;final class DownloadTasks {static void put(org.json.JSONObject row,Object... values){try{for(int i=0;i<values.length;i+=2)row.put(String.valueOf(values[i]),values[i+1]);}catch(org.json.JSONException failure){throw new IllegalStateException(failure);}}}''',
 'local/pocketchat/ProfileCatalog.java':'''package local.pocketchat;
 final class ProfileCatalog {
   static final ProfileCatalog INSTANCE=new ProfileCatalog();static RuntimeException failure;static ProfileCatalog get(android.content.Context ignored){if(failure!=null)throw failure;return INSTANCE;}
   org.json.JSONObject item(int slot){org.json.JSONObject row=new org.json.JSONObject();DownloadTasks.put(row,"environmentId","environment-"+slot,"generation",100L+slot,"name","Environment "+slot);return row;}
+  EnvironmentSpec.Identity identity(int slot){org.json.JSONObject owner=item(slot);return new EnvironmentSpec.Identity(slot,owner.optInt("generation"),owner.optString("environmentId"));}
 }''',
 'local/pocketchat/DownloadLibrary.java':'''package local.pocketchat;
 import android.content.Context;import android.net.Uri;import org.json.*;import java.util.*;import java.util.function.Consumer;
 final class DownloadLibrary {
   static DownloadLibrary instance=new DownloadLibrary();static RuntimeException getFailure;static DownloadLibrary get(Context ignored){if(getFailure!=null)throw getFailure;return instance;}static DownloadLibrary reset(){getFailure=null;return instance=new DownloadLibrary();}
   final Map<String,JSONObject> records=new LinkedHashMap<>();long clock=100000;int adds,savedQueries,indexedQueries,lists;
-  boolean rejectAdd;RuntimeException addBefore,addAfter,savedFailure,indexedFailure,listFailure;Consumer<JSONObject> afterAdd;JSONObject lastAdded;
+  boolean rejectAdd;RuntimeException addBefore,addAfter,savedFailure,indexedFailure,listFailure;Error stopBeforeAdd;Consumer<JSONObject> afterAdd;JSONObject lastAdded;
   static JSONObject copy(JSONObject row){try{return row==null?null:new JSONObject(row.toString());}catch(JSONException error){throw new IllegalStateException(error);}}
   long publicationTime(Uri uri){JSONObject prior=records.get(uri.toString());return clock=Math.max(clock+1,prior==null?0:prior.optLong("time")+1);}
-  void add(Context context,JSONObject row){if(!SavedFileDeletion.held(row.optString("uri")))throw new AssertionError("Library add outside URI lease");adds++;lastAdded=copy(row);if(addBefore!=null)throw addBefore;if(!rejectAdd){JSONObject stored=copy(row);DownloadTasks.put(stored,"slot",Profiles.slot(context));records.put(row.optString("uri"),stored);}if(afterAdd!=null)afterAdd.accept(row);if(addAfter!=null)throw addAfter;}
+  void addBrowserPublication(Context context,JSONObject row){if(!SavedFileDeletion.held(row.optString("uri")))throw new AssertionError("Library add outside URI lease");adds++;lastAdded=copy(row);if(stopBeforeAdd!=null)throw stopBeforeAdd;if(addBefore!=null)throw addBefore;if(!rejectAdd){JSONObject stored=copy(row);DownloadTasks.put(stored,"slot",Profiles.slot(context));records.put(row.optString("uri"),stored);}if(afterAdd!=null)afterAdd.accept(row);if(addAfter!=null)throw addAfter;}
+  boolean isRemoved(JSONObject row){return false;}
   JSONObject saved(JSONObject expected){savedQueries++;if(savedFailure!=null)throw savedFailure;JSONObject current=records.get(expected.optString("uri"));return DownloadMetadataValues.identity(expected,current)?copy(current):null;}
   boolean indexed(Uri uri){indexedQueries++;if(indexedFailure!=null)throw indexedFailure;return records.containsKey(uri.toString());}
   JSONArray list(){lists++;if(listFailure!=null)throw listFailure;JSONArray rows=new JSONArray();for(JSONObject row:records.values())rows.put(copy(row));return rows;}
@@ -209,7 +225,7 @@ final class SavedFileDeletion {
   static <T>T lease(Context context,Uri uri,Action<T> action)throws Exception{if(leaseFailure!=null)throw leaseFailure;ReentrantLock lock=locks.computeIfAbsent(uri.toString(),key->new ReentrantLock());lock.lock();leases++;depth++;maxDepth=Math.max(maxDepth,depth);try{return action.run();}finally{depth--;lock.unlock();}}
   static long remove(Context context,JSONObject expected)throws IOException{
     removeAttempts++;if(removeFailure!=null)throw removeFailure;
-    try{return lease(context,Uri.parse(expected.optString("uri")),()->{DownloadLibrary library=DownloadLibrary.get(context);JSONObject current=library.saved(expected);if(current==null)throw new IOException("Publication changed");Uri uri=Uri.parse(current.optString("uri"));long bytes=current.optLong("savedBytes");if(uri.getAuthority().equals(context.getPackageName()+".saved-downloads")){File file=SavedDownloadResolve.resolve(context,uri);if(file.exists()&&!file.delete())throw new IOException("Delete failed");file.getParentFile().delete();}else context.getContentResolver().delete(uri,null,null);library.remove(current);return bytes;});}
+    try{return lease(context,Uri.parse(expected.optString("uri")),()->{DownloadLibrary library=DownloadLibrary.get(context);JSONObject current=library.saved(expected);if(current==null)throw new IOException("Publication changed");Uri uri=Uri.parse(current.optString("uri"));long bytes=current.optLong("savedBytes");if(uri.getAuthority().equals(context.getPackageName()+".saved-downloads")){File file=SavedDownloadProvider.resolve(context,uri);if(file.exists()&&!file.delete())throw new IOException("Delete failed");file.getParentFile().delete();}else context.getContentResolver().delete(uri,null,null);library.remove(current);return bytes;});}
     catch(IOException error){throw error;}catch(Exception error){throw new IOException("Controlled deletion failed",error);}
   }
 }''',
@@ -231,31 +247,33 @@ def main():
     destroyed=member(source,'void destroy()')
     handoff=member(source,'void handoff(')
     chooser=prefix+'  '+handoff+'\n  '+destroyed+'\n}\n'
-    native_names=('BrowserDownloadTransfer.java','BrowserDownloadStore.java','BrowserAddressPolicy.java','DownloadFileFormat.java','DownloadMetadataValues.java','DownloadTaskRevisions.java')
+    native_names=('BrowserDownloadTransfer.java','BrowserDownloadStore.java','BrowserAddressPolicy.java','DownloadFileFormat.java','DownloadMetadataValues.java','DownloadTaskRevisions.java','DownloadPublicationJournal.java','SealedFileIo.java')
     resolver_path=PROD/'SavedDownloadProvider.java'
     resolver_source=resolver_path.read_text()
     resolved=member(resolver_source,'static File resolve(')
     legacy_name=member(resolver_source,'static String legacyName(')
-    inputs=[files_path,*[PROD/name for name in native_names],resolver_path,HERE/'ChooserCases.java.in',Path(__file__).resolve()]
+    atomic_stub=ROOT/'tests/sealed-file-host/android/util/AtomicFile.java'
+    inputs=[files_path,*[PROD/name for name in native_names],resolver_path,atomic_stub,HERE/'ChooserCases.java.in',Path(__file__).resolve()]
     hashes={str(path.relative_to(ROOT)):sha(path.read_bytes()) for path in inputs}
     with tempfile.TemporaryDirectory(prefix='browser-chooser-host-') as raw:
         temp=Path(raw)
         generated=dict(STUBS)
         generated['local/pocketchat/BrowserFiles.java']=chooser
         for name in native_names:generated['local/pocketchat/'+name]=(PROD/name).read_text()
-        generated['local/pocketchat/SavedDownloadResolve.java']='package local.pocketchat;\nimport android.content.Context;import android.net.Uri;import java.io.*;import java.util.*;\nfinal class SavedDownloadResolve {\n'+resolved+'\n'+legacy_name+'\n}\n'
+        generated['android/util/AtomicFile.java']=atomic_stub.read_text()
+        generated['local/pocketchat/SavedDownloadProvider.java']='package local.pocketchat;\nimport android.content.Context;import android.net.Uri;import java.io.*;import java.util.*;\nfinal class SavedDownloadProvider {\n'+resolved+'\n'+legacy_name+'\n}\n'
         generated['local/pocketchat/ChooserCases.java']=(HERE/'ChooserCases.java.in').read_text()
         for name,text in generated.items():
             target=temp/name;target.parent.mkdir(parents=True,exist_ok=True);target.write_text(text)
         classes=temp/'classes'
-        compile=subprocess.run([str(args.java_home/'bin/javac'),'-encoding','UTF-8','-cp',str(args.json_jar),'-d',str(classes),*map(str,temp.rglob('*.java'))],text=True,capture_output=True)
+        compile=subprocess.run([str(args.java_home/'bin/javac'),'-J-Duser.language=en','-encoding','UTF-8','-cp',str(args.json_jar),'-d',str(classes),*map(str,temp.rglob('*.java'))],text=True,capture_output=True,errors='replace')
         (args.output/'compile.stdout.txt').write_text(compile.stdout);(args.output/'compile.stderr.txt').write_text(compile.stderr);compile.check_returncode()
-        run=subprocess.run([str(args.java_home/'bin/java'),'-cp',str(classes)+os.pathsep+str(args.json_jar),'local.pocketchat.ChooserCases'],text=True,capture_output=True,timeout=45)
+        run=subprocess.run([str(args.java_home/'bin/java'),'-Dfile.encoding=UTF-8','-cp',str(classes)+os.pathsep+str(args.json_jar),'local.pocketchat.ChooserCases'],encoding='utf-8',capture_output=True,timeout=45)
         (args.output/'stdout.txt').write_text(run.stdout);(args.output/'stderr.txt').write_text(run.stderr);run.check_returncode()
         report=json.loads(run.stdout)
     unchanged=all(sha((ROOT/path).read_bytes())==value for path,value in hashes.items())
     report.update(sourceSha256=hashes,chooserPrefixSha256=sha(prefix.encode()),destroyMemberSha256=sha(destroyed.encode()),handoffMemberSha256=sha(handoff.encode()),generatedChooserSha256=sha(chooser.encode()),resolveMemberSha256=sha(resolved.encode()),legacySafeNameMemberSha256=sha(legacy_name.encode()),executionInputsUnchanged=unchanged,
-        scope='Exact production BrowserFiles chooser/handoff/destroy, BrowserDownloadTransfer, BrowserAddressPolicy, BrowserDownloadStore and SavedDownloadProvider resolver with controlled Android, catalogue and global DownloadLibrary adapters.',
+        scope='Exact production BrowserFiles chooser/handoff/destroy, BrowserDownloadTransfer, BrowserAddressPolicy, BrowserDownloadStore, DownloadPublicationJournal, SealedFileIo and SavedDownloadProvider resolver with controlled Android, catalogue and global DownloadLibrary adapters.',
         actualAndroidExecution=False,actualPickerExecution=False,actualProviderPermissionExecution=False)
     assert unchanged,'Production or test source changed while verifying'
     (args.output/'results.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')

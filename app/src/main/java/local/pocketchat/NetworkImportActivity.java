@@ -44,6 +44,7 @@ public final class NetworkImportActivity extends ThemedActivity {
   }
   void paste(){
     ReferenceUi.Modal d=new ReferenceUi.Modal(this,"粘贴网络配置");current=d;
+    d.cancel=()->{d.dismiss();menu();};
     LinearLayout card=ReferenceUi.modalGroup(this);
     EditText input=ReferenceUi.mono(ReferenceUi.modalInput(card,"分享配置","","粘贴收到的配置",true));
     input.setSingleLine(false);input.setMinLines(4);input.setMaxLines(7);input.setGravity(Gravity.TOP|Gravity.START);
@@ -54,7 +55,7 @@ public final class NetworkImportActivity extends ThemedActivity {
       @Override public void onTextChanged(CharSequence s,int st,int b,int c){}
       @Override public void afterTextChanged(Editable s){if(err.getVisibility()==View.VISIBLE){ReferenceUi.fieldError(input,err,null);d.resize();}}
     });
-    d.buttons("取消",()->{d.dismiss();menu();},"预览",()->{
+    d.buttons("取消",d.cancel,"预览",()->{
       String text=input.getText().toString();
       if(text.trim().isEmpty()){ReferenceUi.fieldError(input,err,"请先粘贴收到的分享配置文本。");d.resize();return;}
       ReferenceUi.hapticClick(d.root);d.dismiss();parse(text);

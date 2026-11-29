@@ -21,13 +21,21 @@ import org.json.*;
 public final class EnvironmentConfigBackupActivity extends ThemedActivity {
   static final int EXPORT=841,IMPORT=842;
   private static final String IMPORT_PICKER_PENDING="environmentConfigImportPending";
+  private static final String EXPORT_PICKER_PENDING="environmentConfigExportPending";
+  private static final String EXPORT_CIPHERTEXT="environmentConfigExportCiphertext";
   final ExecutorService worker=Executors.newSingleThreadExecutor();
   volatile long owner=1;boolean busy;int picker;byte[] pending;
+  byte[] pendingExport;
   TextView result;
   @Override public void onCreate(Bundle state){
     super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    if(state!=null&&state.getBoolean(IMPORT_PICKER_PENDING))picker=IMPORT;
+    if(state!=null&&state.getBoolean(EXPORT_PICKER_PENDING)){
+      picker=EXPORT;
+      byte[] encrypted=state.getByteArray(EXPORT_CIPHERTEXT);
+      if(validExport(encrypted))pendingExport=encrypted.clone();
+    }else if(state!=null&&state.getBoolean(IMPORT_PICKER_PENDING))picker=IMPORT;
     showHome();
+    if(picker==EXPORT)message("请选择备份保存位置");
   }
 
   private static int tone(int light,int dark){return AppAppearance.dark()?dark:light;}
@@ -353,25 +361,37 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     password.requestFocus();
   }
   void export(EnvironmentSpec.Identity expected,char[] password){
-    if(busy){Arrays.fill(password,'\0');return;}busy=true;long serial=owner;message("正在加密配置…");
+    if(busy||picker!=0){Arrays.fill(password,'\0');return;}busy=true;long serial=owner;message("正在加密配置…");
     worker.execute(()->{
       byte[] encrypted=null;String error="";try{if(!active(serial))return;Context source=Profiles.context(this,expected.slot);encrypted=EnvironmentConfigBackup.encrypt(EnvironmentConfigTransfer.capture(source,expected),password);}catch(Exception failure){error="配置读取或加密失败，未生成备份，请重试";}finally{Arrays.fill(password,'\0');}
-      byte[] ready=encrypted;String issue=error;runOnUiThread(()->{if(!active(serial)){if(ready!=null)Arrays.fill(ready,(byte)0);return;}busy=false;if(!issue.isEmpty()){message(issue);return;}pending=ready;
-        try{picker=EXPORT;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"PocketChat-环境配置.pocketcfg"),EXPORT);message("请选择备份保存位置");}catch(Exception failure){picker=0;clearPending();message("设备没有可用的文件保存器");}
+      byte[] ready=encrypted;String issue=error;runOnUiThread(()->{if(!active(serial)){if(ready!=null)Arrays.fill(ready,(byte)0);return;}busy=false;if(!issue.isEmpty()){message(issue);return;}pendingExport=ready;
+        try{picker=EXPORT;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"PocketChat-环境配置.pocketcfg"),EXPORT);message("请选择备份保存位置");}catch(Exception failure){picker=0;clearPendingExport();message("设备没有可用的文件保存器");}
       });
     });
   }
   @Override protected void onSaveInstanceState(Bundle state){
     super.onSaveInstanceState(state);
     state.putBoolean(IMPORT_PICKER_PENDING,picker==IMPORT);
+    if(picker==EXPORT){
+      state.putBoolean(EXPORT_PICKER_PENDING,true);
+      // Only bounded ciphertext is saved. Keep the snapshot independent of
+      // the byte array cleared when this Activity is destroyed.
+      if(validExport(pendingExport))state.putByteArray(EXPORT_CIPHERTEXT,pendingExport.clone());
+    }
+  }
+  static boolean validExport(byte[] encrypted){
+    return encrypted!=null&&encrypted.length>=EnvironmentConfigBackup.HEADER+17
+        &&encrypted.length<=EnvironmentConfigBackup.LIMIT;
   }
   @Override protected void onActivityResult(int request,int code,Intent data){
     super.onActivityResult(request,code,data);if((request!=EXPORT&&request!=IMPORT)||picker!=request)return;picker=0;
-    if(code!=RESULT_OK||data==null||data.getData()==null){if(request==EXPORT)clearPending();return;}Uri uri=data.getData();
-    if(!"content".equals(uri.getScheme())||uri.getAuthority()==null||uri.getAuthority().startsWith(getPackageName()+".")){if(request==EXPORT)clearPending();message("请选择系统文件提供者中的文件");return;}
+    if(code!=RESULT_OK||data==null||data.getData()==null){if(request==EXPORT){clearPendingExport();message("已取消保存备份");}return;}Uri uri=data.getData();
+    if(!"content".equals(uri.getScheme())||uri.getAuthority()==null||uri.getAuthority().startsWith(getPackageName()+".")){if(request==EXPORT)clearPendingExport();message("请选择系统文件提供者中的文件");return;}
     if(busy)return;busy=true;long serial=owner;
-    if(request==EXPORT){byte[] bytes=pending;pending=null;if(bytes==null){busy=false;message("备份任务已失效，请重新选择环境");return;}message("正在保存备份…");worker.execute(()->{
-      boolean written=false,verified=false;try{if(!active(serial))return;try(OutputStream stream=getContentResolver().openOutputStream(uri,"w")){if(stream==null)throw new IOException();stream.write(bytes);stream.flush();}written=true;
+    if(request==EXPORT){if(!validExport(pendingExport)){clearPendingExport();busy=false;message("备份任务已失效，请删除空文件后重新导出");return;}byte[] bytes=pendingExport;pendingExport=null;message("正在保存备份…");worker.execute(()->{
+      // The user has already chosen this destination. Finish the write even
+      // if the Activity is being recreated before this worker starts.
+      boolean written=false,verified=false;try{try(OutputStream stream=getContentResolver().openOutputStream(uri,"w")){if(stream==null)throw new IOException();stream.write(bytes);stream.flush();}written=true;
         try(InputStream stream=getContentResolver().openInputStream(uri)){byte[] reread=EnvironmentConfigBackup.read(stream);try{verified=java.security.MessageDigest.isEqual(bytes,reread);}finally{Arrays.fill(reread,(byte)0);}}
       }catch(Exception ignored){}finally{Arrays.fill(bytes,(byte)0);}
       boolean accepted=written,complete=verified;runOnUiThread(()->{if(!active(serial))return;busy=false;message(complete?"备份已保存并读回核对，请保管密码。网络配置与登录未包含在内。":accepted?"文件已交给保存器，但读回未确认，请检查备份文件并重试。":"备份写入未完成，请删除不完整文件后重试");});
@@ -415,5 +435,6 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     dialog.show();
   }
   void clearPending(){if(pending!=null){Arrays.fill(pending,(byte)0);pending=null;}}
-  @Override protected void onDestroy(){owner++;clearPending();worker.shutdown();super.onDestroy();}
+  void clearPendingExport(){if(pendingExport!=null){Arrays.fill(pendingExport,(byte)0);pendingExport=null;}}
+  @Override protected void onDestroy(){owner++;clearPending();clearPendingExport();worker.shutdown();super.onDestroy();}
 }

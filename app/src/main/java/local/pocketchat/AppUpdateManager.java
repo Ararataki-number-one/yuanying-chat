@@ -19,6 +19,15 @@ final class AppUpdateManager {
   interface LegacyQuery {Cursor query(long owned);}
   private static AppUpdateManager instance;
   static synchronized AppUpdateManager get(Context c){if(instance==null)instance=new AppUpdateManager(Profiles.global(c));return instance;}
+  static String settingsSummary(Context context){
+    SharedPreferences saved=Profiles.global(context).getSharedPreferences("app-updates",0);
+    long installed=AppUpdateFiles.installed(context);
+    String version=AppVersion.name(context);
+    String label=saved.getString("settingsLabel","");
+    return saved.getLong("settingsLabelInstalledCode",-1)==installed
+        &&version.equals(saved.getString("settingsLabelInstalledName",""))&&!label.isEmpty()
+        ?label:"当前版本 "+version;
+  }
   static ExecutorService backgroundExecutor(String name){return Executors.newSingleThreadExecutor(task->new Thread(()->{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);task.run();},name));}
   final Context context;final SharedPreferences prefs;final DownloadManager downloads;
   volatile LegacyQuery legacyQuery;
@@ -68,7 +77,22 @@ final class AppUpdateManager {
   synchronized void refreshStoredBytes(){File apk=file();long bytes=apk.isFile()?apk.length():0;if(info!=null){File part=new File(root,"transfer-"+info.code+"-"+info.sha+"-"+info.bytes+".part");if(part.isFile())bytes+=part.length();}packageStoredBytes=bytes;}
   synchronized void change(String next,String detail){state=next;message=detail;save();}
   static String readable(Exception error,String fallback){String text=error.getMessage();return text!=null&&text.matches("(?s).*[\\u4e00-\\u9fff].*")?text:fallback;}
-  synchronized void save(){if(!state.equals(prefs.getString("state",""))||!message.equals(prefs.getString("message",""))||!raw.equals(prefs.getString("metadata",""))||id!=prefs.getLong("downloadId",-1)||downloadRequested!=prefs.getBoolean("downloadRequested",false)||userPaused!=prefs.getBoolean("userPaused",false))prefs.edit().putString("state",state).putString("message",message).putString("metadata",raw).putLong("downloadId",id).putBoolean("downloadRequested",downloadRequested).putBoolean("userPaused",userPaused).apply();String label=info==null?"当前版本 "+AppVersion.name(context):"ready".equals(state)?"新版 "+info.display()+" 已下载":"downloading".equals(state)?"正在下载 "+info.display():"可更新至 "+info.display();if(!label.equals(AppSettings.get(context,"updateLabel","")))AppSettings.put(context,"updateLabel",label);}
+  synchronized void save(){
+    long installed=AppUpdateFiles.installed(context);
+    String version=AppVersion.name(context);
+    String label=info==null||info.code<=installed?"":"ready".equals(state)?"新版 "+info.display()+" 已下载":
+        "downloading".equals(state)?"正在下载 "+info.display():"可更新至 "+info.display();
+    if(!state.equals(prefs.getString("state",""))||!message.equals(prefs.getString("message",""))
+        ||!raw.equals(prefs.getString("metadata",""))||id!=prefs.getLong("downloadId",-1)
+        ||downloadRequested!=prefs.getBoolean("downloadRequested",false)||userPaused!=prefs.getBoolean("userPaused",false)
+        ||!label.equals(prefs.getString("settingsLabel",""))||installed!=prefs.getLong("settingsLabelInstalledCode",-1)
+        ||!version.equals(prefs.getString("settingsLabelInstalledName",""))){
+      prefs.edit().putString("state",state).putString("message",message).putString("metadata",raw)
+          .putLong("downloadId",id).putBoolean("downloadRequested",downloadRequested).putBoolean("userPaused",userPaused)
+          .putString("settingsLabel",label).putLong("settingsLabelInstalledCode",installed)
+          .putString("settingsLabelInstalledName",version).apply();
+    }
+  }
   void rememberOrigin(int slot){if(AppUpdates.validSlot(slot))worker.execute(()->setOrigin(slot));}
   void setOrigin(int slot){if(AppUpdates.validSlot(slot))prefs.edit().putInt("originSlot",slot).apply();}
   void check(boolean automatic,Runnable done){check(automatic,-1,done);}

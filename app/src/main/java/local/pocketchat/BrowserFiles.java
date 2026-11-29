@@ -15,7 +15,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.json.*;
 
-/** One-shot website file requests and Chromium downloads, separate from Gecko tasks. */
+/** One-shot website file requests and Chromium downloads. */
 final class BrowserFiles {
   static final int FIRST_REQUEST=0x5000,LAST_REQUEST=0x7fff,MAX_FILES=64;
   static final AtomicInteger NEXT_REQUEST=new AtomicInteger(FIRST_REQUEST);
@@ -118,34 +118,51 @@ final class BrowserFiles {
     BrowserDownloadTransfer selected=new BrowserDownloadTransfer();transfer=selected;message("开始下载文件…");
     try{worker.execute(()->{
       BrowserDownloadTransfer.Result result=null;ChromiumRouteLease.Handle lease=ChromiumRouteLease.acquireDownload();
-      try{
-        if(lease==null)throw new IOException("正在应用环境线路，下载尚未开始");
-        BrowserDownloadTransfer.Route protectedRoute=new BrowserDownloadTransfer.Route(){
-          public boolean current(){if(destroyed||!route.current())return false;try{AppPrefs.requireDownloadNetwork(activity);return true;}catch(IOException restricted){return false;}}
-          public java.net.HttpURLConnection open(URL target)throws IOException{return route.open(target);}
-        };
-        result=selected.fetch(url,agent,disposition,mime,size,activity.getCacheDir(),protectedRoute,target->CookieManager.getInstance().getCookie(target),(received,total)->main.post(()->{if(!destroyed&&transfer==selected)message("正在下载 · "+bytes(received)+(total>0?" / "+bytes(total):""));}));
-        String name=DownloadFileFormat.dispositionName(result.disposition);
-        if(name.isEmpty())name=DownloadFileFormat.dispositionName(disposition);
-        if(name.isEmpty()){
-          name=Uri.parse(result.url).getLastPathSegment();
-          String original=Uri.parse(url).getLastPathSegment();
-          if(DownloadFileFormat.extension(name).isEmpty()&&!DownloadFileFormat.extension(original).isEmpty())name=original;
-        }
-        name=DownloadFileFormat.safeName(name);
+      int slot=Profiles.slot(activity);
+      // Release the slot only after recording the failure or committing the saved file.
+      try(ChromiumDownloadTasks.Lease taskLease=ChromiumDownloadTasks.tryLease(activity,slot)){
+        if(taskLease==null)throw new IOException("此环境已有文件正在下载，请稍后重试");
+        EnvironmentSpec.Identity owner=ProfileCatalog.get(activity).identity(slot);
         MimeTypeMap types=MimeTypeMap.getSingleton();
-        String extension=DownloadFileFormat.extension(name);
-        String mimeForName=DownloadFileFormat.mimeForName(name,result.mime,types::getMimeTypeFromExtension);
-        if(DownloadFileFormat.isHtml(result.mime)&&!DownloadFileFormat.isHtml(mimeForName))
-          throw new IOException("网页返回了网页内容，未保存为下载文件");
-        if(extension.isEmpty()){
-          String suffix=types.getExtensionFromMimeType(mimeForName);
-          if(suffix!=null)name=DownloadFileFormat.safeName(name+"."+suffix);
+        String requestedName=DownloadFileFormat.dispositionName(disposition);
+        if(requestedName.isEmpty())requestedName=DownloadFileFormat.safeName(Uri.parse(url).getLastPathSegment());
+        ChromiumDownloadTasks.Task task=ChromiumDownloadTasks.begin(activity,owner,requestedName,
+            DownloadFileFormat.mimeForName(requestedName,mime,types::getMimeTypeFromExtension),size);
+        try{
+          if(lease==null)throw new IOException("正在应用环境线路，下载尚未开始");
+          BrowserDownloadTransfer.Route protectedRoute=new BrowserDownloadTransfer.Route(){
+            public boolean current(){if(destroyed||!route.current())return false;try{AppPrefs.requireDownloadNetwork(activity);return true;}catch(IOException restricted){return false;}}
+            public java.net.HttpURLConnection open(URL target)throws IOException{return route.open(target);}
+          };
+          result=selected.fetch(url,agent,disposition,mime,size,activity.getCacheDir(),protectedRoute,target->CookieManager.getInstance().getCookie(target),(received,total)->{
+            task.progress(received,total);
+            main.post(()->{if(!destroyed&&transfer==selected)message("正在下载 · "+bytes(received)+(total>0?" / "+bytes(total):""));});
+          });
+          String name=DownloadFileFormat.dispositionName(result.disposition);
+          if(name.isEmpty())name=DownloadFileFormat.dispositionName(disposition);
+          if(name.isEmpty()){
+            name=Uri.parse(result.url).getLastPathSegment();
+            String original=Uri.parse(url).getLastPathSegment();
+            if(DownloadFileFormat.extension(name).isEmpty()&&!DownloadFileFormat.extension(original).isEmpty())name=original;
+          }
+          name=DownloadFileFormat.safeName(name);
+          String extension=DownloadFileFormat.extension(name);
+          String mimeForName=DownloadFileFormat.mimeForName(name,result.mime,types::getMimeTypeFromExtension);
+          if(DownloadFileFormat.isHtml(result.mime)&&!DownloadFileFormat.isHtml(mimeForName))
+            throw new IOException("网页返回了网页内容，未保存为下载文件");
+          if(extension.isEmpty()){
+            String suffix=types.getExtensionFromMimeType(mimeForName);
+            if(suffix!=null)name=DownloadFileFormat.safeName(name+"."+suffix);
+          }
+          BrowserDownloadTransfer.Result formatted=new BrowserDownloadTransfer.Result(result.file,result.url,result.disposition,mimeForName,result.bytes);
+          task.saving(name,mimeForName,result.bytes);
+          JSONObject saved=store.save(formatted,name,()->!destroyed&&!selected.cancelled&&protectedRoute.current(),task.id,owner);
+          DownloadNotifications.completed(activity,saved);
+          main.post(()->{if(transfer==selected){transfer=null;message("已保存 · "+saved.optString("name")+" · 可在浏览器下载列表打开");}});
+        }catch(Exception error){
+          if(!(error instanceof BrowserDownloadStore.Unconfirmed))task.fail(ChromiumDownloadTasks.failure(error,selected.cancelled));
+          throw error;
         }
-        BrowserDownloadTransfer.Result formatted=new BrowserDownloadTransfer.Result(result.file,result.url,result.disposition,mimeForName,result.bytes);
-        JSONObject saved=store.save(formatted,name,()->!destroyed&&!selected.cancelled&&protectedRoute.current());
-        DownloadNotifications.completed(activity,saved);
-        main.post(()->{if(transfer==selected){transfer=null;message("已保存 · "+saved.optString("name")+" · 可在浏览器下载列表打开");}});
       }catch(Exception error){String reason=selected.cancelled&&!(error instanceof BrowserDownloadStore.Unconfirmed)?"下载已取消":error.getMessage()==null?"下载失败，未保存文件":error.getMessage();main.post(()->{if(transfer==selected){transfer=null;message(reason);}});}
       finally{try{if(result!=null)result.file.delete();}finally{if(lease!=null)lease.close();}}
     });}catch(RejectedExecutionException closed){transfer=null;message("浏览器已关闭，下载未开始");}
@@ -177,5 +194,5 @@ final class BrowserFiles {
     });});}catch(RejectedExecutionException ignored){}
   }
   void open(JSONObject row){if(row==null)return;try{Uri uri=Uri.parse(row.optString("uri"));if(!"content".equals(uri.getScheme())){message("文件地址不可用");return;}Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,row.optString("mime","application/octet-stream")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);intent.setClipData(ClipData.newRawUri(row.optString("name","文件"),uri));activity.startActivity(intent);}catch(ActivityNotFoundException unavailable){message("没有可打开此类文件的应用，文件仍保留在下载目录");}catch(SecurityException denied){message("文件无法访问，可能已被移除");}}
-  void destroy(){destroyed=true;cancel();BrowserDownloadTransfer active=transfer;if(active!=null)active.cancel();worker.shutdownNow();metadata.shutdownNow();main.removeCallbacksAndMessages(null);if(externalDialog!=null)externalDialog.dismiss();if(downloadsDialog!=null)downloadsDialog.dismiss();}
+  void destroy(){destroyed=true;cancel();BrowserDownloadTransfer active=transfer;if(active!=null)active.cancel();worker.shutdown();metadata.shutdownNow();main.removeCallbacksAndMessages(null);if(externalDialog!=null)externalDialog.dismiss();if(downloadsDialog!=null)downloadsDialog.dismiss();}
 }

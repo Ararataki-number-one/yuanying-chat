@@ -96,6 +96,30 @@ public class MainActivity extends ThemedActivity {
   }
 
   void showNativeDownload(String id){
+    if(ChromiumDownloadTasks.ownsId(id)){
+      int slot=Profiles.slot(this);
+      nativeSavedFiles.worker.execute(()->{
+        JSONObject tracked=null;
+        try{tracked=ChromiumDownloadTasks.find(this,slot,id);}catch(RuntimeException unavailable){}
+        JSONObject task=tracked;
+        handler.post(()->{
+          if(destroyed||isFinishing())return;
+          if(task==null){ReferenceUi.message(this,"下载任务","请在下载中心查看当前状态和已保存的文件。");return;}
+          String state=task.optString("state");
+          String detail;
+          switch(state){
+            case "failed":detail=task.optString("reason","请在原网页重新开始下载。");break;
+            case "saving":detail="正在保存文件。完成后可以在下载中心打开。";break;
+            case "downloading":
+              long received=task.optLong("received"),total=task.optLong("total");
+              detail="正在下载 · "+BrowserFiles.bytes(received)+(total>0?" / "+BrowserFiles.bytes(total):"");break;
+            default:detail="正在连接下载地址。";
+          }
+          ReferenceUi.message(this,task.optString("name","下载任务"),detail);
+        });
+      });
+      return;
+    }
     JSONObject row=null;
     try{row=DownloadTaskRevisions.find(new JSONArray(getSharedPreferences("download-tasks",MODE_PRIVATE).getString("rows","[]")),id);}
     catch(JSONException unavailable){}

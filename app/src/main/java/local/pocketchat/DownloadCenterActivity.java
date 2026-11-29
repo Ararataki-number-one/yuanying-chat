@@ -1,11 +1,13 @@
 package local.pocketchat;
 
 import android.app.*;import android.content.*;import android.os.*;import android.view.*;import android.widget.*;
+import org.json.JSONObject;
 
 /** Cross-window downloads stay native and preserve the current filter and scroll. */
 public class DownloadCenterActivity extends ThemedActivity {
   LinearLayout root,box,navigationBar,workspaceFooter;TextView problem;SavedFileActions actions;DesignDownloads.Controller downloadsView;int filter;
   GlassBackdrop backdrop;
+  private long notificationRequest;
   final Handler handler=new Handler(Looper.getMainLooper());
   final Runnable tick=()->{refresh();handler.postDelayed(this.tick,2000);};
   @Override public void onCreate(Bundle state){
@@ -29,6 +31,24 @@ public class DownloadCenterActivity extends ThemedActivity {
     setContentView(root);if(Build.VERSION.SDK_INT>=30)root.setFitsSystemWindows(false);
     ReferenceUi.insets(this,root,keyboard->{navigationBar.setVisibility(keyboard?View.GONE:View.VISIBLE);updateWorkspaceInsets();});
     downloadsView=new DesignDownloads.Controller(this,box,filter,n->{if(n==filter)return;filter=n;render(false);},actions);downloadsView.restoreState(state);
+    if(state==null)openNotifiedFile(getIntent());
+  }
+  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);openNotifiedFile(intent);}
+  private void openNotifiedFile(Intent intent){
+    JSONObject receipt=DownloadNotifications.receipt(intent);
+    if(receipt==null)return;
+    long request=++notificationRequest;
+    actions.worker.execute(()->{
+      JSONObject saved=null;
+      try{saved=DownloadLibrary.get(this).saved(receipt);}catch(RuntimeException unavailable){}
+      JSONObject row=saved;
+      handler.post(()->{
+        if(request!=notificationRequest||isFinishing()||isDestroyed())return;
+        if(row==null){showProblem("这条下载记录已变更或无法读取，请从列表重新选择。");return;}
+        if(actions.exporting!=null||actions.busy){showProblem("请完成当前文件操作，再从下载列表打开此文件。");return;}
+        showProblem("");actions.show(row);
+      });
+    });
   }
   int dp(int value){return DesignUi.dp(this,value);}
   void updateWorkspaceInsets(){if(box==null||workspaceFooter==null)return;int bottom=dp(20)+workspaceFooter.getHeight();if(box.getPaddingBottom()!=bottom)box.setPadding(dp(20),dp(4),dp(20),bottom);}

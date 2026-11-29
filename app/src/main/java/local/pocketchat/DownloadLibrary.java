@@ -10,7 +10,7 @@ import org.json.*;
 
 /** Shared file index only: no cookies, chat content or signed source URLs. */
 final class DownloadLibrary extends SQLiteOpenHelper {
-  private enum IndexWrite { CURRENT, LEGACY, REPAIR, DURABLE_SAVE }
+  private enum IndexWrite { CURRENT, BROWSER_PUBLICATION, LEGACY, REPAIR, DURABLE_SAVE }
   static DownloadLibrary instance;final Context root;
   private final java.util.Map<Integer,String> replayedTaskDigests=new java.util.concurrent.ConcurrentHashMap<>();
   static synchronized DownloadLibrary get(Context c){if(instance==null)instance=new DownloadLibrary(Profiles.global(c));return instance;}
@@ -64,6 +64,7 @@ final class DownloadLibrary extends SQLiteOpenHelper {
     for(String[] key:keys)db.delete("tasks","slot=? AND id=?",key);
   }
   void add(Context c,JSONObject row){add(c,row,IndexWrite.CURRENT);}
+  void addBrowserPublication(Context c,JSONObject row){add(c,row,IndexWrite.BROWSER_PUBLICATION);}
   private void add(Context c,JSONObject row,IndexWrite write){
     if(row==null)return;String uri=row.optString("uri");if(uri.isEmpty()||!"saved".equals(row.optString("state","saved")))return;
     int slot=Profiles.slot(c);
@@ -82,12 +83,13 @@ final class DownloadLibrary extends SQLiteOpenHelper {
       JSONObject safe=J.obj("slot",slot,"id",row.optString("id"),"name",row.optString("name","文件"),"mime",row.optString("mime","application/octet-stream"),"uri",uri,"state","saved","location",row.optString("location","原先选择的保存位置"),"time",time);
       DownloadMetadataValues.copy(row,safe);DownloadMetadataValues.merge(safe,current);
       // A history scan must not manufacture a newer download or rewrite an unchanged file.
-      if(current!=null&&sameFile(safe,current)){db.setTransactionSuccessful();return;}
+      boolean browserPublication=write==IndexWrite.BROWSER_PUBLICATION;
+      if(!browserPublication&&current!=null&&sameFile(safe,current)){db.setTransactionSuccessful();return;}
       ContentValues values=new ContentValues();values.put("slot",slot);values.put("uri",uri);values.put("row",safe.toString());values.put("time",time);
       if(current!=null&&time>current.optLong("time"))db.delete("files","uri=?",new String[]{uri});
       if(db.insertWithOnConflict("files",null,values,SQLiteDatabase.CONFLICT_REPLACE)<0)throw new IllegalStateException("Saved download was not indexed");
-      if(write==IndexWrite.CURRENT&&(current==null||time>current.optLong("time")))retireTasks(db,safe);
-      if(staleTask)db.delete("tasks","slot=? AND id=?",new String[]{String.valueOf(slot),row.optString("id")});
+      if((write==IndexWrite.CURRENT||browserPublication)&&(current==null||time>current.optLong("time")))retireTasks(db,safe);
+      if(staleTask||browserPublication)db.delete("tasks","slot=? AND id=?",new String[]{String.valueOf(slot),row.optString("id")});
       changed=true;published=safe;db.setTransactionSuccessful();
     }finally{db.endTransaction();}
     if(changed){changed(root);SavedDownloadMetadata.added(root,published);}

@@ -170,10 +170,10 @@ public final class ChooserCases {
           check("Legacy slot "+slot+" URI includes slot, publication ID and filename",segments.size()==3&&segments.get(0).equals(String.valueOf(slot))&&segments.get(2).equals("report.pdf"));
           check("Legacy slot "+slot+" provider publication matches its actual private directory",legacy.file.getParentFile().getName().equals(segments.get(1))&&legacy.file.getParentFile().getParentFile().equals(new java.io.File(context.getFilesDir(),"saved-downloads")));
           check("Legacy slot "+slot+" remains unpublished with a separate partial name",!legacy.file.exists()&&legacy.part.getName().equals("payload.part"));
-          android.content.Context caller=new android.content.Context();java.io.File resolved=SavedDownloadResolve.resolve(caller,legacy.uri);
+          android.content.Context caller=new android.content.Context();java.io.File resolved=SavedDownloadProvider.resolve(caller,legacy.uri);
           check("Actual saved-provider resolver routes URI slot "+slot+" to the correct profile directory",Profiles.requestedSlot==slot&&resolved.equals(legacy.file.getCanonicalFile()));legacy.abort();
           BrowserDownloadStore.Target renamed=store.create("payload.part","application/octet-stream");
-          check("Legacy slot "+slot+" cannot publish a filename reserved for partial content",renamed.name.equals("文件")&&SavedDownloadResolve.resolve(caller,renamed.uri).equals(renamed.file.getCanonicalFile()));renamed.abort();
+          check("Legacy slot "+slot+" cannot publish a filename reserved for partial content",renamed.name.equals("文件")&&SavedDownloadProvider.resolve(caller,renamed.uri).equals(renamed.file.getCanonicalFile()));renamed.abort();
           android.os.Build.VERSION.SDK_INT=29;context.resolver.displayName="report (1).pdf";
           BrowserDownloadStore.Target modern=store.create("report.pdf","application/pdf");android.content.ContentValues values=context.resolver.insertedValues;
           check("MediaStore slot "+slot+" uses its isolated visible download directory",values.get(android.provider.MediaStore.MediaColumns.RELATIVE_PATH).equals("Download/元婴期浏览器/窗口_"+(slot+1)+"/"));
@@ -204,7 +204,7 @@ public final class ChooserCases {
     }
     BrowserDownloadTransfer.Result result(long length){return new BrowserDownloadTransfer.Result(input,"https://example.test/download?token=secret","attachment","application/pdf",length);}
     JSONObject save()throws Exception{return store.save(result(bytes.length),"report.pdf",()->{if(SavedFileDeletion.depth<=0)throw new AssertionError("Copy/current check outside publication lease");return true;});}
-    java.io.File published(JSONObject row)throws Exception{return SavedDownloadResolve.resolve(context,Uri.parse(row.optString("uri")));}
+    java.io.File published(JSONObject row)throws Exception{return SavedDownloadProvider.resolve(context,Uri.parse(row.optString("uri")));}
     long destinations()throws Exception {java.nio.file.Path root=new java.io.File(context.getFilesDir(),"saved-downloads").toPath();if(!java.nio.file.Files.exists(root))return 0;try(java.util.stream.Stream<java.nio.file.Path> paths=java.nio.file.Files.walk(root)){return paths.filter(java.nio.file.Files::isRegularFile).count();}}
     java.io.IOException fail(java.util.function.BooleanSupplier valid,long length)throws Exception {try{store.save(result(length),"report.pdf",valid);}catch(java.io.IOException expected){return expected;}throw new AssertionError("Save unexpectedly succeeded");}
     public void close(){android.os.Build.VERSION.SDK_INT=originalSdk;Profiles.contexts.remove(context.slot);context.clean();DownloadLibrary.getFailure=null;ProfileCatalog.failure=null;SavedFileDeletion.reset();}
@@ -284,7 +284,8 @@ public final class ChooserCases {
       f.fail(()->true,f.bytes.length+1L);check("A mismatched copied byte count aborts before indexing",f.library.adds==0&&f.destinations()==0);
     }
     try(StoreFixture f=new StoreFixture(0)){
-      f.fail(()->f.library.adds==0,f.bytes.length);check("Cancellation after index confirmation uses identity-aware rollback",f.library.adds==1&&f.library.records.isEmpty()&&SavedFileDeletion.removeAttempts==1&&f.destinations()==0);
+      JSONObject committed=f.store.save(f.result(f.bytes.length),"report.pdf",()->f.library.adds==0);
+      check("A cancellation after the commit point preserves file and record",f.library.adds==1&&f.library.saved(committed)!=null&&SavedFileDeletion.removeAttempts==0&&f.destinations()==1);
     }
     try(StoreFixture f=new StoreFixture(3)){
       DownloadLibrary.getFailure=new IllegalStateException("database unavailable");f.fail(()->true,f.bytes.length);check("Library construction failure cleans an unindexed target",f.destinations()==0);
@@ -297,6 +298,69 @@ public final class ChooserCases {
     }
     try(StoreFixture f=new StoreFixture(0)){
       android.os.Build.VERSION.SDK_INT=29;f.context.resolver.updateResult=0;f.fail(()->true,f.bytes.length);check("MediaStore publication failure deletes the unindexed pending row",f.library.adds==0&&f.context.resolver.deletes==1&&f.context.resolver.contents.isEmpty());
+    }
+  }
+  static JSONObject interruptedPublication(StoreFixture fixture)throws Exception {
+    Error stop=new Error("Simulated abrupt stop after file publication");
+    fixture.library.stopBeforeAdd=stop;
+    try {
+      fixture.save();
+      throw new AssertionError("Injected process stop was swallowed");
+    } catch (Error actual) {
+      if(actual!=stop)throw actual;
+    }
+    fixture.library.stopBeforeAdd=null;
+    check("Published file has a durable recovery receipt before its database record",
+        fixture.library.records.isEmpty()&&DownloadPublicationJournal.hasPrepared(
+            fixture.context,fixture.library.lastAdded.optString("id")));
+    return fixture.library.lastAdded;
+  }
+  static void interruptedSaveRecovery()throws Exception {
+    for(int sdk:new int[]{28,29})try(StoreFixture fixture=new StoreFixture(3)){
+      android.os.Build.VERSION.SDK_INT=sdk;
+      JSONObject expected=interruptedPublication(fixture);
+      JSONArray rows=fixture.store.rows();
+      JSONObject recovered=rows.optJSONObject(0);
+      check("Abrupt publication on API "+sdk+" restores exact name, MIME, and length",
+          rows.length()==1&&DownloadMetadataValues.identity(expected,recovered)
+              &&recovered.optString("name").equals("report.pdf")
+              &&recovered.optString("mime").equals("application/pdf")
+              &&DownloadMetadataValues.bytes(recovered)==fixture.bytes.length);
+      check("Recovering twice on API "+sdk+" does not duplicate or rename the record",
+          fixture.store.rows().length()==1&&fixture.library.adds==2
+              &&!DownloadPublicationJournal.hasPrepared(fixture.context,expected.optString("id")));
+    }
+    try(StoreFixture fixture=new StoreFixture(0)){
+      JSONObject expected=interruptedPublication(fixture);
+      java.io.File saved=fixture.published(expected);
+      try(java.io.RandomAccessFile file=new java.io.RandomAccessFile(saved,"rw")){file.writeByte(255);}
+      check("Different bytes of the same length never gain a verified record or get deleted",
+          fixture.store.rows().length()==0&&saved.isFile()&&saved.length()==fixture.bytes.length);
+    }
+    try(StoreFixture fixture=new StoreFixture(3)){
+      android.os.Build.VERSION.SDK_INT=29;
+      JSONObject expected=interruptedPublication(fixture);
+      Uri uri=Uri.parse(expected.optString("uri"));
+      fixture.context.resolver.metadata.get(uri).put("is_pending",1);
+      check("A receipt for an unpublished MediaStore item does not turn it into a saved file",
+          fixture.store.rows().length()==0&&!fixture.context.resolver.rows.contains(uri));
+    }
+    try(StoreFixture fixture=new StoreFixture(0)){
+      android.util.AtomicFile.failRenameOnce=true;
+      fixture.fail(()->true,fixture.bytes.length);
+      check("Failed journal commit prevents publishing any visible file",
+          fixture.destinations()==0&&fixture.library.records.isEmpty()&&fixture.library.adds==0);
+    }
+    try(StoreFixture fixture=new StoreFixture(0)){
+      String id="chromium-"+UUID.randomUUID();
+      EnvironmentSpec.Identity owner=new EnvironmentSpec.Identity(0,99,"environment-0");
+      try {
+        fixture.store.save(fixture.result(fixture.bytes.length),"report.pdf",()->true,id,owner);
+        throw new AssertionError("Outdated environment unexpectedly saved");
+      } catch(java.io.IOException expected) {
+        check("A reset environment cannot claim an older transfer",
+            fixture.destinations()==0&&fixture.library.records.isEmpty()&&fixture.library.adds==0);
+      }
     }
   }
   static void externalHandoff(){
@@ -335,7 +399,7 @@ public final class ChooserCases {
     }
   }
   public static void main(String[] args)throws Exception {
-    staleAndMultiple();lifecycle();reentry();invalidAndLaunch();selections();grants();malformedResults();mimeAndFlags();exhaustion();storeSlots();globalSaveSuccess();globalSaveRollback();externalHandoff();
+    staleAndMultiple();lifecycle();reentry();invalidAndLaunch();selections();grants();malformedResults();mimeAndFlags();exhaustion();storeSlots();globalSaveSuccess();globalSaveRollback();interruptedSaveRecovery();externalHandoff();
     System.out.println(new JSONObject().put("status","passed").put("passed",checks.size()).put("checks",new JSONArray(checks)).toString());
   }
 }

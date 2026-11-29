@@ -263,19 +263,17 @@ public class AppUpdateActivity extends ThemedActivity {
     card.addView(heading);
   }
 
-  private void versionSummary(LinearLayout card,String installed,String latest,String packageVersion,String channelName,boolean installedNewer,int bridgeTone){
+  private void versionSummary(LinearLayout card,String installed,String latest,String packageVersion,boolean installedNewer,int bridgeTone){
     LinearLayout strip=DesignUi.column(this);
     strip.setBackground(new ReferenceUi.RecessedBoxDrawable(this,14f));
     strip.setPadding(DesignUi.dp(this,12),DesignUi.dp(this,10),DesignUi.dp(this,12),DesignUi.dp(this,10));
-    String badgeLabel=channelName==null?"":channelName;
     int isep=installed.indexOf(" · ");
     String installedVer=isep>0?installed.substring(0,isep):installed;
-    if(badgeLabel.isEmpty()&&isep>0)badgeLabel=installed.substring(isep+3);
+    String badgeLabel=isep>0?installed.substring(isep+3):"";
     String verPart="";
     if(!latest.isEmpty()){
       int sep=latest.indexOf(" · ");
       verPart=sep>0?latest.substring(0,sep):latest;
-      if(sep>0)badgeLabel=latest.substring(sep+3);
     }
     LinearLayout topRow=DesignUi.row(this);
     topRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -365,9 +363,8 @@ public class AppUpdateActivity extends ThemedActivity {
     if(displayTime>0)timeSummary="上次检查："+dateTime(displayTime);
     statusHeading(card,status,timeSummary,state,failed,"ready".equals(state));
     String latest=b.getString("latestDisplay",b.getString("latestVersion",""));
-    String activeChannel=AppUpdatePolicy.channelName(b.getString("channel","stable"));
     int bridgeTone=failed?appleRedText():"ready".equals(state)?appleGreenText():"paused".equals(state)?ReferenceUi.amberAccent():appleBlue();
-    versionSummary(card,AppVersion.display(this),latest,version,activeChannel,
+    versionSummary(card,AppVersion.display(this),latest,version,
         b.getLong("latestCode")>0&&b.getLong("latestCode")<AppUpdateFiles.installed(this),bridgeTone);
     if(downloading||resumable){
       downloadProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
@@ -497,7 +494,7 @@ public class AppUpdateActivity extends ThemedActivity {
   }
   void renderChannels(LinearLayout parent,Bundle status){
     String[] channels={"stable","beta","candidate"};
-    String[] hints={"2.x · 稳定推荐","2.1.x · 提前体验","验证版本 · 尚不稳定"};
+    String[] hints={"稳定推荐","历史测试版本","验证版本 · 尚不稳定"};
     String[] tags={"稳定","抢先","验证"};
     int[] tagTones={1,2,0};
     String selected=status.getString("channel","stable");boolean enabled=status.getBoolean("canChangeChannel",true);

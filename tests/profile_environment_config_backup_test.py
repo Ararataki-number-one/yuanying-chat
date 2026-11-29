@@ -85,18 +85,20 @@ class EnvironmentConfigBackupTest(unittest.TestCase):
         output.write_text(json.dumps(dict(status='passed', sourceSha256=before, runs=runs,
                                          actualAndroidExecution=False, actualSQLiteExecution=False), ensure_ascii=False, indent=2) + '\n')
 
-    def test_pending_import_survives_activity_recreation(self):
+    def test_pending_import_and_encrypted_export_survive_activity_recreation(self):
         java = os.environ.get('PROFILE_JAVA') or shutil.which('java')
         self.assertTrue(java, 'JDK17+ required')
         source = (PRODUCTION / 'EnvironmentConfigBackupActivity.java').read_text()
         member = runpy.run_path(str(ROOT / 'tests/download-resume-host/run.py'))['member']
         names = ('public void onCreate(', 'void chooseBackupFile(', 'protected void onActivityResult(',
-                 'boolean active(', 'void message(', 'void clearPending(')
+                 'boolean active(', 'void message(', 'void clearPending(', 'void clearPendingExport(',
+                 'static boolean validExport(')
         callbacks = [member(source, name) for name in names]
         if 'protected void onSaveInstanceState(' in source:
             callbacks.append(member(source, 'protected void onSaveInstanceState('))
         constants = '\n'.join(line.strip() for line in source.splitlines()
-                              if 'static final int EXPORT=' in line or 'static final String IMPORT_PICKER_PENDING=' in line)
+                              if 'static final int EXPORT=' in line or any('static final String '+name+'=' in line
+                                  for name in ('IMPORT_PICKER_PENDING','EXPORT_PICKER_PENDING','EXPORT_CIPHERTEXT')))
         template = (ROOT / 'tests/environment-config-backup-host/BackupPickerHost.java.in').read_text()
         fixture = template.replace('/* PICKER_CONSTANTS */', constants).replace('/* PICKER_CALLBACKS */', '\n'.join(callbacks))
         with tempfile.TemporaryDirectory(prefix='environment-config-picker-') as classes:
@@ -109,7 +111,7 @@ class EnvironmentConfigBackupTest(unittest.TestCase):
             ran = subprocess.run([java, '-cp', classes, 'local.pocketchat.BackupPickerHost'],
                                  capture_output=True, text=True, timeout=10)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-            self.assertEqual(ran.stdout.strip(), 'Passed 11 backup picker callback checks')
+            self.assertEqual(ran.stdout.strip(), 'Passed 22 backup picker callback checks')
 
     def test_crypto_and_strict_portable_payload(self):
         java = os.environ.get('PROFILE_JAVA') or shutil.which('java')

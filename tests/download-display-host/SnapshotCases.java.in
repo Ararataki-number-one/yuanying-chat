@@ -26,6 +26,8 @@ public final class SnapshotCases {
  }
  public static void main(String[] ignored){counts();boundaries();int passed=0;for(int i=0;i<checks.length();i++)if(checks.getJSONObject(i).getBoolean("pass"))passed++;System.out.println(J.obj("status",passed==checks.length()?"passed":"failed","passed",passed,"total",checks.length(),"checks",checks,"measurements",measurements));if(passed!=checks.length())System.exit(1);}
 }
+class DownloadPublicationJournal {static void recover(Context c){}}
+class ChromiumDownloadTasks {static void recoverAbandoned(Context c){}}
 class DownloadLibrary {
  static DownloadLibrary instance;final SQLiteDatabase db=new SQLiteDatabase();static DownloadLibrary get(Context c){return instance;}void migrate(){}void migrateTasks(){}SQLiteDatabase getReadableDatabase(){return db;}
  /* LEGACY_MEMBERS */

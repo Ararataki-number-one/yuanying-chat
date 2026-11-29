@@ -12,6 +12,8 @@ final class DownloadDisplaySnapshot {
   static final String SQL="SELECT 0 AS kind,row,NULL AS uri,time,rowid AS position FROM files UNION ALL SELECT 1,NULL,uri,time,rowid FROM deleted_files UNION ALL SELECT 2,row,NULL,time,rowid FROM tasks ORDER BY kind,time ASC,position DESC";
   static JSONArray read(Context context){
     DownloadLibrary library=DownloadLibrary.get(context);library.migrate();library.migrateTasks();
+    DownloadPublicationJournal.recover(context);
+    ChromiumDownloadTasks.recoverAbandoned(context);
     SQLiteDatabase db=library.getReadableDatabase();JSONArray files=new JSONArray(),tasks=new JSONArray();
     Map<String,JSONObject> latest=new HashMap<>();Map<String,Long> deleted=new HashMap<>();
     try(Cursor cursor=db.rawQuery(SQL,null)){
