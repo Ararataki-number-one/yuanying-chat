@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.2.0（125）
+## 最新正式版 2.2.1（126）
 
-内置独立 Chromium 158（Cefrium 0.22.0）电脑版内核与单活动环境运行，并修复多环境代理隔离、JS 弹窗返回卡死、文件上传与页面恢复稳定性问题。
+精简单行浏览器顶栏并实时显示连接节点与 30 秒自动测速延迟，恢复液态玻璃底部网址栏，新增 50%–250% 实时网页缩放（无刷新、按环境记忆）。
 
-从 2.1.22 升级可直接覆盖安装，原环境、分组、网络配置与下载记录会保留（首次切换至内置独立 Chromium 158 的环境需重新登录）。核心路径已在 Android 15 模拟器完成三轮隔离验证。
+从 2.2.0 升级可直接覆盖安装，原有环境、网页登录会话、网络配置与下载记录均会保留。已在 Android 15 模拟器复核冷启动缩放恢复与 30 秒实时测速。
 
-- [下载 2.2.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.0-chromium/PocketChat-2.2.0-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.0-chromium)
-- [2.2.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.0-chromium)
+- [下载 2.2.1 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.1-chromium/PocketChat-2.2.1-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.1-chromium)
+- [2.2.1 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.1-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
