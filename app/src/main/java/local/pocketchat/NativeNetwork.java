@@ -47,7 +47,7 @@ class NativeNetwork {
   void stopConfiguration(NetworkApplyCoordinator.RuntimeBinding expected,Callback callback){configurationOperation(expected,callback,true);}
   synchronized void configurationOperation(NetworkApplyCoordinator.RuntimeBinding expected,Callback callback,boolean stop){
     if(starting||activeConfiguration!=null){main.post(()->callback.done(false,"网络操作正在进行，请重试应用"));return;}
-    ChromiumRouteLease.Handle change=ChromiumRouteLease.tryChange();if(change==null){main.post(()->callback.done(false,ChromiumRouteLease.REASON));return;}
+    ChromiumRouteLease.Handle change=ChromiumRouteLease.tryChange(context,Profiles.slot(context));if(change==null){main.post(()->callback.done(false,ChromiumRouteLease.REASON));return;}
     activeConfiguration=expected;starting=true;routeChanged();cancelMaintenance();worker.execute(()->{try{runConfigurationOperation(expected,callback,stop);}finally{change.close();}});
   }
   void runConfigurationOperation(NetworkApplyCoordinator.RuntimeBinding expected,Callback callback,boolean stop){

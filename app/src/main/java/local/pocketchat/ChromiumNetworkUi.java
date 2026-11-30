@@ -30,7 +30,7 @@ final class ChromiumNetworkUi {
   void update(){
     if(activity.destroyed)return;
     ChromiumRuntime runtime=activity.runtime;ChromiumRuntime.Route route=runtime==null?null:runtime.route;
-    boolean owned=runtime!=null&&!runtime.closed&&ChromiumRuntime.owner==runtime;
+    boolean owned=ChromiumRuntime.isOwner(runtime)&&!runtime.closed;
     boolean ticketCurrent=owned&&route!=null&&runtime.policy.current(route.ticket),evidenceCurrent=false;
     if(ticketCurrent)try{evidenceCurrent=route.evidenceCurrent();}catch(RuntimeException unavailable){}
     boolean admitted=ticketCurrent&&evidenceCurrent,degraded=false;
@@ -49,6 +49,10 @@ final class ChromiumNetworkUi {
         // A renewed or replaced route must not attach an earlier reading to this row.
         if(runtime.route!=route||!runtime.internalCurrent(route.receipt)){admitted=false;address="出口 IP 未核验";latency="延迟未测";status="状态待核实";routeStatus="线路状态已变化，等待重新确认";}
       }else{admitted=false;status="状态待核实";routeStatus="线路状态已变化，等待重新确认";}
+    }else if(admitted&&route.remoteInternal!=null){
+      if(!route.remoteInternal.exitIp.isEmpty())address=route.remoteInternal.exitIp;
+      degraded=route.remoteInternal.degraded;
+      if(degraded)status="核验待恢复";
     }
     String summary=address+" · "+latency+" · "+status;
     SpannableString text=new SpannableString("●  "+summary);
@@ -101,20 +105,29 @@ final class ChromiumNetworkUi {
       showVerification("正在准备当前线路，连接状态以本页显示为准。");
       return;
     }
-    if(route.receipt==null){
+    if(route.receipt==null&&route.remoteInternal==null){
       showVerification("当前线路配置已核对。尚未观测出口 IP。");
       update();
       return;
     }
     checking=true;
     showVerification("正在核对固定出口…");
-    runtime.network.checkExit((ok,result)->{
-      if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
-      checking=false;
-      if(runtime.current(stamp))showVerification(ok?"固定出口已核验":result);
-      else showVerification("当前线路已变化，请重新核对。");
-      update();
-    });
+    if(runtime.network!=null){
+      runtime.network.checkExit((ok,result)->{
+        if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
+        checking=false;
+        if(runtime.current(stamp))showVerification(ok?"固定出口已核验":result);
+        else showVerification("当前线路已变化，请重新核对。");
+        update();
+      });
+    }else{
+      NetworkBridge.run(activity,runtime.slot,"verify",null,"",activity.openedEnvironment,(ok,result,state)->{
+        if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
+        checking=false;
+        showVerification(ok?"固定出口已核验":result);
+        update();
+      });
+    }
   }
   private void showVerification(String value){
     if(verification==null)return;

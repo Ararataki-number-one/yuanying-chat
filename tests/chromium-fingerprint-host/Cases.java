@@ -22,9 +22,17 @@ final class Cases {
     reject(()->ChromiumFingerprintSpec.from(null));reject(()->ChromiumFingerprintSpec.from(J.obj("engine","gecko")));reject(()->ChromiumFingerprintSpec.from(J.obj("display","fake-device")));reject(()->ChromiumFingerprintSpec.from(J.obj("protection","full-rfp")));
     WebView view=new WebView();String actual=view.settings.ua;ChromiumFingerprintRuntime.Prepared p=ChromiumFingerprintRuntime.prepare(view,defaults,seed,asset);
     check(view.settings.block);check(actual.equals(view.settings.ua));check(WebViewCompat.added==1&&WebViewCompat.origins.equals(java.util.Set.of("*")));check(WebViewCompat.script.contains(seed)&&!WebViewCompat.script.contains(ChromiumFingerprintRuntime.TOKEN));
+    check(!WebViewCompat.script.contains(BrowserDisplay.viewportScript())&&!p.desktopViewportAfterLoad);
     JSONObject receipt=p.receipt();check(receipt.getJSONObject("nativeRequested").toString().equals(receipt.getJSONObject("nativeReadback").toString()));check(!receipt.getBoolean("fingerprintProtectionVerified")&&!receipt.getBoolean("workerCoverageVerified")&&!receipt.getBoolean("pageObserved"));check(receipt.getJSONObject("unsupported").getString("audioGetChannelData").equals("unsupported"));check(!receipt.toString().contains(seed));
     receipt.put("pageObserved",true);check(!p.receipt().getBoolean("pageObserved"));p.close();p.close();check(WebViewCompat.removed==1);final WebView usedView=view;reject(()->ChromiumFingerprintRuntime.prepare(usedView,defaults,seed,asset));
     ChromiumFingerprintSpec desktop=ChromiumFingerprintSpec.from(J.obj("display","desktop"));view=new WebView();p=ChromiumFingerprintRuntime.prepare(view,desktop,seed,asset);check(view.settings.ua.contains("Chrome/124.0.6367.219")&&!view.settings.ua.contains(" Mobile"));check(p.receipt().getJSONObject("nativeReadback").getString("platform").equals("Linux"));check(!p.receipt().getJSONObject("nativeReadback").getBoolean("mobile"));p.close();
+    check(WebViewCompat.script.startsWith(BrowserDisplay.viewportScript())&&WebViewCompat.script.contains(seed)&&!p.desktopViewportAfterLoad);
+    ChromiumFingerprintSpec desktopCompatible=ChromiumFingerprintSpec.from(J.obj("display","desktop","protection","compatibility"));
+    p=ChromiumFingerprintRuntime.prepare(new WebView(),desktopCompatible,seed,null);
+    check(WebViewCompat.script.equals(BrowserDisplay.viewportScript())&&!p.desktopViewportAfterLoad&&!p.receipt().getBoolean("documentStartRegistered"));p.close();
+    WebViewFeature.document=false;
+    p=ChromiumFingerprintRuntime.prepare(new WebView(),desktopCompatible,seed,null);
+    check(p.desktopViewportAfterLoad&&!p.receipt().getBoolean("documentStartRegistered"));p.close();reset();
     final WebView metaMissing=new WebView();WebViewFeature.metadata=false;reject(()->ChromiumFingerprintRuntime.prepare(metaMissing,defaults,seed,asset));check(metaMissing.settings.block&&metaMissing.settings.sets==0);reset();
     final WebView docMissing=new WebView();WebViewFeature.document=false;reject(()->ChromiumFingerprintRuntime.prepare(docMissing,defaults,seed,asset));check(docMissing.settings.block&&docMissing.settings.sets==0);reset();
     final WebView offMain=new WebView();android.os.Looper.main=false;reject(()->ChromiumFingerprintRuntime.prepare(offMain,defaults,seed,asset));check(offMain.settings.sets==0);reset();

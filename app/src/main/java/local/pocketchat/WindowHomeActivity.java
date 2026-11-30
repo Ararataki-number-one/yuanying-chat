@@ -633,7 +633,7 @@ public class WindowHomeActivity extends ThemedActivity {
   final class Wizard {
     final int id,generation;final Dialog dialog;
     LinearLayout body,actions;TextView stepCaption,stepError;EditText name;ReferenceUi.Modal exitPrompt;
-    int step,sourceType,sourceSlot;String title,group="";boolean makeDefault,desktop;
+    int step,sourceType,sourceSlot;String title,group="";boolean makeDefault,desktop=true;
     JSONObject selectedNetworkRow;
     EnvironmentSpec.Identity shownNetworkSource;
     Wizard(int id,int generation){
@@ -679,7 +679,7 @@ public class WindowHomeActivity extends ThemedActivity {
     }
     void back(){if(step>0){step--;render();}else close();}
     void close(){
-      boolean dirty=!title.equals("环境 "+(id+1))||!group.isEmpty()||sourceType!=0||makeDefault||desktop;
+      boolean dirty=!title.equals("环境 "+(id+1))||!group.isEmpty()||sourceType!=0||makeDefault||!desktop;
       if(!dirty){dialog.dismiss();return;}
       if(exitPrompt!=null&&exitPrompt.isShowing())return;
       exitPrompt=new ReferenceUi.Modal(WindowHomeActivity.this,"放弃创建环境？").hideClose();
@@ -719,7 +719,7 @@ public class WindowHomeActivity extends ThemedActivity {
       stepError=ReferenceUi.modalErrorBanner(body);
       ReferenceUi.modalSection(body,"网页显示方式");
       LinearLayout modeCard=ReferenceUi.modalGroup(WindowHomeActivity.this);
-      ReferenceUi.modalChoice(modeCard,"手机版网站","默认排版，适合单手阅读与快速回复",!desktop,()->{desktop=false;render();});
+      ReferenceUi.modalChoice(modeCard,"手机版网站","适合单手阅读与快速回复",!desktop,()->{desktop=false;render();});
       ReferenceUi.modalChoice(modeCard,"电脑版网站","展示电脑版网页，支持双指缩放",desktop,()->{desktop=true;render();});
       body.addView(modeCard,new LinearLayout.LayoutParams(-1,-2));
     }

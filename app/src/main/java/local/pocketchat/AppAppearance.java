@@ -48,7 +48,10 @@ final class AppAppearance {
     boolean next=AppearanceColors.dark(selected,system),changed=next!=dark||!selected.equals(mode);
     mode=selected;dark=next;palette();
     if(!changed)return;
-    for(Activity a:new ArrayList<>(activities))if(!a.isDestroyed()){a.setTheme(theme());window(a.getWindow());apply(a.getWindow().getDecorView());}
+    for(Activity a:new ArrayList<>(activities))if(!a.isDestroyed()){
+      a.setTheme(theme());window(a.getWindow());apply(a.getWindow().getDecorView());
+      if(a instanceof BrowserActivity)((BrowserActivity)a).syncDarkMode();
+    }
     for(Dialog d:new ArrayList<>(dialogs))if(d.isShowing()){dialogWindow(d);apply(d.getWindow().getDecorView(),true);}
   }
   private static void palette(){
@@ -107,7 +110,7 @@ final class AppAppearance {
     apply(v,v.getContext() instanceof AppUpdateActivity || v.getContext() instanceof EnvironmentConfigBackupActivity);
   }
   private static void apply(View v,boolean secondary){
-    if(v instanceof android.webkit.WebView)return;
+    if(v instanceof com.cefrium.CefriumSurfaceContainer)return;
     NativeControls.prepare(v,secondary);
     drawable(v.getBackground());
     if(v instanceof TextView){

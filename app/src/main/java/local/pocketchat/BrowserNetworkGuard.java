@@ -2,8 +2,6 @@ package local.pocketchat;
 
 import android.content.Context;
 import android.net.*;
-import android.webkit.*;
-import java.io.*;
 import java.net.InetAddress;
 import java.util.*;
 
@@ -41,7 +39,6 @@ final class BrowserNetworkGuard {
       return "";
     }catch(Exception error){return "vpn-route-inspection-failed";}
   }
-  static WebResourceResponse denied(){return new WebResourceResponse("text/plain","UTF-8",403,"Network protection",Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(new byte[0]));}
   static boolean publicWeb(Uri uri){return uri!=null&&BrowserAddressPolicy.allowed(uri.toString());}
   static boolean publicHttps(Uri uri){return uri!=null&&"https".equalsIgnoreCase(uri.getScheme())&&uri.getUserInfo()==null&&!localHost(uri.getHost());}
   static boolean localHost(String value){

@@ -13,6 +13,7 @@ import android.widget.*;
 
 /** Environment-scoped homepage and current Chromium provider. */
 final class BrowserSettingsUi {
+  static final String TITLE="此环境的浏览器与首页";
   private static final String OWNER_SLOT="browserSettingsOwnerSlot";
   private static final String OWNER_GENERATION="browserSettingsOwnerGeneration";
   private static final String OWNER_ID="browserSettingsOwnerId";
@@ -77,7 +78,7 @@ final class BrowserSettingsUi {
   }
 
   private static void unavailable(Activity activity){
-    DesignUi.message(activity,"浏览器与启动","此环境暂不可用，请返回环境管理后重试。");
+    DesignUi.message(activity,TITLE,"此环境暂不可用，请返回环境管理后重试。");
   }
 
   static void show(Activity activity){show(activity,()->{});}
@@ -93,17 +94,17 @@ final class BrowserSettingsUi {
     if(activity.isFinishing()||activity.isDestroyed())return;
     if(!current(activity,expected)||expected.slot!=Profiles.slot(activity)){unavailable(activity);return;}
     Context profile=Profiles.context(activity,expected.slot);
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(activity,"此环境的浏览器与启动");
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(activity,TITLE);
     LinearLayout engineCard=ReferenceUi.modalGroup(activity);
     LinearLayout spec=ReferenceUi.specStrip(activity,new String[][]{
-      {"浏览器内核","Chromium"},{"更新方式","随设备更新"}
+      {"浏览器内核","独立 Chromium"},{"运行引擎","Cefrium "+CefriumEngine.sdkVersion()}
     });
     int inset=DesignUi.dp(activity,12);
     LinearLayout.LayoutParams specLayout=new LinearLayout.LayoutParams(-1,-2);
     specLayout.setMargins(inset,inset,inset,DesignUi.dp(activity,2));
     engineCard.addView(spec,specLayout);
     ReferenceUi.modalFieldRow(engineCard,"所属环境",Profiles.display(activity,expected.slot),false);
-    ReferenceUi.modalFieldRow(engineCard,"系统 WebView",BrowserActivity.providerVersion(),true);
+    ReferenceUi.modalFieldRow(engineCard,"内置内核",BrowserActivity.providerVersion(),true);
     dialog.body.addView(engineCard,new LinearLayout.LayoutParams(-1,-2));
 
     ReferenceUi.modalSection(dialog.body,"默认网站");

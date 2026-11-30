@@ -27,7 +27,7 @@ final class EnvironmentEditorUi {
   static JSONObject current(MainActivity a){
     JSONObject values=AppPrefs.values(a),meta=ProfileCatalog.get(a).item(Profiles.slot(a));
     try{
-      values.put("name",meta.optString("name"));values.put("group",meta.optString("group"));values.put("notes",meta.optString("notes"));
+      values.put("name",meta.optString("name"));values.put("group",meta.optString("group"));values.put("notes",meta.optString("notes"));values.put("desktopSite",meta.optBoolean("desktopSite"));
     }catch(JSONException ignored){}
     return values;
   }

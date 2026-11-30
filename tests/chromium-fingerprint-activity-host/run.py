@@ -16,7 +16,7 @@ def declarations(java, path):
     members = {}
     for row in parsed.stdout.splitlines():
         kind, name, encoded = row.split('\t')
-        members.setdefault((kind,name), []).append(base64.b64decode(encoded).decode())
+        members.setdefault((kind,name), []).append(base64.b64decode(encoded).decode().replace('\r\n','\n'))
     return members
 
 def member(members, kind, name):
@@ -31,7 +31,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--java-home',type=Path);parser.add_argument('--json-jar',required=True,type=Path);parser.add_argument('--output',type=Path,required=True);args=parser.parse_args()
     def tool(name):return str(args.java_home/'bin'/name) if args.java_home else shutil.which(name)
     source=ACTIVITY.read_text();fixture=ROOT/'tests/gecko/BrowserIntegrationActivity.java';activity_members=declarations(tool('java'),ACTIVITY);fixture_members=declarations(tool('java'),fixture);templates=[HERE/'ActivityHost.java.in',HERE/'PolicyHost.java.in',HERE/'NativePageHost.java.in',HERE/'PreparationHost.java.in']
-    actual=[PRODUCTION/name for name in ['ChromiumFingerprintJobs.java','ChromiumFingerprintStore.java','ChromiumFingerprintSpec.java','EnvironmentSpec.java','J.java','BrowserAddressPolicy.java','BrowserLibrary.java']]
+    actual=[PRODUCTION/name for name in ['ChromiumFingerprintJobs.java','ChromiumFingerprintStore.java','ChromiumFingerprintSpec.java','EnvironmentSpec.java','J.java','BrowserAddressPolicy.java','BrowserDisplay.java','BrowserLibrary.java']]
     adapters=ROOT/'tests/chromium-fingerprint-store-host/ChromiumFingerprintStoreHost.java'
     inputs=actual+[ACTIVITY,fixture,adapters,HERE/'JavaMembers.java',Path(__file__).resolve()]+templates;hashes={str(p.relative_to(ROOT)):digest(p) for p in inputs}
     results=[];negative_controls=[]

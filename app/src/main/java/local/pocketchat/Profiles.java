@@ -59,7 +59,7 @@ final class Profiles {
   static void clearConfiguration(SecretStore vault)throws Exception{for(String record:new String[]{"network","subscription","subscription-meta","subscription-ui","exit-subscription","exit-subscription-meta","exit-subscription-ui","exit-baseline","pending-network","network-application",EnvironmentSpecRepository.STORE,EnvironmentSpecRepository.RESET})vault.remove(record);NetworkShareSelection.clear(vault.context);}
   static final class NetworkCopy {
     final String mode,proxy,entry;final boolean requireVpn,configured;final java.util.Map<String,byte[]> records=new java.util.LinkedHashMap<>();
-    NetworkCopy(android.content.SharedPreferences prefs){mode=prefs.getString("networkMode","external");proxy=prefs.getString("proxy","");entry=prefs.getString("lastGoodEntry","");requireVpn=prefs.getBoolean("requireExternalVpn",true);configured=prefs.getBoolean("networkConfigured",false);}
+    NetworkCopy(ProfileChatPrefs prefs){mode=prefs.networkMode;proxy=prefs.proxy;entry=prefs.lastGoodEntry;requireVpn=prefs.requireExternalVpn;configured=prefs.networkConfigured;}
   }
   static final class ConfigurationCopy {
     final EnvironmentSpec source;final NetworkCopy network;final JSONObject preferences;final boolean desktop;
@@ -123,7 +123,7 @@ final class Profiles {
   static NetworkCopy captureNetwork(Context c)throws Exception{
     SecretStore source=new SecretStore(c);
     return NetworkSourceSelection.withActiveSnapshot(source.context,()->{
-      NetworkCopy copy=new NetworkCopy(source.context.getSharedPreferences("chat",0));byte[] saved=source.get("network");JSONObject settings=saved==null?new JSONObject():EnvironmentSpecRepository.strictObject(saved);
+      NetworkCopy copy=new NetworkCopy(ProfileChatPrefs.read(source.context,slot(source.context)));byte[] saved=source.get("network");JSONObject settings=saved==null?new JSONObject():EnvironmentSpecRepository.strictObject(saved);
       if("internal".equals(copy.mode)&&copy.configured&&settings.length()==0)throw new java.io.IOException("内置网络配置无法读取，原记录保留");
       if(!"internal".equals(copy.mode)||settings.length()==0)return copy;NativeNetwork.validate(settings);
       for(String role:new String[]{NetworkCatalog.ENTRY,NetworkCatalog.EXIT}){

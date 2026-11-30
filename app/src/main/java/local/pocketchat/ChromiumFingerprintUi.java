@@ -97,7 +97,7 @@ final class ChromiumFingerprintUi {
     if(receipt==null)return new JSONObject();JSONObject fields=receipt.optJSONObject("fields");return fields==null?receipt:fields;
   }
   private static String details(JSONObject receipt){
-    return summary(receipt)+"\n\n原生 UA 与 UA-CH：由当前 WebView 提供者设置并回读，是否支持以运行时结果为准。"+
+    return summary(receipt)+"\n\n原生 UA 与 UA-CH：由内置独立 Chromium "+CefriumEngine.chromiumVersion()+" 引擎（Cefrium "+CefriumEngine.sdkVersion()+"）原生应用并持久化，同时开启 WebRTC 禁用非代理 UDP。"+
         "\nCanvas：页面中的二维图像读出和导出保护。WebGL：限制调试显卡标识，不保护 readPixels。音频：保护 copyFromChannel 复制读出，不改变实时缓冲和播放。WebRTC：限制页面连接构造器，不覆盖 Worker。"+
         "\n\nWorker 限制分为页面新建守卫和原生 Service Worker 后续联网开关，原生回读、页面实际拒绝分别确认。它不终止已有/缓存 Worker，不保证取消在途请求，也不伪装 Worker 指纹。选择允许并重新加载可恢复新建和已核验线路上的后台联网。"+
         "\n\nWorker 指纹、OffscreenCanvas、AudioWorklet、字体、硬件、独立时区、系统语言、TLS 与 HTTP/2 指纹未覆盖。电脑版不会把 Android 内核变成桌面操作系统。"+
