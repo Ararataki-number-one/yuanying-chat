@@ -50,6 +50,13 @@ final class ProfileChatPrefs {
     return value instanceof Boolean ? (Boolean) value : fallback;
   }
 
+  float floatValue(String key, float fallback) {
+    Object value = raw.get(key);
+    if (value instanceof Float) return (Float) value;
+    if (value instanceof Number) return ((Number) value).floatValue();
+    return fallback;
+  }
+
   static ProfileChatPrefs read(Context context, int slot) {
     Context profile = Profiles.context(context, slot);
     if (slot == Profiles.processSlot()) {
@@ -118,6 +125,8 @@ final class ProfileChatPrefs {
               try { out.put(name, Integer.parseInt(parser.getAttributeValue(null, "value"))); } catch (NumberFormatException ignored) {}
             } else if ("long".equals(tag)) {
               try { out.put(name, Long.parseLong(parser.getAttributeValue(null, "value"))); } catch (NumberFormatException ignored) {}
+            } else if ("float".equals(tag)) {
+              try { out.put(name, Float.parseFloat(parser.getAttributeValue(null, "value"))); } catch (NumberFormatException ignored) {}
             }
           }
         }

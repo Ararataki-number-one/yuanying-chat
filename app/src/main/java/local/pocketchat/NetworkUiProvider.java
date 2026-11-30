@@ -121,7 +121,22 @@ public class NetworkUiProvider extends ContentProvider {
         result.putLong("verifiedAt",n.lastVerified);
         result.putBoolean("degraded",n.connectionAdmission()==NetworkHealthPolicy.Admission.DEGRADED_VERIFICATION);
         result.putString("entry",n.currentEntry==null?"":n.currentEntry);
+        fillInternalLatency(result,n,true);
       }
+      return result;
+    }
+    if("chromiumInternalStatus".equals(method)){
+      NativeNetwork n=NativeNetwork.peek();
+      if(n==null||!n.ready||n.starting||n.recoveryBlocked||!n.connectionAdmission().usable()){
+        result.putBoolean("ok",false);
+        return result;
+      }
+      boolean refresh=extras!=null&&extras.getBoolean("refresh",true);
+      result.putBoolean("ok",true);
+      result.putString("exitIp",n.exitIp==null?"":n.exitIp);
+      result.putBoolean("degraded",n.connectionAdmission()==NetworkHealthPolicy.Admission.DEGRADED_VERIFICATION);
+      result.putString("entry",n.currentEntry==null?"":n.currentEntry);
+      fillInternalLatency(result,n,refresh);
       return result;
     }
     if("stopForDelete".equals(method)||"stopForReset".equals(method)){
@@ -540,6 +555,23 @@ public class NetworkUiProvider extends ContentProvider {
     String message=error.getMessage()==null?"应用失败，当前线路未改变":error.getMessage();RequestBinding binding=bindings.get(transition.id);
     if(binding==null){transition.cancelled=true;finish(transition.id,false,message);return;}
     io.execute(()->{NetworkCoreApplication retained=null;try{NativeNetwork network=NativeNetwork.peek();if(!transition.rollbackFailed&&network!=null&&transition.baseline.equals(NetworkChanges.hash(profile))&&"internal".equals(profile.getSharedPreferences("chat",0).getString("networkMode","external")))retained=NetworkCoreApplication.captureRollback(transition.identity,transition.originalRevision,transition.baseline,network);}catch(Exception unavailable){}try{EnvironmentSpecRuntime.selectNetworkApplicationPolicy(profile,binding.identity,transition.expectedPendingSnapshot,binding.receipt.candidateId,NetworkApplyCoordinator.FAILED);}catch(Exception ignored){}NetworkCoreApplication original=retained;main.post(()->{if(activeTransition!=transition)return;boolean verified=original!=null&&original.current(NativeNetwork.peek());String text=verified?"应用失败，仍使用原线路":message;binding.outcome=!currentEnvironment(transition)?binding.receipt.pending(message):binding.receipt.applicationFailed(verified?"verified":transition.rollbackFailed?"unconfirmed":"unchanged",text);transition.cancelled=true;finish(transition.id,false,text);});});
+  }
+  private static void fillInternalLatency(Bundle result,NativeNetwork n,boolean refresh){
+    if(refresh)n.refreshLatency(true);
+    long now=System.currentTimeMillis();
+    JSONObject settings=n.settings==null?new JSONObject():n.settings;
+    String exitNode=NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName");
+    if(exitNode.startsWith("Exit|"))exitNode=exitNode.substring(5);
+    result.putString("exitNode",exitNode==null?"":exitNode.trim());
+    JSONObject reading=n.latencyReading;
+    boolean current=WindowNetworkState.matchesLatencyReading(n,reading);
+    JSONObject sample=current?reading:n.quality.currentSample(n.currentEntry,now,n.probeRouteKey());
+    result.putInt("delay",sample.optInt("delay",-1));
+    result.putLong("delayAt",sample.optLong("at",0L));
+    result.putString("delayKind",sample.optString("kind","unknown"));
+    result.putBoolean("delayCurrent",current||sample.optLong("measurement",0L)>0);
+    result.putBoolean("measuring",n.measuringLatency||n.latencyRefreshQueued);
+    result.putLong("remaining",n.latencyRemaining(now));
   }
   static void restore(SecretStore store,String slot,byte[] value)throws Exception{if(value==null)store.remove(slot);else store.put(slot,value);}
   @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){return null;}@Override public String getType(Uri u){return null;}@Override public Uri insert(Uri u,ContentValues v){throw new UnsupportedOperationException();}@Override public int delete(Uri u,String s,String[] a){throw new UnsupportedOperationException();}@Override public int update(Uri u,ContentValues v,String s,String[] a){throw new UnsupportedOperationException();}

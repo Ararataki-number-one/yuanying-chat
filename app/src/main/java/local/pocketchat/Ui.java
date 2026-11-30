@@ -175,6 +175,7 @@ final class Ui {
         case "undo":path.moveTo(4,9);path.lineTo(14,9);path.cubicTo(23,9,23,20,14,20);canvas.drawPath(path,p);path.reset();path.moveTo(8,4);path.lineTo(3,9);path.lineTo(8,14);canvas.drawPath(path,p);break;
         case "clipboard":canvas.drawRoundRect(new RectF(5,5,19,22),2,2,p);canvas.drawRoundRect(new RectF(8,2,16,7),2,2,p);break;
         case "search":canvas.drawCircle(10,10,6,p);canvas.drawLine(14.5f,14.5f,20,20,p);break;
+        case "zoom":canvas.drawCircle(10.5f,10.5f,6.2f,p);canvas.drawLine(15,15,20,20,p);canvas.drawLine(8,10.5f,13,10.5f,p);canvas.drawLine(10.5f,8,10.5f,13,p);break;
       }canvas.restore();
     }
     public void setAlpha(int a){alpha=Math.max(0,Math.min(255,a));invalidateSelf();}public void setColorFilter(ColorFilter f){p.setColorFilter(f);invalidateSelf();}public int getOpacity(){return PixelFormat.TRANSLUCENT;}
