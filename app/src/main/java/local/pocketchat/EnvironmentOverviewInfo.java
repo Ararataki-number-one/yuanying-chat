@@ -12,20 +12,80 @@ import org.json.JSONObject;
 final class EnvironmentOverviewInfo {
   static final class Snapshot {
     String ip="", ipLabel="出口 IP", ipValue="尚未核验", ipSource="", ipTime="";
-    String region="", regionSource="", regionTime="";
+    String region="", regionCode="", regionSource="", regionTime="";
     String provider="", browser="浏览器未打开", language="独立 Chromium 默认", zone="尚未观测", agent="尚未观测";
     String connection="尚未配置网络";
-    boolean connected, verified;
+    boolean connected, verified, checking;
   }
 
   static String clean(String value){return value==null?"":value.replaceAll("[\\p{Cntrl}]"," ").trim();}
   private static String time(long at){return at<=0?"时间未记录":new SimpleDateFormat("MM-dd HH:mm:ss",Locale.getDefault()).format(new Date(at));}
 
+  private static void populateLocalInternal(Context context,Snapshot value,NativeNetwork network){
+    if(network==null)return;
+    if(network.starting){
+      value.checking=true;
+      value.ipValue="检测中…";
+      value.connection=network.message==null||network.message.isEmpty()?"正在连接并核验线路…":clean(network.message);
+      return;
+    }
+    if(network.recoveryBlocked){
+      value.connection=network.message==null||network.message.isEmpty()?"固定出口核验异常":clean(network.message);
+      return;
+    }
+    if(!network.ready||!network.connectionAdmission().usable()){
+      if(network.message!=null&&!network.message.isEmpty()&&!"未连接".equals(network.message)){
+        value.connection=clean(network.message);
+      }
+      return;
+    }
+    value.connected=true;
+    value.connection=network.message==null||network.message.isEmpty()?"内置网络已连接":clean(network.message);
+    value.ipLabel="固定出口 IP";
+    String address=network.exitIp;
+    long verifiedAt=network.lastVerified;
+    if(address==null||address.isEmpty()||verifiedAt<=0)return;
+    value.ip=clean(address);
+    value.verified=network.connectionAdmission()==NetworkHealthPolicy.Admission.VERIFIED;
+    value.ipValue=(value.verified?"":"上次核实 ")+value.ip;
+    String source=Uri.parse(network.exitCheckUrl()).getHost();
+    value.ipSource="固定出口核验 · "+(source==null?"来源未记录":clean(source));
+    value.ipTime=time(verifiedAt);
+    populateRegion(context,value,address,network.settings);
+  }
+
+  private static void populateRegion(Context context,Snapshot value,String address,JSONObject settings){
+    JSONObject region=NetworkRegion.read(context);
+    if(address!=null&&!address.isEmpty()&&address.equals(region.optString("ip"))&&System.currentTimeMillis()-region.optLong("at")<NetworkRegion.REGION_TTL){
+      value.region=clean(region.optString("region"));
+      value.regionCode=clean(region.optString("countryCode"));
+      if(value.regionCode.isEmpty())value.regionCode=NetworkCountryHint.code(value.region);
+      if(!value.region.isEmpty()){
+        value.regionSource=clean(region.optString("regionSource","未记录"));
+        value.regionTime=time(region.optLong("at"));
+      }
+    }
+    if(value.region.isEmpty()&&settings!=null){
+      String declared=clean(settings.optString("exitRegion"));
+      String exitName=NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName");
+      String code=NetworkCountryHint.code(exitName,declared);
+      if(!code.isEmpty()){
+        value.regionCode=code;
+        value.region=NodeRegion.country(code);
+        value.regionSource="出口节点标注";
+      }else if(!declared.isEmpty()){
+        value.region=declared;
+        value.regionSource="出口节点标注";
+      }
+    }
+  }
+
   static Snapshot read(Context host,EnvironmentSpec.Identity identity){
     Snapshot value=new Snapshot();
     value.provider=clean(BrowserActivity.providerVersion());
     Context context=Profiles.context(host,identity.slot);
-    value.connection=configuredRoute(ProfileChatPrefs.read(host,identity.slot));
+    ProfileChatPrefs configuredPrefs=ProfileChatPrefs.read(host,identity.slot);
+    value.connection=configuredRoute(configuredPrefs);
 
     ChromiumRuntime runtime=ChromiumRuntime.owner(identity.slot);
     if(runtime==null||runtime.closed||!(runtime.activity instanceof BrowserActivity)){
@@ -48,8 +108,16 @@ final class EnvironmentOverviewInfo {
             value.verified=!remote.getBoolean("degraded");
             value.ipValue=(value.verified?"":"上次核实 ")+value.ip;
             value.ipTime=time(remoteAt);
+            value.region=clean(remote.getString("exitRegion",""));
+            value.regionCode=clean(remote.getString("exitCountryCode",""));
           }
         }
+      }
+      if(!value.connected&&"internal".equals(configuredPrefs.networkMode)&&identity.slot==Profiles.processSlot()){
+        populateLocalInternal(context,value,NativeNetwork.peek());
+      }else if(value.connected&&value.region.isEmpty()&&!value.ip.isEmpty()){
+        NativeNetwork localNet=identity.slot==Profiles.processSlot()?NativeNetwork.peek():null;
+        populateRegion(context,value,value.ip,localNet==null?null:localNet.settings);
       }
       return value;
     }
@@ -67,10 +135,29 @@ final class EnvironmentOverviewInfo {
 
     value.connection=clean(runtime.status());
     ChromiumRuntime.Route route=runtime.route;
-    if(route==null||!identity.equals(route.identity)||!runtime.policy.current(route.ticket))return value;
+    if(route==null||!identity.equals(route.identity)||!runtime.policy.current(route.ticket)){
+      if("internal".equals(configuredPrefs.networkMode)&&identity.slot==Profiles.processSlot()){
+        populateLocalInternal(context,value,NativeNetwork.peek());
+      }
+      return value;
+    }
     try{value.connected=route.evidenceCurrent();}
     catch(RuntimeException unavailable){value.connection="线路状态待核实";}
-    if(!value.connected||route.receipt==null)return value;
+    if(!value.connected)return value;
+    if(route.receipt==null){
+      if(route.remoteInternal!=null){
+        String remoteIp=clean(route.remoteInternal.exitIp);
+        if(!remoteIp.isEmpty()&&route.remoteInternal.verifiedAt>0){
+          value.ipLabel="固定出口 IP";value.ip=remoteIp;
+          value.verified=!route.remoteInternal.degraded;
+          value.ipValue=(value.verified?"":"上次核实 ")+value.ip;
+          value.ipTime=time(route.remoteInternal.verifiedAt);
+          value.region=clean(route.remoteInternal.exitRegion);
+          value.regionCode=clean(route.remoteInternal.exitCountryCode);
+        }
+      }
+      return value;
+    }
 
     NativeNetwork network=runtime.network;
     String address=network.exitIp;
@@ -88,14 +175,7 @@ final class EnvironmentOverviewInfo {
     String source=Uri.parse(network.exitCheckUrl()).getHost();
     value.ipSource="固定出口核验 · "+(source==null?"来源未记录":clean(source));
     value.ipTime=time(verifiedAt);
-    JSONObject region=NetworkRegion.read(context);
-    if(address.equals(region.optString("ip"))&&System.currentTimeMillis()-region.optLong("at")<7*86400000L){
-      value.region=clean(region.optString("region"));
-      if(!value.region.isEmpty()){
-        value.regionSource=clean(region.optString("regionSource","未记录"));
-        value.regionTime=time(region.optLong("at"));
-      }
-    }
+    populateRegion(context,value,address,network.settings);
     return value;
   }
 

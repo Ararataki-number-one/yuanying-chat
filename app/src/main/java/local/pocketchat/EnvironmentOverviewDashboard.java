@@ -53,14 +53,23 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
   void render(EnvironmentOverviewInfo.Snapshot v,JSONObject metadata){
     if(paletteDark!=AppAppearance.dark()){paletteDark=AppAppearance.dark();for(LinearLayout card:cards)card.setBackground(DesignUi.surface(a,DesignUi.CARD,18,DesignUi.LINE));invalidate();}
     update(clock,TimeZone.getDefault().getID()+"  "+new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.getDefault()).format(new Date())+" · 手机时间");
-    update(connection,v.connected?"线路已连接":"尚未核验");
-    update(region,v.region.isEmpty()?"地区未取得":v.region+" · 上次定位");update(flag,flag(v.region));
+    update(connection,v.connected?"线路已连接":v.checking?"正在检测":"尚未核验");
+    update(region,v.region.isEmpty()?(v.checking?"正在检测出口地区…":"地区未取得"):v.region+(v.regionSource.isEmpty()?"":" · "+v.regionSource));
+    update(flag,flag(v.regionCode,v.region));
     update(ip,"IP："+v.ipValue);
-    update(source,v.ip.isEmpty()?"尚未取得当前线路核验结果":(v.verified?"已核验":"上次查询")+" · "+v.ipTime+"\n"+v.ipSource);
+    update(source,v.ip.isEmpty()?(v.checking?v.connection:"尚未取得当前线路核验结果"):(v.verified?"已核验":"上次查询")+" · "+v.ipTime+(v.ipSource.isEmpty()?"":"\n"+v.ipSource));
     update(notes,metadata.optString("notes").isEmpty()?"—":EnvironmentOverviewInfo.clean(metadata.optString("notes")));update(group,metadata.optString("group").isEmpty()?"未分组":EnvironmentOverviewInfo.clean(metadata.optString("group")));update(progress,v.connection);
     update(browser,v.browser);update(language,v.language);update(zone,v.zone);update(agent,v.agent);
   }
-  static String flag(String region){String[] places={"日本","香港","台湾","新加坡","美国","英国","德国","法国","韩国","加拿大","澳大利亚","荷兰"},flags={"🇯🇵","🇭🇰","🇹🇼","🇸🇬","🇺🇸","🇬🇧","🇩🇪","🇫🇷","🇰🇷","🇨🇦","🇦🇺","🇳🇱"};for(int i=0;i<places.length;i++)if(region.startsWith(places[i]))return flags[i];return "◎";}
+  static String flag(String region){return flag("",region);}
+  static String flag(String code,String region){
+    String iso=code!=null&&!code.isEmpty()?code:NetworkCountryHint.code(region);
+    String f=NetworkCountryHint.flag(iso);
+    if(!f.isEmpty())return f;
+    String[] places={"日本","香港","台湾","新加坡","美国","英国","德国","法国","韩国","加拿大","澳大利亚","荷兰"},flags={"🇯🇵","🇭🇰","🇹🇼","🇸🇬","🇺🇸","🇬🇧","🇩🇪","🇫🇷","🇰🇷","🇨🇦","🇦🇺","🇳🇱"};
+    if(region!=null)for(int i=0;i<places.length;i++)if(region.contains(places[i]))return flags[i];
+    return "◎";
+  }
   static final class Backdrop extends Drawable {
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     @Override public void draw(Canvas c){Rect b=getBounds();c.drawColor(DesignUi.BG);float radius=Math.max(b.width(),b.height())*.65f;paint.setShader(new RadialGradient(b.left,b.bottom,radius,AppAppearance.dark()?0x20278099:0x3038c9ed,Color.TRANSPARENT,Shader.TileMode.CLAMP));c.drawRect(b,paint);paint.setShader(new RadialGradient(b.right,b.bottom,radius,AppAppearance.dark()?0x185b58a0:0x288d77e5,Color.TRANSPARENT,Shader.TileMode.CLAMP));c.drawRect(b,paint);paint.setShader(null);}

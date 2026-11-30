@@ -110,6 +110,40 @@ final class ChromiumFingerprintRuntime {
     applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,BrowserPreferences.ZOOM_DEFAULT,resetZoom,forceReapply,onReady);
   }
 
+  private static JSONObject desktopMetrics(float surfaceDipWidth,float surfaceDipHeight,float displayDensity){
+    float dipW=surfaceDipWidth>120f?surfaceDipWidth:390f;
+    float dipH=surfaceDipHeight>120f?surfaceDipHeight:640f;
+    int targetW=Math.max(BrowserDisplay.DESKTOP_VIEWPORT_WIDTH,Math.round(dipW));
+    double scale=Math.min(1.0,dipW/(double)targetW);
+    int targetH=Math.max(200,(int)Math.round(dipH/scale));
+    float dpr=displayDensity>0f?displayDensity:1f;
+    return J.obj(
+        "width",targetW,
+        "height",targetH,
+        "deviceScaleFactor",dpr,
+        "mobile",false,
+        "scale",scale,
+        "screenWidth",1920,
+        "screenHeight",1080);
+  }
+
+  /** Fast viewport-only resize (e.g. IME open/close) without clearing metrics or re-applying UA. */
+  static void updateDesktopViewport(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,Runnable onReady){
+    if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
+    final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
+    final JSONObject metrics;
+    try{metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity);}
+    catch(RuntimeException ignored){if(onReady!=null)onReady.run();return;}
+    try{
+      browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->{
+        if(Math.abs(effectiveZoom-1.0f)>0.001f)applyZoom(browser,effectiveZoom);
+        if(onReady!=null)onReady.run();
+      });
+    }catch(RuntimeException ignored){
+      if(onReady!=null)onReady.run();
+    }
+  }
+
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,boolean resetZoom,boolean forceReapply,Runnable onReady){
     if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
     final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
@@ -127,20 +161,7 @@ final class ChromiumFingerprintRuntime {
     }
     final JSONObject metrics;
     try{
-      float dipW=surfaceDipWidth>120f?surfaceDipWidth:390f;
-      float dipH=surfaceDipHeight>120f?surfaceDipHeight:640f;
-      int targetW=Math.max(BrowserDisplay.DESKTOP_VIEWPORT_WIDTH,Math.round(dipW));
-      double scale=Math.min(1.0,dipW/(double)targetW);
-      int targetH=Math.max(600,(int)Math.round(dipH/scale));
-      float dpr=displayDensity>0f?displayDensity:1f;
-      metrics=J.obj(
-          "width",targetW,
-          "height",targetH,
-          "deviceScaleFactor",dpr,
-          "mobile",false,
-          "scale",scale,
-          "screenWidth",1920,
-          "screenHeight",1080);
+      metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity);
     }catch(RuntimeException ignored){
       if(onReady!=null)onReady.run();
       return;

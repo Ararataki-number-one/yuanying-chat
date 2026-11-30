@@ -2,6 +2,7 @@ package local.pocketchat;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Xml;
 import java.io.File;
 import java.io.FileInputStream;
@@ -17,6 +18,19 @@ import org.xmlpull.v1.XmlPullParser;
  * guarantees immediate visibility of edits made in :profile<slot> without spawning processes.
  */
 final class ProfileChatPrefs {
+  private static final long STAT_TTL_MS = 500L;
+  private static final CachedXml[] CACHE = new CachedXml[Profiles.MAX];
+  private static final class CachedXml {
+    final String path;
+    final long modified, length, checkedAt;
+    final ProfileChatPrefs value;
+    CachedXml(String path, long modified, long length, long checkedAt, ProfileChatPrefs value) {
+      this.path = path; this.modified = modified; this.length = length; this.checkedAt = checkedAt; this.value = value;
+    }
+  }
+  static void invalidate(int slot) {
+    if (slot >= 0 && slot < CACHE.length) CACHE[slot] = null;
+  }
   final String networkMode;
   final String proxy;
   final String lastGoodEntry;
@@ -65,9 +79,24 @@ final class ProfileChatPrefs {
     try {
       File dir = new File(Profiles.global(context).getApplicationInfo().dataDir, "shared_prefs");
       File xml = new File(dir, (slot == 0 ? "chat" : "env" + slot + "_chat") + ".xml");
+      String path = xml.getPath();
+      long now = SystemClock.elapsedRealtime();
+      CachedXml cached = slot >= 0 && slot < CACHE.length ? CACHE[slot] : null;
+      if (cached != null && path.equals(cached.path) && now - cached.checkedAt < STAT_TTL_MS) {
+        return cached.value;
+      }
       if (xml.isFile()) {
+        long mod = xml.lastModified(), len = xml.length();
+        if (cached != null && path.equals(cached.path) && cached.modified == mod && cached.length == len) {
+          if (slot >= 0 && slot < CACHE.length) CACHE[slot] = new CachedXml(path, mod, len, now, cached.value);
+          return cached.value;
+        }
         Map<String, Object> parsed = parseXml(xml);
-        if (parsed != null) return fromMap(parsed);
+        if (parsed != null) {
+          ProfileChatPrefs fresh = fromMap(parsed);
+          if (slot >= 0 && slot < CACHE.length) CACHE[slot] = new CachedXml(path, mod, len, now, fresh);
+          return fresh;
+        }
       }
     } catch (RuntimeException ignored) {}
     return fromShared(profile.getSharedPreferences("chat", Context.MODE_PRIVATE));

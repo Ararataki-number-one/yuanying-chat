@@ -7,6 +7,7 @@ final class ChromiumRoutePolicy {
   synchronized Ticket begin(){if(closed)return null;ready=false;return ticket=new Ticket(++serial);}
   synchronized boolean admit(Ticket expected,boolean evidenceCurrent){if(closed||ticket!=expected||expected==null||!evidenceCurrent)return false;ready=true;return true;}
   synchronized boolean pending(Ticket expected){return !closed&&expected!=null&&expected==ticket;}
+  synchronized boolean hasPending(){return !closed&&!ready&&ticket!=null;}
   synchronized boolean current(Object expected){return !closed&&ready&&expected!=null&&expected==ticket;}
   synchronized boolean retain(Object expected,boolean evidenceCurrent){return evidenceCurrent&&current(expected);}
   synchronized void block(){ready=false;ticket=null;serial++;}

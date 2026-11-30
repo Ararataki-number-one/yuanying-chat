@@ -26,6 +26,9 @@ final class EnvironmentOverviewUi {
   private Dialog dialog;
   private EnvironmentOverviewState state;
   private EnvironmentOverviewDashboard dashboard;
+  private volatile boolean externalChecking;
+  private volatile NetworkRegion.GeoInfo externalGeo;
+  private volatile String externalError="";
 
   EnvironmentOverviewUi(MainActivity a){
     this.a=a;
@@ -107,9 +110,62 @@ final class EnvironmentOverviewUi {
       window.setLayout(-1,-1);
       AppAppearance.window(window);
     }
+    autoProbeOnOpen(identity);
     render();
     resume();
     return true;
+  }
+
+  private void autoProbeOnOpen(EnvironmentSpec.Identity identity){
+    if(identity==null||identity.slot!=Profiles.processSlot())return;
+    externalChecking=false;externalGeo=null;externalError="";
+    try{
+      ProfileChatPrefs prefs=ProfileChatPrefs.read(a,identity.slot);
+      if(!prefs.networkConfigured)return;
+      if("internal".equals(prefs.networkMode)){
+        NativeNetwork n=NativeNetwork.get(a);
+        if(n.recoveryBlocked)return;
+        if(n.ready&&n.connectionAdmission().usable()&&n.coreAlive()){
+          if(!n.exitIp.isEmpty()&&n.proxyPort>0){
+            NetworkRegion.lookupAsync(a,n.exitIp,new java.net.Proxy(java.net.Proxy.Type.HTTP,new java.net.InetSocketAddress("127.0.0.1",n.proxyPort)),this::render);
+          }
+          return;
+        }
+        if(!n.starting){
+          n.start((ok,text)->a.handler.post(this::render));
+        }
+        return;
+      }
+      if(!"external".equals(prefs.networkMode))return;
+      String proxyText=prefs.proxy;
+      boolean needsVpn=BrowserNetworkGuard.needsVpn(false,proxyText,prefs.requireExternalVpn);
+      if(!proxyText.isEmpty()&&!ChromiumRuntime.validProxy(proxyText))return;
+      if(proxyText.isEmpty()&&!needsVpn&&(!prefs.hasProxy||!prefs.hasNetworkMode))return;
+      if(needsVpn&&!BrowserNetworkGuard.vpnDefaultRouteIssue(a).isEmpty())return;
+      android.net.ConnectivityManager cm=a.getSystemService(android.net.ConnectivityManager.class);
+      android.net.Network activeNet=cm==null?null:cm.getActiveNetwork();
+      if(activeNet==null)return;
+      java.net.Proxy proxy=java.net.Proxy.NO_PROXY;
+      if(!proxyText.isEmpty()){
+        java.net.URI u=new java.net.URI(proxyText);
+        proxy=new java.net.Proxy("socks".equals(u.getScheme())?java.net.Proxy.Type.SOCKS:java.net.Proxy.Type.HTTP,
+            java.net.InetSocketAddress.createUnresolved(u.getHost(),u.getPort()));
+      }
+      final java.net.Proxy useProxy=proxy;
+      final android.net.Network useNet=needsVpn?activeNet:null;
+      final EnvironmentOverviewState bound=state;
+      externalChecking=true;
+      NetworkRegion.lookups.execute(()->{
+        NetworkRegion.GeoInfo info=NetworkRegion.lookupExternal(useNet,useProxy);
+        a.handler.post(()->{
+          if(state!=bound)return;
+          externalChecking=false;
+          if(info!=null){externalGeo=info;externalError="";}
+          else{externalError="出口核验暂未取得结果";}
+          render();
+        });
+      });
+    }catch(Exception ignored){externalChecking=false;}
   }
 
   private EnvironmentSpec.Identity identity(){
@@ -126,7 +182,22 @@ final class EnvironmentOverviewUi {
   void render(){
     EnvironmentSpec.Identity identity=visibleIdentity();
     if(identity==null)return;
-    dashboard.render(EnvironmentOverviewInfo.read(a,identity),ProfileCatalog.get(a).item(identity.slot));
+    EnvironmentOverviewInfo.Snapshot snap=EnvironmentOverviewInfo.read(a,identity);
+    if(!snap.connected&&!snap.checking){
+      if(externalChecking){
+        snap.checking=true;snap.ipValue="检测中…";snap.connection="正在检测当前线路与出口 IP…";
+      }else if(externalGeo!=null){
+        snap.connected=true;snap.verified=true;
+        snap.ip=externalGeo.ip;snap.ipValue=externalGeo.ip;
+        snap.region=externalGeo.region;snap.regionCode=externalGeo.countryCode;
+        snap.regionSource=externalGeo.source;snap.ipSource="线路出口核验 · "+externalGeo.source;
+        snap.ipTime=new java.text.SimpleDateFormat("MM-dd HH:mm:ss",java.util.Locale.getDefault()).format(new java.util.Date());
+        snap.connection="已连接 · "+externalGeo.region;
+      }else if(!externalError.isEmpty()){
+        snap.connection=externalError;
+      }
+    }
+    dashboard.render(snap,ProfileCatalog.get(a).item(identity.slot));
   }
 
   private void continueBrowsing(){openDashboardDestination(Destination.BROWSER);}
@@ -174,6 +245,7 @@ final class EnvironmentOverviewUi {
     dialog=null;
     state=null;
     dashboard=null;
+    externalChecking=false;externalGeo=null;externalError="";
     if(old!=null)old.dismiss();
   }
 }

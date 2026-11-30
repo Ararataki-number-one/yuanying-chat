@@ -121,7 +121,7 @@ public class NetworkUiProvider extends ContentProvider {
         result.putLong("verifiedAt",n.lastVerified);
         result.putBoolean("degraded",n.connectionAdmission()==NetworkHealthPolicy.Admission.DEGRADED_VERIFICATION);
         result.putString("entry",n.currentEntry==null?"":n.currentEntry);
-        fillInternalLatency(result,n,true);
+        fillInternalLatency(result,n,true,profile);
       }
       return result;
     }
@@ -136,7 +136,7 @@ public class NetworkUiProvider extends ContentProvider {
       result.putString("exitIp",n.exitIp==null?"":n.exitIp);
       result.putBoolean("degraded",n.connectionAdmission()==NetworkHealthPolicy.Admission.DEGRADED_VERIFICATION);
       result.putString("entry",n.currentEntry==null?"":n.currentEntry);
-      fillInternalLatency(result,n,refresh);
+      fillInternalLatency(result,n,refresh,profile);
       return result;
     }
     if("stopForDelete".equals(method)||"stopForReset".equals(method)){
@@ -556,13 +556,32 @@ public class NetworkUiProvider extends ContentProvider {
     if(binding==null){transition.cancelled=true;finish(transition.id,false,message);return;}
     io.execute(()->{NetworkCoreApplication retained=null;try{NativeNetwork network=NativeNetwork.peek();if(!transition.rollbackFailed&&network!=null&&transition.baseline.equals(NetworkChanges.hash(profile))&&"internal".equals(profile.getSharedPreferences("chat",0).getString("networkMode","external")))retained=NetworkCoreApplication.captureRollback(transition.identity,transition.originalRevision,transition.baseline,network);}catch(Exception unavailable){}try{EnvironmentSpecRuntime.selectNetworkApplicationPolicy(profile,binding.identity,transition.expectedPendingSnapshot,binding.receipt.candidateId,NetworkApplyCoordinator.FAILED);}catch(Exception ignored){}NetworkCoreApplication original=retained;main.post(()->{if(activeTransition!=transition)return;boolean verified=original!=null&&original.current(NativeNetwork.peek());String text=verified?"应用失败，仍使用原线路":message;binding.outcome=!currentEnvironment(transition)?binding.receipt.pending(message):binding.receipt.applicationFailed(verified?"verified":transition.rollbackFailed?"unconfirmed":"unchanged",text);transition.cancelled=true;finish(transition.id,false,text);});});
   }
-  private static void fillInternalLatency(Bundle result,NativeNetwork n,boolean refresh){
+  private static void fillInternalLatency(Bundle result,NativeNetwork n,boolean refresh,Context profile){
     if(refresh)n.refreshLatency(true);
     long now=System.currentTimeMillis();
     JSONObject settings=n.settings==null?new JSONObject():n.settings;
     String exitNode=NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName");
     if(exitNode.startsWith("Exit|"))exitNode=exitNode.substring(5);
-    result.putString("exitNode",exitNode==null?"":exitNode.trim());
+    exitNode=exitNode==null?"":exitNode.trim();
+    result.putString("exitNode",exitNode);
+    String exitIp=n.exitIp==null?"":n.exitIp.trim();
+    String exitRegion=NetworkRegion.region(profile,exitIp);
+    String exitCode=NetworkRegion.countryCode(profile,exitIp);
+    if(exitCode.isEmpty()&&!exitIp.isEmpty()&&n.proxyPort>0){
+      NetworkRegion.lookupAsync(profile,exitIp,new java.net.Proxy(java.net.Proxy.Type.HTTP,new java.net.InetSocketAddress("127.0.0.1",n.proxyPort)),null);
+    }
+    if(exitCode.isEmpty()){
+      String declared=settings.optString("exitRegion","");
+      String hint=NetworkCountryHint.code(exitNode,declared);
+      if(!hint.isEmpty()){
+        exitCode=hint;
+        if(exitRegion.isEmpty())exitRegion=NodeRegion.country(hint);
+      }else if(exitRegion.isEmpty()){
+        exitRegion=declared.trim();
+      }
+    }
+    result.putString("exitRegion",exitRegion);
+    result.putString("exitCountryCode",exitCode);
     JSONObject reading=n.latencyReading;
     boolean current=WindowNetworkState.matchesLatencyReading(n,reading);
     JSONObject sample=current?reading:n.quality.currentSample(n.currentEntry,now,n.probeRouteKey());

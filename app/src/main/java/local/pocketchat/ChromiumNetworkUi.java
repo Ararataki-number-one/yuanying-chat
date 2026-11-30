@@ -39,22 +39,27 @@ final class ChromiumNetworkUi {
   private volatile boolean remotePolling;
   private long lastRemotePollMono;
 
-  // External proxy / VPN / system network live 30s probe cache
+  // External proxy / VPN / system network live 30s probe & exit geo cache
   private volatile Object externalTicket;
   private volatile boolean externalMeasuring;
   private volatile int externalDelayMs=-1;
   private volatile long externalMeasuredAt;
   private volatile long externalAttemptedMono=-LatencyRefreshPolicy.INTERVAL;
   private volatile String externalError="";
+  private volatile Object externalGeoTicket;
+  private volatile boolean externalGeoFetching;
+  private volatile long externalGeoAttemptedMono=-60000L;
+  private volatile String externalExitIp="",externalCountryCode="",externalRegion="";
 
   private static final class RemoteSnapshot {
-    final String entry,exitNode,exitIp,delayKind;
+    final String entry,exitNode,exitIp,exitRegion,exitCountryCode,delayKind;
     final int delay;
     final long delayAt,remaining,capturedAt;
     final boolean degraded,measuring,delayCurrent;
-    RemoteSnapshot(String entry,String exitNode,String exitIp,int delay,long delayAt,String delayKind,
+    RemoteSnapshot(String entry,String exitNode,String exitIp,String exitRegion,String exitCountryCode,int delay,long delayAt,String delayKind,
                    boolean delayCurrent,boolean degraded,boolean measuring,long remaining,long capturedAt){
-      this.entry=entry;this.exitNode=exitNode;this.exitIp=exitIp;this.delay=delay;this.delayAt=delayAt;
+      this.entry=entry;this.exitNode=exitNode;this.exitIp=exitIp;this.exitRegion=exitRegion;this.exitCountryCode=exitCountryCode;
+      this.delay=delay;this.delayAt=delayAt;
       this.delayKind=delayKind;this.delayCurrent=delayCurrent;this.degraded=degraded;this.measuring=measuring;
       this.remaining=remaining;this.capturedAt=capturedAt;
     }
@@ -81,15 +86,16 @@ final class ChromiumNetworkUi {
     nodeLine.setTypeface(ReferenceUi.TYPE_MEDIUM);
     nodeLine.setSingleLine(true);nodeLine.setMaxLines(1);nodeLine.setEllipsize(TextUtils.TruncateAt.END);
     nodeLine.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+    nodeLine.setIncludeFontPadding(false);
     nodeLine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    row.addView(nodeLine,new LinearLayout.LayoutParams(-1,-2));
+    row.addView(nodeLine,new LinearLayout.LayoutParams(-1,activity.dp(19)));
 
     statusLine=ReferenceUi.tabular(ReferenceUi.workspaceText(activity,"",11,ReferenceUi.MUTED,false));
     statusLine.setSingleLine(true);statusLine.setMaxLines(1);statusLine.setEllipsize(TextUtils.TruncateAt.END);
     statusLine.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-    statusLine.setPadding(0,activity.dp(1),0,0);
+    statusLine.setIncludeFontPadding(false);
     statusLine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    row.addView(statusLine,new LinearLayout.LayoutParams(-1,-2));
+    row.addView(statusLine,new LinearLayout.LayoutParams(-1,activity.dp(17)));
     update();
   }
 
@@ -103,7 +109,7 @@ final class ChromiumNetworkUi {
     boolean admitted=ticketCurrent&&evidenceCurrent,degraded=false;
     long now=System.currentTimeMillis();
 
-    String nodeLabel="",address="出口 IP 未核验",latencyShort="",latencyFull="延迟未测",countdownShort="",countdownFull="";
+    String nodeLabel="",address="出口 IP 未核验",entryForDetail="",exitCountryForDetail="",latencyShort="",latencyFull="延迟未测",countdownShort="";
     String status=admitted?"已连接":"未连接";
     String routeStatus=runtime==null?"浏览器网络尚未就绪":runtime.status();
     if(!admitted&&routeStatus.startsWith("正在"))status="连接中";
@@ -115,11 +121,23 @@ final class ChromiumNetworkUi {
       NativeNetwork network=runtime.network;
       if(runtime.internalCurrent(route.receipt)){
         if(activity.foreground)network.refreshLatency(true);
-        String ip=network.exitIp;
+        String ip=network.exitIp==null?"":network.exitIp.trim();
         if(!ip.isEmpty())address=ip;
-        String entryName=NativeNetwork.display(network.currentEntry==null?"":network.currentEntry);
+        entryForDetail=NativeNetwork.display(network.currentEntry==null?"":network.currentEntry);
         String exitName=exitDisplayName(network.settings);
-        nodeLabel=formatInternalNode(entryName,exitName,ip);
+        String exitCode=NetworkRegion.countryCode(runtime.context,ip);
+        String exitRegion=NetworkRegion.region(runtime.context,ip);
+        if(exitCode.isEmpty()&&!ip.isEmpty()&&network.proxyPort>0){
+          NetworkRegion.lookupAsync(runtime.context,ip,new java.net.Proxy(java.net.Proxy.Type.HTTP,new java.net.InetSocketAddress("127.0.0.1",network.proxyPort)),this::update);
+        }
+        if(exitCode.isEmpty()&&network.settings!=null){
+          String declared=network.settings.optString("exitRegion","");
+          String hint=NetworkCountryHint.code(exitName,declared);
+          if(!hint.isEmpty()){exitCode=hint;if(exitRegion.isEmpty())exitRegion=NodeRegion.country(hint);}
+          else if(exitRegion.isEmpty()){exitRegion=declared.trim();}
+        }
+        exitCountryForDetail=formatCountryOnly(exitCode,exitRegion);
+        nodeLabel=formatExitAddress(exitCode,exitRegion,ip,"内置网络");
         boolean measuring=network.measuringLatency||network.latencyRefreshQueued;
         long rem=network.latencyRemaining(now);
         String rawLat=latency(network,now);
@@ -146,10 +164,16 @@ final class ChromiumNetworkUi {
       if(activity.foreground)scheduleRemotePoll(runtime,route);
       RemoteSnapshot snap=remoteSnapshot;
       String entry=snap!=null&&!snap.entry.isEmpty()?snap.entry:route.remoteInternal.entry;
+      entryForDetail=NativeNetwork.display(entry==null?"":entry);
       String exitIp=snap!=null&&!snap.exitIp.isEmpty()?snap.exitIp:route.remoteInternal.exitIp;
-      String exitNode=snap!=null?snap.exitNode:"";
+      String exitRegion=snap!=null&&!snap.exitRegion.isEmpty()?snap.exitRegion:route.remoteInternal.exitRegion;
+      String exitCode=snap!=null&&!snap.exitCountryCode.isEmpty()?snap.exitCountryCode:route.remoteInternal.exitCountryCode;
+      if(exitCode.isEmpty()&&snap!=null&&!snap.exitNode.isEmpty()){
+        exitCode=NetworkCountryHint.code(snap.exitNode,exitRegion);
+      }
       if(!exitIp.isEmpty())address=exitIp;
-      nodeLabel=formatInternalNode(NativeNetwork.display(entry==null?"":entry),exitNode,exitIp);
+      exitCountryForDetail=formatCountryOnly(exitCode,exitRegion);
+      nodeLabel=formatExitAddress(exitCode,exitRegion,exitIp,"内置网络");
       degraded=snap!=null?snap.degraded:route.remoteInternal.degraded;
       if(degraded)status="核验待恢复";
       if(snap!=null){
@@ -168,11 +192,17 @@ final class ChromiumNetworkUi {
       }
     }else if(admitted&&route!=null){
       // External proxy or phone VPN / system network
-      nodeLabel=formatExternalNode(route);
       if(externalTicket!=route.ticket){
         externalTicket=route.ticket;externalDelayMs=-1;externalMeasuredAt=0;externalError="";
         externalAttemptedMono=-LatencyRefreshPolicy.INTERVAL;
       }
+      if(externalGeoTicket!=route.ticket){
+        externalGeoTicket=route.ticket;externalExitIp="";externalCountryCode="";externalRegion="";externalGeoAttemptedMono=-60000L;
+      }
+      if(activity.foreground)scheduleExternalGeo(route);
+      if(!externalExitIp.isEmpty())address=externalExitIp;
+      exitCountryForDetail=formatCountryOnly(externalCountryCode,externalRegion);
+      nodeLabel=formatExitAddress(externalCountryCode,externalRegion,externalExitIp,formatExternalNode(route));
       boolean autoChecks=AppPrefs.enabled(activity,"automaticLatencyChecks");
       if(activity.foreground&&autoChecks)scheduleExternalProbe(runtime,route,false);
       long rem=externalRemaining(now);
@@ -203,7 +233,8 @@ final class ChromiumNetworkUi {
     if(!TextUtils.equals(nodeLine.getText(),nodeLabel)){
       nodeLine.setText(nodeLabel);
     }
-    nodeLine.setTextColor(ReferenceUi.inkPrimary());
+    int ink=ReferenceUi.inkPrimary();
+    if(nodeLine.getCurrentTextColor()!=ink)nodeLine.setTextColor(ink);
 
     StringBuilder bottom=new StringBuilder("● ").append(status);
     if(admitted&&!latencyShort.isEmpty()){
@@ -212,35 +243,69 @@ final class ChromiumNetworkUi {
         bottom.append(" · ").append(countdownShort);
       }
     }
-    SpannableString statusSpan=new SpannableString(bottom.toString());
-    statusSpan.setSpan(new ForegroundColorSpan(color),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-    int statusStart=2,statusEnd=2+status.length();
-    statusSpan.setSpan(new ForegroundColorSpan(color),statusStart,statusEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-    if(renderedColor!=color||!TextUtils.equals(statusLine.getText(),statusSpan)){
+    String bottomText=bottom.toString();
+    if(renderedColor!=color||!TextUtils.equals(statusLine.getText(),bottomText)){
+      SpannableString statusSpan=new SpannableString(bottomText);
+      statusSpan.setSpan(new ForegroundColorSpan(color),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+      int statusStart=2,statusEnd=2+status.length();
+      statusSpan.setSpan(new ForegroundColorSpan(color),statusStart,statusEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
       renderedColor=color;
       statusLine.setText(statusSpan);
     }
 
-    String fullSummary=(nodeLabel.isEmpty()?"":nodeLabel+" · ")+latencyFull+" · "+status;
+    if(dialog!=null||details!=null){
+      StringBuilder detailText=new StringBuilder();
+      detailText.append("出口信息：").append(nodeLabel);
+      if(!"出口 IP 未核验".equals(address)&&!nodeLabel.contains(address)){
+        detailText.append("\n出口 IP：").append(address);
+      }
+      if(!exitCountryForDetail.isEmpty()&&!nodeLabel.contains(exitCountryForDetail)){
+        detailText.append("\n出口地区：").append(exitCountryForDetail);
+      }
+      if(!entryForDetail.isEmpty()){
+        detailText.append("\n中转入口：").append(entryForDetail);
+      }
+      detailText.append("\n状态与延迟：").append(status).append(" · ").append(latencyFull);
+      detailText.append("\n\n").append(routeStatus);
+      detailText.append("\n\n每 30 秒自动检测一次当前线路延迟；未取得 IP 或延迟测量时会明确标为未核验、未测。");
+      explanation=detailText.toString();
+      if(details!=null&&!TextUtils.equals(details.getText(),explanation))details.setText(explanation);
+    }
+    String fullSummary=(nodeLabel.isEmpty()?"":nodeLabel+" · ")+status+(latencyShort.isEmpty()?"":" · "+latencyShort);
     String description="当前环境网络："+fullSummary;
     if(!TextUtils.equals(row.getContentDescription(),description))row.setContentDescription(description);
-    StringBuilder detailText=new StringBuilder();
-    detailText.append("连接节点：").append(nodeLabel);
-    if(!"出口 IP 未核验".equals(address)&&!nodeLabel.contains(address)){
-      detailText.append("\n出口 IP：").append(address);
-    }
-    detailText.append("\n状态与延迟：").append(status).append(" · ").append(latencyFull);
-    detailText.append("\n\n").append(routeStatus);
-    detailText.append("\n\n每 30 秒自动检测一次当前线路延迟；未取得 IP 或延迟测量时会明确标为未核验、未测。");
-    explanation=detailText.toString();
-    if(details!=null&&!TextUtils.equals(details.getText(),explanation))details.setText(explanation);
+  }
+
+  private void scheduleExternalGeo(ChromiumRuntime.Route route){
+    if(externalGeoFetching||activity.destroyed||!externalCountryCode.isEmpty())return;
+    long mono=SystemClock.elapsedRealtime();
+    if(mono-externalGeoAttemptedMono<60000L)return;
+    externalGeoAttemptedMono=mono;
+    externalGeoFetching=true;
+    final Object ticket=route.ticket;
+    final android.net.Network net=route.vpn;
+    final java.net.Proxy proxy=route.javaProxy();
+    probeWorker.execute(()->{
+      NetworkRegion.GeoInfo info=NetworkRegion.lookupExternal(net,proxy);
+      activity.fingerprintMain.post(()->{
+        externalGeoFetching=false;
+        if(activity.destroyed)return;
+        if(info!=null&&externalGeoTicket==ticket){
+          externalExitIp=info.ip;
+          externalCountryCode=info.countryCode;
+          externalRegion=info.region;
+          update();
+        }
+      });
+    });
   }
 
   private void scheduleRemotePoll(ChromiumRuntime runtime,ChromiumRuntime.Route route){
     if(remotePolling||activity.destroyed)return;
     long mono=SystemClock.elapsedRealtime();
     RemoteSnapshot snap=remoteSnapshot;
-    long interval=snap==null||snap.measuring?1500L:2500L;
+    long rem=snap==null?0L:Math.max(0L,snap.remaining-Math.max(0L,System.currentTimeMillis()-snap.capturedAt));
+    long interval=snap==null||snap.measuring||snap.exitCountryCode.isEmpty()||rem<=2500L?1500L:5000L;
     if(lastRemotePollMono>0&&mono-lastRemotePollMono<interval)return;
     lastRemotePollMono=mono;
     remotePolling=true;
@@ -257,6 +322,8 @@ final class ChromiumNetworkUi {
               reply.getString("entry",""),
               reply.getString("exitNode",""),
               reply.getString("exitIp",""),
+              reply.getString("exitRegion",""),
+              reply.getString("exitCountryCode",""),
               reply.getInt("delay",-1),
               reply.getLong("delayAt",0L),
               reply.getString("delayKind","unknown"),
@@ -338,14 +405,23 @@ final class ChromiumNetworkUi {
     return name==null?"":name.trim();
   }
 
-  private static String formatInternalNode(String entryName,String exitName,String exitIp){
-    String primary=!entryName.isEmpty()?entryName:(!exitName.isEmpty()?exitName:"");
-    if(!primary.isEmpty()&&!exitIp.isEmpty()&&!primary.equals(exitIp)){
-      return primary+" · "+exitIp;
-    }
-    if(!primary.isEmpty())return primary;
-    if(!exitIp.isEmpty())return exitIp;
-    return "内置网络";
+  private static String formatCountryOnly(String countryCode,String region){
+    String code=countryCode==null?"":countryCode.trim().toUpperCase(java.util.Locale.ROOT);
+    if(code.isEmpty()&&region!=null&&!region.isEmpty())code=NetworkCountryHint.code(region);
+    String flag=code.isEmpty()?"":NetworkCountryHint.flag(code);
+    String name=NetworkRegion.shortCountry(code,region);
+    if(!flag.isEmpty()&&!name.isEmpty())return flag+" "+name;
+    if(!name.isEmpty())return name;
+    return flag;
+  }
+
+  private static String formatExitAddress(String countryCode,String region,String exitIp,String fallback){
+    String ip=exitIp==null?"":exitIp.trim();
+    String country=formatCountryOnly(countryCode,region);
+    if(!country.isEmpty()&&!ip.isEmpty())return country+" · "+ip;
+    if(!ip.isEmpty())return ip;
+    if(!country.isEmpty())return country;
+    return fallback==null||fallback.isEmpty()?"内置网络":fallback;
   }
 
   private static String formatExternalNode(ChromiumRuntime.Route route){
@@ -392,12 +468,12 @@ final class ChromiumNetworkUi {
       if(checkOnOpen)checkRoute();
       return;
     }
-    update();
     ReferenceUi.Modal opened=new ReferenceUi.Modal(activity,"网络情况").asSheet();
     dialog=opened;
-    details=ReferenceUi.text(activity,explanation,14,ReferenceUi.TEXT,false);
+    details=ReferenceUi.text(activity,"",14,ReferenceUi.TEXT,false);
     ReferenceUi.readable(details);
     opened.body.addView(details);
+    update();
     verification=ReferenceUi.text(activity,"",13,ReferenceUi.MUTED,false);
     verification.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     verification.setVisibility(View.GONE);
@@ -451,7 +527,7 @@ final class ChromiumNetworkUi {
     Object stamp=runtime.routeStamp();
     ChromiumRuntime.Route route=runtime.route;
     if(stamp==null||route==null||stamp!=route.ticket){
-      runtime.refresh();
+      runtime.refresh(true);
       showVerification("正在准备当前线路，连接状态以本页显示为准。");
       return;
     }

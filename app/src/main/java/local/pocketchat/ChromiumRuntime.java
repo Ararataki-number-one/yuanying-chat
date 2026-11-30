@@ -50,9 +50,10 @@ final class ChromiumRuntime implements AutoCloseable {
   }
 
   static final class RemoteInternalReceipt {
-    final int proxyPort;final String generation,exitIp,message,entry;final long verifiedAt;final boolean degraded;
-    RemoteInternalReceipt(int proxyPort,String generation,String exitIp,long verifiedAt,boolean degraded,String message,String entry){
+    final int proxyPort;final String generation,exitIp,message,entry,exitRegion,exitCountryCode;final long verifiedAt;final boolean degraded;
+    RemoteInternalReceipt(int proxyPort,String generation,String exitIp,long verifiedAt,boolean degraded,String message,String entry,String exitRegion,String exitCountryCode){
       this.proxyPort=proxyPort;this.generation=generation;this.exitIp=exitIp;this.verifiedAt=verifiedAt;this.degraded=degraded;this.message=message;this.entry=entry;
+      this.exitRegion=exitRegion==null?"":exitRegion;this.exitCountryCode=exitCountryCode==null?"":exitCountryCode;
     }
   }
 
@@ -128,11 +129,13 @@ final class ChromiumRuntime implements AutoCloseable {
     refresh();
   });}
 
-  void refresh(){onMain(()->{
+  void refresh(){refresh(false);}
+  void refresh(boolean force){onMain(()->{
     if(closed||OWNERS[slot]!=this)return;
     if(!protectionReady){block("浏览器请求保护尚未建立，请重新打开浏览器");return;}
     Route retained=route;
     if(retained!=null&&policy.retain(retained.ticket,retained.evidenceCurrent()))return;
+    if(!force&&policy.hasPending())return;
     block("正在准备独立 Chromium 线路…");
     ChromiumRoutePolicy.Ticket ticket=policy.begin();
     try{reader.execute(()->prepare(ticket));}catch(RejectedExecutionException ignored){}
@@ -204,7 +207,8 @@ final class ChromiumRuntime implements AutoCloseable {
       RemoteInternalReceipt remote=new RemoteInternalReceipt(
           port,reply.getString("generation",""),reply.getString("exitIp",""),
           reply.getLong("verifiedAt",0L),reply.getBoolean("degraded",false),
-          reply.getString("message",""),reply.getString("entry",""));
+          reply.getString("message",""),reply.getString("entry",""),
+          reply.getString("exitRegion",""),reply.getString("exitCountryCode",""));
       apply(new Route(ticket,expected,mode,proxy,required,null,remote,null));
     }catch(Exception error){fail(ticket,error);}
   }
@@ -311,20 +315,22 @@ final class ChromiumRuntime implements AutoCloseable {
   void defaultNetworkChanged(){onMain(()->{
     if(closed||OWNERS[slot]!=this)return;
     String key;try{key=defaultNetworkKey();}catch(RuntimeException unavailable){key="unavailable";}
+    String previousKey=observedNetworkKey;
     observedNetworkKey=key;
     Route selected=route;
     if(selected!=null){
       if(!selected.evidenceCurrent())changedRoute();
       return;
     }
-    if(!"unavailable".equals(key))changedRoute();
+    if(!"unavailable".equals(key)&&(!key.equals(previousKey)||!policy.hasPending()))changedRoute();
   });}
 
   void changedRoute(){onMain(()->{
     if(closed||OWNERS[slot]!=this)return;
+    ProfileChatPrefs.invalidate(slot);
     block("网络设置或默认线路已变化，正在重新连接…");
     if(refreshQueued)return;refreshQueued=true;
-    main.post(()->{refreshQueued=false;if(!closed)refresh();});
+    main.post(()->{refreshQueued=false;if(!closed)refresh(true);});
   });}
 
   void nativeChanged(){onMain(()->{
@@ -369,6 +375,8 @@ final class ChromiumRuntime implements AutoCloseable {
         out.putString("exitIp",selected.remoteInternal.exitIp==null?"":selected.remoteInternal.exitIp);
         out.putLong("verifiedAt",selected.remoteInternal.verifiedAt);
         out.putBoolean("degraded",selected.remoteInternal.degraded);
+        out.putString("exitRegion",selected.remoteInternal.exitRegion==null?"":selected.remoteInternal.exitRegion);
+        out.putString("exitCountryCode",selected.remoteInternal.exitCountryCode==null?"":selected.remoteInternal.exitCountryCode);
       }
     }
     if(active.activity instanceof BrowserActivity){
