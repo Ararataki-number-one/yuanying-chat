@@ -39,8 +39,8 @@ final class BrowserToolbarUi {
   static final class EnvironmentButton extends FrameLayout {
     final TextView label;
     EnvironmentButton(Context context,TextView label,Runnable choose){
-      super(context);this.label=label;setMinimumHeight(ReferenceUi.dp(context,38));
-      setPadding(0,ReferenceUi.dp(context,1),0,ReferenceUi.dp(context,1));
+      super(context);this.label=label;setMinimumHeight(ReferenceUi.dp(context,42));
+      setPadding(0,ReferenceUi.dp(context,2),0,ReferenceUi.dp(context,2));
       setClipChildren(false);setClipToPadding(false);setFocusable(true);setLongClickable(false);
       label.setDuplicateParentStateEnabled(true);label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       addView(label,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.START));

@@ -503,8 +503,9 @@ class NativeNetwork {
   }
   static boolean freshLatency(long at,long now){return LatencyRefreshPolicy.fresh(at,now);}
   /** One current-chain sample for the UI; never scans or changes the live route. */
-  synchronized void refreshLatency(){
-    if(AppVisibility.snapshot().getInt("actualActivityStartedCount")==0)return;
+  synchronized void refreshLatency(){refreshLatency(false);}
+  synchronized void refreshLatency(boolean foregroundBrowser){
+    if(!foregroundBrowser&&backgroundIdle())return;
     if(!ready||starting||!coreAlive()||currentEntry.isEmpty()||latencyRefreshQueued)return;
     long now=System.currentTimeMillis(),mono=android.os.SystemClock.elapsedRealtime();long at=latestLatencyAt(currentEntry,token);
     if(freshLatency(at,now))return;
