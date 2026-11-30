@@ -92,21 +92,40 @@ final class ChromiumFingerprintRuntime {
     return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"+version+" Safari/537.36";
   }
 
-  /** Applies native Chromium desktop viewport (CDP Emulation.setDeviceMetricsOverride) + Linux x86_64 UA/platform. */
+  static double zoomFactorToLevel(float zoomFactor){
+    return Math.log(BrowserPreferences.clampZoom(zoomFactor))/Math.log(1.2);
+  }
+
+  static void applyZoom(CefriumBrowser browser,float zoomFactor){
+    if(browser==null||browser.isClosed())return;
+    try{browser.setZoomLevel(zoomFactorToLevel(zoomFactor));}catch(RuntimeException ignored){}
+  }
+
+  /** Applies native Chromium desktop viewport (CDP Emulation.setDeviceMetricsOverride) + Linux x86_64 UA/platform + page zoom. */
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,boolean resetZoom,boolean forceReapply){
-    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,resetZoom,forceReapply,null);
+    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,BrowserPreferences.ZOOM_DEFAULT,resetZoom,forceReapply,null);
   }
 
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,boolean resetZoom,boolean forceReapply,Runnable onReady){
+    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,BrowserPreferences.ZOOM_DEFAULT,resetZoom,forceReapply,onReady);
+  }
+
+  static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,boolean resetZoom,boolean forceReapply,Runnable onReady){
     if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
-    if(resetZoom){
-      try{browser.setZoomLevel(0.0);}catch(RuntimeException ignored){}
-    }
+    final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
     if(!desktop){
-      try{browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",onReady==null?null:(ok,res)->onReady.run());}
-      catch(RuntimeException ignored){if(onReady!=null)onReady.run();}
+      try{
+        browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->{
+          applyZoom(browser,effectiveZoom);
+          if(onReady!=null)onReady.run();
+        });
+      }catch(RuntimeException ignored){
+        applyZoom(browser,effectiveZoom);
+        if(onReady!=null)onReady.run();
+      }
       return;
     }
+    final JSONObject metrics;
     try{
       float dipW=surfaceDipWidth>120f?surfaceDipWidth:390f;
       float dipH=surfaceDipHeight>120f?surfaceDipHeight:640f;
@@ -114,10 +133,7 @@ final class ChromiumFingerprintRuntime {
       double scale=Math.min(1.0,dipW/(double)targetW);
       int targetH=Math.max(600,(int)Math.round(dipH/scale));
       float dpr=displayDensity>0f?displayDensity:1f;
-      if(forceReapply){
-        browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",null);
-      }
-      JSONObject metrics=J.obj(
+      metrics=J.obj(
           "width",targetW,
           "height",targetH,
           "deviceScaleFactor",dpr,
@@ -125,39 +141,67 @@ final class ChromiumFingerprintRuntime {
           "scale",scale,
           "screenWidth",1920,
           "screenHeight",1080);
-      browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),null);
-    }catch(RuntimeException ignored){}
-    boolean dispatched=false;
-    try{
-      String version=CefriumEngine.chromiumVersion();
-      String major=version.split("\\.")[0];
-      JSONArray brands=new JSONArray();
-      brands.put(J.obj("brand","Chromium","version",major));
-      brands.put(J.obj("brand","Not;A=Brand","version","24"));
-      JSONArray fullBrands=new JSONArray();
-      fullBrands.put(J.obj("brand","Chromium","version",version));
-      fullBrands.put(J.obj("brand","Not;A=Brand","version","24.0.0.0"));
-      JSONArray formFactors=new JSONArray().put("Desktop");
-      JSONObject meta=J.obj(
-          "brands",brands,
-          "fullVersionList",fullBrands,
-          "fullVersion",version,
-          "platform","Linux",
-          "platformVersion","6.6.0",
-          "architecture","x86",
-          "model","",
-          "mobile",false,
-          "bitness","64",
-          "wow64",false,
-          "formFactors",formFactors);
-      JSONObject params=J.obj(
-          "userAgent",desktopUserAgent(version),
-          "platform","Linux x86_64",
-          "userAgentMetadata",meta);
-      browser.executeDevToolsMethod("Emulation.setUserAgentOverride",params.toString(),onReady==null?null:(ok,res)->onReady.run());
-      dispatched=true;
-    }catch(RuntimeException ignored){}
-    if(!dispatched&&onReady!=null)onReady.run();
+    }catch(RuntimeException ignored){
+      if(onReady!=null)onReady.run();
+      return;
+    }
+    final Runnable applyUaAndZoom=()->{
+      if(browser.isClosed()){if(onReady!=null)onReady.run();return;}
+      boolean dispatched=false;
+      try{
+        String version=CefriumEngine.chromiumVersion();
+        String major=version.split("\\.")[0];
+        JSONArray brands=new JSONArray();
+        brands.put(J.obj("brand","Chromium","version",major));
+        brands.put(J.obj("brand","Not;A=Brand","version","24"));
+        JSONArray fullBrands=new JSONArray();
+        fullBrands.put(J.obj("brand","Chromium","version",version));
+        fullBrands.put(J.obj("brand","Not;A=Brand","version","24.0.0.0"));
+        JSONArray formFactors=new JSONArray().put("Desktop");
+        JSONObject meta=J.obj(
+            "brands",brands,
+            "fullVersionList",fullBrands,
+            "fullVersion",version,
+            "platform","Linux",
+            "platformVersion","6.6.0",
+            "architecture","x86",
+            "model","",
+            "mobile",false,
+            "bitness","64",
+            "wow64",false,
+            "formFactors",formFactors);
+        JSONObject params=J.obj(
+            "userAgent",desktopUserAgent(version),
+            "platform","Linux x86_64",
+            "userAgentMetadata",meta);
+        browser.executeDevToolsMethod("Emulation.setUserAgentOverride",params.toString(),(ok,res)->{
+          applyZoom(browser,effectiveZoom);
+          if(onReady!=null)onReady.run();
+        });
+        dispatched=true;
+      }catch(RuntimeException ignored){}
+      if(!dispatched){
+        applyZoom(browser,effectiveZoom);
+        if(onReady!=null)onReady.run();
+      }
+    };
+    final Runnable applyMetrics=()->{
+      if(browser.isClosed()){if(onReady!=null)onReady.run();return;}
+      try{
+        browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->applyUaAndZoom.run());
+      }catch(RuntimeException ignored){
+        applyUaAndZoom.run();
+      }
+    };
+    if(forceReapply){
+      try{
+        browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->applyMetrics.run());
+      }catch(RuntimeException ignored){
+        applyMetrics.run();
+      }
+    }else{
+      applyMetrics.run();
+    }
   }
 
   static String mobileUserAgent(String version){

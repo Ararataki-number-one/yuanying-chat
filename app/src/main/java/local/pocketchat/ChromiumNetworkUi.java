@@ -19,10 +19,11 @@ final class ChromiumNetworkUi {
   private boolean checking;
   private String explanation="";private int renderedColor;
   ChromiumNetworkUi(BrowserActivity activity){
-    this.activity=activity;row=ReferenceUi.workspaceText(activity,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);
-    row.setMinHeight(activity.dp(48));row.setMinimumHeight(activity.dp(48));row.setMaxLines(3);
-    row.setPadding(activity.dp(6),activity.dp(4),activity.dp(6),activity.dp(4));
-    row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setFocusable(true);row.setBackground(Ui.ripple(activity,Color.TRANSPARENT,8));
+    this.activity=activity;row=ReferenceUi.tabular(ReferenceUi.workspaceText(activity,"",12,ReferenceUi.MUTED,false));
+    row.setMinHeight(activity.dp(34));row.setMinimumHeight(activity.dp(34));
+    row.setSingleLine(true);row.setMaxLines(1);row.setEllipsize(TextUtils.TruncateAt.END);
+    row.setPadding(activity.dp(8),activity.dp(4),activity.dp(6),activity.dp(4));
+    row.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.END);row.setFocusable(true);row.setBackground(Ui.ripple(activity,Color.TRANSPARENT,10));
     row.setOnClickListener(view->show());row.setAccessibilityDelegate(new View.AccessibilityDelegate(){
       @Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName(Button.class.getName());}
     });update();
@@ -55,10 +56,22 @@ final class ChromiumNetworkUi {
       if(degraded)status="核验待恢复";
     }
     String summary=address+" · "+latency+" · "+status;
-    SpannableString text=new SpannableString("●  "+summary);
+    String compactSummary;
+    boolean hasLatency=!"延迟未测".equals(latency)&&!"延迟待复测".equals(latency);
+    boolean hasIp=!"出口 IP 未核验".equals(address);
+    if(admitted&&hasIp){
+      compactSummary=degraded?(address+" · "+status):(hasLatency?(address+" · "+latency):(address+" · "+status));
+    }else if(hasIp){
+      compactSummary=address+" · "+status;
+    }else{
+      compactSummary=status;
+    }
+    SpannableString text=new SpannableString("● "+compactSummary);
     int color=admitted?(degraded?ReferenceUi.ORANGE:ReferenceUi.GREEN):ReferenceUi.MUTED;
     text.setSpan(new ForegroundColorSpan(color),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-    text.setSpan(new ForegroundColorSpan(color),text.length()-status.length(),text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    if(compactSummary.endsWith(status)){
+      text.setSpan(new ForegroundColorSpan(color),text.length()-status.length(),text.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
     if(renderedColor!=color||!TextUtils.equals(row.getText(),text)){renderedColor=color;row.setText(text);}
     String description="当前环境网络："+summary;if(!TextUtils.equals(row.getContentDescription(),description))row.setContentDescription(description);
     explanation=summary+"\n\n"+routeStatus+"\n\n这里只显示当前 Chromium 环境的线路状态。未取得此线路的 IP 或延迟测量时会明确标为未核验、未测。";

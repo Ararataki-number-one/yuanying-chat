@@ -35,15 +35,15 @@ final class BrowserToolbarUi {
     if(button.isEnabled()!=enabled)button.setEnabled(enabled);
   }
 
-  /** The small glass face and its larger native hit region have separate geometry. */
+  /** The compact glass face and its native hit region share one slim row. */
   static final class EnvironmentButton extends FrameLayout {
     final TextView label;
     EnvironmentButton(Context context,TextView label,Runnable choose){
-      super(context);this.label=label;setMinimumHeight(ReferenceUi.dp(context,48));
-      setPadding(0,ReferenceUi.dp(context,2),0,ReferenceUi.dp(context,10));
+      super(context);this.label=label;setMinimumHeight(ReferenceUi.dp(context,38));
+      setPadding(0,ReferenceUi.dp(context,1),0,ReferenceUi.dp(context,1));
       setClipChildren(false);setClipToPadding(false);setFocusable(true);setLongClickable(false);
       label.setDuplicateParentStateEnabled(true);label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-      addView(label,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+      addView(label,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.START));
       setOnClickListener(view->choose.run());
     }
     @Override public void drawableHotspotChanged(float x,float y){super.drawableHotspotChanged(x,y);if(label!=null&&label.getBackground()!=null)label.getBackground().setHotspot(x-label.getLeft(),y-label.getTop());}
@@ -54,11 +54,12 @@ final class BrowserToolbarUi {
   /** Both engines share the same address material and system font scaling. */
   static void address(TextView view){
     Context context=view.getContext();
-    view.setTextSize(14);view.setSingleLine(true);view.setIncludeFontPadding(true);
+    view.setTextSize(14);view.setSingleLine(true);view.setEllipsize(TextUtils.TruncateAt.END);
+    view.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);view.setIncludeFontPadding(true);
     if(android.os.Build.VERSION.SDK_INT>=28)view.setFallbackLineSpacing(true);
     view.setTextColor(DesignUi.GLASS_INK);view.setHintTextColor(DesignUi.GLASS_MUTED);
     view.setMinWidth(0);view.setMinimumWidth(0);view.setMinHeight(ReferenceUi.dp(context,48));view.setMinimumHeight(ReferenceUi.dp(context,48));
-    view.setPadding(ReferenceUi.dp(context,12),ReferenceUi.dp(context,8),ReferenceUi.dp(context,12),ReferenceUi.dp(context,8));
+    view.setPadding(ReferenceUi.dp(context,14),ReferenceUi.dp(context,8),ReferenceUi.dp(context,14),ReferenceUi.dp(context,8));
     view.setBackground(DesignUi.glass(context,24));
   }
 
@@ -73,7 +74,7 @@ final class BrowserToolbarUi {
     NavigationBar(Context context,TextView address,Button home,Button windows,Button tools,Button menu){
       super(context);this.address=address;actions=new Button[]{home,windows,tools,menu};
       addView(home);addView(windows);addView(address);addView(tools);addView(menu);
-      setPadding(dp(4),dp(6),dp(4),dp(8));setClipChildren(false);setClipToPadding(false);
+      setPadding(dp(6),dp(3),dp(6),dp(4));setClipChildren(false);setClipToPadding(false);
       setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}

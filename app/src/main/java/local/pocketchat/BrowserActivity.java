@@ -34,9 +34,11 @@ public class BrowserActivity extends ThemedActivity {
   private static final String NETWORK_CHECK="network", FINGERPRINT_CHECK="fingerprint";
   EnvironmentSpec.Identity openedEnvironment;
   final ArrayList<Tab> tabs=new ArrayList<>();
-  LinearLayout root,findBar;FrameLayout content;EditText address,findText;TextView environmentName,networkLine,notice,findCount;Button home,windows,tools,menu;
+  LinearLayout root,findBar;FrameLayout content;EditText findText;TextView environmentName,networkLine,notice,findCount;Button address,home,windows,tools,menu;
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
   BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand;boolean keyboardVisible,fullscreenMode;
+  private AlertDialog addressDialog;private EditText addressEditor;
+  private ReferenceUi.Modal zoomDialog;private float pageZoom=BrowserPreferences.ZOOM_DEFAULT;
   String lastFindQuery="";boolean findAutoFocused;
   ProgressBar progress;ChromiumRuntime runtime;BrowserFiles files;BrowserLibrary library;BrowserPermissions permissions;
   final Handler fingerprintMain=new Handler(Looper.getMainLooper());
@@ -132,6 +134,7 @@ public class BrowserActivity extends ThemedActivity {
     untrackSession=CefriumEngine.trackSession(openedEnvironment,this::closeForEnvironmentSwitch);
     fingerprintJobs=createFingerprintJobs();
     library=new BrowserLibrary(this);
+    pageZoom=BrowserPreferences.pageZoom(this);
     buildUi();
     runtime=new ChromiumRuntime(this,this::routeChanged);
     files=new BrowserFiles(this,this::message,runtime);
@@ -218,28 +221,27 @@ public class BrowserActivity extends ThemedActivity {
 
   void buildUi(){
     root=DesignUi.column(this);root.setBackgroundColor(ReferenceUi.CHAT_BG);root.setClipChildren(false);root.setClipToPadding(false);
-    address=new EditText(this);address.setSingleLine(true);address.setTextSize(15);address.setIncludeFontPadding(true);if(Build.VERSION.SDK_INT>=28)address.setFallbackLineSpacing(true);address.setSelectAllOnFocus(true);address.setHint("搜索或输入网址");address.setContentDescription("网址或搜索词");address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);address.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    address=DesignUi.button(this,"网址或搜索",false,this::openAddressDialog);
+    address.setAllCaps(false);
     BrowserToolbarUi.address(address);
-    address.setOnEditorActionListener((view,action,event)->{if(action==EditorInfo.IME_ACTION_GO||event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){go(address.getText().toString());return true;}return false;});
-    address.setOnFocusChangeListener((view,focused)->{
-      if(!focused)showCurrentAddress();
-      updateBrowserBar();
-    });
-    FrameLayout identity=new FrameLayout(this);identity.setPadding(dp(16),0,dp(16),0);identity.setClipChildren(false);identity.setClipToPadding(false);
-    identityHeader=identity;
-    environmentName=ReferenceUi.text(this,Profiles.display(this,Profiles.slot(this)),15,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
-    environmentName.setMinWidth(dp(112));environmentName.setMaxWidth(dp(192));environmentName.setMinHeight(dp(36));environmentName.setGravity(Gravity.CENTER);environmentName.setPadding(dp(14),dp(4),dp(14),dp(4));
-    Ui.Icon environmentIcon=new Ui.Icon("globe",DesignUi.GLASS_MUTED);environmentIcon.setBounds(0,0,dp(16),dp(16));environmentName.setCompoundDrawables(environmentIcon,null,null,null);environmentName.setCompoundDrawablePadding(dp(8));
-    environmentName.setBackground(DesignUi.glass(this,18));GlassMotion.press(environmentName,false);
+    GlassMotion.press(address,false);
+    LinearLayout topHeader=DesignUi.column(this);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
+    LinearLayout topBar=DesignUi.row(this);topBar.setPadding(dp(12),dp(2),dp(12),dp(4));topBar.setMinimumHeight(dp(40));topBar.setClipChildren(false);topBar.setClipToPadding(false);
+    environmentName=ReferenceUi.text(this,Profiles.display(this,Profiles.slot(this)),13,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
+    environmentName.setMinWidth(dp(72));environmentName.setMaxWidth(dp(152));environmentName.setMinHeight(dp(32));environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);environmentName.setPadding(dp(10),dp(4),dp(10),dp(4));
+    Ui.Icon environmentIcon=new Ui.Icon("globe",DesignUi.GLASS_MUTED);environmentIcon.setBounds(0,0,dp(14),dp(14));environmentName.setCompoundDrawables(environmentIcon,null,null,null);environmentName.setCompoundDrawablePadding(dp(6));
+    environmentName.setBackground(DesignUi.glass(this,16));GlassMotion.press(environmentName,false);
     environmentTouch=new BrowserToolbarUi.EnvironmentButton(this,environmentName,()->EnvironmentSwitcherUi.show(this));
     environmentTouch.setContentDescription("当前环境："+environmentName.getText()+"，点按切换环境");
-    identity.addView(environmentTouch,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_HORIZONTAL));root.addView(identity,new LinearLayout.LayoutParams(-1,-2));
+    topBar.addView(environmentTouch,new LinearLayout.LayoutParams(-2,-2));
     networkUi=new ChromiumNetworkUi(this);networkLine=networkUi.row;
-    LinearLayout band=DesignUi.column(this);band.setPadding(dp(16),0,dp(16),0);band.addView(networkLine,new LinearLayout.LayoutParams(-1,-2));
-    View networkDivider=new View(this);networkDivider.setBackgroundColor(ReferenceUi.LINE);networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);band.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2)));
-    networkBand=band;root.addView(band,new LinearLayout.LayoutParams(-1,-2));
-    progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setVisibility(View.INVISIBLE);root.addView(progress,new LinearLayout.LayoutParams(-1,dp(2)));
-    notice=ReferenceUi.text(this,"正在准备独立 Chromium 引擎与网络…",13,ReferenceUi.TEXT,false);notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);notice.setPadding(dp(12),dp(8),dp(12),dp(8));notice.setOnClickListener(v->{if(selected!=null)selected.fingerprintError="";loadFingerprintState();if(runtime!=null)runtime.refresh();});root.addView(notice);
+    LinearLayout.LayoutParams netLp=new LinearLayout.LayoutParams(0,-2,1);netLp.setMarginStart(dp(6));
+    topBar.addView(networkLine,netLp);
+    topHeader.addView(topBar,new LinearLayout.LayoutParams(-1,-2));
+    View networkDivider=new View(this);networkDivider.setBackgroundColor(ReferenceUi.LINE);networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    topHeader.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2)));
+    identityHeader=topHeader;networkBand=null;root.addView(topHeader,new LinearLayout.LayoutParams(-1,-2));
+    notice=ReferenceUi.text(this,"正在准备独立 Chromium 引擎与网络…",13,ReferenceUi.TEXT,false);notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);notice.setPadding(dp(12),dp(6),dp(12),dp(6));notice.setOnClickListener(v->{if(selected!=null)selected.fingerprintError="";loadFingerprintState();if(runtime!=null)runtime.refresh();});root.addView(notice);
     findBar=DesignUi.row(this);findBar.setPadding(dp(8),dp(4),dp(8),dp(4));findText=new EditText(this);findText.setSingleLine(true);findText.setTextSize(15);findText.setIncludeFontPadding(true);if(Build.VERSION.SDK_INT>=28)findText.setFallbackLineSpacing(true);findText.setMinimumHeight(dp(48));findText.setPadding(dp(10),dp(10),dp(10),dp(10));findText.setHint("在网页中查找");findText.setContentDescription("页内查找文字");findText.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     findText.setOnEditorActionListener((view,action,event)->{if(action==EditorInfo.IME_ACTION_SEARCH||action==EditorInfo.IME_ACTION_DONE||event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){String q=findText.getText().toString();if(web()!=null&&!web().isClosed()&&!q.isEmpty()){findAutoFocused=true;web().find(q,true,false,true);}return true;}return false;});
     findBar.addView(findText,new LinearLayout.LayoutParams(0,-2,1));
@@ -258,7 +260,12 @@ public class BrowserActivity extends ThemedActivity {
       }
       public void afterTextChanged(Editable e){}
     });
-    content=new FrameLayout(this);root.addView(content,new LinearLayout.LayoutParams(-1,0,1));
+    FrameLayout stage=new FrameLayout(this);
+    content=new FrameLayout(this);
+    stage.addView(content,new FrameLayout.LayoutParams(-1,-1));
+    progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setVisibility(View.GONE);
+    stage.addView(progress,new FrameLayout.LayoutParams(-1,dp(2),Gravity.TOP));
+    root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
     content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
       int w=r-l,h=b-t;
       if(w<=0||h<=0||destroyed||selected==null||!selected.desktop)return;
@@ -290,8 +297,8 @@ public class BrowserActivity extends ThemedActivity {
     if(identityHeader!=null)identityHeader.setVisibility(View.VISIBLE);
     if(networkBand!=null)networkBand.setVisibility(View.VISIBLE);
     if(notice!=null)notice.setVisibility(notice.getText().length()>0?View.VISIBLE:View.GONE);
-    if(progress!=null)progress.setVisibility(selected!=null&&selected.loading?View.VISIBLE:View.INVISIBLE);
-    if(browserBar!=null){int visible=keyboardVisible&&!address.hasFocus()?View.GONE:View.VISIBLE;if(browserBar.getVisibility()!=visible)browserBar.setVisibility(visible);}
+    if(progress!=null)progress.setVisibility(selected!=null&&selected.loading?View.VISIBLE:View.GONE);
+    if(browserBar!=null){int visible=keyboardVisible?View.GONE:View.VISIBLE;if(browserBar.getVisibility()!=visible)browserBar.setVisibility(visible);}
   }
 
   void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply){
@@ -303,8 +310,22 @@ public class BrowserActivity extends ThemedActivity {
     if(density<=0f)density=1f;
     View container=view!=null&&!view.isClosed()?view.getSurfaceContainer():null;
     int pxW=container!=null&&container.getWidth()>0?container.getWidth():(content!=null&&content.getWidth()>0?content.getWidth():getResources().getDisplayMetrics().widthPixels);
-    int pxH=container!=null&&container.getHeight()>0?container.getHeight():(content!=null&&content.getHeight()>0?content.getHeight():(int)(getResources().getDisplayMetrics().heightPixels*0.76f));
-    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,resetZoom,forceReapply,onReady);
+    int pxH=container!=null&&container.getHeight()>0?container.getHeight():(content!=null&&content.getHeight()>0?content.getHeight():(int)(getResources().getDisplayMetrics().heightPixels*0.80f));
+    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,pageZoom,resetZoom,forceReapply,onReady);
+  }
+
+  int zoomPercent(){return Math.round(BrowserPreferences.clampZoom(pageZoom)*100f);}
+
+  void setPageZoom(float next){
+    float clamped=BrowserPreferences.clampZoom(next);
+    pageZoom=clamped;
+    BrowserPreferences.savePageZoom(this,clamped);
+    for(Tab tab:new ArrayList<>(tabs)){
+      CefriumBrowser view=tab.web;
+      if(view!=null&&!view.isClosed()){
+        ChromiumFingerprintRuntime.applyZoom(view,clamped);
+      }
+    }
   }
 
   private Tab findTab(CefriumBrowser source){
@@ -547,6 +568,8 @@ public class BrowserActivity extends ThemedActivity {
     if(!tab.failed&&BrowserAddressPolicy.allowed(url)){
       tab.committedPage=true;
       tab.url=url;
+      if(tab.desktop)applyDesktopPresentation(source,true,false,true);
+      else ChromiumFingerprintRuntime.applyZoom(source,pageZoom);
       String liveTitle=safeTitle(source);
       if(liveTitle!=null&&!liveTitle.trim().isEmpty())tab.title=BrowserLibrary.title(liveTitle,url);
       library.remember("history",url,tab.title,200);
@@ -790,7 +813,7 @@ public class BrowserActivity extends ThemedActivity {
         try{selected.web.setPageVisible(false);selected.web.onPause();}catch(RuntimeException ignored){}
       }
     }
-    selected=tab;content.removeAllViews();showSelected();address.clearFocus();updateChrome();
+    selected=tab;content.removeAllViews();showSelected();updateChrome();
   }
 
   void showSelected(){
@@ -927,6 +950,7 @@ public class BrowserActivity extends ThemedActivity {
         if(!live(tab,source))return;
         if(BrowserAddressPolicy.allowed(safeUrl(source)))tab.committedPage=true;
         if(tab.desktop)applyDesktopPresentation(source,true,false,false);
+        else ChromiumFingerprintRuntime.applyZoom(source,pageZoom);
       }
       @Override public void onLoadingStateChanged(CefriumBrowser source,boolean isLoading,boolean canGoBack,boolean canGoForward){
         if(!live(tab,source))return;
@@ -937,7 +961,7 @@ public class BrowserActivity extends ThemedActivity {
       @Override public void onProgressChanged(CefriumBrowser source,int value){
         if(live(tab,source)&&tab==selected){
           progress.setProgress(value);
-          progress.setVisibility(fullscreenMode?View.GONE:(value<100?View.VISIBLE:View.INVISIBLE));
+          progress.setVisibility(fullscreenMode?View.GONE:(value<100?View.VISIBLE:View.GONE));
         }
       }
       @Override public void onLoadError(CefriumBrowser source,CefriumLoadError error){
@@ -1147,7 +1171,12 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   private void showCurrentAddress(){
-    if(selected!=null&&!address.hasFocus()&&!selected.url.contentEquals(address.getText()))address.setText(selected.url);
+    if(selected==null||address==null)return;
+    String url=selected.url==null?"":selected.url;
+    String display=url.startsWith("https://")?url.substring(8):url;
+    if(display.isEmpty())display="网址或搜索";
+    if(!display.contentEquals(address.getText()))address.setText(display);
+    address.setContentDescription("当前网址 "+url+"，点击输入网址或搜索");
   }
 
   void updateChrome(){
@@ -1156,7 +1185,7 @@ public class BrowserActivity extends ThemedActivity {
     String environment=Profiles.display(this,Profiles.slot(this));if(!environment.contentEquals(environmentName.getText()))environmentName.setText(environment);
     environmentTouch.setContentDescription("当前环境："+environment+"，点按切换环境");environmentTouch.setTooltipText(environment);
     address.setTooltipText(selected.url);windows.setTooltipText("网页窗口 · "+tabs.size()+" 个标签页");
-    progress.setVisibility(fullscreenMode?View.GONE:(selected.loading?View.VISIBLE:View.INVISIBLE));if(networkUi!=null)networkUi.update();
+    progress.setVisibility(fullscreenMode?View.GONE:(selected.loading?View.VISIBLE:View.GONE));if(networkUi!=null)networkUi.update();
     CefriumBrowser current=web();
     boolean back=current!=null&&!current.isClosed()&&(selected.canGoBack||current.canGoBack());
     boolean fwd=current!=null&&!current.isClosed()&&(selected.canGoForward||current.canGoForward());
@@ -1278,9 +1307,79 @@ public class BrowserActivity extends ThemedActivity {
     sheet.action("clipboard","复制当前网址",()->{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("网址",selected.url));message("已复制网址");});
     sheet.action("share","分享当前网址",this::share);
     sheet.action("search","网页内查找",()->{findBar.setVisibility(View.VISIBLE);findText.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(findText,InputMethodManager.SHOW_IMPLICIT);});
+    sheet.action("zoom","网页缩放 · "+zoomPercent()+"%",this::showZoomSheet);
     sheet.action("star",library.bookmarked(selected.url)?"取消收藏此页":"收藏此页",()->{if(library.bookmarked(selected.url))library.remove("bookmarks",selected.url);else library.remember("bookmarks",selected.url,selected.title,100);message(library.bookmarked(selected.url)?"已收藏此页":"已取消收藏");});
     sheet.action("browser",selected.desktop?"手机版网站 · 此环境全部标签页":"电脑版网站 · 此环境全部标签页",()->requestFingerprintDesktop(!selected.desktop));
     sheet.action("shield","当前网站权限",this::sitePermissions);sheet.show();
+  }
+
+  void showZoomSheet(){
+    if(destroyed||isFinishing())return;
+    if(zoomDialog!=null&&zoomDialog.isShowing())zoomDialog.dismiss();
+    boolean desktop=selected==null||selected.desktop;
+    ReferenceUi.Modal d=new ReferenceUi.Modal(this,"网页缩放").asSheet();
+    zoomDialog=d;
+    d.setOnDismissListener(ignored->{if(zoomDialog==d)zoomDialog=null;});
+    TextView sub=ReferenceUi.workspaceText(this,Profiles.display(this,Profiles.slot(this))+" · "+BrowserDisplay.label(desktop)+" · 调整后立即生效",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
+    sub.setPadding(0,0,0,dp(12));
+    d.body.addView(sub,new LinearLayout.LayoutParams(-1,-2));
+
+    LinearLayout card=ReferenceUi.modalGroup(this);
+    card.setPadding(dp(14),dp(14),dp(14),dp(14));
+    LinearLayout stepper=DesignUi.row(this);
+    stepper.setGravity(Gravity.CENTER_VERTICAL);
+    TextView amount=ReferenceUi.tabular(ReferenceUi.text(this,"",24,ReferenceUi.inkPrimary(),true));
+    amount.setGravity(Gravity.CENTER);
+    final Button[] minusRef={null},plusRef={null};
+    final float[] presets={0.75f,1.00f,1.25f,1.50f,1.75f,2.00f};
+    final Button[] presetBtns=new Button[presets.length];
+    Runnable refresh=()->{
+      int pct=zoomPercent();
+      amount.setText(pct+"%");
+      if(minusRef[0]!=null){boolean ok=pageZoom>BrowserPreferences.ZOOM_MIN+0.001f;minusRef[0].setEnabled(ok);minusRef[0].setAlpha(ok?1f:.38f);}
+      if(plusRef[0]!=null){boolean ok=pageZoom<BrowserPreferences.ZOOM_MAX-0.001f;plusRef[0].setEnabled(ok);plusRef[0].setAlpha(ok?1f:.38f);}
+      for(int i=0;i<presets.length;i++){
+        Button pb=presetBtns[i];if(pb==null)continue;
+        boolean active=Math.abs(pageZoom-presets[i])<0.025f;
+        pb.setTextColor(active?android.graphics.Color.WHITE:ReferenceUi.inkPrimary());
+        pb.setBackground(DesignUi.surface(this,active?ReferenceUi.brandBlue():ReferenceUi.recessedBg(),12,android.graphics.Color.TRANSPARENT));
+      }
+    };
+    Button minus=DesignUi.button(this,"−",false,()->{ReferenceUi.hapticTick(d.root);setPageZoom(pageZoom-0.10f);refresh.run();});
+    minus.setTextSize(20);minus.setContentDescription("缩小网页");minusRef[0]=minus;
+    stepper.addView(minus,new LinearLayout.LayoutParams(dp(56),dp(48)));
+    stepper.addView(amount,new LinearLayout.LayoutParams(0,dp(48),1));
+    Button plus=DesignUi.button(this,"+",false,()->{ReferenceUi.hapticTick(d.root);setPageZoom(pageZoom+0.10f);refresh.run();});
+    plus.setTextSize(20);plus.setContentDescription("放大网页");plusRef[0]=plus;
+    stepper.addView(plus,new LinearLayout.LayoutParams(dp(56),dp(48)));
+    card.addView(stepper,new LinearLayout.LayoutParams(-1,-2));
+
+    LinearLayout presetRow=DesignUi.row(this);
+    presetRow.setPadding(0,dp(12),0,0);
+    for(int i=0;i<presets.length;i++){
+      final float val=presets[i];
+      String lbl=Math.round(val*100)+"%";
+      Button pb=DesignUi.button(this,lbl,false,()->{ReferenceUi.hapticClick(d.root);setPageZoom(val);refresh.run();});
+      pb.setTextSize(12);pb.setMinHeight(dp(36));pb.setMinimumHeight(dp(36));
+      pb.setPadding(dp(2),dp(4),dp(2),dp(4));
+      presetBtns[i]=pb;
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(36),1);
+      if(i>0)lp.setMarginStart(dp(6));
+      presetRow.addView(pb,lp);
+    }
+    card.addView(presetRow,new LinearLayout.LayoutParams(-1,-2));
+    d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalFooterNote(d.body,"支持 50%–250% 缩放，自动记住当前环境设置且不重新加载网页；页面内仍可双指缩放。");
+    d.buttons("恢复 100%",()->{ReferenceUi.hapticClick(d.root);setPageZoom(BrowserPreferences.ZOOM_DEFAULT);refresh.run();},"完成",d::dismiss);
+    refresh.run();
+    d.show();
+    if(d.getWindow()!=null){
+      d.getWindow().setDimAmount(AppAppearance.dark()?.20f:.08f);
+      if(Build.VERSION.SDK_INT>=31){
+        d.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+        d.getWindow().setBackgroundBlurRadius(0);
+      }
+    }
   }
 
   void menu(){
@@ -1294,6 +1393,7 @@ public class BrowserActivity extends ThemedActivity {
       action(dialog,selected.desktop?"当前为电脑版 · 切换手机版":"当前为手机版 · 切换电脑版",
           ()->requestFingerprintDesktop(!selected.desktop));
     }
+    action(dialog,"网页缩放 · "+zoomPercent()+"%",this::showZoomSheet);
     action(dialog,"Chromium 指纹配置与当前网页自测",this::showFingerprintSettings);
     action(dialog,"内核信息",this::engineInfo);
     ReferenceUi.modalSection(dialog.body,"浏览与工作区");
@@ -1481,13 +1581,76 @@ public class BrowserActivity extends ThemedActivity {
     d.show();
   }
 
+  void openAddressDialog(){
+    if(destroyed||isFinishing())return;
+    if(addressDialog!=null&&addressDialog.isShowing()){
+      if(addressEditor!=null){addressEditor.requestFocus();addressEditor.selectAll();}
+      return;
+    }
+    String currentUrl=selected!=null&&selected.url!=null?selected.url:BrowserPreferences.home(this);
+    LinearLayout box=DesignUi.column(this);box.setPadding(dp(18),dp(8),dp(18),dp(12));
+    EditText input=DesignUi.input(box,"",currentUrl,"输入网址或搜索内容");
+    input.setContentDescription("网址或搜索");
+    input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
+    input.setSingleLine(true);
+    input.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    TextView err=DesignUi.text(this,"",13,DesignUi.RED);
+    err.setVisibility(View.GONE);
+    err.setPadding(dp(2),dp(8),dp(2),0);
+    err.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    box.addView(err);
+    AlertDialog dialog=AppAppearance.dialog(this).setTitle("打开网址").setView(box)
+        .setPositiveButton("前往",null).setNeutralButton("主页",null).setNegativeButton("取消",null).create();
+    addressDialog=dialog;addressEditor=input;
+    Runnable submit=()->{
+      if(destroyed||isFinishing()||addressDialog!=dialog||!dialog.isShowing())return;
+      try{
+        String raw=input.getText().toString();
+        String target=BrowserAddressPolicy.normalizeInput(raw.trim().isEmpty()?BrowserPreferences.home(this):raw);
+        dialog.dismiss();
+        go(target);
+      }catch(IllegalArgumentException invalid){
+        err.setText(invalid.getMessage());
+        err.setVisibility(View.VISIBLE);
+      }
+    };
+    if(dialog.getWindow()!=null){
+      dialog.getWindow().setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+      dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+    }
+    dialog.show();
+    input.setImeOptions((input.getImeOptions()&~EditorInfo.IME_MASK_ACTION)|EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    final IBinder inputToken=input.getWindowToken();
+    dialog.setOnDismissListener(ignored->{
+      InputMethodManager imm=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+      IBinder token=input.getWindowToken()!=null?input.getWindowToken():inputToken;
+      if(imm!=null&&token!=null)imm.hideSoftInputFromWindow(token,0);
+      if(addressDialog==dialog)addressDialog=null;
+      if(addressEditor==input)addressEditor=null;
+    });
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->submit.run());
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{input.setText(BrowserPreferences.home(this));submit.run();});
+    input.setOnEditorActionListener((v,action,event)->{
+      if(action==EditorInfo.IME_ACTION_GO||event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){
+        submit.run();return true;
+      }
+      return false;
+    });
+    input.requestFocus();input.selectAll();
+    input.post(()->{
+      if(addressDialog==dialog&&dialog.isShowing()&&input.isFocused()){
+        InputMethodManager imm=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+        if(imm!=null)imm.showSoftInput(input,InputMethodManager.SHOW_IMPLICIT);
+      }
+    });
+  }
+  void dismissAddressDialog(){if(addressDialog!=null){try{addressDialog.dismiss();}catch(RuntimeException ignored){}addressDialog=null;addressEditor=null;}}
   void share(){try{startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,selected.url),"分享网址"));}catch(ActivityNotFoundException missing){message("暂无可用的分享应用");}}
-  void focusAddress(){browserBar.setVisibility(View.VISIBLE);address.requestFocus();address.selectAll();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(address,InputMethodManager.SHOW_IMPLICIT);}
+  void focusAddress(){openAddressDialog();}
   void hideKeyboard(){
-    if(address!=null)address.clearFocus();
     if(findText!=null)findText.clearFocus();
     if(root!=null)root.requestFocus();
-    IBinder token=root!=null?root.getWindowToken():(address!=null?address.getWindowToken():null);
+    IBinder token=root!=null?root.getWindowToken():null;
     if(token!=null){
       InputMethodManager imm=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
       if(imm!=null)imm.hideSoftInputFromWindow(token,0);
@@ -1583,8 +1746,9 @@ public class BrowserActivity extends ThemedActivity {
 
   @Override public void onBackPressed(){
     if(fullscreenMode){exitFullscreenMode();return;}
+    if(addressDialog!=null&&addressDialog.isShowing()){dismissAddressDialog();return;}
+    if(zoomDialog!=null&&zoomDialog.isShowing()){zoomDialog.dismiss();return;}
     if(findBar!=null&&findBar.getVisibility()==View.VISIBLE){closeFind();return;}
-    if(address.hasFocus()){hideKeyboard();updateChrome();return;}
     if(web()!=null&&!web().isClosed()&&web().canGoBack()){history(-1);return;}
     confirmCloseBrowser();
   }
@@ -1605,6 +1769,8 @@ public class BrowserActivity extends ThemedActivity {
   @Override protected void onDestroy(){
     clearHeartbeat();destroyed=true;
     if(untrackSession!=null){untrackSession.run();untrackSession=null;}
+    dismissAddressDialog();
+    if(zoomDialog!=null){try{zoomDialog.dismiss();}catch(RuntimeException ignored){}zoomDialog=null;}
     if(toolsPanel!=null)toolsPanel.panel.dismiss();
     if(networkUi!=null)networkUi.close();
     fingerprintStateReady=false;invalidateFingerprintObservation();exitFullscreenMode();

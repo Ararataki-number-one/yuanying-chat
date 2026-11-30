@@ -9,8 +9,27 @@ import android.net.Uri;
 final class BrowserPreferences {
   static final String DEFAULT_URL="https://chatgpt.com/";
   static final String KEY_HOME="browserHomeUrl";
+  static final String KEY_PAGE_ZOOM="browserPageZoom";
+  static final float ZOOM_MIN=0.50f,ZOOM_MAX=2.50f,ZOOM_DEFAULT=1.00f;
   private BrowserPreferences() {}
   private static SharedPreferences preferences(Context context){return context.getSharedPreferences("chat",Context.MODE_PRIVATE);}
+  static float clampZoom(float value){
+    if(!Float.isFinite(value))return ZOOM_DEFAULT;
+    float snapped=Math.round(value*20f)/20f;
+    return Math.max(ZOOM_MIN,Math.min(ZOOM_MAX,snapped));
+  }
+  static float pageZoom(Context context){
+    try{
+      int slot=Profiles.slot(context);
+      if(slot==Profiles.processSlot())return clampZoom(preferences(context).getFloat(KEY_PAGE_ZOOM,ZOOM_DEFAULT));
+      return clampZoom(ProfileChatPrefs.read(context,slot).floatValue(KEY_PAGE_ZOOM,ZOOM_DEFAULT));
+    }catch(RuntimeException ignored){return ZOOM_DEFAULT;}
+  }
+  static boolean savePageZoom(Context context,float value){
+    float clamped=clampZoom(value);
+    try{return preferences(context).edit().putFloat(KEY_PAGE_ZOOM,clamped).commit();}
+    catch(RuntimeException unavailable){return false;}
+  }
   static EnvironmentEngine engine(Context context){
     try{
       int slot=Profiles.slot(context);
