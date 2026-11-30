@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.2.1（126）
+## 最新正式版 2.2.2（127）
 
-精简单行浏览器顶栏并实时显示连接节点与 30 秒自动测速延迟，恢复液态玻璃底部网址栏，新增 50%–250% 实时网页缩放（无刷新、按环境记忆）。
+修复打开环境不自动检测与点击“继续浏览”卡在准备线路的问题，顶栏右上角改用出口国旗/国家标注与完整出口 IP，修复 ChatGPT 等页面打字时输入法遮挡输入框及浏览卡顿，并内置客户端智能复用下载（后续版本更新可自动复用本机未变更内核库，省流约 80%）。
 
-从 2.2.0 升级可直接覆盖安装，原有环境、网页登录会话、网络配置与下载记录均会保留。已在 Android 15 模拟器复核冷启动缩放恢复与 30 秒实时测速。
+从 2.2.1 / 2.2.0 升级可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。已在 Android 15 模拟器复核自动检测、直连 ChatGPT、输入法视口适配与签名拼包校验。
 
-- [下载 2.2.1 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.1-chromium/PocketChat-2.2.1-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.1-chromium)
-- [2.2.1 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.1-chromium)
+- [下载 2.2.2 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.2-chromium/PocketChat-2.2.2-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.2-chromium)
+- [2.2.2 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.2-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
@@ -148,4 +148,3 @@
 ## 许可
 
 第三方组件保留各自许可与署名，见 [third-party](third-party/README.md)。本项目自有源码暂未另行声明开源许可证。
-
