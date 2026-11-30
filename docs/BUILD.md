@@ -1,6 +1,6 @@
 # 构建 PocketChat
 
-应用调用 Android 系统提供的 Chromium WebView。正式包按 ABI 单独构建。系统组件通过设备的更新渠道维护，构建时仅需要 AndroidX WebKit 接口。
+自 2.2.0 起，应用直接内置独立 Chromium 158 内核（Cefrium 0.22.0，LGPL-3.0-or-later），不再依赖 Android 系统 WebView。正式包按 ABI（`arm64-v8a` / `x86_64`）分别构建。
 
 ## 本地编译
 
@@ -12,21 +12,15 @@
 
 Windows 使用 `gradlew.bat`。也可运行 `build.ps1 -Test` 构建调试包。调试包使用 `local.pocketchat.debug`，可与正式包并存。未签名正式包使用 `local.pocketchat`。两套 APK 分别位于 `app/build/outputs/apk/debug/` 和 `app/build/outputs/apk/release/`。
 
-## 检查正式 APK
+## 正式签名与发布校验
 
-```bash
-python3 tools/verify-system-webview-apk.py \
-  app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk \
-  --aapt2 "$ANDROID_HOME/build-tools/37.0.0/aapt2" --abi arm64-v8a
-```
-
-Windows 使用 `aapt2.exe`。验证调试包时加 `--debug`，验证模拟器包时选择对应的 `x86_64` ABI。脚本读取二进制清单、APK 文件项和 DEX，核对应用身份、竖屏权限、网络库和 WebView 预期内容，并检查 APK 是否带有旧内核载荷。
+正式包需先执行 16 KiB 对齐（`zipalign -f -P 16 4`），再使用原正式签名证书（SHA-256 `f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434`）配合 `apksigner sign --alignment-preserved true` 本地签名，切勿将密钥或口令提交到仓库或 CI。
 
 ## Android 回归
 
-在独立设备或模拟器中，测试默认环境仪表盘、继续浏览、环境切换、设置和下载中心。两个环境应分别保存网页数据。在有条件的设备上测试普通 PDF、gzip PDF、文件名与保存内容，并重启确认下载记录仍可查找。真实网站登录请使用专用测试账号。
+在独立设备或模拟器中，测试冷启动电脑版 1080px 视口、单活动环境切换、OAuth 弹窗、`target="_blank"` 与 Blob 下载、`<input type="file">` 文件上传、`beforeunload` 返回键取消、多环境独立代理隔离与跨进程修改首页、设置和下载中心。真实网站登录请使用专用测试账号。
 
-覆盖升级使用相同包名和原正式签名证书。实际验证时，使用已有测试数据的独立实例，确认环境、已保存文件和下载记录可用。首次切到系统 Chromium 的环境需要在新网页重新登录。验收后再安排正式签名和更新源。
+覆盖升级使用相同包名和原正式签名证书。首次切到内置独立 Chromium 158 的环境需要在新网页重新登录，原有环境列表、网络配置和下载记录保持保留。
 
 ## 入口、出口与加密存储回归
 

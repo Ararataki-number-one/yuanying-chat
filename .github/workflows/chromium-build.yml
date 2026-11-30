@@ -1,11 +1,11 @@
 name: Chromium-only Android build
 
+# Note: PocketChat 2.2.0+ embeds Chromium 158 via Cefrium 0.22.0 from the local
+# repository (`work/chromium-sdk/maven`, not published on Maven Central).
+# Push-triggered GitHub-hosted builds are disabled so release branches do not
+# fail trying to fetch `com.cefrium:0.22.0` online; release APKs are built and
+# verified locally offline before signing and publication.
 on:
-  push:
-    branches: [codex/chromium-only, 'candidate/chromium-*', 'release/chromium-*']
-    paths: ['app/**', 'gradle/**', '*.gradle', 'gradle.properties', 'tools/verify-system-webview-apk.py', 'tools/gecko/verify_portrait_apk.py', '.github/workflows/chromium-build.yml']
-  pull_request:
-    paths: ['app/**', 'gradle/**', '*.gradle', 'gradle.properties', 'tools/verify-system-webview-apk.py', 'tools/gecko/verify_portrait_apk.py', '.github/workflows/chromium-build.yml']
   workflow_dispatch:
 
 permissions:
