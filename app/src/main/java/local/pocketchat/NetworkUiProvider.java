@@ -58,7 +58,11 @@ public class NetworkUiProvider extends ContentProvider {
       return ChromiumRuntime.slotStatusBundle(profile,targetSlot);
     }
     if("chromiumRouteReady".equals(method)||"chromiumLeaseReleased".equals(method)){
-      if(!maintenanceStopped)main.post(pendingWake);
+      if(!maintenanceStopped)main.post(()->{
+        retry.clear();
+        main.removeCallbacks(pendingWake);
+        drainPending();
+      });
       result.putBoolean("ok",true);return result;
     }
     if("deleteCefriumProfile".equals(method)){
@@ -130,6 +134,14 @@ public class NetworkUiProvider extends ContentProvider {
       try{if(!stopped.await(20,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("停止环境超时");}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}if(!confirmed.get()||NativeNetwork.get(profile).coreAlive())throw new IllegalStateException("独立网络尚未停止，请重试删除");result.putBoolean("stopped",true);return result;
     }
     if(maintenanceStopped||!ProfileCatalog.get(profile).available(Profiles.slot(profile))){result.putInt("slot",Profiles.slot(profile));result.putBoolean("ready",false);result.putBoolean("valid",false);result.putString("message","此环境正在维护，完成后可重新打开");result.putString("json",J.obj("connected",false,"done",true,"ok",false,"message","此环境正在维护").toString());return result;}
+    if("saveBrowserHome".equals(method)){
+      try{
+        String normalized=BrowserPreferences.normalizeHome(arg);
+        boolean ok=profile.getSharedPreferences("chat",Context.MODE_PRIVATE).edit().putString(BrowserPreferences.KEY_HOME,normalized).commit();
+        result.putBoolean("ok",ok);
+      }catch(RuntimeException invalid){result.putBoolean("ok",false);}
+      return result;
+    }
     if("shareSnapshot".equals(method))return shareSnapshot(extras);
     if("updateRoute".equals(method)||"validateUpdateRoute".equals(method))return updateRoutes.response(extras,"validateUpdateRoute".equals(method));
     if("state".equals(method)){NativeNetwork n=NativeNetwork.peek();JSONObject state=WindowNetworkState.live(profile,n);NetworkCatalog.put(state,"configurationHash",NetworkChanges.hash(profile));result.putString("json",state.toString());return result;}

@@ -19,22 +19,35 @@ import org.xmlpull.v1.XmlPullParser;
 final class ProfileChatPrefs {
   final String networkMode;
   final String proxy;
+  final String lastGoodEntry;
   final boolean requireExternalVpn;
   final boolean networkConfigured;
   final boolean hasProxy;
   final boolean hasNetworkMode;
   final String browserHomeUrl;
+  final String browserStartScreen;
+  private final Map<String, Object> raw;
 
-  private ProfileChatPrefs(String networkMode, String proxy, boolean requireExternalVpn,
-                           boolean networkConfigured, boolean hasProxy, boolean hasNetworkMode,
-                           String browserHomeUrl) {
+  private ProfileChatPrefs(String networkMode, String proxy, String lastGoodEntry,
+                           boolean requireExternalVpn, boolean networkConfigured,
+                           boolean hasProxy, boolean hasNetworkMode,
+                           String browserHomeUrl, String browserStartScreen,
+                           Map<String, Object> raw) {
     this.networkMode = networkMode;
     this.proxy = proxy;
+    this.lastGoodEntry = lastGoodEntry;
     this.requireExternalVpn = requireExternalVpn;
     this.networkConfigured = networkConfigured;
     this.hasProxy = hasProxy;
     this.hasNetworkMode = hasNetworkMode;
     this.browserHomeUrl = browserHomeUrl;
+    this.browserStartScreen = browserStartScreen;
+    this.raw = raw;
+  }
+
+  boolean flag(String key, boolean fallback) {
+    Object value = raw.get(key);
+    return value instanceof Boolean ? (Boolean) value : fallback;
   }
 
   static ProfileChatPrefs read(Context context, int slot) {
@@ -54,25 +67,36 @@ final class ProfileChatPrefs {
   }
 
   private static ProfileChatPrefs fromShared(SharedPreferences p) {
+    Map<String, Object> snapshot = new HashMap<>();
+    try {
+      Map<String, ?> all = p.getAll();
+      if (all != null) snapshot.putAll(all);
+    } catch (RuntimeException ignored) {}
     return new ProfileChatPrefs(
         p.getString("networkMode", "external"),
         p.getString("proxy", "").trim(),
+        p.getString("lastGoodEntry", ""),
         p.getBoolean("requireExternalVpn", true),
         p.getBoolean("networkConfigured", false),
         p.contains("proxy"),
         p.contains("networkMode"),
-        p.getString(BrowserPreferences.KEY_HOME, BrowserPreferences.DEFAULT_URL));
+        p.getString(BrowserPreferences.KEY_HOME, BrowserPreferences.DEFAULT_URL),
+        p.getString(EnvironmentEngine.KEY, null),
+        snapshot);
   }
 
   private static ProfileChatPrefs fromMap(Map<String, Object> map) {
     String mode = map.get("networkMode") instanceof String ? (String) map.get("networkMode") : "external";
     String proxy = map.get("proxy") instanceof String ? ((String) map.get("proxy")).trim() : "";
+    String lastGoodEntry = map.get("lastGoodEntry") instanceof String ? (String) map.get("lastGoodEntry") : "";
     boolean vpn = !(map.get("requireExternalVpn") instanceof Boolean) || (Boolean) map.get("requireExternalVpn");
     boolean configured = map.get("networkConfigured") instanceof Boolean && (Boolean) map.get("networkConfigured");
     String home = map.get(BrowserPreferences.KEY_HOME) instanceof String
         ? (String) map.get(BrowserPreferences.KEY_HOME) : BrowserPreferences.DEFAULT_URL;
-    return new ProfileChatPrefs(mode, proxy, vpn, configured,
-        map.containsKey("proxy"), map.containsKey("networkMode"), home);
+    String engine = map.get(EnvironmentEngine.KEY) instanceof String
+        ? (String) map.get(EnvironmentEngine.KEY) : null;
+    return new ProfileChatPrefs(mode, proxy, lastGoodEntry, vpn, configured,
+        map.containsKey("proxy"), map.containsKey("networkMode"), home, engine, map);
   }
 
   private static Map<String, Object> parseXml(File file) {

@@ -80,7 +80,7 @@ final class ChromiumFingerprintRuntime {
           "fingerprintProtectionVerified",false,
           "workerCoverageVerified",false,
           "pageObserved",false,
-          "desktopIdentityScope",spec.desktop()?"embedded-chromium-desktop-ua-ch-and-1024px-viewport":"embedded-chromium-mobile");
+          "desktopIdentityScope",spec.desktop()?"embedded-chromium-desktop-ua-ch-and-"+BrowserDisplay.DESKTOP_VIEWPORT_WIDTH+"px-viewport":"embedded-chromium-mobile");
       return new Prepared(handler,receipt,ua,false);
     }catch(Exception failure){
       if(handler!=null)try{handler.remove();}catch(RuntimeException ignored){}
@@ -94,12 +94,17 @@ final class ChromiumFingerprintRuntime {
 
   /** Applies native Chromium desktop viewport (CDP Emulation.setDeviceMetricsOverride) + Linux x86_64 UA/platform. */
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,boolean resetZoom,boolean forceReapply){
-    if(browser==null||browser.isClosed())return;
+    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,resetZoom,forceReapply,null);
+  }
+
+  static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,boolean resetZoom,boolean forceReapply,Runnable onReady){
+    if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
     if(resetZoom){
       try{browser.setZoomLevel(0.0);}catch(RuntimeException ignored){}
     }
     if(!desktop){
-      try{browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",null);}catch(RuntimeException ignored){}
+      try{browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",onReady==null?null:(ok,res)->onReady.run());}
+      catch(RuntimeException ignored){if(onReady!=null)onReady.run();}
       return;
     }
     try{
@@ -122,6 +127,7 @@ final class ChromiumFingerprintRuntime {
           "screenHeight",1080);
       browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),null);
     }catch(RuntimeException ignored){}
+    boolean dispatched=false;
     try{
       String version=CefriumEngine.chromiumVersion();
       String major=version.split("\\.")[0];
@@ -148,8 +154,10 @@ final class ChromiumFingerprintRuntime {
           "userAgent",desktopUserAgent(version),
           "platform","Linux x86_64",
           "userAgentMetadata",meta);
-      browser.executeDevToolsMethod("Emulation.setUserAgentOverride",params.toString(),null);
+      browser.executeDevToolsMethod("Emulation.setUserAgentOverride",params.toString(),onReady==null?null:(ok,res)->onReady.run());
+      dispatched=true;
     }catch(RuntimeException ignored){}
+    if(!dispatched&&onReady!=null)onReady.run();
   }
 
   static String mobileUserAgent(String version){

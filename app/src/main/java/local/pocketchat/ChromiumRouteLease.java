@@ -90,7 +90,9 @@ final class ChromiumRouteLease {
     Context global=Profiles.global(context);
     String targetProcess=global.getPackageName()+":profile"+slot;
     NOTIFIER.execute(()->{
-      if(!isProcessRunning(global,targetProcess))return;
+      boolean hasPending=false;
+      try{hasPending=NetworkChanges.pending(Profiles.context(global,slot)).length()>0;}catch(RuntimeException ignored){}
+      if(!hasPending&&!isProcessRunning(global,targetProcess))return;
       try{global.getContentResolver().call(NetworkBridge.uri(global,slot),"chromiumLeaseReleased",null,null);}catch(RuntimeException ignored){}
     });
   }

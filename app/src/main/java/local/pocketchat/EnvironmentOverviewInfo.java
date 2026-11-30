@@ -35,7 +35,7 @@ final class EnvironmentOverviewInfo {
             &&identity.environmentId.equals(remote.getString("environmentId",""))
             &&identity.generation==remote.getInt("generation",-1)){
           if(remote.getBoolean("fingerprintReady"))
-            value.browser=(remote.getBoolean("desktop")?"电脑版 (1024px)":"手机版")+" · 独立 Chromium";
+            value.browser=(remote.getBoolean("desktop")?"电脑版 ("+BrowserDisplay.DESKTOP_VIEWPORT_WIDTH+"px)":"手机版")+" · 独立 Chromium";
           String remoteAgent=clean(remote.getString("userAgent",""));
           if(!remoteAgent.isEmpty())value.agent=remoteAgent;
           String remoteStatus=clean(remote.getString("status",""));
@@ -59,7 +59,7 @@ final class EnvironmentOverviewInfo {
     ChromiumFingerprintSpec spec=browser.fingerprintSpec;
     if(spec!=null&&browser.fingerprintStateReady&&browser.fingerprintState!=null
         &&identity.equals(browser.fingerprintState.identity))
-      value.browser=(spec.desktop()?"电脑版 (1024px)":"手机版")+" · 独立 Chromium";
+      value.browser=(spec.desktop()?"电脑版 ("+BrowserDisplay.DESKTOP_VIEWPORT_WIDTH+"px)":"手机版")+" · 独立 Chromium";
     if(browser.selected!=null&&browser.selected.fingerprintReady){
       String actualAgent=clean(browser.activeUserAgent());
       if(!actualAgent.isEmpty())value.agent=actualAgent;

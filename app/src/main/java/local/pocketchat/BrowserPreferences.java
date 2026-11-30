@@ -12,8 +12,11 @@ final class BrowserPreferences {
   private BrowserPreferences() {}
   private static SharedPreferences preferences(Context context){return context.getSharedPreferences("chat",Context.MODE_PRIVATE);}
   static EnvironmentEngine engine(Context context){
-    try{return EnvironmentEngine.read(preferences(context));}
-    catch(RuntimeException inaccessible){return EnvironmentEngine.UNAVAILABLE;}
+    try{
+      int slot=Profiles.slot(context);
+      if(slot==Profiles.processSlot())return EnvironmentEngine.read(preferences(context));
+      return EnvironmentEngine.fromStored(ProfileChatPrefs.read(context,slot).browserStartScreen);
+    }catch(RuntimeException inaccessible){return EnvironmentEngine.UNAVAILABLE;}
   }
   static boolean startBrowser(Context context){return engine(context)==EnvironmentEngine.CHROMIUM;}
   static String home(Context context){
@@ -32,7 +35,16 @@ final class BrowserPreferences {
     return BrowserAddressPolicy.normalizeInput(candidate);
   }
   static boolean saveHome(Context context,String address){
-    return preferences(context).edit().putString(KEY_HOME,normalizeHome(address)).commit();
+    String normalized=normalizeHome(address);
+    int slot=Profiles.slot(context);
+    if(slot!=Profiles.processSlot()){
+      try{
+        android.os.Bundle reply=Profiles.global(context).getContentResolver()
+            .call(NetworkBridge.uri(context,slot),"saveBrowserHome",normalized,null);
+        return reply!=null&&reply.getBoolean("ok");
+      }catch(RuntimeException unavailable){return false;}
+    }
+    return preferences(context).edit().putString(KEY_HOME,normalized).commit();
   }
   static boolean nativeOpening(Intent intent){
     if(intent==null||Intent.ACTION_VIEW.equals(intent.getAction()))return false;

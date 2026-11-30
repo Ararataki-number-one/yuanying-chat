@@ -18,13 +18,13 @@ final class WindowNetworkState {
     else if(runtime.has("runningConfiguration")&&!sameEnvironment(row,runtime.optJSONObject("runningConfiguration"))){
       try{runtime=new JSONObject(runtime.toString());runtime.remove("runningConfiguration");}catch(JSONException invalid){runtime=new JSONObject();}
     }
-    this.slot=row.optInt("slot");environmentId=row.optString("environmentId");environmentGeneration=row.optLong("generation");name=row.optString("name");this.config=config;this.runtime=runtime;this.now=now;SharedPreferences prefs=Profiles.context(c,slot).getSharedPreferences("chat",0);JSONObject observed=runtime.optJSONObject("runningConfiguration");boolean hasObserved=observed!=null;JSONObject shown=hasObserved?observed:config;internal="internal".equals(runtime.optString("mode",prefs.getString("networkMode","external")));boolean configured=runtime.has("configured")?runtime.optBoolean("configured"):prefs.getBoolean("networkConfigured",false);long observedAt=runtime.optLong("at");boolean fresh=live&&observedAt>0&&now>=observedAt-60000&&now-observedAt<45000;
+    this.slot=row.optInt("slot");environmentId=row.optString("environmentId");environmentGeneration=row.optLong("generation");name=row.optString("name");this.config=config;this.runtime=runtime;this.now=now;ProfileChatPrefs prefs=ProfileChatPrefs.read(c,slot);JSONObject observed=runtime.optJSONObject("runningConfiguration");boolean hasObserved=observed!=null;JSONObject shown=hasObserved?observed:config;internal="internal".equals(runtime.optString("mode",prefs.networkMode));boolean configured=runtime.has("configured")?runtime.optBoolean("configured"):prefs.networkConfigured;long observedAt=runtime.optLong("at");boolean fresh=live&&observedAt>0&&now>=observedAt-60000&&now-observedAt<45000;
     boolean independentHealth=runtime.has("healthDelayAt");long healthAt=runtime.optLong(independentHealth?"healthDelayAt":"delayAt");int healthDelay=runtime.optInt(independentHealth?"healthDelay":"delay",-1);
     boolean targetAnswered=NetworkStatusPolicy.freshTargetResponse(runtime.optString("healthStatus"),runtime.optInt("healthTargetCode"),runtime.optLong("healthObservedAt"),now);
     boolean healthFailed=!targetAnswered&&internal&&(independentHealth||runtime.optBoolean("delayHealth",true))&&healthAt>0&&now-healthAt<90000&&healthDelay<=0;
     // Availability alone does not establish a current route; missing evidence is not a stopped process.
     connected=fresh&&runtime.optBoolean("connected")&&!runtime.optBoolean("offline")&&!runtime.optBoolean("blocked")&&!runtime.optBoolean("starting")&&runtime.optString("issue").isEmpty()&&!healthFailed;state=!configured?"未配置":!live?"未运行":!fresh?"状态待核实":runtime.optBoolean("offline")?"离线":runtime.optBoolean("blocked")?"出口异常":runtime.optBoolean("starting")?"连接中":!runtime.optString("issue").isEmpty()||healthFailed?"需检查":connected?"DEGRADED_VERIFICATION".equals(runtime.optString("admission"))?"核验待恢复":"正常":"未连接";
-    subscription=internal?hasObserved?observed.optString("subscriptionName"):NetworkCatalog.subscriptionName(config):(runtime.has("proxy")?runtime.optBoolean("proxy"):!prefs.getString("proxy","").isEmpty())?"应用代理":"手机网络 / VPN";
+    subscription=internal?hasObserved?observed.optString("subscriptionName"):NetworkCatalog.subscriptionName(config):(runtime.has("proxy")?runtime.optBoolean("proxy"):!prefs.proxy.isEmpty())?"应用代理":"手机网络 / VPN";
     entryMode=NetworkOptimizationPolicy.label(shown.optString("entryMode"));
     boolean sameExit=internal&&(hasObserved?observed.optString("exitId"):NativeNetwork.exitIdentity(config)).equals(runtime.optString("exitId")),sameSubscription=internal&&(hasObserved?observed.optString("subscriptionId"):NativeNetwork.hash(config.optString("subscriptionUrl"))).equals(runtime.optString("subscriptionId"));
     ip=sameExit?runtime.optBoolean("blocked")&&!runtime.optString("observedIp").isEmpty()?runtime.optString("observedIp"):runtime.optString("ip"):!internal?runtime.optString("ip"):"";String identified=NetworkRegion.region(Profiles.context(c,slot),ip);region=runtime.optBoolean("blocked")?"":!identified.isEmpty()?identified:internal?shown.optString("exitRegion"):"";entry=sameSubscription?runtime.optString("entry"):shown.optString("entry");
@@ -70,8 +70,8 @@ final class WindowNetworkState {
   static JSONObject live(Context context,NativeNetwork n){
     int slot=Profiles.slot(context);
     JSONObject row=ProfileCatalog.get(context).item(slot);
-    SharedPreferences prefs=context.getSharedPreferences("chat",0);
-    String mode=prefs.getString("networkMode","external");
+    ProfileChatPrefs prefs=ProfileChatPrefs.read(context,slot);
+    String mode=prefs.networkMode;
     boolean internal="internal".equals(mode);
     NetworkCoreApplication proof=internal&&n!=null?NetworkCoreApplication.observed(n):null;
     JSONObject running=runningCore(n,proof);
@@ -98,7 +98,7 @@ final class WindowNetworkState {
     boolean verified=internal&&running.optBoolean("verified");
     if(!internal&&browserConnected){
       running=J.obj("environmentId",row.optString("environmentId"),"generation",row.optInt("generation",-1),"mode","external",
-          "proxy",!prefs.getString("proxy","").isEmpty(),"configurationFingerprint",NetworkChanges.hash(context),
+          "proxy",!prefs.proxy.isEmpty(),"configurationFingerprint",NetworkChanges.hash(context),
           "verified",false,"scope","cefrium");
     }
 
@@ -114,7 +114,7 @@ final class WindowNetworkState {
         "runningConfiguration",running,"appliedRevision",0,"admission",nativeAvailable?n.connectionAdmission().name():"",
         "healthStatus",nativeAvailable?n.healthStatus:"","healthTargetCode",nativeAvailable?n.healthTargetCode:0,
         "healthObservedAt",nativeAvailable?n.healthObservedAt:0,"at",now,"pid",android.os.Process.myPid(),
-        "mode",mode,"configured",prefs.getBoolean("networkConfigured",false),"proxy",!prefs.getString("proxy","").isEmpty(),
+        "mode",mode,"configured",prefs.networkConfigured,"proxy",!prefs.proxy.isEmpty(),
         "connected",internal?verified:browserConnected,"offline",false,
         "starting",nativeAvailable&&n.starting,"blocked",nativeAvailable&&n.recoveryBlocked,
         "issue",nativeAvailable&&n.recoveryBlocked?n.message:!internal&&ownsBrowser&&!browserConnected?browserIssue:"",

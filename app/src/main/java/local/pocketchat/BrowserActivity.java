@@ -46,7 +46,7 @@ public class BrowserActivity extends ThemedActivity {
   final Runnable networkTick=new Runnable(){public void run(){
     if(!foreground||destroyed)return;
     if(networkUi!=null)networkUi.update();
-    if(runtime!=null&&SystemClock.elapsedRealtime()-lastHeartbeat>=60000)publishHeartbeat(runtime.allowed(),runtime.status(),false);
+    if(runtime!=null&&SystemClock.elapsedRealtime()-lastHeartbeat>=25000)publishHeartbeat(runtime.allowed(),runtime.status(),false);
     fingerprintMain.postDelayed(this,1000);
   }};
   ChromiumFingerprintJobs fingerprintJobs;
@@ -65,6 +65,7 @@ public class BrowserActivity extends ThemedActivity {
     String url,title="";boolean loading,desktop,failed,canGoBack,canGoForward;long generation;
     int lastDesktopW,lastDesktopH;
     Tab openerTab;
+    boolean committedPage,closeAfterDownload,restoringNavigation;
     volatile ChromiumFingerprintRuntime.Prepared fingerprint;
     volatile ChromiumFingerprintStore.State fingerprintPolicy;
     volatile ChromiumFingerprintStore.Binding fingerprintBinding;
@@ -134,6 +135,21 @@ public class BrowserActivity extends ThemedActivity {
     buildUi();
     runtime=new ChromiumRuntime(this,this::routeChanged);
     files=new BrowserFiles(this,this::message,runtime);
+    files.setDownloadLifecycle(new BrowserFiles.DownloadLifecycle(){
+      @Override public void onDownloadStarted(CefriumBrowser source){
+        Tab tab=findTab(source);
+        if(tab!=null&&tab.openerTab!=null&&!tab.committedPage){
+          tab.closeAfterDownload=true;
+          if(selected==tab&&tabs.contains(tab.openerTab))select(tab.openerTab);
+        }
+      }
+      @Override public void onDownloadFinished(CefriumBrowser source){
+        Tab tab=findTab(source);
+        if(tab!=null&&(tab.closeAfterDownload||tab.openerTab!=null&&!tab.committedPage)){
+          closeTab(tab);
+        }
+      }
+    });
     permissions=new BrowserPermissions(this,this::web,this::message);
     loadFingerprintState();
     String initial=intentAddress(getIntent());
@@ -266,20 +282,35 @@ public class BrowserActivity extends ThemedActivity {
       if(identityHeader!=null)identityHeader.setVisibility(View.GONE);
       if(networkBand!=null)networkBand.setVisibility(View.GONE);
       if(browserBar!=null)browserBar.setVisibility(View.GONE);
+      if(notice!=null)notice.setVisibility(View.GONE);
+      if(findBar!=null)findBar.setVisibility(View.GONE);
+      if(progress!=null)progress.setVisibility(View.GONE);
       return;
     }
     if(identityHeader!=null)identityHeader.setVisibility(View.VISIBLE);
     if(networkBand!=null)networkBand.setVisibility(View.VISIBLE);
+    if(notice!=null)notice.setVisibility(notice.getText().length()>0?View.VISIBLE:View.GONE);
+    if(progress!=null)progress.setVisibility(selected!=null&&selected.loading?View.VISIBLE:View.INVISIBLE);
     if(browserBar!=null){int visible=keyboardVisible&&!address.hasFocus()?View.GONE:View.VISIBLE;if(browserBar.getVisibility()!=visible)browserBar.setVisibility(visible);}
   }
 
   void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply){
+    applyDesktopPresentation(view,desktop,resetZoom,forceReapply,null);
+  }
+
+  void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply,Runnable onReady){
     float density=getResources().getDisplayMetrics().density;
     if(density<=0f)density=1f;
     View container=view!=null&&!view.isClosed()?view.getSurfaceContainer():null;
     int pxW=container!=null&&container.getWidth()>0?container.getWidth():(content!=null&&content.getWidth()>0?content.getWidth():getResources().getDisplayMetrics().widthPixels);
     int pxH=container!=null&&container.getHeight()>0?container.getHeight():(content!=null&&content.getHeight()>0?content.getHeight():(int)(getResources().getDisplayMetrics().heightPixels*0.76f));
-    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,resetZoom,forceReapply);
+    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,resetZoom,forceReapply,onReady);
+  }
+
+  private Tab findTab(CefriumBrowser source){
+    if(source==null)return null;
+    for(Tab tab:tabs)if(tab.web==source)return tab;
+    return null;
   }
 
   void showEnvironments(){startActivity(new Intent(this,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
@@ -299,7 +330,7 @@ public class BrowserActivity extends ThemedActivity {
     }
   }
   boolean live(Tab tab,CefriumBrowser source){return !destroyed&&tabs.contains(tab)&&tab.web==source&&source!=null&&!source.isClosed();}
-  void message(String text){if(destroyed)return;notice.setText(text==null?"":text);notice.setVisibility(text==null||text.isEmpty()?View.GONE:View.VISIBLE);}
+  void message(String text){if(destroyed)return;notice.setText(text==null?"":text);notice.setVisibility(!fullscreenMode&&text!=null&&!text.isEmpty()?View.VISIBLE:View.GONE);}
   static boolean sameFingerprintPolicy(ChromiumFingerprintStore.State first,ChromiumFingerprintStore.State second){return ChromiumFingerprintJobs.samePolicy(first,second);}
   String fingerprintProviderKey(){return CefriumEngine.providerKey();}
   boolean fingerprintProviderMatches(Tab tab){return tab!=null&&CefriumEngine.PROVIDER_PACKAGE.equals(tab.fingerprintProviderPackage)&&CefriumEngine.chromiumVersion().equals(tab.fingerprintProviderVersion);}
@@ -444,10 +475,34 @@ public class BrowserActivity extends ThemedActivity {
     if(!fingerprintTraffic(tab,view)||tab.fingerprintStarted&&tab.fingerprintNavigation==null)return;
     try{
       if(!beginPageNavigation(tab,view)||!fingerprintTraffic(tab,view))return;
+      final long navGeneration=tab.generation;
       tab.fingerprintStarted=true;tab.loading=true;
-      if(tab.fingerprintNavigation!=null){String pending=tab.fingerprintNavigation;tab.fingerprintNavigation=null;tab.savedNavigation=null;view.loadUrl(pending);return;}
-      if(tab.savedNavigation!=null){byte[] nav=tab.savedNavigation;tab.savedNavigation=null;try{view.restoreNavigationState(nav);return;}catch(RuntimeException ignored){}}
-      view.loadUrl(tab.url);
+      final String pending=tab.fingerprintNavigation;
+      tab.fingerprintNavigation=null;
+      final byte[] restored=pending!=null?null:tab.savedNavigation;
+      tab.savedNavigation=null;
+      final Runnable startLoad=()->{
+        if(!live(tab,view)||tab.generation!=navGeneration||!fingerprintTraffic(tab,view))return;
+        try{
+          if(pending!=null){view.loadUrl(pending);return;}
+          if(restored!=null&&restored.length>0){
+            try{
+              view.restoreNavigationState(restored);
+              tab.restoringNavigation=true;
+              return;
+            }catch(RuntimeException ignored){}
+          }
+          view.loadUrl(tab.url);
+        }catch(RuntimeException failure){failFingerprintSurface(tab,view,failure);}
+      };
+      if(tab.desktop){
+        final boolean[] launched={false};
+        final Runnable launchOnce=()->{if(!launched[0]){launched[0]=true;startLoad.run();}};
+        applyDesktopPresentation(view,true,false,false,launchOnce);
+        fingerprintMain.postDelayed(launchOnce,150);
+      }else{
+        startLoad.run();
+      }
     }catch(RuntimeException failure){failFingerprintSurface(tab,view,failure);}
   }
 
@@ -480,8 +535,17 @@ public class BrowserActivity extends ThemedActivity {
 
   void finishedPage(Tab tab,CefriumBrowser source,String url){
     if(!live(tab,source))return;
+    boolean wasRestoring=tab.restoringNavigation;
+    tab.restoringNavigation=false;
+    if(wasRestoring&&!BrowserAddressPolicy.allowed(url)&&BrowserAddressPolicy.allowed(tab.url)&&fingerprintTraffic(tab,source)){
+      tab.loading=true;
+      try{source.loadUrl(tab.url);}catch(RuntimeException ignored){}
+      if(tab==selected)updateChrome();
+      return;
+    }
     tab.loading=false;
     if(!tab.failed&&BrowserAddressPolicy.allowed(url)){
+      tab.committedPage=true;
       tab.url=url;
       String liveTitle=safeTitle(source);
       if(liveTitle!=null&&!liveTitle.trim().isEmpty())tab.title=BrowserLibrary.title(liveTitle,url);
@@ -736,7 +800,8 @@ public class BrowserActivity extends ThemedActivity {
     Tab tab=selected;if(tab.web==null)createSurface(tab);
     CefriumBrowser view=tab.web;if(view==null||view.isClosed())return;
     FrameLayout container=view.getSurfaceContainer();
-    if(container.getParent()!=content){
+    boolean reattached=container.getParent()!=content;
+    if(reattached){
       content.removeAllViews();
       if(container.getParent() instanceof ViewGroup)((ViewGroup)container.getParent()).removeView(container);
       content.addView(container,new FrameLayout.LayoutParams(-1,-1));
@@ -745,6 +810,13 @@ public class BrowserActivity extends ThemedActivity {
       view.setPageVisible(foreground);
       if(foreground)view.onResume();else view.onPause();
     }catch(RuntimeException ignored){}
+    if(reattached&&foreground){
+      container.post(()->{
+        if(live(tab,view)&&selected==tab&&foreground){
+          try{view.setPageVisible(false);view.setPageVisible(true);container.requestLayout();container.invalidate();}catch(RuntimeException ignored){}
+        }
+      });
+    }
     if(tab.fingerprintReady){ensureFingerprintBinding(tab);startFingerprintSurface(tab,view);}
     else validateFingerprintSurface(tab,view);
   }
@@ -820,7 +892,10 @@ public class BrowserActivity extends ThemedActivity {
         }
         if(BrowserAddressPolicy.allowed(url)){
           if(!fingerprintTraffic(tab,source))return true;
-          if(request.isForMainFrame())files.cancelFor(source);
+          if(request.isForMainFrame()){
+            files.cancelFor(source);
+            if(tab.desktop)applyDesktopPresentation(source,true,false,false);
+          }
           return false;
         }
         if(request.isForMainFrame()&&request.hasGesture()&&url!=null)external(url);
@@ -845,8 +920,13 @@ public class BrowserActivity extends ThemedActivity {
           return;
         }
         ensureFingerprintBinding(tab);
-        if(tab.desktop)applyDesktopPresentation(source,true,false,true);
+        if(tab.desktop)applyDesktopPresentation(source,true,false,false);
         if(tab==selected){message("");updateChrome();}
+      }
+      @Override public void onDocumentAvailable(CefriumBrowser source){
+        if(!live(tab,source))return;
+        if(BrowserAddressPolicy.allowed(safeUrl(source)))tab.committedPage=true;
+        if(tab.desktop)applyDesktopPresentation(source,true,false,false);
       }
       @Override public void onLoadingStateChanged(CefriumBrowser source,boolean isLoading,boolean canGoBack,boolean canGoForward){
         if(!live(tab,source))return;
@@ -857,7 +937,7 @@ public class BrowserActivity extends ThemedActivity {
       @Override public void onProgressChanged(CefriumBrowser source,int value){
         if(live(tab,source)&&tab==selected){
           progress.setProgress(value);
-          progress.setVisibility(value<100?View.VISIBLE:View.INVISIBLE);
+          progress.setVisibility(fullscreenMode?View.GONE:(value<100?View.VISIBLE:View.INVISIBLE));
         }
       }
       @Override public void onLoadError(CefriumBrowser source,CefriumLoadError error){
@@ -871,7 +951,9 @@ public class BrowserActivity extends ThemedActivity {
       }
       @Override public void onRenderProcessTerminated(CefriumBrowser source,CefriumRendererTerminationStatus status,int exitCode){
         if(live(tab,source)){
+          tab.failed=true;
           retire(tab);
+          tab.savedNavigation=null;
           if(tab==selected){content.removeAllViews();message("网页渲染进程已退出，点击刷新恢复这个标签页");updateChrome();}
         }
       }
@@ -935,8 +1017,10 @@ public class BrowserActivity extends ThemedActivity {
         if(!live(tab,source)||tab!=selected||!foreground||callback==null){if(callback!=null)callback.continueDialog(true,"");return true;}
         ReferenceUi.Modal d=new ReferenceUi.Modal(BrowserActivity.this,isReload?"重新加载此页面？":"离开此页面？").hideClose();
         d.note(text==null||text.isEmpty()?"页面上有尚未保存的更改，继续可能丢失输入。":text);
-        d.setOnCancelListener(ignored->callback.continueDialog(false,""));
-        d.buttons("留下",()->{d.dismiss();callback.continueDialog(false,"");},isReload?"重新加载":"离开",()->{d.dismiss();callback.continueDialog(true,"");});
+        final boolean[] answered={false};
+        d.setOnDismissListener(ignored->{if(!answered[0]){answered[0]=true;callback.continueDialog(false,"");}});
+        d.buttons("留下",()->{if(!answered[0]){answered[0]=true;callback.continueDialog(false,"");}d.dismiss();},
+            isReload?"重新加载":"离开",()->{if(!answered[0]){answered[0]=true;callback.continueDialog(true,"");}d.dismiss();});
         d.show();
         return true;
       }
@@ -952,6 +1036,7 @@ public class BrowserActivity extends ThemedActivity {
         if(!wireSurface(popupTab,popup,popupLease,true))return false;
         tabs.add(popupTab);
         select(popupTab);
+        if(popupTab.desktop)applyDesktopPresentation(popup,true,false,false);
         return true;
       }
       @Override public void onCloseWindow(CefriumBrowser opener,CefriumBrowser popup){
@@ -961,6 +1046,7 @@ public class BrowserActivity extends ThemedActivity {
         if(targetTab==null)return;
         Tab parent=targetTab.openerTab;
         if(files!=null&&files.isDownloadingFrom(popup)){
+          targetTab.closeAfterDownload=true;
           if(parent!=null&&tabs.contains(parent))select(parent);
           return;
         }
@@ -989,7 +1075,7 @@ public class BrowserActivity extends ThemedActivity {
     if(text!=null&&!text.isEmpty())d.note(text);
     final EditText input=type==CefriumJsDialogType.PROMPT?ReferenceUi.modalInput(d.body,"输入内容",defaultPrompt==null?"":defaultPrompt,""):null;
     final boolean[] answered={false};
-    d.setOnCancelListener(ignored->{if(!answered[0]){answered[0]=true;callback.continueDialog(false,"");}});
+    d.setOnDismissListener(ignored->{if(!answered[0]){answered[0]=true;callback.continueDialog(false,"");}});
     if(type==CefriumJsDialogType.ALERT){
       d.buttons("",()->{},"知道了",()->{if(!answered[0]){answered[0]=true;callback.continueDialog(true,"");}d.dismiss();});
     }else{
@@ -1070,7 +1156,7 @@ public class BrowserActivity extends ThemedActivity {
     String environment=Profiles.display(this,Profiles.slot(this));if(!environment.contentEquals(environmentName.getText()))environmentName.setText(environment);
     environmentTouch.setContentDescription("当前环境："+environment+"，点按切换环境");environmentTouch.setTooltipText(environment);
     address.setTooltipText(selected.url);windows.setTooltipText("网页窗口 · "+tabs.size()+" 个标签页");
-    progress.setVisibility(selected.loading?View.VISIBLE:View.INVISIBLE);if(networkUi!=null)networkUi.update();
+    progress.setVisibility(fullscreenMode?View.GONE:(selected.loading?View.VISIBLE:View.INVISIBLE));if(networkUi!=null)networkUi.update();
     CefriumBrowser current=web();
     boolean back=current!=null&&!current.isClosed()&&(selected.canGoBack||current.canGoBack());
     boolean fwd=current!=null&&!current.isClosed()&&(selected.canGoForward||current.canGoForward());
@@ -1089,10 +1175,17 @@ public class BrowserActivity extends ThemedActivity {
       return;
     }
     try{
-      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.generation++;
+      boolean canSerialize=!tab.loading&&!tab.failed&&tab.committedPage&&(tab.canGoBack||tab.canGoForward)&&BrowserAddressPolicy.allowed(safeUrl(view));
+      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.generation++;
       files.unbind(view);permissions.onNavigation(view);
       if(!view.isClosed()){
-        try{tab.savedNavigation=view.serializeNavigationState();}catch(RuntimeException gone){tab.savedNavigation=null;}
+        if(canSerialize){
+          byte[] nav=null;
+          try{nav=view.serializeNavigationState();}catch(RuntimeException gone){nav=null;}
+          tab.savedNavigation=nav!=null&&nav.length>0?nav:null;
+        }else{
+          tab.savedNavigation=null;
+        }
         try{view.stopLoading();view.onPause();}catch(RuntimeException gone){}
       }
       if(prepared!=null)try{prepared.close();}catch(RuntimeException ignored){}
@@ -1450,10 +1543,12 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   @Override protected void onPause(){
+    if(runtime!=null&&!closingBrowser)publishHeartbeat(runtime.allowed(),runtime.status(),true);
     foreground=false;fingerprintMain.removeCallbacks(networkTick);invalidateFingerprintObservation();
     if(selected!=null)retireFingerprintBinding(selected);
     exitFullscreenMode();
-    if(web()!=null&&!web().isClosed())try{web().setPageVisible(false);web().onPause();}catch(RuntimeException ignored){}
+    boolean choosingFile=files!=null&&files.pending!=null;
+    if(!choosingFile&&web()!=null&&!web().isClosed())try{web().setPageVisible(false);web().onPause();}catch(RuntimeException ignored){}
     saveCookies();
     super.onPause();
   }

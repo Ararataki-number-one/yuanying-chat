@@ -311,8 +311,13 @@ final class ChromiumRuntime implements AutoCloseable {
   void defaultNetworkChanged(){onMain(()->{
     if(closed||OWNERS[slot]!=this)return;
     String key;try{key=defaultNetworkKey();}catch(RuntimeException unavailable){key="unavailable";}
-    if(key.equals(observedNetworkKey)){Route selected=route;if(selected!=null&&!selected.evidenceCurrent())changedRoute();return;}
-    observedNetworkKey=key;changedRoute();
+    observedNetworkKey=key;
+    Route selected=route;
+    if(selected!=null){
+      if(!selected.evidenceCurrent())changedRoute();
+      return;
+    }
+    if(!"unavailable".equals(key))changedRoute();
   });}
 
   void changedRoute(){onMain(()->{
