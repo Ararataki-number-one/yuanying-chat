@@ -642,6 +642,7 @@ public class AppUpdateActivity extends ThemedActivity {
     if(downloadProgress==null||downloadDetails==null)return;
     long total=b.getLong("total",b.getLong("bytes"));
     long received=Math.max(0,b.getLong("received"));
+    long reused=Math.max(0,b.getLong("reusedBytes"));
     long speed=b.getLong("bytesPerSecond"),seconds=b.getLong("remainingSeconds",-1);
     String state=b.getString("state","");
     boolean active="downloading".equals(state);
@@ -654,6 +655,7 @@ public class AppUpdateActivity extends ThemedActivity {
       int progress=(int)Math.min(1000,received*1000.0/total);
       downloadProgress.setProgress(progress);
       text=mb(received)+" / "+mb(total)+" MB";
+      if(reused>0)text+=" · 已复用本机 "+mb(reused)+" MB";
       pct=(progress/10)+"%";
     }
     if(total>0&&active&&speed>0){
