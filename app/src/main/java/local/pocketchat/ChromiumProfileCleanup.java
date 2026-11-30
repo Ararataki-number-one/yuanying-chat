@@ -75,6 +75,14 @@ final class ChromiumProfileCleanup {
         }
         if(reply==null||!reply.getBoolean("deleted"))throw new Deferred();
         File target=profileDirectory(context,older);
+        if(reply.getBoolean("deferredOnDisk")){
+          // Profile was opened in the live main-process Chromium engine: cookies & site data
+          // have been wiped, sessions closed, and Cefrium scheduled physical deletion in
+          // pending-delete for the next cold start.
+          if(!absent(target)&&!CefriumEngine.isPendingDeleteScheduled(dataDirectory(context),CefriumEngine.profileName(older)))
+            throw new Deferred();
+          return;
+        }
         if(!absent(target))throw new IOException("旧浏览器资料尚未清理");
         return;
       }

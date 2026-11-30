@@ -46,15 +46,23 @@ public class NetworkUiProvider extends ContentProvider {
     if("deleteCefriumProfile".equals(method)){
       if(extras==null)throw new IllegalArgumentException();
       EnvironmentSpec.Identity older=new EnvironmentSpec.Identity(extras.getInt("slot",-1),extras.getInt("generation",-1),extras.getString("environmentId",""));
-      CountDownLatch latch=new CountDownLatch(1);
-      java.util.concurrent.atomic.AtomicBoolean deleted=new java.util.concurrent.atomic.AtomicBoolean();
-      main.post(()->{try{deleted.set(CefriumEngine.deleteLiveProfile(profile,older));}catch(Exception ignored){}finally{latch.countDown();}});
-      try{latch.await(15,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
-      result.putBoolean("deleted",deleted.get());return result;
+      CefriumEngine.DeleteOutcome outcome=new CefriumEngine.DeleteOutcome(false,false);
+      try{outcome=CefriumEngine.deleteLiveProfileAsync(profile,older);}catch(Exception ignored){}
+      result.putBoolean("deleted",outcome.ok);
+      result.putBoolean("deferredOnDisk",outcome.deferredOnDisk);
+      return result;
     }
     if("stopChromiumSlot".equals(method)){
       int targetSlot=extras==null?-1:extras.getInt("slot",-1);
-      if(targetSlot>=0&&targetSlot<Profiles.MAX)main.post(()->ChromiumRuntime.stopSlot(targetSlot));
+      if(targetSlot>=0&&targetSlot<Profiles.MAX){
+        Runnable stopTask=()->{CefriumEngine.closeSlotSessions(targetSlot);ChromiumRuntime.stopSlot(targetSlot);};
+        if(Looper.myLooper()==Looper.getMainLooper()){stopTask.run();}
+        else{
+          CountDownLatch latch=new CountDownLatch(1);
+          main.post(()->{try{stopTask.run();}finally{latch.countDown();}});
+          try{latch.await(5,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        }
+      }
       result.putBoolean("stopped",true);return result;
     }
     if("chromiumRouteCurrent".equals(method)){

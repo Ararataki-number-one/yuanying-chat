@@ -1,18 +1,26 @@
 package local.pocketchat;
 
 import android.content.Context;
+import android.os.Handler;
 import android.os.Looper;
 import com.cefrium.Cefrium;
+import com.cefrium.CefriumBrowser;
 import com.cefrium.CefriumProfile;
+import com.cefrium.CefriumResourceInterceptor;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Owns the single embedded Chromium (Cefrium 0.22.0) engine in the main process. */
 final class CefriumEngine {
@@ -103,8 +111,141 @@ final class CefriumEngine {
     };
   }
 
+  static final class DeleteOutcome {
+    final boolean ok;
+    final boolean deferredOnDisk;
+    DeleteOutcome(boolean ok, boolean deferredOnDisk) {
+      this.ok = ok;
+      this.deferredOnDisk = deferredOnDisk;
+    }
+  }
+
+  /** Closes all live browser activities associated with a slot. Must run on the main thread. */
+  static void closeSlotSessions(int slot) {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      throw new IllegalStateException("Chromium 会话关闭必须在界面线程调用");
+    }
+    List<EnvironmentSpec.Identity> matching = new ArrayList<>();
+    for (EnvironmentSpec.Identity id : LIVE_SESSIONS.keySet()) {
+      if (id != null && id.slot == slot) matching.add(id);
+    }
+    for (EnvironmentSpec.Identity id : matching) {
+      Set<Runnable> open = LIVE_SESSIONS.remove(id);
+      if (open != null) {
+        for (Runnable stop : new ArrayList<>(open)) {
+          try { stop.run(); } catch (RuntimeException ignored) {}
+        }
+      }
+    }
+  }
+
+  static boolean isPendingDeleteScheduled(File dataDir, String name) {
+    if (dataDir == null || name == null || name.isEmpty()) return false;
+    File pending = new File(dataDir, "pending-delete");
+    if (!pending.isFile() || Files.isSymbolicLink(pending.toPath())) return false;
+    try {
+      for (String line : Files.readAllLines(pending.toPath(), StandardCharsets.UTF_8)) {
+        if (name.equals(line.trim())) return true;
+      }
+    } catch (IOException ignored) {}
+    return false;
+  }
+
+  /**
+   * Deletes or schedules deletion for a retired Cefrium profile from a background/Binder thread.
+   * Never blocks the main thread while waiting for asynchronous Chromium cookie/storage clears.
+   */
+  static DeleteOutcome deleteLiveProfileAsync(Context context, EnvironmentSpec.Identity older) throws IOException {
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      return deleteLiveProfileOnMain(context, older);
+    }
+    Handler main = new Handler(Looper.getMainLooper());
+    AtomicReference<DeleteOutcome> outcomeRef = new AtomicReference<>(new DeleteOutcome(false, false));
+    AtomicReference<CefriumProfile> wipeProfileRef = new AtomicReference<>();
+    AtomicReference<IOException> errorRef = new AtomicReference<>();
+    CountDownLatch stage1 = new CountDownLatch(1);
+    main.post(() -> {
+      try {
+        DeleteOutcome outcome = deleteLiveProfileOnMain(context, older);
+        outcomeRef.set(outcome);
+        if (outcome.ok && outcome.deferredOnDisk && Cefrium.isInitialized()) {
+          wipeProfileRef.set(CefriumProfile.get(profileName(older)));
+        }
+      } catch (IOException e) {
+        errorRef.set(e);
+      } catch (RuntimeException ignored) {
+      } finally {
+        stage1.countDown();
+      }
+    });
+    try {
+      stage1.await(10, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return new DeleteOutcome(false, false);
+    }
+    if (errorRef.get() != null) throw errorRef.get();
+    DeleteOutcome outcome = outcomeRef.get();
+    CefriumProfile toWipe = wipeProfileRef.get();
+    if (outcome.ok && outcome.deferredOnDisk && toWipe != null) {
+      wipeLiveProfileData(main, toWipe);
+      File dataDir = ChromiumProfileCleanup.dataDirectory(context);
+      String name = profileName(older);
+      if (!isPendingDeleteScheduled(dataDir, name)) {
+        return new DeleteOutcome(false, false);
+      }
+    }
+    return outcome;
+  }
+
+  private static void wipeLiveProfileData(Handler main, CefriumProfile profile) {
+    CountDownLatch cookiesDone = new CountDownLatch(1);
+    CountDownLatch sitesDone = new CountDownLatch(1);
+    main.post(() -> {
+      try {
+        profile.getCookieManager().removeAllCookies(ignored -> {
+          try {
+            profile.getCookieManager().flush(cookiesDone::countDown);
+          } catch (RuntimeException e) {
+            cookiesDone.countDown();
+          }
+        });
+      } catch (RuntimeException e) {
+        cookiesDone.countDown();
+      }
+      try {
+        profile.listSiteData(sites -> {
+          if (sites == null || sites.isEmpty()) {
+            sitesDone.countDown();
+            return;
+          }
+          CountDownLatch perSite = new CountDownLatch(sites.size());
+          for (CefriumProfile.SiteData item : sites) {
+            if (item == null || item.site == null || item.site.isEmpty()) {
+              perSite.countDown();
+              continue;
+            }
+            try {
+              profile.clearSiteData(item.site, perSite::countDown);
+            } catch (RuntimeException e) {
+              perSite.countDown();
+            }
+          }
+          new Thread(() -> {
+            try { perSite.await(3, TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            sitesDone.countDown();
+          }, "cefrium-site-wipe").start();
+        });
+      } catch (RuntimeException e) {
+        sitesDone.countDown();
+      }
+    });
+    try { cookiesDone.await(4, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    try { sitesDone.await(4, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+  }
+
   /** Must be invoked on the main thread in the main process. */
-  static boolean deleteLiveProfile(Context context, EnvironmentSpec.Identity older) throws IOException {
+  static DeleteOutcome deleteLiveProfileOnMain(Context context, EnvironmentSpec.Identity older) throws IOException {
     if (Looper.myLooper() != Looper.getMainLooper()) {
       throw new IllegalStateException("Chromium 环境资料删除必须在界面线程执行");
     }
@@ -115,24 +256,35 @@ final class CefriumEngine {
         try { stop.run(); } catch (RuntimeException ignored) {}
       }
     }
+    closeSlotSessions(older.slot);
     ChromiumRuntime active = ChromiumRuntime.owner(older.slot);
     if (active != null) active.close();
     File expected = ChromiumProfileCleanup.profileDirectory(context, older);
     if (!Cefrium.isInitialized()) {
       EnvironmentBrowserData.erase(expected);
-      return Files.notExists(expected.toPath(), LinkOption.NOFOLLOW_LINKS);
+      return new DeleteOutcome(Files.notExists(expected.toPath(), LinkOption.NOFOLLOW_LINKS), false);
     }
     String name = profileName(older);
     CefriumProfile profile = CefriumProfile.get(name);
     File actual = profile.getDirectory();
     if (actual != null && !Files.isSymbolicLink(expected.toPath())) {
       File canonicalActual = actual.getCanonicalFile();
-      if (!expected.getCanonicalFile().equals(canonicalActual)) return false;
+      if (!expected.getCanonicalFile().equals(canonicalActual)) return new DeleteOutcome(false, false);
     }
-    if (!CefriumProfile.delete(name)) {
-      if (Files.notExists(expected.toPath(), LinkOption.NOFOLLOW_LINKS)) return true;
-      return false;
+    try {
+      profile.setResourceInterceptor(new CefriumResourceInterceptor() {
+        @Override public boolean shouldBlockRequest(CefriumBrowser.ResourceRequest request) {
+          return true;
+        }
+      });
+    } catch (RuntimeException ignored) {}
+    if (CefriumProfile.delete(name) || Files.notExists(expected.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+      return new DeleteOutcome(Files.notExists(expected.toPath(), LinkOption.NOFOLLOW_LINKS), false);
     }
-    return Files.notExists(expected.toPath(), LinkOption.NOFOLLOW_LINKS);
+    File dataDir = ChromiumProfileCleanup.dataDirectory(context);
+    if (isPendingDeleteScheduled(dataDir, name)) {
+      return new DeleteOutcome(true, true);
+    }
+    return new DeleteOutcome(false, false);
   }
 }
