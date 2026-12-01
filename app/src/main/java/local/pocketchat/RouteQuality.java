@@ -41,5 +41,42 @@ final class RouteQuality {
   return (paired?website:this).choose(paired?comparable:reachable,current,force,busy,now);
  }
  synchronized void selected(String name,long now){if(!name.equals(selected)){selected=name;switched=now;candidate="";wins=0;save();}}
+ synchronized JSONObject snapshotForSubscription(String subscriptionHash,long now){
+  JSONObject out=new JSONObject();
+  if(subscriptionHash!=null&&!subscriptionHash.isEmpty()&&!scope.endsWith(":"+subscriptionHash))return out;
+  Iterator<String> keys=data.keys();
+  while(keys.hasNext()){
+   String name=keys.next();
+   JSONObject s=stats(name,now);
+   int samples=s.optInt("samples");
+   if(samples<=0)continue;
+   int delay=s.optInt("warmLatest",-1);
+   if(delay<=0)delay=s.optInt("latest",-1);
+   try{out.put(name,J.obj("delay",delay,"samples",samples,"failures",s.optInt("failures"),"at",s.optLong("lastAt")));}catch(Exception ignored){}
+  }
+  return out;
+ }
+ static JSONObject readForSlot(Context c,int slot,String subscriptionHash){
+  try{
+   long now=System.currentTimeMillis();
+   if(slot==Profiles.processSlot()){
+    NativeNetwork live=NativeNetwork.peek();
+    RouteQuality q=live!=null?live.quality:new RouteQuality(Profiles.context(c,slot));
+    return q.snapshotForSubscription(subscriptionHash,now);
+   }
+   boolean running=false;
+   try{
+    android.app.ActivityManager am=c.getSystemService(android.app.ActivityManager.class);
+    List<android.app.ActivityManager.RunningAppProcessInfo> all=am==null?null:am.getRunningAppProcesses();
+    String target=c.getPackageName()+(slot==0?"":":profile"+slot);
+    if(all!=null)for(android.app.ActivityManager.RunningAppProcessInfo p:all)if(p.uid==android.os.Process.myUid()&&target.equals(p.processName)){running=true;break;}
+   }catch(Exception ignored){}
+   if(running){
+    android.os.Bundle res=Profiles.global(c).getContentResolver().call(NetworkBridge.uri(c,slot),"entryLatencies",subscriptionHash==null?"":subscriptionHash,null);
+    if(res!=null)return J.parse(res.getString("json","{}"));
+   }
+   return new RouteQuality(Profiles.context(c,slot)).snapshotForSubscription(subscriptionHash,now);
+  }catch(Exception ignored){return new JSONObject();}
+ }
  void save(){prefs.edit().putString("scope",scope).putString("samples",data.toString()).putString("selected",selected).putString("candidate",candidate).putLong("switched",switched).putInt("wins",wins).apply();}
 }

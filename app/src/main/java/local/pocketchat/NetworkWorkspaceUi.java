@@ -318,7 +318,19 @@ final class NetworkWorkspaceUi {
     }return n;
   }
   String updated(long at){if(at<=0)return "未记录";Calendar now=Calendar.getInstance(),date=Calendar.getInstance();date.setTimeInMillis(at);boolean today=now.get(Calendar.YEAR)==date.get(Calendar.YEAR)&&now.get(Calendar.DAY_OF_YEAR)==date.get(Calendar.DAY_OF_YEAR);return new java.text.SimpleDateFormat(today?"'今天' HH:mm":"MM-dd HH:mm",Locale.getDefault()).format(new Date(at));}
-  void more(JSONObject item){WindowNetworkState s=state(item);ReferenceUi.Modal d=new ReferenceUi.Modal(a,s.name).asSheet();String[] labels={"测速","分享整条线路","窗口详情","重新连接","网络方式","打开会话"};Runnable[] actions={()->operate(s,"measure"),()->NetworkShareUi.route(a,s),()->details(item),()->operate(s,"reconnect"),()->networkMode(s),()->openChat(s.slot)};for(int i=0;i<labels.length;i++){final int n=i;ReferenceUi.menuAction(d,labels[i],()->{d.dismiss();actions[n].run();});}d.show();}
+  void more(JSONObject item){
+    WindowNetworkState s=state(item);ReferenceUi.Modal d=new ReferenceUi.Modal(a,s.name).asSheet();
+    List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+    labels.add("测速");actions.add(()->operate(s,"measure"));
+    if(s.internal){labels.add("一键批量测速");actions.add(()->operate(s,"rescan"));}
+    labels.add("分享整条线路");actions.add(()->NetworkShareUi.route(a,s));
+    labels.add("窗口详情");actions.add(()->details(item));
+    labels.add("重新连接");actions.add(()->operate(s,"reconnect"));
+    labels.add("网络方式");actions.add(()->networkMode(s));
+    labels.add("打开会话");actions.add(()->openChat(s.slot));
+    for(int i=0;i<labels.size();i++){final int n=i;ReferenceUi.menuAction(d,labels.get(i),()->{d.dismiss();actions.get(n).run();});}
+    d.show();
+  }
   void openChat(int slot){if(a instanceof MainActivity&&slot==Profiles.slot(a)){((MainActivity)a).hub.select(AppHub.CHAT);return;}a.startActivity(EnvironmentOverviewUi.opening(a,slot));}
   void details(JSONObject item){
     WindowNetworkState s=state(item);ReferenceUi.Modal d=new ReferenceUi.Modal(a,"窗口详情 · "+s.name);JSONObject running=runningConfiguration(s);
@@ -340,7 +352,10 @@ final class NetworkWorkspaceUi {
       LinearLayout.LayoutParams wp=new LinearLayout.LayoutParams(-1,-2);wp.topMargin=dp(10);d.body.addView(warn,wp);
     }
     ReferenceUi.modalSection(d.body,"诊断与管理");
-    LinearLayout actions=ReferenceUi.modalActionCard(a);
+    LinearLayout actions=ReferenceUi.modalGroup(a);
+    if(s.internal){
+      ReferenceUi.modalRowAction(actions,"network","批量测速全部入口",false,()->{d.dismiss();operate(s,"rescan");});
+    }
     ReferenceUi.modalRowAction(actions,"search","查看耗时诊断",false,()->{d.dismiss();diagnostics(item);});
     d.body.addView(actions,new LinearLayout.LayoutParams(-1,-2));
     TextView cancelError=null;
@@ -889,7 +904,13 @@ final class NetworkWorkspaceUi {
     d.buttons("取消",d::dismiss,"删除出口",()->{d.primary().setEnabled(false);sourceBackground(()->{try{NetworkCatalog fresh=new NetworkCatalog(a);fresh.deleteExit(id);main.post(()->{if(!active())return;catalog=fresh;d.dismiss();reload();render();});}catch(Exception failed){main.post(()->{if(active()&&d.isShowing()){error.setText("出口未删除，请重新读取列表后重试。");error.setVisibility(View.VISIBLE);d.primary().setEnabled(true);d.resize();}});}});});d.show();
   }
   void operate(int slot,String action){JSONObject item=windowItem(slot);if(item==null){reload();return;}operate(state(item),action);}
-  void operate(WindowNetworkState expected,String action){boolean internal=expected.internal;ReferenceUi.Modal d=new ReferenceUi.Modal(a,action.equals("measure")?internal?"完整线路测速":"连接响应测速":action.equals("verify")?"核验出口":"重新连接");d.body.addView(DesignUi.modalProgress(a,action.equals("measure")?internal?"正在测量入口与固定出口的完整线路…":"正在测量当前连接的响应…":"正在检查此窗口网络…",""));d.buttons("收起",d::dismiss,"",()->{});d.show();NetworkBridge.run(a,expected.slot,action,null,null,identity(expected),(ok,message,snapshot)->{if(!active())return;reload();if(d.isShowing()){boolean current=diagnosticWindowCurrent(expected);d.body.removeAllViews();d.body.addView(ReferenceUi.modalBanner(a,current&&ok?"check":"info",current&&ok?"已完成":"检查结果",current?message:"环境已变化，请重新打开网络设置。",current&&ok),new LinearLayout.LayoutParams(-1,-2));d.buttons("关闭",d::dismiss,"",()->{});d.resize();}});}
+  void operate(WindowNetworkState expected,String action){
+    boolean internal=expected.internal;
+    String title=action.equals("rescan")?"批量测速入口":action.equals("measure")?(internal?"完整线路测速":"连接响应测速"):action.equals("verify")?"核验出口":"重新连接";
+    String progress=action.equals("rescan")?"正在探测当前允许池中的全部入口节点，并优选最稳线路…":action.equals("measure")?(internal?"正在测量入口与固定出口的完整线路…":"正在测量当前连接的响应…"):"正在检查此窗口网络…";
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,title);d.body.addView(DesignUi.modalProgress(a,progress,""));d.buttons("收起",d::dismiss,"",()->{});d.show();
+    NetworkBridge.run(a,expected.slot,action,null,null,identity(expected),(ok,message,snapshot)->{if(!active())return;reload();if(d.isShowing()){boolean current=diagnosticWindowCurrent(expected);d.body.removeAllViews();d.body.addView(ReferenceUi.modalBanner(a,current&&ok?"check":"info",current&&ok?"已完成":"检查结果",current?message:"环境已变化，请重新打开网络设置。",current&&ok),new LinearLayout.LayoutParams(-1,-2));d.buttons("关闭",d::dismiss,"",()->{});d.resize();}});
+  }
   void networkMode(int slot){if(catalog==null){afterRead=()->networkMode(slot);reload();return;}JSONObject item=windowItem(slot);if(item==null){reload();return;}networkMode(state(item));}
   void networkMode(WindowNetworkState expected){
     JSONObject item=windowItem(expected.slot);if(!diagnosticWindowCurrent(expected)||!editorReady(item))return;

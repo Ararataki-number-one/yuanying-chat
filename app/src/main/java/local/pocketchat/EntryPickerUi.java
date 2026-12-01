@@ -1,52 +1,344 @@
 package local.pocketchat;
 
-import android.app.Activity;import android.content.res.ColorStateList;import android.graphics.Rect;import android.view.*;import android.widget.*;
-import org.json.*;import java.util.*;
+import android.app.Activity;
+import android.content.res.ColorStateList;
+import android.graphics.Rect;
+import android.text.TextUtils;
+import android.view.*;
+import android.widget.*;
+import org.json.*;
+import java.util.*;
 
-/** Recycled choices keep large real subscription pools responsive on a phone. */
+/** Recycled choices with color-coded latency badges, latency sorting, and one-tap batch speed-test. */
 final class EntryPickerUi {
-  final Activity a;final ReferenceUi.Modal dialog;final NetworkDraft draft;final List<String> nodes;final Runnable changed;
-  final LinkedHashSet<String> pool;final JSONObject source;final Map<String,String> offeredKeys=new LinkedHashMap<>();String mode,entry;TextView result,error;Button shuffle;GridView grid;NodeAdapter adapter;boolean checking;
+  final Activity a;
+  final ReferenceUi.Modal dialog;
+  final NetworkDraft draft;
+  final List<String> nodes;
+  final List<String> displayed=new ArrayList<>();
+  final Runnable changed;
+  final LinkedHashSet<String> pool;
+  final JSONObject source;
+  final Map<String,String> offeredKeys=new LinkedHashMap<>();
+  final Map<String,JSONObject> latencies=new LinkedHashMap<>();
+  final Map<String,Integer> originalIndex=new HashMap<>();
+  String mode,entry;
+  TextView result,error;
+  Button shuffle,sortBtn,scanBtn;
+  GridView grid;
+  NodeAdapter adapter;
+  boolean checking,scanning,sortByLatency;
+
   EntryPickerUi(Activity a,NetworkDraft draft,List<String> nodes,Runnable changed){this(a,draft,nodes,new NetworkCatalog(a),changed);}
-  EntryPickerUi(Activity a,NetworkDraft draft,List<String> nodes,NetworkCatalog catalog,Runnable changed){JSONObject selected=catalog.subscription(NetworkCatalog.ENTRY,draft.subscriptionId);source=selected==null?new JSONObject():NetworkCatalog.copy(selected);for(String name:nodes)offeredKeys.put(name,NetworkSourceSelection.fingerprint(source,name));this.a=a;this.draft=draft;this.nodes=nodes;this.changed=changed;pool=new LinkedHashSet<>(draft.pool);pool.retainAll(nodes);mode=draft.mode;entry=draft.entry;if(!nodes.contains(entry)||NetworkOptimizationPolicy.pooled(mode)&&!pool.contains(entry))entry="";dialog=new ReferenceUi.Modal(a,"选择入口");}
-  int dp(int n){return ReferenceUi.dp(a,n);}
-  ReferenceUi.Modal show(){dialog.buttons("取消",dialog::dismiss,"确定",this::confirm);render();dialog.show();return dialog;}
-  void render(){
-    dialog.body.removeAllViews();boolean random=mode.equals("random");dialog.body.addView(ReferenceUi.tabs(a,new String[]{"自动随机","手动指定","自动优选"},random?0:mode.equals("manual")?1:2,n->{if(checking)return;mode=n==0?"random":n==1?"manual":"latency";if(NetworkOptimizationPolicy.pooled(mode)&&!pool.contains(entry))entry="";render();}));dialog.note(mode.equals("latency")?"勾选允许使用的入口，连接后空闲时优选。固定出口不变。":random?"勾选入口，地区来自名称":"指定入口，地区来自名称");
-    int columns=a.getResources().getConfiguration().screenWidthDp>360&&a.getResources().getConfiguration().fontScale<=1.2f?2:1;
-    grid=new GridView(a);grid.setNumColumns(columns);grid.setHorizontalSpacing(dp(8));grid.setVerticalSpacing(dp(8));grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setNestedScrollingEnabled(true);
-    grid.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_DOWN)v.getParent().requestDisallowInterceptTouchEvent(v.canScrollVertically(1)||v.canScrollVertically(-1));return false;});
-    adapter=new NodeAdapter();grid.setAdapter(adapter);Rect visible=new Rect();a.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);int height=visible.height()>0?visible.height():a.getResources().getDisplayMetrics().heightPixels;
-    int cap=Math.max(dp(112),(int)(height*.82)-dp(random?330:230)),rows=(nodes.size()+columns-1)/columns;dialog.body.addView(grid,new LinearLayout.LayoutParams(-1,Math.min(rows*dp(56),cap)));
-    if(random){LinearLayout box=ReferenceUi.card(a);box.setPadding(dp(12),dp(8),dp(12),dp(8));box.setBackground(ReferenceUi.surface(a,0xfff5f9ff,14,0xffd4e3ff));result=ReferenceUi.text(a,"",15,ReferenceUi.TEXT,true);result.setMaxLines(3);result.setEllipsize(android.text.TextUtils.TruncateAt.END);if(a.getResources().getConfiguration().fontScale>=1.4f)box.addView(ReferenceUi.text(a,"当前入口",12,ReferenceUi.MUTED,false));box.addView(result);shuffle=ReferenceUi.link(a,"重新随机",()->{if(checking)return;entry=EntrySelection.random(pool,new Random());updateResult();adapter.notifyDataSetChanged();});box.addView(shuffle,new LinearLayout.LayoutParams(-1,dp(48)));dialog.body.addView(box,a.getResources().getConfiguration().fontScale>=1.4f?2:dialog.body.getChildCount());updateResult();}
-    error=ReferenceUi.text(a,"",12,ReferenceUi.RED,false);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);dialog.body.addView(error);dialog.resize();
+  EntryPickerUi(Activity a,NetworkDraft draft,List<String> nodes,NetworkCatalog catalog,Runnable changed){
+    JSONObject selected=catalog.subscription(NetworkCatalog.ENTRY,draft.subscriptionId);
+    source=selected==null?new JSONObject():NetworkCatalog.copy(selected);
+    for(int i=0;i<nodes.size();i++){
+      String name=nodes.get(i);
+      offeredKeys.put(name,NetworkSourceSelection.fingerprint(source,name));
+      originalIndex.put(name,i);
+    }
+    this.a=a;this.draft=draft;this.nodes=nodes;this.changed=changed;
+    displayed.addAll(nodes);
+    pool=new LinkedHashSet<>(draft.pool);pool.retainAll(nodes);
+    mode=draft.mode;entry=draft.entry;
+    if(!nodes.contains(entry)||NetworkOptimizationPolicy.pooled(mode)&&!pool.contains(entry))entry="";
+    dialog=new ReferenceUi.Modal(a,"选择入口");
   }
-  void updateResult(){if(result!=null&&mode.equals("random")){result.setText((a.getResources().getConfiguration().fontScale>=1.4f?"":"当前入口：")+(entry.isEmpty()?"尚未随机":NativeNetwork.display(entry)));result.setContentDescription("当前入口："+(entry.isEmpty()?"尚未随机":NativeNetwork.display(entry)));shuffle.setEnabled(!pool.isEmpty());}}
-  void confirm(){
-    if(checking)return;
-    if(mode.equals("latency")?pool.isEmpty():!nodes.contains(entry)||mode.equals("random")&&!pool.contains(entry)){error.setText(mode.equals("latency")?"请至少勾选一个入口":mode.equals("random")?"勾选入口后，点击重新随机":"请选择一个入口");dialog.resize();return;}
-    String selectedMode=mode,selectedEntry=entry,id=source.optString("id");LinkedHashSet<String> selectedPool=new LinkedHashSet<>(pool);Map<String,String> expectedKeys=new LinkedHashMap<>(offeredKeys);
-    checking=true;dialog.primary().setEnabled(false);dialog.primary().setText("正在检查…");
+  int dp(int n){return ReferenceUi.dp(a,n);}
+  ReferenceUi.Modal show(){
+    dialog.buttons("取消",dialog::dismiss,"确定",this::confirm);
+    render();
+    dialog.show();
+    loadLatencies(false);
+    return dialog;
+  }
+  void loadLatencies(boolean autoSort){
+    String subHash=NativeNetwork.hash(source.optString("url"));
     NetworkWorkspaceUi.libraryWork(()->{
-      NetworkCatalog catalog=new NetworkCatalog(a);JSONObject fresh=catalog.subscription(NetworkCatalog.ENTRY,id);String failure="";
-      if(fresh==null||!source.optString("url").equals(fresh.optString("url"))||source.optLong("addressRevision")!=fresh.optLong("addressRevision")||!NetworkWorkspaceUi.hasCurrentCacheMetadata(fresh))failure="入口订阅已变化，请重新打开选择入口。";
-      List<String> selected=new ArrayList<>(NetworkOptimizationPolicy.pooled(selectedMode)?selectedPool:Collections.singletonList(selectedEntry));if(!selectedEntry.isEmpty()&&!selected.contains(selectedEntry))selected.add(selectedEntry);
-      Set<String> currentNames=new HashSet<>(NetworkSourceSelection.names(fresh));
-      if(failure.isEmpty())for(String name:selected){String old=expectedKeys.getOrDefault(name,"");if(!currentNames.contains(name)||!old.isEmpty()&&!old.equals(NetworkSourceSelection.fingerprint(fresh,name))){failure="入口节点已更新，请重新打开选择入口。";break;}}
-      String message=failure;a.runOnUiThread(()->{
-        if(a.isDestroyed()||!dialog.isShowing())return;checking=false;
-        if(!message.isEmpty()){error.setText(message);dialog.primary().setEnabled(true);dialog.primary().setText("确定");dialog.resize();return;}
-        draft.mode=selectedMode;for(String previous:new ArrayList<>(draft.pool))draft.allowEntry(previous,false,catalog);for(String allowed:selectedPool)draft.allowEntry(allowed,true,catalog);draft.chooseEntry(selectedEntry,catalog);draft.normalize(catalog);dialog.dismiss();changed.run();
+      JSONObject snap=RouteQuality.readForSlot(a,draft.slot,subHash);
+      a.runOnUiThread(()->{
+        if(a.isDestroyed()||!dialog.isShowing())return;
+        latencies.clear();
+        if(snap!=null){
+          Iterator<String> it=snap.keys();
+          while(it.hasNext()){
+            String k=it.next();
+            JSONObject v=snap.optJSONObject(k);
+            if(v!=null)latencies.put(k,v);
+          }
+        }
+        if(autoSort&&!latencies.isEmpty())sortByLatency=true;
+        rebuildDisplayOrder();
+        updateToolbarState();
+        if(adapter!=null)adapter.notifyDataSetChanged();
       });
     });
   }
+  void rebuildDisplayOrder(){
+    displayed.clear();
+    displayed.addAll(nodes);
+    if(!sortByLatency)return;
+    displayed.sort((left,right)->{
+      int rl=latencyRank(left),rr=latencyRank(right);
+      if(rl!=rr)return Integer.compare(rl,rr);
+      if(rl==0){
+        int dl=latencyDelay(left),dr=latencyDelay(right);
+        if(dl!=dr)return Integer.compare(dl,dr);
+      }
+      return Integer.compare(originalIndex.getOrDefault(left,0),originalIndex.getOrDefault(right,0));
+    });
+  }
+  private int latencyRank(String node){
+    JSONObject s=latencies.get(node);
+    if(s==null||s.optInt("samples")<=0)return 1;
+    return s.optInt("delay",-1)>0?0:2;
+  }
+  private int latencyDelay(String node){
+    JSONObject s=latencies.get(node);
+    return s==null?-1:s.optInt("delay",-1);
+  }
+  private void updateToolbarState(){
+    if(sortBtn!=null){
+      sortBtn.setText(sortByLatency?"排序：按延迟 ↑":"排序：默认顺序");
+      sortBtn.setTextColor(sortByLatency?ReferenceUi.brandBlue():ReferenceUi.inkPrimary());
+      sortBtn.setBackground(ReferenceUi.surface(a,
+          sortByLatency?ReferenceUi.tone(0xffedf4ff,0xff1b2b44):ReferenceUi.tone(0xfff5f6f8,0xff1f2430),
+          12,
+          sortByLatency?ReferenceUi.tone(0xff99bdff,0xff3a639c):ReferenceUi.tone(0xffe1e5ec,0xff313847)));
+    }
+    if(scanBtn!=null){
+      scanBtn.setEnabled(!checking&&!scanning);
+      scanBtn.setText(scanning?"测速中…":"一键测速");
+      scanBtn.setTextColor(scanning?ReferenceUi.secondaryInk():ReferenceUi.brandBlue());
+    }
+  }
+  private void triggerBatchScan(){
+    if(checking||scanning)return;
+    scanning=true;
+    updateToolbarState();
+    if(error!=null){
+      error.setTextColor(ReferenceUi.secondaryInk());
+      error.setText("正在批量测速当前窗口允许池中的全部入口…");
+      dialog.resize();
+    }
+    NetworkBridge.run(a,draft.slot,"rescan",null,null,null,(ok,msg,snapshot)->{
+      if(a.isDestroyed()||!dialog.isShowing())return;
+      scanning=false;
+      updateToolbarState();
+      if(error!=null){
+        error.setTextColor(ok?ReferenceUi.greenInk():ReferenceUi.amberInk());
+        error.setText(ok?"测速完成 · 已按延迟升序排列":(msg==null||msg.isEmpty()?"请先连接此窗口，再一键批量测速":msg));
+        dialog.resize();
+      }
+      if(ok)loadLatencies(true);
+    });
+  }
+  private Button makeToolbarPill(String label,Runnable action){
+    Button b=new Button(a);
+    b.setAllCaps(false);
+    b.setText(label);
+    b.setTextSize(12.5f);
+    b.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    b.setSingleLine(true);
+    b.setEllipsize(TextUtils.TruncateAt.END);
+    b.setGravity(Gravity.CENTER);
+    b.setMinHeight(dp(36));
+    b.setMinimumHeight(dp(36));
+    b.setPadding(dp(12),dp(6),dp(12),dp(6));
+    b.setBackground(ReferenceUi.surface(a,ReferenceUi.tone(0xfff5f6f8,0xff1f2430),12,ReferenceUi.tone(0xffe1e5ec,0xff313847)));
+    b.setTextColor(ReferenceUi.inkPrimary());
+    b.setOnClickListener(v->{ReferenceUi.hapticTick(v);action.run();});
+    return b;
+  }
+  void render(){
+    dialog.body.removeAllViews();
+    boolean random=mode.equals("random");
+    dialog.body.addView(ReferenceUi.tabs(a,new String[]{"自动随机","手动指定","自动优选"},random?0:mode.equals("manual")?1:2,n->{
+      if(checking)return;
+      mode=n==0?"random":n==1?"manual":"latency";
+      if(NetworkOptimizationPolicy.pooled(mode)&&!pool.contains(entry))entry="";
+      render();
+    }));
+    dialog.note(mode.equals("latency")?"勾选允许使用的入口，连接后空闲时优选。固定出口不变。":random?"勾选入口，地区来自名称":"指定入口，地区来自名称");
+
+    LinearLayout tools=DesignUi.row(a);
+    tools.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout.LayoutParams toolsLp=new LinearLayout.LayoutParams(-1,-2);
+    toolsLp.bottomMargin=dp(8);
+    sortBtn=makeToolbarPill("排序：默认顺序",()->{
+      if(checking)return;
+      sortByLatency=!sortByLatency;
+      rebuildDisplayOrder();
+      updateToolbarState();
+      if(adapter!=null)adapter.notifyDataSetChanged();
+    });
+    scanBtn=makeToolbarPill("一键测速",this::triggerBatchScan);
+    tools.addView(sortBtn,new LinearLayout.LayoutParams(0,-2,1));
+    LinearLayout.LayoutParams scanLp=new LinearLayout.LayoutParams(-2,-2);
+    scanLp.setMarginStart(dp(8));
+    tools.addView(scanBtn,scanLp);
+    dialog.body.addView(tools,toolsLp);
+    updateToolbarState();
+
+    int columns=a.getResources().getConfiguration().screenWidthDp>=560&&a.getResources().getConfiguration().fontScale<=1.2f?2:1;
+    grid=new GridView(a);
+    grid.setNumColumns(columns);
+    grid.setHorizontalSpacing(dp(8));
+    grid.setVerticalSpacing(dp(8));
+    grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+    grid.setNestedScrollingEnabled(true);
+    grid.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_DOWN)v.getParent().requestDisallowInterceptTouchEvent(v.canScrollVertically(1)||v.canScrollVertically(-1));return false;});
+    rebuildDisplayOrder();
+    adapter=new NodeAdapter();
+    grid.setAdapter(adapter);
+    Rect visible=new Rect();
+    a.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
+    int height=visible.height()>0?visible.height():a.getResources().getDisplayMetrics().heightPixels;
+    int cap=Math.max(dp(112),(int)(height*.82)-dp(random?365:275));
+    int rows=(displayed.size()+columns-1)/columns;
+    dialog.body.addView(grid,new LinearLayout.LayoutParams(-1,Math.min(rows*dp(58),cap)));
+    if(random){
+      LinearLayout box=ReferenceUi.card(a);
+      box.setPadding(dp(12),dp(8),dp(12),dp(8));
+      box.setBackground(ReferenceUi.surface(a,ReferenceUi.tone(0xfff5f9ff,0xff172233),14,ReferenceUi.tone(0xffd4e3ff,0xff2d4466)));
+      result=ReferenceUi.text(a,"",15,ReferenceUi.inkPrimary(),true);
+      result.setMaxLines(3);result.setEllipsize(TextUtils.TruncateAt.END);
+      if(a.getResources().getConfiguration().fontScale>=1.4f)box.addView(ReferenceUi.text(a,"当前入口",12,ReferenceUi.secondaryInk(),false));
+      box.addView(result);
+      shuffle=ReferenceUi.link(a,"重新随机",()->{if(checking)return;entry=EntrySelection.random(pool,new Random());updateResult();adapter.notifyDataSetChanged();});
+      box.addView(shuffle,new LinearLayout.LayoutParams(-1,dp(48)));
+      dialog.body.addView(box,a.getResources().getConfiguration().fontScale>=1.4f?3:dialog.body.getChildCount());
+      updateResult();
+    }
+    error=ReferenceUi.text(a,"",12,ReferenceUi.redInk(),false);
+    error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    dialog.body.addView(error);
+    dialog.resize();
+  }
+  void updateResult(){
+    if(result!=null&&mode.equals("random")){
+      result.setText((a.getResources().getConfiguration().fontScale>=1.4f?"":"当前入口：")+(entry.isEmpty()?"尚未随机":NativeNetwork.display(entry)));
+      result.setContentDescription("当前入口："+(entry.isEmpty()?"尚未随机":NativeNetwork.display(entry)));
+      shuffle.setEnabled(!pool.isEmpty());
+    }
+  }
+  void confirm(){
+    if(checking)return;
+    if(mode.equals("latency")?pool.isEmpty():!nodes.contains(entry)||mode.equals("random")&&!pool.contains(entry)){
+      error.setTextColor(ReferenceUi.redInk());
+      error.setText(mode.equals("latency")?"请至少勾选一个入口":mode.equals("random")?"勾选入口后，点击重新随机":"请选择一个入口");
+      dialog.resize();return;
+    }
+    String selectedMode=mode,selectedEntry=entry,id=source.optString("id");
+    LinkedHashSet<String> selectedPool=new LinkedHashSet<>(pool);
+    Map<String,String> expectedKeys=new LinkedHashMap<>(offeredKeys);
+    checking=true;dialog.primary().setEnabled(false);dialog.primary().setText("正在检查…");
+    updateToolbarState();
+    NetworkWorkspaceUi.libraryWork(()->{
+      NetworkCatalog catalog=new NetworkCatalog(a);JSONObject fresh=catalog.subscription(NetworkCatalog.ENTRY,id);String failure="";
+      if(fresh==null||!source.optString("url").equals(fresh.optString("url"))||source.optLong("addressRevision")!=fresh.optLong("addressRevision")||!NetworkWorkspaceUi.hasCurrentCacheMetadata(fresh))failure="入口订阅已变化，请重新打开选择入口。";
+      List<String> selected=new ArrayList<>(NetworkOptimizationPolicy.pooled(selectedMode)?selectedPool:Collections.singletonList(selectedEntry));
+      if(!selectedEntry.isEmpty()&&!selected.contains(selectedEntry))selected.add(selectedEntry);
+      Set<String> currentNames=new HashSet<>(NetworkSourceSelection.names(fresh));
+      if(failure.isEmpty())for(String name:selected){String old=expectedKeys.getOrDefault(name,"");if(!currentNames.contains(name)||!old.isEmpty()&&!old.equals(NetworkSourceSelection.fingerprint(fresh,name))){failure="入口节点已更新，请重新打开选择入口。";break;}}
+      String message=failure;
+      a.runOnUiThread(()->{
+        if(a.isDestroyed()||!dialog.isShowing())return;
+        checking=false;updateToolbarState();
+        if(!message.isEmpty()){error.setTextColor(ReferenceUi.redInk());error.setText(message);dialog.primary().setEnabled(true);dialog.primary().setText("确定");dialog.resize();return;}
+        draft.mode=selectedMode;
+        for(String previous:new ArrayList<>(draft.pool))draft.allowEntry(previous,false,catalog);
+        for(String allowed:selectedPool)draft.allowEntry(allowed,true,catalog);
+        draft.chooseEntry(selectedEntry,catalog);draft.normalize(catalog);dialog.dismiss();changed.run();
+      });
+    });
+  }
+  private void bindLatencyBadge(TextView badge,String node){
+    JSONObject s=latencies.get(node);
+    int samples=s==null?0:s.optInt("samples");
+    int delay=s==null?-1:s.optInt("delay",-1);
+    int ink,bgL,bgD;
+    String text;
+    if(delay>0){
+      text=delay+"ms";
+      if(delay<150){ink=ReferenceUi.greenInk();bgL=0x1815804e;bgD=0x2834d38b;}
+      else if(delay<=400){ink=ReferenceUi.amberInk();bgL=0x1ad97706;bgD=0x28ff9248;}
+      else{ink=ReferenceUi.redInk();bgL=0x18c41c24;bgD=0x28ff7a82;}
+    }else if(samples>0){
+      text="超时";ink=ReferenceUi.redInk();bgL=0x18c41c24;bgD=0x28ff7a82;
+    }else{
+      text="未测";ink=ReferenceUi.secondaryInk();bgL=0x0e111827;bgD=0x16ffffff;
+    }
+    badge.setText(text);
+    badge.setTextColor(ink);
+    badge.setBackground(new ReferenceUi.AdaptiveSurface(a,6,bgL,bgD));
+  }
   final class NodeAdapter extends BaseAdapter {
-    public int getCount(){return nodes.size();}public String getItem(int position){return nodes.get(position);}public long getItemId(int position){return position;}
+    public int getCount(){return displayed.size();}
+    public String getItem(int position){return displayed.get(position);}
+    public long getItemId(int position){return position;}
     public View getView(int position,View recycled,ViewGroup parent){
-      boolean random=NetworkOptimizationPolicy.pooled(mode);CompoundButton button=random?(recycled instanceof CheckBox?(CheckBox)recycled:new CheckBox(a)):(recycled instanceof RadioButton?(RadioButton)recycled:new RadioButton(a));String node=getItem(position);boolean selected=random?pool.contains(node):node.equals(entry);
-      button.setText(NodeRegion.label(NativeNetwork.display(node)));button.setTextSize(14);button.setTextColor(ReferenceUi.TEXT);button.setButtonTintList(ColorStateList.valueOf(ReferenceUi.BLUE));button.setChecked(selected);button.setSingleLine(true);button.setEllipsize(android.text.TextUtils.TruncateAt.END);button.setContentDescription(NodeRegion.label(NativeNetwork.display(node))+"，地区来自节点名称");button.setBackground(ReferenceUi.surface(a,selected?0xfff7faff:ReferenceUi.WHITE,12,selected?0xff8fb4ff:ReferenceUi.LINE));button.setPadding(dp(7),0,dp(7),0);button.setMinHeight(dp(48));button.setMinimumHeight(dp(48));
+      boolean random=NetworkOptimizationPolicy.pooled(mode);
+      LinearLayout row;
+      CompoundButton button;
+      TextView badge;
+      boolean canReuse=recycled instanceof LinearLayout
+          &&((LinearLayout)recycled).getChildCount()==2
+          &&(((LinearLayout)recycled).getChildAt(0) instanceof CheckBox)==random;
+      if(canReuse){
+        row=(LinearLayout)recycled;
+        button=(CompoundButton)row.getChildAt(0);
+        badge=(TextView)row.getChildAt(1);
+      }else{
+        row=DesignUi.row(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(7),dp(2),dp(9),dp(2));
+        row.setMinimumHeight(dp(48));
+        button=random?new CheckBox(a):new RadioButton(a);
+        button.setTextSize(14);
+        button.setButtonTintList(ColorStateList.valueOf(ReferenceUi.brandBlue()));
+        button.setSingleLine(true);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setClickable(false);
+        button.setFocusable(false);
+        button.setPadding(dp(4),0,dp(4),0);
+        row.addView(button,new LinearLayout.LayoutParams(0,-2,1));
+        badge=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"未测",11,ReferenceUi.secondaryInk(),true));
+        ReferenceUi.tabular(badge);
+        badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+        badge.setPadding(dp(6),dp(2),dp(6),dp(2));
+        ReferenceUi.single(badge);
+        LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);
+        bp.setMarginStart(dp(6));
+        row.addView(badge,bp);
+      }
+      String node=getItem(position);
+      boolean selected=random?pool.contains(node):node.equals(entry);
+      String label=NodeRegion.label(NativeNetwork.display(node));
+      button.setText(label);
+      button.setTextColor(ReferenceUi.inkPrimary());
+      button.setChecked(selected);
       NetworkCountryIcon.bind(button,NetworkCountryHint.code(node),"node",16);
-      button.setOnClickListener(v->{if(checking){notifyDataSetChanged();return;}if(random){if(button.isChecked())pool.add(node);else pool.remove(node);if(!pool.contains(entry))entry="";updateResult();}else entry=node;notifyDataSetChanged();});return button;
+      bindLatencyBadge(badge,node);
+      row.setBackground(ReferenceUi.surface(a,
+          selected?ReferenceUi.tone(0xfff7faff,0xff1a263b):ReferenceUi.tone(ReferenceUi.WHITE,0xff181c24),
+          12,
+          selected?ReferenceUi.tone(0xff8fb4ff,0xff4675b8):ReferenceUi.tone(ReferenceUi.LINE,0xff2b3140)));
+      row.setContentDescription(label+"，延迟 "+badge.getText()+"，地区来自节点名称");
+      row.setOnClickListener(v->{
+        if(checking)return;
+        ReferenceUi.hapticTick(v);
+        if(random){
+          if(pool.contains(node))pool.remove(node);else pool.add(node);
+          if(!pool.contains(entry))entry="";
+          updateResult();
+        }else{
+          entry=node;
+        }
+        notifyDataSetChanged();
+      });
+      return row;
     }
   }
 }
