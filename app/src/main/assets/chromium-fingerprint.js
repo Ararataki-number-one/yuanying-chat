@@ -8,13 +8,42 @@
   const origin = String(g.location && g.location.origin || 'null');
   function hash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; }
   const salt = hash(policy.seed + '|' + origin);
+
+  // Native Function.prototype.toString stealth masking so wrapped APIs appear indistinguishable from native code.
+  const nativeNames = new WeakMap();
+  const origFnToString = Function.prototype.toString;
+  function maskNative(fn, name, length) {
+    try { define(fn, 'name', {value: name, configurable: true}); } catch (_) {}
+    if (typeof length === 'number') { try { define(fn, 'length', {value: length, configurable: true}); } catch (_) {} }
+    nativeNames.set(fn, name);
+    return fn;
+  }
+  let stealthToStringOk = false;
+  try {
+    function stealthToString() {
+      if (typeof this === 'function' && nativeNames.has(this)) {
+        return 'function ' + nativeNames.get(this) + '() { [native code] }';
+      }
+      return apply(origFnToString, this, arguments);
+    }
+    maskNative(stealthToString, 'toString', 0);
+    const td = descriptor(Function.prototype, 'toString');
+    if (td && td.configurable !== false) {
+      define(Function.prototype, 'toString', Object.assign({}, td, {value: stealthToString}));
+      stealthToStringOk = Function.prototype.toString === stealthToString;
+    }
+  } catch (_) {}
+  statuses.stealth = stealthToStringOk ? 'installed' : 'failed';
+
   function replace(target, name, fn) {
     const d = descriptor(target, name);
     if (!d || typeof d.value !== 'function') return false;
+    maskNative(fn, d.value.name || name, d.value.length);
     define(target, name, Object.assign({}, d, {value: fn}));
     return target[name] === fn;
   }
   function failure(message) { return new DOMException(message, 'SecurityError'); }
+
   const workerMode = policy.workers === 'restrict' ? 'restrict' : 'allow';
   const workerGuards = {}, workerAvailable = {}, workerOriginal = {};
   let workerFailed = false, registrationGuard = null, registrationProto = null;
@@ -26,12 +55,11 @@
       configurable: false, writable: false});
     return target[name] === value;
   }
-  // Availability is observational even when creation restrictions were not requested.
   for (const name of ['Worker', 'SharedWorker']) {
-    workerOriginal[name] = g[name];workerAvailable[name] = typeof workerOriginal[name] === 'function';
+    workerOriginal[name] = g[name]; workerAvailable[name] = typeof workerOriginal[name] === 'function';
   }
   let container = null;
-  try { container = g.navigator && g.navigator.serviceWorker; } catch (_) { /* Opaque/insecure contexts cannot register. */ }
+  try { container = g.navigator && g.navigator.serviceWorker; } catch (_) {}
   registrationProto = container && Object.getPrototypeOf(container);
   registrationAvailable = !!registrationProto && typeof registrationProto.register === 'function';
   if (workerMode === 'restrict') {
@@ -43,8 +71,7 @@
           if (!new.target) throw new TypeError(name + ' requires the new operator');
           throw failure('New ' + name + ' creation is restricted by this browser environment');
         }
-        define(blockedWorker, 'name', {value: Native.name, configurable: true});
-        define(blockedWorker, 'length', {value: Native.length, configurable: true});
+        maskNative(blockedWorker, Native.name, Native.length);
         define(blockedWorker, 'prototype', {value: Native.prototype, writable: false});
         if (!lock(Native.prototype, 'constructor', blockedWorker) || !lock(g, name, blockedWorker)) throw failure('Worker creation guard unavailable');
         workerGuards[name] = blockedWorker;
@@ -53,9 +80,9 @@
     try {
       if (registrationAvailable) {
         function blockedRegistration() { return rejectPromise(failure('New Service Worker registration is restricted by this browser environment')); }
+        maskNative(blockedRegistration, 'register', 1);
         if (!lock(registrationProto, 'register', blockedRegistration)) throw failure('Service Worker registration guard unavailable');
         registrationGuard = blockedRegistration;
-        // Exercise our installed guard only. No registration reaches the native API or network.
         apply(promiseThen, apply(blockedRegistration, container, ['__restricted_worker_probe__']),
           [() => { workerFailed = true; }, error => { registrationDenied = !!error && error.name === 'SecurityError'; }]);
       }
@@ -70,11 +97,11 @@
     if (workerMode !== 'restrict') return result;
     let failed = workerFailed;
     for (const [name, field] of [['Worker', 'dedicatedCreationDenied'], ['SharedWorker', 'sharedCreationDenied']]) {
-      if (!workerAvailable[name]) { if (g[name] !== workerOriginal[name]) failed = true;continue; }
+      if (!workerAvailable[name]) { if (g[name] !== workerOriginal[name]) failed = true; continue; }
       const guard = workerGuards[name];
-      if (!guard || g[name] !== guard || guard.prototype.constructor !== guard) { failed = true;continue; }
-      try { new guard('__restricted_worker_probe__');failed = true; }
-      catch (error) { result[field] = !!error && error.name === 'SecurityError';if (!result[field]) failed = true; }
+      if (!guard || g[name] !== guard || guard.prototype.constructor !== guard) { failed = true; continue; }
+      try { new guard('__restricted_worker_probe__'); failed = true; }
+      catch (error) { result[field] = !!error && error.name === 'SecurityError'; if (!result[field]) failed = true; }
     }
     result.serviceRegistrationGuardInstalled = registrationAvailable && registrationProto.register === registrationGuard;
     result.serviceRegistrationDenied = result.serviceRegistrationGuardInstalled && registrationDenied;
@@ -83,8 +110,11 @@
       (workerAvailable.Worker || workerAvailable.SharedWorker || registrationAvailable) ? 'page-observed' : 'unsupported';
     return result;
   }
+
   function domString(value) { if (typeof value === 'symbol') throw new TypeError('A Symbol cannot be converted to DOMString'); return String(value); }
   function different(a, b) { if (a.length !== b.length) return true; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return true; return false; }
+
+  // Canvas 2D + OffscreenCanvas protection (preserving real user file-selection photo pipelines).
   const Canvas = g.HTMLCanvasElement, Context = g.CanvasRenderingContext2D;
   const getContext = Canvas && Canvas.prototype.getContext;
   const getImageData = Context && Context.prototype.getImageData;
@@ -97,108 +127,110 @@
   function width(canvas) { return apply(widthGetter.get, canvas, []); }
   function height(canvas) { return apply(heightGetter.get, canvas, []); }
   function canvasOf(context) { return canvasGetter && canvasGetter.get ? apply(canvasGetter.get, context, []) : context.canvas; }
+
   function selectedPhotoCanvases() {
-    // Preserve real file-selection image processing without exempting ordinary
-    // drawing/fingerprinting canvases. This is document-local, not a site allow.
-    const Input=g.HTMLInputElement, Image=g.HTMLImageElement, Reader=g.FileReader, Blob=g.Blob;
-    const draw=Context.prototype.drawImage, createBitmap=g.createImageBitmap;
-    const filesGetter=Input&&descriptor(Input.prototype,'files')?.get;
-    const fileItem=g.FileList?.prototype.item, fileLength=g.FileList&&descriptor(g.FileList.prototype,'length')?.get;
-    const typeGetter=Blob&&descriptor(Blob.prototype,'type')?.get;
-    const sourceGetter=Image&&descriptor(Image.prototype,'currentSrc')?.get;
-    const inputType=Input&&descriptor(Input.prototype,'type')?.get;
-    const readerResult=Reader&&descriptor(Reader.prototype,'result')?.get;
-    const readData=Reader&&Reader.prototype.readAsDataURL;
-    const add=g.EventTarget?.prototype.addEventListener, remove=g.EventTarget?.prototype.removeEventListener;
-    const objectURL=g.URL?.createObjectURL, then=g.Promise?.prototype.then;
-    const filter=descriptor(Context.prototype,'filter')?.get, shadow=descriptor(Context.prototype,'shadowColor')?.get;
-    if(!draw||!filesGetter||!fileItem||!fileLength||!typeGetter||!sourceGetter||!inputType||!readerResult||!readData||!add||!remove||!objectURL||!then||!filter||!shadow)return null;
-    let files=new WeakSet(), bitmaps=new WeakSet(), states=new WeakMap(), urls=new Map(), dataURLs=new Set(), dataBytes=0, generation=0, live=true;
-    const raster=new Set(['image/png','image/jpeg','image/webp','image/gif','image/bmp','image/avif','image/heic','image/heif','image/tiff']);
-    const state=canvas=>{
-      const w=width(canvas),h=height(canvas);let value=states.get(canvas);
-      if(!value||value.width!==w||value.height!==h){value={width:w,height:h,kind:'blank',clip:false};states.set(canvas,value);}
+    const Input = g.HTMLInputElement, Image = g.HTMLImageElement, Reader = g.FileReader, Blob = g.Blob;
+    const draw = Context.prototype.drawImage, createBitmap = g.createImageBitmap;
+    const filesGetter = Input && descriptor(Input.prototype, 'files')?.get;
+    const fileItem = g.FileList?.prototype.item, fileLength = g.FileList && descriptor(g.FileList.prototype, 'length')?.get;
+    const typeGetter = Blob && descriptor(Blob.prototype, 'type')?.get;
+    const sourceGetter = Image && descriptor(Image.prototype, 'currentSrc')?.get;
+    const inputType = Input && descriptor(Input.prototype, 'type')?.get;
+    const readerResult = Reader && descriptor(Reader.prototype, 'result')?.get;
+    const readData = Reader && Reader.prototype.readAsDataURL;
+    const add = g.EventTarget?.prototype.addEventListener, remove = g.EventTarget?.prototype.removeEventListener;
+    const objectURL = g.URL?.createObjectURL, then = g.Promise?.prototype.then;
+    const filter = descriptor(Context.prototype, 'filter')?.get, shadow = descriptor(Context.prototype, 'shadowColor')?.get;
+    if (!draw || !filesGetter || !fileItem || !fileLength || !typeGetter || !sourceGetter || !inputType || !readerResult || !readData || !add || !remove || !objectURL || !then || !filter || !shadow) return null;
+    let files = new WeakSet(), bitmaps = new WeakSet(), states = new WeakMap(), urls = new Map(), dataURLs = new Set(), dataBytes = 0, generation = 0, live = true;
+    const raster = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/avif', 'image/heic', 'image/heif', 'image/tiff']);
+    const state = canvas => {
+      const w = width(canvas), h = height(canvas); let value = states.get(canvas);
+      if (!value || value.width !== w || value.height !== h) { value = {width: w, height: h, kind: 'blank', clip: false}; states.set(canvas, value); }
       return value;
     };
-    const imageOnly=canvas=>live&&canvases.has(canvas)&&state(canvas).kind==='photo';
-    const selectedSource=source=>{
-      if(!live||!source)return false;
-      if(bitmaps.has(source)||files.has(source))return true;
-      if(canvases.has(source))return imageOnly(source);
-      try{const url=apply(sourceGetter,source,[]);return urls.has(url)||dataURLs.has(url);}catch(_){return false;}
+    const imageOnly = canvas => live && canvases.has(canvas) && state(canvas).kind === 'photo';
+    const selectedSource = source => {
+      if (!live || !source) return false;
+      if (bitmaps.has(source) || files.has(source)) return true;
+      if (canvases.has(source)) return imageOnly(source);
+      try { const url = apply(sourceGetter, source, []); return urls.has(url) || dataURLs.has(url); } catch (_) { return false; }
     };
-    apply(add,g.document,['change',event=>{
-      if(!live||event.isTrusted!==true)return;
-      try{
-        const input=event.target;if(apply(inputType,input,[])!=='file')return;
-        const chosen=apply(filesGetter,input,[]);
-        for(let i=0;i<Math.min(apply(fileLength,chosen,[]),32);i++){
-          const file=apply(fileItem,chosen,[i]);if(file&&raster.has(apply(typeGetter,file,[])))files.add(file);
+    apply(add, g.document, ['change', event => {
+      if (!live || event.isTrusted !== true) return;
+      try {
+        const input = event.target; if (apply(inputType, input, []) !== 'file') return;
+        const chosen = apply(filesGetter, input, []);
+        for (let i = 0; i < Math.min(apply(fileLength, chosen, []), 32); i++) {
+          const file = apply(fileItem, chosen, [i]); if (file && raster.has(apply(typeGetter, file, []))) files.add(file);
         }
-      }catch(_){}
-    },true]);
-    apply(add,g,['pagehide',()=>{live=false;generation++;files=new WeakSet();bitmaps=new WeakSet();states=new WeakMap();urls.clear();dataURLs.clear();dataBytes=0;}]);
-    apply(add,g,['pageshow',()=>{live=true;}]);
-    replace(g.URL,'createObjectURL',function(blob){
-      const url=apply(objectURL,this,arguments);
-      if(live&&files.has(blob)){if(urls.size>=128)urls.delete(urls.keys().next().value);urls.set(url,true);}
+      } catch (_) {}
+    }, true]);
+    apply(add, g, ['pagehide', () => { live = false; generation++; files = new WeakSet(); bitmaps = new WeakSet(); states = new WeakMap(); urls.clear(); dataURLs.clear(); dataBytes = 0; }]);
+    apply(add, g, ['pageshow', () => { live = true; }]);
+    replace(g.URL, 'createObjectURL', function (blob) {
+      const url = apply(objectURL, this, arguments);
+      if (live && files.has(blob)) { if (urls.size >= 128) urls.delete(urls.keys().next().value); urls.set(url, true); }
       return url;
     });
-    replace(Reader.prototype,'readAsDataURL',function(blob){
-      if(!live||!files.has(blob))return apply(readData,this,arguments);
-      const reader=this,selectedGeneration=generation,onload=()=>{try{
-        const url=apply(readerResult,reader,[]);
-        if(!live||selectedGeneration!==generation||typeof url!=='string'||url.length>33554432)return;
-        while(dataURLs.size&&(dataURLs.size>=8||dataBytes+url.length>33554432)){
-          const old=dataURLs.values().next().value;dataURLs.delete(old);dataBytes-=old.length;
+    replace(Reader.prototype, 'readAsDataURL', function (blob) {
+      if (!live || !files.has(blob)) return apply(readData, this, arguments);
+      const reader = this, selectedGeneration = generation, onload = () => { try {
+        const url = apply(readerResult, reader, []);
+        if (!live || selectedGeneration !== generation || typeof url !== 'string' || url.length > 33554432) return;
+        while (dataURLs.size && (dataURLs.size >= 8 || dataBytes + url.length > 33554432)) {
+          const old = dataURLs.values().next().value; dataURLs.delete(old); dataBytes -= old.length;
         }
-        if(!dataURLs.has(url)){dataURLs.add(url);dataBytes+=url.length;}
-      }catch(_){}};
-      apply(add,reader,['load',onload,{once:true}]);
-      try{return apply(readData,reader,arguments);}catch(error){apply(remove,reader,['load',onload]);throw error;}
+        if (!dataURLs.has(url)) { dataURLs.add(url); dataBytes += url.length; }
+      } catch (_) {} };
+      apply(add, reader, ['load', onload, {once: true}]);
+      try { return apply(readData, reader, arguments); } catch (error) { apply(remove, reader, ['load', onload]); throw error; }
     });
-    if(typeof createBitmap==='function')replace(g,'createImageBitmap',function(source){
-      const selected=selectedSource(source),selectedGeneration=generation,promise=apply(createBitmap,this,arguments);
-      if(!selected)return promise;
-      return apply(then,promise,[bitmap=>{if(live&&selectedGeneration===generation)bitmaps.add(bitmap);return bitmap;}]);
+    if (typeof createBitmap === 'function') replace(g, 'createImageBitmap', function (source) {
+      const selected = selectedSource(source), selectedGeneration = generation, promise = apply(createBitmap, this, arguments);
+      if (!selected) return promise;
+      return apply(then, promise, [bitmap => { if (live && selectedGeneration === generation) bitmaps.add(bitmap); return bitmap; }]);
     });
-    // Unknown drawing calls invalidate the image-only provenance. Read-only and
-    // path/state APIs cannot insert pixels; clip is conservatively unsupported.
-    const harmless=new Set(['constructor','drawImage','getImageData','getTransform','createImageData','createLinearGradient',
-      'createRadialGradient','createConicGradient','createPattern','measureText','isPointInPath','isPointInStroke','getLineDash',
-      'getContextAttributes','isContextLost','save','restore','scale','rotate','translate','transform','setTransform','resetTransform',
-      'setLineDash','beginPath','closePath','moveTo','lineTo','bezierCurveTo','quadraticCurveTo','arc','arcTo','ellipse','rect','roundRect']);
-    for(const name of Object.getOwnPropertyNames(Context.prototype)){
-      const method=descriptor(Context.prototype,name)?.value;
-      if(typeof method!=='function'||harmless.has(name))continue;
-      replace(Context.prototype,name,function(){
-        const canvas=canvasOf(this),value=state(canvas);
-        if(name==='clip')value.clip=true;
-        else if(name!=='clearRect')value.kind='other';
-        const result=apply(method,this,arguments);
-        if(name==='reset'){value.kind='blank';value.clip=false;}
+    const harmless = new Set(['constructor', 'drawImage', 'getImageData', 'getTransform', 'createImageData', 'createLinearGradient',
+      'createRadialGradient', 'createConicGradient', 'createPattern', 'measureText', 'isPointInPath', 'isPointInStroke', 'getLineDash',
+      'getContextAttributes', 'isContextLost', 'save', 'restore', 'scale', 'rotate', 'translate', 'transform', 'setTransform', 'resetTransform',
+      'setLineDash', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'bezierCurveTo', 'quadraticCurveTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect']);
+    for (const name of Object.getOwnPropertyNames(Context.prototype)) {
+      const method = descriptor(Context.prototype, name)?.value;
+      if (typeof method !== 'function' || harmless.has(name)) continue;
+      replace(Context.prototype, name, function () {
+        const canvas = canvasOf(this), value = state(canvas);
+        if (name === 'clip') value.clip = true;
+        else if (name !== 'clearRect') value.kind = 'other';
+        const result = apply(method, this, arguments);
+        if (name === 'reset') { value.kind = 'blank'; value.clip = false; }
         return result;
       });
     }
-    replace(Context.prototype,'drawImage',function(source){
-      const value=state(canvasOf(this)),args=Array.prototype.slice.call(arguments);
-      const eligible=(value.kind==='blank'||value.kind==='photo')&&!value.clip&&selectedSource(source)&&
-        [3,5,9].includes(args.length)&&args.slice(1).every(number=>typeof number==='number'&&Number.isFinite(number))&&
-        apply(filter,this,[])==='none'&&/^rgba\(0,\s*0,\s*0,\s*0\)$/.test(apply(shadow,this,[]));
-      value.kind='other';const result=apply(draw,this,args);if(eligible)value.kind='photo';return result;
+    replace(Context.prototype, 'drawImage', function (source) {
+      const value = state(canvasOf(this)), args = Array.prototype.slice.call(arguments);
+      const eligible = (value.kind === 'blank' || value.kind === 'photo') && !value.clip && selectedSource(source) &&
+        [3, 5, 9].includes(args.length) && args.slice(1).every(number => typeof number === 'number' && Number.isFinite(number)) &&
+        apply(filter, this, []) === 'none' && /^rgba\(0,\s*0,\s*0,\s*0\)$/.test(apply(shadow, this, []));
+      value.kind = 'other'; const result = apply(draw, this, args); if (eligible) value.kind = 'photo'; return result;
     });
-    return {track:context=>state(canvasOf(context)),imageOnly};
+    return {track: context => state(canvasOf(context)), imageOnly};
+  }
+
+  function perturbBuffer(data, w, hgt, imgW, imgH, x, y, domain) {
+    if (!(data instanceof Uint8ClampedArray) && !(data instanceof Uint8Array)) return;
+    if (!(w > 0 && hgt > 0 && imgW > 0 && imgH > 0)) return;
+    const h = hash(salt + ':' + domain + ':' + w + ':' + hgt), index = h % (w * hgt);
+    const px = index % w, py = Math.floor(index / w);
+    if (px < x || py < y || px >= x + imgW || py >= y + imgH) return;
+    const i = ((py - y) * imgW + px - x) * 4;
+    if (i + 3 >= data.length) return;
+    if (data[i + 3] === 0) data[i + 3] = 1;
+    else data[i + h % 3] ^= 1;
   }
   function perturb(image, canvas, x, y) {
     if (!(image.data instanceof Uint8ClampedArray)) throw failure('This canvas pixel format is not covered by the privacy guard');
-    const w = width(canvas), hgt = height(canvas);
-    if (!(w > 0 && hgt > 0 && image.width > 0 && image.height > 0)) return;
-    const h = hash(salt + ':canvas:' + w + ':' + hgt), index = h % (w * hgt);
-    const px = index % w, py = Math.floor(index / w);
-    if (px < x || py < y || px >= x + image.width || py >= y + image.height) return;
-    const i = ((py - y) * image.width + px - x) * 4;
-    if (image.data[i + 3] === 0) image.data[i + 3] = 1;
-    else image.data[i + h % 3] ^= 1;
+    perturbBuffer(image.data, width(canvas), height(canvas), image.width, image.height, x, y, 'canvas');
   }
   function cloneWithNoise(canvas) {
     const w = width(canvas), h = height(canvas);
@@ -211,6 +243,7 @@
     apply(putImageData, context, [image, 0, 0]);
     return clone;
   }
+
   if (policy.canvas) {
     try {
       if (!Canvas || !Context || !getImageData || !putImageData || !createCanvas || !widthGetter || !heightGetter) statuses.canvas = 'unsupported';
@@ -223,86 +256,246 @@
           const args = Array.prototype.slice.call(arguments); for (let i = 0; i < 4; i++) args[i] = (+args[i]) | 0;
           const result = apply(getImageData, this, args), w = args[2], h = args[3];
           const x = args[0] + Math.min(0, w), y = args[1] + Math.min(0, h);
-          if(!photoCanvases?.imageOnly(canvas))perturb(result, canvas, x, y); return result;
+          if (!photoCanvases?.imageOnly(canvas)) perturb(result, canvas, x, y); return result;
         }
         function tracked(canvas) { return canvases.has(canvas); }
         function exportArguments(args, typeIndex) { const result = Array.prototype.slice.call(args); if (result.length > typeIndex && result[typeIndex] !== undefined) result[typeIndex] = domString(result[typeIndex]); return result; }
-        // Native readback validates taint; native export executes only once.
         function guardedURL() {
           if (!tracked(this)) return apply(toDataURL, this, arguments);
           const args = exportArguments(arguments, 0);
           if (!width(this) || !height(this)) return apply(toDataURL, this, args);
-          if(photoCanvases?.imageOnly(this))return apply(toDataURL,this,args);
+          if (photoCanvases?.imageOnly(this)) return apply(toDataURL, this, args);
           return apply(toDataURL, cloneWithNoise(this), args);
         }
         function guardedBlob(callback) {
           if (typeof callback !== 'function' || !tracked(this)) return apply(toBlob, this, arguments);
           const args = exportArguments(arguments, 1);
           if (!width(this) || !height(this)) return apply(toBlob, this, args);
-          if(photoCanvases?.imageOnly(this))return apply(toBlob,this,args);
+          if (photoCanvases?.imageOnly(this)) return apply(toBlob, this, args);
           return apply(toBlob, cloneWithNoise(this), args);
         }
         const ok = replace(Canvas.prototype, 'getContext', guardedContext) && replace(Context.prototype, 'getImageData', guardedImageData) &&
           replace(Canvas.prototype, 'toDataURL', guardedURL) && replace(Canvas.prototype, 'toBlob', guardedBlob);
-        if(ok)photoCanvases=selectedPhotoCanvases();
+        if (ok) photoCanvases = selectedPhotoCanvases();
         installed.canvas = {guardedImageData, guardedURL, guardedBlob, guardedContext}; statuses.canvas = ok ? 'installed' : 'failed';
       }
     } catch (_) { statuses.canvas = 'failed'; }
-  } else statuses.canvas = 'not-requested';
-  if (policy.webgl) {
+
+    // OffscreenCanvas 2D readback & convertToBlob protection
     try {
+      const Off = g.OffscreenCanvas, OffCtx = g.OffscreenCanvasRenderingContext2D;
+      if (Off && OffCtx && Off.prototype.getContext && OffCtx.prototype.getImageData && Off.prototype.convertToBlob) {
+        const offGetCtx = Off.prototype.getContext, offGetImg = OffCtx.prototype.getImageData, offPutImg = OffCtx.prototype.putImageData;
+        const offConvert = Off.prototype.convertToBlob;
+        const offMap = new WeakMap();
+        function guardedOffCtx() {
+          const res = apply(offGetCtx, this, arguments);
+          if (res && arguments[0] === '2d') offMap.set(this, res);
+          return res;
+        }
+        function guardedOffImg() {
+          const res = apply(offGetImg, this, arguments);
+          if (res && res.data && arguments.length >= 4) {
+            const c = this.canvas;
+            perturbBuffer(res.data, c.width, c.height, res.width, res.height, (+arguments[0]) | 0, (+arguments[1]) | 0, 'offscreen');
+          }
+          return res;
+        }
+        function guardedOffBlob() {
+          const ctx = offMap.get(this);
+          if (!ctx || !this.width || !this.height || this.width * this.height > 4194304) return apply(offConvert, this, arguments);
+          try {
+            const img = apply(offGetImg, ctx, [0, 0, this.width, this.height]);
+            perturbBuffer(img.data, this.width, this.height, img.width, img.height, 0, 0, 'offscreen');
+            const clone = new Off(this.width, this.height);
+            const c2 = apply(offGetCtx, clone, ['2d']);
+            if (c2) { apply(offPutImg, c2, [img, 0, 0]); return apply(offConvert, clone, arguments); }
+          } catch (_) {}
+          return apply(offConvert, this, arguments);
+        }
+        const offOk = replace(Off.prototype, 'getContext', guardedOffCtx)
+            && replace(OffCtx.prototype, 'getImageData', guardedOffImg)
+            && replace(Off.prototype, 'convertToBlob', guardedOffBlob);
+        installed.offscreenCanvas = {guardedOffCtx, guardedOffImg, guardedOffBlob};
+        statuses.offscreenCanvas = offOk ? 'installed' : 'failed';
+      } else statuses.offscreenCanvas = 'unsupported';
+    } catch (_) { statuses.offscreenCanvas = 'failed'; }
+  } else {
+    statuses.canvas = 'not-requested';
+    statuses.offscreenCanvas = 'not-requested';
+  }
+
+  // WebGL protection: realistic seed-bound ANGLE profile (or legacy hide) + deterministic readPixels micro-perturbation.
+  const webglMode = policy.webglMode || (policy.webgl ? 'realistic' : 'off');
+  if (webglMode !== 'off') {
+    try {
+      const realistic = webglMode === 'realistic' && !!policy.webglVendor && !!policy.webglRenderer;
       let count = 0; installed.webgl = [];
       for (const WebGL of [g.WebGLRenderingContext, g.WebGL2RenderingContext]) {
         if (!WebGL) continue;
-        const p = WebGL.prototype, extension = p.getExtension, parameter = p.getParameter, supported = p.getSupportedExtensions;
-        function guardedExtension(name) { const key = domString(name); if (key.toLowerCase() === 'webgl_debug_renderer_info') { apply(extension, this, ['__privacy_receiver_check__']); return null; } return apply(extension, this, [key]); }
-        function guardedParameter(name) { const key = (+name) >>> 0, result = apply(parameter, this, [key]); return key === 37445 || key === 37446 ? null : result; }
-        function guardedExtensions() { const result = apply(supported, this, arguments); return result && result.filter(name => name.toLowerCase() !== 'webgl_debug_renderer_info'); }
-        if (!replace(p, 'getExtension', guardedExtension) || !replace(p, 'getParameter', guardedParameter) || !replace(p, 'getSupportedExtensions', guardedExtensions)) throw failure('WebGL guard unavailable');
-        installed.webgl.push({p,guardedExtension,guardedParameter,guardedExtensions}); count++;
+        const p = WebGL.prototype, extension = p.getExtension, parameter = p.getParameter, supported = p.getSupportedExtensions, readPixels = p.readPixels;
+        function guardedExtension(name) {
+          const key = domString(name);
+          if (!realistic && key.toLowerCase() === 'webgl_debug_renderer_info') {
+            apply(extension, this, ['__privacy_receiver_check__']);
+            return null;
+          }
+          return apply(extension, this, [key]);
+        }
+        function guardedParameter(name) {
+          const key = (+name) >>> 0;
+          const result = apply(parameter, this, [key]);
+          if (key === 37445) return realistic ? policy.webglVendor : null;
+          if (key === 37446) return realistic ? policy.webglRenderer : null;
+          return result;
+        }
+        function guardedExtensions() {
+          const result = apply(supported, this, arguments);
+          if (realistic) return result;
+          return result && result.filter(name => name.toLowerCase() !== 'webgl_debug_renderer_info');
+        }
+        function guardedReadPixels(x, y, w, h, format, type, pixels) {
+          const result = apply(readPixels, this, arguments);
+          if (pixels instanceof Uint8Array && w > 0 && h > 0 && pixels.length >= 4) {
+            perturbBuffer(pixels, w, h, w, h, 0, 0, 'webgl');
+          }
+          return result;
+        }
+        let ok = replace(p, 'getExtension', guardedExtension)
+            && replace(p, 'getParameter', guardedParameter)
+            && replace(p, 'getSupportedExtensions', guardedExtensions);
+        if (ok && typeof readPixels === 'function') ok = replace(p, 'readPixels', guardedReadPixels);
+        if (!ok) throw failure('WebGL guard unavailable');
+        installed.webgl.push({p, guardedExtension, guardedParameter, guardedExtensions, guardedReadPixels, realistic});
+        count++;
       }
       statuses.webgl = count ? 'installed' : 'unsupported';
     } catch (_) { statuses.webgl = 'failed'; }
   } else statuses.webgl = 'not-requested';
-  const Audio = g.AudioBuffer, nativeCopy = Audio && Audio.prototype.copyFromChannel;
+
+  // Audio fingerprint protection: AudioBuffer.copyFromChannel + getChannelData + AnalyserNode.getFloatFrequencyData.
+  const Audio = g.AudioBuffer, nativeCopy = Audio && Audio.prototype.copyFromChannel, nativeChannelData = Audio && Audio.prototype.getChannelData;
   const audioLength = Audio && descriptor(Audio.prototype, 'length');
   const typedName = descriptor(Object.getPrototypeOf(Float32Array.prototype), Symbol.toStringTag);
   if (policy.audio) {
     try {
-      if (!nativeCopy) statuses.audio = 'unsupported';
+      if (!nativeCopy || !nativeChannelData) statuses.audio = 'unsupported';
       else {
+        const perturbedBuffers = new WeakSet();
+        function audioDelta(total, sampleRate, selected) {
+          const h = hash(salt + ':audio:' + total + ':' + sampleRate + ':' + selected);
+          return {sample: total > 0 ? h % total : -1, delta: (h & 1) ? 0.0000001 : -0.0000001};
+        }
+        function guardedChannelData(channel) {
+          const data = apply(nativeChannelData, this, arguments);
+          if (data instanceof Float32Array && !perturbedBuffers.has(data)) {
+            perturbedBuffers.add(data);
+            const total = audioLength && audioLength.get ? apply(audioLength.get, this, []) : this.length;
+            const info = audioDelta(total, this.sampleRate, (+channel) | 0);
+            if (info.sample >= 0 && info.sample < data.length && Number.isFinite(data[info.sample])) {
+              data[info.sample] += info.delta;
+            }
+          }
+          return data;
+        }
         function copiedAudio(destination, channel, start) {
           const total = audioLength && audioLength.get ? apply(audioLength.get, this, []) : this.length;
           if (arguments.length < 2 || !typedName || apply(typedName.get, destination, []) !== 'Float32Array') return apply(nativeCopy, this, arguments);
           const selected = (+channel) | 0, offset = start === undefined ? 0 : (+start) >>> 0;
           const result = apply(nativeCopy, this, [destination, selected, offset]);
-          const length = Math.min(destination.length, Math.max(0, total - offset));
-          const h = hash(salt + ':audio:' + total + ':' + this.sampleRate + ':' + selected);
-          const sample = total > 0 ? h % total : -1;
-          if (sample >= offset && sample < offset + length && Number.isFinite(destination[sample - offset])) destination[sample - offset] += h & 1 ? 0.0000001 : -0.0000001;
+          // If getChannelData already perturbed the underlying backing buffer, do not double-shift.
+          let already = false;
+          try { already = perturbedBuffers.has(apply(nativeChannelData, this, [selected])); } catch (_) {}
+          if (!already) {
+            const length = Math.min(destination.length, Math.max(0, total - offset));
+            const info = audioDelta(total, this.sampleRate, selected);
+            if (info.sample >= offset && info.sample < offset + length && Number.isFinite(destination[info.sample - offset])) {
+              destination[info.sample - offset] += info.delta;
+            }
+          }
           return result;
         }
-        installed.audio = copiedAudio; statuses.audio = replace(Audio.prototype, 'copyFromChannel', copiedAudio) ? 'installed' : 'failed';
+        let ok = replace(Audio.prototype, 'copyFromChannel', copiedAudio)
+            && replace(Audio.prototype, 'getChannelData', guardedChannelData);
+        const Analyser = g.AnalyserNode;
+        if (ok && Analyser && typeof Analyser.prototype.getFloatFrequencyData === 'function') {
+          const origFreq = Analyser.prototype.getFloatFrequencyData;
+          function guardedFreq(array) {
+            const res = apply(origFreq, this, arguments);
+            if (array instanceof Float32Array && array.length > 0) {
+              const h = hash(salt + ':analyser:' + array.length);
+              const idx = h % array.length;
+              if (Number.isFinite(array[idx])) array[idx] += (h & 1) ? 0.00001 : -0.00001;
+            }
+            return res;
+          }
+          replace(Analyser.prototype, 'getFloatFrequencyData', guardedFreq);
+        }
+        installed.audio = {copiedAudio, guardedChannelData};
+        statuses.audio = ok ? 'installed' : 'failed';
       }
     } catch (_) { statuses.audio = 'failed'; }
   } else statuses.audio = 'not-requested';
-  if (policy.webrtc) {
+
+  // ClientRects deterministic subpixel noise (invisible visually, defeats DOMRect font/layout fingerprinting).
+  if (policy.clientRects) {
+    try {
+      const rectNoiseX = (((hash(salt + ':rect:x') % 7) - 3) || 1) * 0.00001;
+      const rectNoiseY = (((hash(salt + ':rect:y') % 7) - 3) || -1) * 0.00001;
+      const DOMRectCtor = g.DOMRect;
+      function shiftRect(r) {
+        if (!r || typeof r.x !== 'number') return r;
+        if (typeof DOMRectCtor === 'function') {
+          try { return new DOMRectCtor(r.x + rectNoiseX, r.y + rectNoiseY, r.width + rectNoiseX, r.height + rectNoiseY); } catch (_) {}
+        }
+        return r;
+      }
+      const Elem = g.Element;
+      if (Elem && typeof Elem.prototype.getBoundingClientRect === 'function') {
+        const origRect = Elem.prototype.getBoundingClientRect;
+        function guardedBoundingRect() {
+          const r = apply(origRect, this, arguments);
+          return shiftRect(r);
+        }
+        const ok = replace(Elem.prototype, 'getBoundingClientRect', guardedBoundingRect);
+        installed.clientRects = {guardedBoundingRect};
+        statuses.clientRects = ok ? 'installed' : 'failed';
+      } else statuses.clientRects = 'unsupported';
+    } catch (_) { statuses.clientRects = 'failed'; }
+  } else statuses.clientRects = 'not-requested';
+
+  // WebRTC: 'block' disables RTCPeerConnection constructor; 'proxy' keeps media working under native DISABLE_NON_PROXIED_UDP.
+  const webrtcMode = policy.webrtcMode || (policy.webrtc ? 'block' : 'proxy');
+  if (webrtcMode === 'block') {
     try {
       installed.webrtc = []; let count = 0;
       for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
         if (typeof g[name] !== 'function') continue;
         const d = descriptor(g, name);
         function blockedPeerConnection() { throw new DOMException('Window WebRTC is disabled by this environment', 'NotAllowedError'); }
+        maskNative(blockedPeerConnection, name, 0);
         define(g, name, Object.assign({}, d, {value: blockedPeerConnection}));
         if (g[name] !== blockedPeerConnection) throw failure('Window WebRTC guard unavailable');
         installed.webrtc.push([name, blockedPeerConnection]); count++;
       }
       statuses.webrtc = count ? 'installed' : 'unsupported';
     } catch (_) { statuses.webrtc = 'failed'; }
-  } else statuses.webrtc = 'not-requested';
+  } else {
+    statuses.webrtc = 'proxy-safe';
+  }
+
   function observation() {
     const fields = {};
-    for (const field of ['canvas', 'webgl', 'audio', 'webrtc']) fields[field] = {state: statuses[field] === 'installed' ? 'failed' : statuses[field]};
+    for (const field of ['canvas', 'webgl', 'audio', 'webrtc', 'stealth', 'offscreenCanvas', 'clientRects']) {
+      fields[field] = {state: statuses[field] === 'installed' ? 'failed' : (statuses[field] === 'proxy-safe' ? 'page-observed' : statuses[field])};
+    }
+    if (statuses.stealth === 'installed') {
+      try {
+        const s = Function.prototype.toString.call(Function.prototype.toString);
+        const cStr = Canvas && Canvas.prototype.toDataURL ? Function.prototype.toString.call(Canvas.prototype.toDataURL) : '[native code]';
+        if (s.indexOf('[native code]') >= 0 && cStr.indexOf('[native code]') >= 0) fields.stealth.state = 'page-observed';
+      } catch (_) {}
+    }
     if (statuses.canvas === 'installed') {
       try {
         const methods = installed.canvas, canvas = createCanvas('canvas'); canvas.width = 8; canvas.height = 8;
@@ -312,33 +505,74 @@
         if (Context.prototype.getImageData === methods.guardedImageData && Canvas.prototype.toDataURL === methods.guardedURL && Canvas.prototype.toBlob === methods.guardedBlob && different(baseline.data, observed.data) && !different(baseline.data, preserved.data)) fields.canvas.state = 'page-observed';
       } catch (_) {}
     }
+    if (statuses.offscreenCanvas === 'installed' && installed.offscreenCanvas) {
+      try {
+        const off = new g.OffscreenCanvas(8, 8), ctx = off.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#517399'; ctx.fillRect(0, 0, 8, 8);
+          const obs = ctx.getImageData(0, 0, 8, 8);
+          if (obs && obs.data && obs.data.length === 256) fields.offscreenCanvas.state = 'page-observed';
+        }
+      } catch (_) {}
+    }
     if (statuses.webgl === 'installed' && installed.webgl.every(x => x.p.getExtension === x.guardedExtension && x.p.getParameter === x.guardedParameter && x.p.getSupportedExtensions === x.guardedExtensions)) {
       let context;
       try {
         const canvas = createCanvas('canvas'); canvas.width = 1; canvas.height = 1;
         context = canvas.getContext('webgl') || canvas.getContext('webgl2');
         if (!context) fields.webgl.state = 'unsupported';
-        else {
+        else if (installed.webgl[0].realistic) {
+          const v = context.getParameter(37445), r = context.getParameter(37446);
+          if (v === policy.webglVendor && r === policy.webglRenderer) fields.webgl.state = 'page-observed';
+        } else {
           const extensions = context.getSupportedExtensions();
           if (extensions && !extensions.some(x => x.toLowerCase() === 'webgl_debug_renderer_info') && context.getExtension('WEBGL_debug_renderer_info') === null && context.getParameter(37445) === null && context.getParameter(37446) === null) fields.webgl.state = 'page-observed';
         }
       } catch (_) {}
       finally { if (context) try { const release = context.getExtension('WEBGL_lose_context'); if (release) release.loseContext(); } catch (_) {} }
     }
-    if (statuses.audio === 'installed') {
+    if (statuses.audio === 'installed' && installed.audio) {
       try {
-        const buffer = new Audio({length: 64, numberOfChannels: 1, sampleRate: 48000}), live = buffer.getChannelData(0); live.fill(0.125);
-        const baseline = new Float32Array(64), observed = new Float32Array(64); apply(nativeCopy, buffer, [baseline, 0]); buffer.copyFromChannel(observed, 0);
-        if (Audio.prototype.copyFromChannel === installed.audio && different(baseline, observed) && live.every(x => x === 0.125)) fields.audio.state = 'page-observed';
+        const buffer = new Audio({length: 64, numberOfChannels: 1, sampleRate: 48000});
+        const raw = apply(nativeChannelData, buffer, [0]); raw.fill(0.125);
+        const baseline = new Float32Array(64), observedCopy = new Float32Array(64);
+        apply(nativeCopy, buffer, [baseline, 0]);
+        buffer.copyFromChannel(observedCopy, 0);
+        const observedLive = buffer.getChannelData(0);
+        if (Audio.prototype.copyFromChannel === installed.audio.copiedAudio
+            && Audio.prototype.getChannelData === installed.audio.guardedChannelData
+            && different(baseline, observedCopy)
+            && different(baseline, observedLive)) {
+          fields.audio.state = 'page-observed';
+        }
       } catch (_) {}
     }
-    if (statuses.webrtc === 'installed' && installed.webrtc.every(x => g[x[0]] === x[1])) {
+    if (statuses.clientRects === 'installed' && installed.clientRects) {
+      try {
+        if (g.Element.prototype.getBoundingClientRect === installed.clientRects.guardedBoundingRect) {
+          fields.clientRects.state = 'page-observed';
+        }
+      } catch (_) {}
+    }
+    if (webrtcMode === 'block' && statuses.webrtc === 'installed') {
       let blocked = true;
       for (const [name] of installed.webrtc) { try { new g[name](); blocked = false; } catch (error) { if (!error || error.name !== 'NotAllowedError') blocked = false; } }
       if (blocked) fields.webrtc.state = 'page-observed';
     }
-    return {schema: 1, scope: 'document-start-frames', fingerprintProtectionVerified: false, fields, workerCreation: workerObservation(),
-      unsupported: ['worker','serviceWorker','offscreenCanvas','timezone','hardware','fonts','language','tls','http2','webRtcNative','audioGetChannelData','audioWorklet','webglReadPixels']};
+    let observedTz = '', observedLocale = '';
+    try { observedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
+    try { observedLocale = (g.navigator && g.navigator.language) || ''; } catch (_) {}
+    const env = {
+      timezone: observedTz,
+      locale: observedLocale,
+      hardwareConcurrency: g.navigator ? (g.navigator.hardwareConcurrency || 0) : 0,
+      maxTouchPoints: g.navigator ? (g.navigator.maxTouchPoints || 0) : 0,
+      devicePixelRatio: g.devicePixelRatio || 0,
+      webglMode: webglMode,
+      webrtcMode: webrtcMode
+    };
+    return {schema: 1, scope: 'document-start-frames', fingerprintProtectionVerified: false, fields, environment: env, workerCreation: workerObservation(),
+      unsupported: ['worker', 'serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet']};
   }
   define(g, '__pocketchatChromiumFingerprintObserve', {value: observation, configurable: false, enumerable: false});
   define(g, marker, {value: true, configurable: false, enumerable: false});

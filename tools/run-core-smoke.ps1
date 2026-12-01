@@ -24,7 +24,7 @@ $GradleBat     = Join-Path $ToolchainRoot "gradle-9.8.0\bin\gradle.bat"
 $JavacExe      = Join-Path $JavaHome "bin\javac.exe"
 $JavaExe       = Join-Path $JavaHome "bin\java.exe"
 
-Write-Host ">>> 1/4 运行全套纯 JVM 主机回归测试 (AppUpdate 67 + 核心策略单测 31 = 98 项检查)" -ForegroundColor Cyan
+Write-Host ">>> 1/4 运行全套纯 JVM 主机回归测试 (AppUpdate 67 + 核心策略单测 50 = 117 项检查)" -ForegroundColor Cyan
 $tmp = Join-Path $env:TEMP ("pocketchat-smoke-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 try {
@@ -35,6 +35,7 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\BrowserAddressPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\DiagnosticSanitizer.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\EntryLatencyPolicy.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\FingerprintEnvironmentPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SavedTabsCodec.java" `
         "$RepoRoot\tests\browser-runtime\AppUpdateTransferTest.java" `
         "$RepoRoot\tests\browser-runtime\AppUpdateParallelTest.java" `
@@ -51,7 +52,7 @@ try {
         & $JavaExe -cp $tmp $cls
         if ($LASTEXITCODE -ne 0) { throw "$cls 失败 ($LASTEXITCODE)" }
     }
-    Write-Host "  [OK] 主机回归全部通过 (31 + 23 + 13 + 31 = 98)" -ForegroundColor Green
+    Write-Host "  [OK] 主机回归全部通过 (31 + 23 + 13 + 50 = 117)" -ForegroundColor Green
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -59,7 +59,8 @@ final class ChromiumNetworkUi {
   private volatile Object externalGeoTicket;
   private volatile boolean externalGeoFetching;
   private volatile long externalGeoAttemptedMono=-60000L;
-  private volatile String externalExitIp="",externalCountryCode="",externalRegion="";
+  private volatile String externalExitIp="",externalCountryCode="",externalRegion="",externalTimezone="";
+  private String observedExitCountryCode="",observedExitTimezone="";
 
   private static final class RemoteSnapshot {
     final String entry,exitNode,exitIp,exitRegion,exitCountryCode,delayKind;
@@ -137,6 +138,7 @@ final class ChromiumNetworkUi {
         String exitName=exitDisplayName(network.settings);
         String exitCode=NetworkRegion.countryCode(runtime.context,ip);
         String exitRegion=NetworkRegion.region(runtime.context,ip);
+        String exitTz=NetworkRegion.timezone(runtime.context,ip);
         if(exitCode.isEmpty()&&!ip.isEmpty()&&network.proxyPort>0){
           NetworkRegion.lookupAsync(runtime.context,ip,new java.net.Proxy(java.net.Proxy.Type.HTTP,new java.net.InetSocketAddress("127.0.0.1",network.proxyPort)),this::update);
         }
@@ -146,6 +148,7 @@ final class ChromiumNetworkUi {
           if(!hint.isEmpty()){exitCode=hint;if(exitRegion.isEmpty())exitRegion=NodeRegion.country(hint);}
           else if(exitRegion.isEmpty()){exitRegion=declared.trim();}
         }
+        notifyExitGeoIfChanged(exitCode,exitTz);
         exitCountryForDetail=formatCountryOnly(exitCode,exitRegion);
         nodeLabel=formatExitAddress(exitCode,exitRegion,ip,"内置网络");
         boolean measuring=network.measuringLatency||network.latencyRefreshQueued;
@@ -181,6 +184,7 @@ final class ChromiumNetworkUi {
       if(exitCode.isEmpty()&&snap!=null&&!snap.exitNode.isEmpty()){
         exitCode=NetworkCountryHint.code(snap.exitNode,exitRegion);
       }
+      notifyExitGeoIfChanged(exitCode,"");
       if(!exitIp.isEmpty())address=exitIp;
       exitCountryForDetail=formatCountryOnly(exitCode,exitRegion);
       nodeLabel=formatExitAddress(exitCode,exitRegion,exitIp,"内置网络");
@@ -207,9 +211,10 @@ final class ChromiumNetworkUi {
         externalAttemptedMono=-LatencyRefreshPolicy.INTERVAL;
       }
       if(externalGeoTicket!=route.ticket){
-        externalGeoTicket=route.ticket;externalExitIp="";externalCountryCode="";externalRegion="";externalGeoAttemptedMono=-60000L;
+        externalGeoTicket=route.ticket;externalExitIp="";externalCountryCode="";externalRegion="";externalTimezone="";externalGeoAttemptedMono=-60000L;
       }
       if(activity.foreground)scheduleExternalGeo(route);
+      if(!externalCountryCode.isEmpty())notifyExitGeoIfChanged(externalCountryCode,externalTimezone);
       if(!externalExitIp.isEmpty())address=externalExitIp;
       exitCountryForDetail=formatCountryOnly(externalCountryCode,externalRegion);
       nodeLabel=formatExitAddress(externalCountryCode,externalRegion,externalExitIp,formatExternalNode(route));
@@ -297,6 +302,20 @@ final class ChromiumNetworkUi {
     return needsFastTick?1000L:3000L;
   }
 
+  String exitCountryCode(){return observedExitCountryCode;}
+  String exitTimezone(){return observedExitTimezone;}
+
+  private void notifyExitGeoIfChanged(String countryCode,String timezone){
+    String cc=countryCode==null?"":countryCode.trim().toUpperCase(java.util.Locale.ROOT);
+    String tz=timezone==null?"":timezone.trim();
+    if(cc.equals(observedExitCountryCode)&&tz.equals(observedExitTimezone))return;
+    observedExitCountryCode=cc;
+    observedExitTimezone=tz;
+    if(activity.fp!=null&&!activity.destroyed){
+      activity.fp.onExitGeoUpdated(cc,tz);
+    }
+  }
+
   private void scheduleExternalGeo(ChromiumRuntime.Route route){
     if(externalGeoFetching||activity.destroyed||!externalCountryCode.isEmpty())return;
     long mono=SystemClock.elapsedRealtime();
@@ -315,6 +334,7 @@ final class ChromiumNetworkUi {
           externalExitIp=info.ip;
           externalCountryCode=info.countryCode;
           externalRegion=info.region;
+          externalTimezone=info.timezone;
           update();
         }
       });

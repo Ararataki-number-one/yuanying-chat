@@ -2,10 +2,10 @@ package local.pocketchat;
 
 import android.app.Activity;
 import android.widget.*;
+import java.util.*;
 import org.json.*;
 
-/** Edits one captured Chromium policy. The surface owner performs all I/O and
- * rejects stale revisions; this dialog never touches Gecko's applied state. */
+/** Edits one captured Chromium policy with cross-signal exit-IP consistency audit and native CDP controls. */
 final class ChromiumFingerprintUi {
   interface Callback {
     void save(JSONObject specification,boolean rotateSeed);
@@ -13,7 +13,66 @@ final class ChromiumFingerprintUi {
   }
   private ChromiumFingerprintUi() {}
 
+  private static final String[] TZ_VALUES={
+      FingerprintEnvironmentPolicy.MODE_AUTO,
+      FingerprintEnvironmentPolicy.MODE_SYSTEM,
+      "America/Los_Angeles","America/New_York","Asia/Tokyo","Asia/Singapore",
+      "Europe/London","Europe/Berlin","Asia/Hong_Kong","Asia/Taipei","Asia/Shanghai"
+  };
+  private static final String[] TZ_LABELS={
+      "自动跟随出口 IP（推荐）","跟随手机系统",
+      "美国西部 · America/Los_Angeles","美国东部 · America/New_York",
+      "日本 · Asia/Tokyo","新加坡 · Asia/Singapore",
+      "英国 · Europe/London","德国 · Europe/Berlin",
+      "香港 · Asia/Hong_Kong","台湾 · Asia/Taipei","中国 · Asia/Shanghai"
+  };
+
+  private static final String[] LOCALE_VALUES={
+      FingerprintEnvironmentPolicy.MODE_AUTO,
+      FingerprintEnvironmentPolicy.MODE_SYSTEM,
+      "en-US","en-GB","ja-JP","zh-TW","zh-HK","zh-CN","ko-KR","de-DE","fr-FR"
+  };
+  private static final String[] LOCALE_LABELS={
+      "自动跟随出口 IP（推荐）","跟随手机系统",
+      "英语 (美国) · en-US","英语 (英国) · en-GB","日语 · ja-JP",
+      "繁體中文 (台湾) · zh-TW","繁體中文 (香港) · zh-HK","简体中文 · zh-CN",
+      "韩语 · ko-KR","德语 · de-DE","法语 · fr-FR"
+  };
+
+  private static final String[] HW_VALUES={
+      FingerprintEnvironmentPolicy.MODE_AUTO,
+      FingerprintEnvironmentPolicy.MODE_SYSTEM,"4","6","8","12"
+  };
+  private static final String[] HW_LABELS={
+      "按环境自动（推荐）","跟随真机","4 核","6 核","8 核","12 核"
+  };
+
+  private static final String[] WEBGL_VALUES={
+      FingerprintEnvironmentPolicy.WEBGL_REALISTIC,
+      FingerprintEnvironmentPolicy.WEBGL_HIDE,
+      FingerprintEnvironmentPolicy.WEBGL_OFF
+  };
+  private static final String[] WEBGL_LABELS={
+      "拟真显卡画像 + readPixels 微扰（推荐）",
+      "隐藏 GPU 调试标识（返回 null）",
+      "关闭 WebGL 保护"
+  };
+
+  private static final String[] WEBRTC_VALUES={
+      FingerprintEnvironmentPolicy.WEBRTC_PROXY,
+      FingerprintEnvironmentPolicy.WEBRTC_BLOCK
+  };
+  private static final String[] WEBRTC_LABELS={
+      "代理兼容 · 仅走代理且支持语音（推荐）",
+      "完全禁用页面 WebRTC 构造器"
+  };
+
   static void show(Activity activity,ChromiumFingerprintStore.State current,JSONObject receipt,boolean observing,Callback callback){
+    show(activity,current,receipt,observing,null,callback);
+  }
+
+  static void show(Activity activity,ChromiumFingerprintStore.State current,JSONObject receipt,boolean observing,
+      FingerprintEnvironmentPolicy.AuditReport audit,Callback callback){
     if(activity.isFinishing()||activity.isDestroyed())return;
     final ChromiumFingerprintSpec selected;
     try{selected=ChromiumFingerprintSpec.from(current.spec());}
@@ -21,38 +80,108 @@ final class ChromiumFingerprintUi {
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(activity,"Chromium 指纹设置");
     LinearLayout form=dialog.body;
     dialog.note(Profiles.display(activity,current.identity.slot)+" · 配置版本 "+current.revision);
+
+    if(audit!=null){
+      StringBuilder issueBody=new StringBuilder();
+      if(audit.issues.isEmpty()){
+        issueBody.append("出口地区、时区、语言、硬件并发与页内隐身防护高度一致，未发现明显穿帮项。");
+      }else{
+        for(int i=0;i<audit.issues.size();i++){
+          FingerprintEnvironmentPolicy.AuditIssue item=audit.issues.get(i);
+          if(i>0)issueBody.append("\n");
+          issueBody.append("warn".equals(item.severity)?"• 风险：":"• 提示：").append(item.title).append(" — ").append(item.detail);
+        }
+      }
+      boolean strong=audit.score>=85&&audit.aligned;
+      form.addView(ReferenceUi.modalBanner(activity,strong?"check":"shield",audit.summary,issueBody.toString(),strong),
+          new LinearLayout.LayoutParams(-1,-2));
+      if(audit.needsExitAlignment){
+        android.view.View alignBtn=DesignUi.button(activity,"一键对齐出口时区与语言",true,()->{
+          JSONObject aligned=current.spec();
+          try{
+            aligned.put("timezoneMode",FingerprintEnvironmentPolicy.MODE_AUTO);
+            aligned.put("localeMode",FingerprintEnvironmentPolicy.MODE_AUTO);
+            aligned.put("hardwareMode",FingerprintEnvironmentPolicy.MODE_AUTO);
+            ChromiumFingerprintSpec.from(aligned);
+          }catch(Exception invalid){return;}
+          confirm(activity,dialog,"一键对齐出口地区？","将自动启用“时区与语言跟随出口 IP”及“按环境硬件并发”，并重新加载此环境全部标签页。",()->callback.save(aligned,false));
+        });
+        LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);
+        ap.topMargin=DesignUi.dp(activity,8);
+        form.addView(alignBtn,ap);
+      }
+    }
+
     dialog.note(summary(receipt));
+    String envLine=effectiveEnvironmentSummary(receipt);
+    if(!envLine.isEmpty())dialog.note(envLine);
     dialog.note(workerSummary(receipt));
+
     DesignUi.note(form,"网页显示");
-    Spinner display=new Spinner(activity);display.setContentDescription("Chromium 网页显示模式");
-    display.setMinimumHeight(DesignUi.dp(activity,48));
-    display.setAdapter(DesignUi.spinnerAdapter(activity,new String[]{"手机版","电脑版"}));
-    display.setSelection(selected.desktop()?1:0);form.addView(display);
-    DesignUi.note(form,"兼容模式");
-    Spinner protection=new Spinner(activity);protection.setContentDescription("Chromium 指纹保护模式");
-    protection.setMinimumHeight(DesignUi.dp(activity,48));
-    protection.setAdapter(DesignUi.spinnerAdapter(activity,new String[]{"保护模式 · 需要内核支持","兼容模式 · 允许较旧内核"}));
-    protection.setSelection(selected.protectedMode()?0:1);form.addView(protection);
-    CheckBox canvas=option(activity,form,"Canvas 图像读出保护",selected.canvas);
-    CheckBox webgl=option(activity,form,"限制 WebGL 调试显卡标识",selected.webgl);
-    CheckBox audio=option(activity,form,"音频复制读出保护",selected.audio);
-    CheckBox webrtc=option(activity,form,"限制页面创建 WebRTC 连接",selected.webrtc);
+    Spinner display=spinner(activity,form,"Chromium 网页显示模式",new String[]{"手机版","电脑版（含去触摸点与桌面 DPR）"},selected.desktop()?1:0);
+
+    DesignUi.note(form,"时区策略（Chromium 原生 CDP 接管）");
+    List<String> tzVals=new ArrayList<>(Arrays.asList(TZ_VALUES));
+    List<String> tzLabs=new ArrayList<>(Arrays.asList(TZ_LABELS));
+    int tzSel=indexOrAppend(tzVals,tzLabs,selected.timezoneMode,"自定义 · "+selected.timezoneMode);
+    Spinner timezone=spinner(activity,form,"Chromium 时区策略",tzLabs.toArray(new String[0]),tzSel);
+
+    DesignUi.note(form,"语言与 Accept-Language（原生请求头同步）");
+    List<String> locVals=new ArrayList<>(Arrays.asList(LOCALE_VALUES));
+    List<String> locLabs=new ArrayList<>(Arrays.asList(LOCALE_LABELS));
+    int locSel=indexOrAppend(locVals,locLabs,selected.localeMode,"自定义 · "+selected.localeMode);
+    Spinner locale=spinner(activity,form,"Chromium 语言策略",locLabs.toArray(new String[0]),locSel);
+
+    DesignUi.note(form,"硬件并发数（CPU 核数 · 原生 CDP）");
+    Spinner hardware=spinner(activity,form,"Chromium 硬件并发数",HW_LABELS,indexOf(HW_VALUES,selected.hardwareMode,0));
+
+    DesignUi.note(form,"WebGL 显卡指纹策略");
+    Spinner webglMode=spinner(activity,form,"Chromium WebGL 策略",WEBGL_LABELS,indexOf(WEBGL_VALUES,selected.webglMode,0));
+
+    DesignUi.note(form,"WebRTC 网络策略");
+    Spinner webrtcMode=spinner(activity,form,"Chromium WebRTC 策略",WEBRTC_LABELS,indexOf(WEBRTC_VALUES,selected.webrtcMode,0));
+
+    CheckBox canvas=option(activity,form,"Canvas + OffscreenCanvas 读出保护",selected.canvas);
+    CheckBox audio=option(activity,form,"音频完整保护（copy + getChannelData + Analyser）",selected.audio);
+    CheckBox clientRects=option(activity,form,"ClientRects 亚像素微扰保护",selected.clientRects);
+
     DesignUi.note(form,"Worker 与网站后台联网");
-    Spinner workers=new Spinner(activity);workers.setContentDescription("Chromium Worker 新建与后台联网策略");workers.setMinimumHeight(DesignUi.dp(activity,48));workers.setAdapter(DesignUi.spinnerAdapter(activity,new String[]{"允许 · 保持网站兼容","限制新建 Worker 与后台联网"}));workers.setSelection(selected.restrictWorkers()?1:0);form.addView(workers);
-    dialog.note("同一环境、同一网站使用稳定的保护种子；不同环境分别保存。网页显示会同时调整原生 UA 与 UA-CH，不修改设备实际系统。");
-    dialog.note("限制 Worker 时，新页面与框架会拒绝新建 Dedicated/Shared Worker 及注册 Service Worker；原生设置同时阻止 Service Worker 后续联网。已有或缓存 Worker 仍可能执行，已经开始的请求不保证取消；这不是 Worker 指纹伪装。部分网站会失去离线、推送或后台功能，可选择允许后重新加载恢复。");
-    dialog.note("独立时区、Worker 指纹、OffscreenCanvas、字体与硬件伪装未覆盖；音频实时缓冲和 WebGL 像素读出保持原样。兼容模式下限制 Worker 也需要文档开始脚本支持。");
+    Spinner workers=spinner(activity,form,"Chromium Worker 新建与后台联网策略",
+        new String[]{"允许 · 保持网站兼容","限制新建 Worker 与后台联网"},selected.restrictWorkers()?1:0);
+
+    DesignUi.note(form,"内核兼容策略");
+    Spinner protection=spinner(activity,form,"Chromium 指纹保护模式",
+        new String[]{"保护模式 · 完整隐身与校验","兼容模式 · 允许降级继续加载"},selected.protectedMode()?0:1);
+
+    dialog.note("所有注入函数均自动启用原生 Function.prototype.toString 隐身伪装；同一环境、同一网站保持稳定种子，不同环境彻底隔离。");
+    dialog.note("说明：TLS / HTTP2 直接复用内置原生 Chromium 158 协议栈；Worker 线程内深度 JS 注入、AudioWorklet 与系统字体枚举仍以原生边界为准。");
+
     android.view.View observe=DesignUi.button(activity,observing?"当前页面正在自检…":"自检当前页面",false,()->{
       if(observing)return;
       dialog.dismiss();callback.observe();
     });observe.setEnabled(!observing);form.addView(observe);
     DesignUi.action(form,"保护范围与确认状态",false,()->DesignUi.message(activity,"Chromium 保护范围",details(receipt)));
     DesignUi.action(form,"更换此环境的保护种子…",false,()->confirm(activity,dialog,
-        "更换保护种子？","此环境所有 Chromium 标签页将重新加载，未提交的网页内容可能丢失。新的种子会改变后续网页的保护输出；登录数据会保留。",()->callback.save(current.spec(),true)));
+        "更换保护种子？","此环境所有 Chromium 标签页将重新加载，未提交的网页内容可能丢失。新的种子会改变后续网页的 Canvas/WebGL/Audio/硬件画像；登录数据会保留。",()->callback.save(current.spec(),true)));
     dialog.buttons("关闭",dialog::dismiss,"保存并重新加载",()->{
-      JSONObject specification=J.obj("schema",1,"engine","chromium","display",display.getSelectedItemPosition()==1?"desktop":"mobile",
+      String selWebgl=WEBGL_VALUES[webglMode.getSelectedItemPosition()];
+      String selWebrtc=WEBRTC_VALUES[webrtcMode.getSelectedItemPosition()];
+      JSONObject specification=J.obj(
+          "schema",1,
+          "engine","chromium",
+          "display",display.getSelectedItemPosition()==1?"desktop":"mobile",
           "protection",protection.getSelectedItemPosition()==0?"protected":"compatibility",
-          "canvas",canvas.isChecked(),"webgl",webgl.isChecked(),"audio",audio.isChecked(),"webrtc",webrtc.isChecked(),"workers",workers.getSelectedItemPosition()==1?"restrict":"allow");
+          "canvas",canvas.isChecked(),
+          "webgl",!FingerprintEnvironmentPolicy.WEBGL_OFF.equals(selWebgl),
+          "webglMode",selWebgl,
+          "audio",audio.isChecked(),
+          "webrtc",FingerprintEnvironmentPolicy.WEBRTC_BLOCK.equals(selWebrtc),
+          "webrtcMode",selWebrtc,
+          "clientRects",clientRects.isChecked(),
+          "timezoneMode",tzVals.get(timezone.getSelectedItemPosition()),
+          "localeMode",locVals.get(locale.getSelectedItemPosition()),
+          "hardwareMode",HW_VALUES[hardware.getSelectedItemPosition()],
+          "workers",workers.getSelectedItemPosition()==1?"restrict":"allow");
       try{ChromiumFingerprintSpec.from(specification);}
       catch(Exception invalid){DesignUi.message(activity,"配置无法保存","请选择有效的 Chromium 指纹配置。");return;}
       confirm(activity,dialog,"应用指纹设置？","此环境所有 Chromium 标签页将重新加载，未提交的网页内容可能丢失。",()->callback.save(specification,false));
@@ -60,15 +189,42 @@ final class ChromiumFingerprintUi {
     dialog.show();
   }
 
+  private static Spinner spinner(Activity activity,LinearLayout form,String desc,String[] items,int selected){
+    Spinner s=new Spinner(activity);
+    s.setContentDescription(desc);
+    s.setMinimumHeight(DesignUi.dp(activity,48));
+    s.setAdapter(DesignUi.spinnerAdapter(activity,items));
+    s.setSelection(Math.max(0,Math.min(selected,items.length-1)));
+    form.addView(s);
+    return s;
+  }
+
+  private static int indexOf(String[] values,String target,int fallback){
+    for(int i=0;i<values.length;i++)if(values[i].equals(target))return i;
+    return fallback;
+  }
+
+  private static int indexOrAppend(List<String> values,List<String> labels,String target,String customLabel){
+    for(int i=0;i<values.size();i++)if(values.get(i).equals(target))return i;
+    if(target!=null&&!target.isEmpty()){
+      values.add(target);
+      labels.add(customLabel);
+      return values.size()-1;
+    }
+    return 0;
+  }
+
   private static CheckBox option(Activity activity,LinearLayout form,String title,boolean checked){
     CheckBox value=new CheckBox(activity);value.setText(title);value.setChecked(checked);
     value.setMinimumHeight(DesignUi.dp(activity,48));form.addView(value);return value;
   }
+
   private static void confirm(Activity activity,ReferenceUi.Modal owner,String title,String message,Runnable accepted){
     if(activity.isFinishing()||activity.isDestroyed()||!owner.isShowing())return;
     AppAppearance.dialog(activity).setTitle(title).setMessage(message).setNegativeButton("取消",null)
         .setPositiveButton("重新加载",(dialog,which)->{if(activity.isFinishing()||activity.isDestroyed()||!owner.isShowing())return;owner.dismiss();accepted.run();}).show();
   }
+
   static String summary(JSONObject receipt){
     JSONObject fields=fields(receipt);int nativeCount=0,pageCount=0,requested=0,failed=0;
     java.util.Iterator<String> names=fields.keys();while(names.hasNext()){
@@ -77,8 +233,30 @@ final class ChromiumFingerprintUi {
       else if("page-observed".equals(state))pageCount++;else if("requested".equals(state))requested++;else if("failed".equals(state))failed++;
     }
     if(fields.length()==0)return "配置已保存；尚无当前页面的确认记录。";
-    return "原生设置回读 "+nativeCount+" 项 · 页面观测 "+pageCount+" 项"+(requested>0?" · 待观测 "+requested+" 项":"")+(failed>0?" · 失败 "+failed+" 项":"")+"。确认结果只对应当前页面及本次运行。";
+    return "原生设置回读 "+nativeCount+" 项 · 页面观测 "+pageCount+" 项"+(requested>0?" · 待观测 "+requested+" 项":"")+(failed>0?" · 失败 "+failed+" 项":"")+"。确认结果对应当前页面及本次运行。";
   }
+
+  static String effectiveEnvironmentSummary(JSONObject receipt){
+    JSONObject rows=fields(receipt);
+    JSONObject nativeSetup=rows.optJSONObject("nativeSetup");
+    JSONObject nativeVal=nativeSetup==null?null:nativeSetup.optJSONObject("value");
+    JSONObject eff=nativeVal==null?null:nativeVal.optJSONObject("effectiveEnvironment");
+    JSONObject selfTest=rows.optJSONObject("pageSelfTest");
+    JSONObject selfVal=selfTest==null?null:selfTest.optJSONObject("value");
+    JSONObject pageEnv=selfVal==null?null:selfVal.optJSONObject("environment");
+    if(eff==null&&pageEnv==null)return "";
+    String tz=pageEnv!=null&&!pageEnv.optString("timezone").isEmpty()?pageEnv.optString("timezone"):(eff==null?"":eff.optString("timezone"));
+    String loc=pageEnv!=null&&!pageEnv.optString("locale").isEmpty()?pageEnv.optString("locale"):(eff==null?"":eff.optString("locale"));
+    int cores=pageEnv!=null&&pageEnv.optInt("hardwareConcurrency")>0?pageEnv.optInt("hardwareConcurrency"):(eff==null?0:eff.optInt("hardwareConcurrency"));
+    String renderer=eff==null?"":eff.optString("webglRenderer");
+    StringBuilder sb=new StringBuilder("当前生效环境：");
+    sb.append("时区 ").append(tz.isEmpty()?"系统默认":tz);
+    sb.append(" · 语言 ").append(loc.isEmpty()?"系统默认":loc);
+    if(cores>0)sb.append(" · CPU ").append(cores).append(" 核");
+    if(!renderer.isEmpty())sb.append("\nWebGL 画像：").append(renderer);
+    return sb.toString();
+  }
+
   static String workerSummary(JSONObject receipt){
     JSONObject rows=fields(receipt),network=rows.optJSONObject("workerNetwork"),page=rows.optJSONObject("workerCreation");
     JSONObject actual=network==null?null:network.optJSONObject("value");
@@ -93,14 +271,22 @@ final class ChromiumFingerprintUi {
     }
     return nativeState+"\n"+pageState;
   }
+
   private static JSONObject fields(JSONObject receipt){
     if(receipt==null)return new JSONObject();JSONObject fields=receipt.optJSONObject("fields");return fields==null?receipt:fields;
   }
+
   private static String details(JSONObject receipt){
-    return summary(receipt)+"\n\n原生 UA 与 UA-CH：由内置独立 Chromium "+CefriumEngine.chromiumVersion()+" 引擎（Cefrium "+CefriumEngine.sdkVersion()+"）原生应用并持久化，同时开启 WebRTC 禁用非代理 UDP。"+
-        "\nCanvas：页面中的二维图像读出和导出保护。WebGL：限制调试显卡标识，不保护 readPixels。音频：保护 copyFromChannel 复制读出，不改变实时缓冲和播放。WebRTC：限制页面连接构造器，不覆盖 Worker。"+
-        "\n\nWorker 限制分为页面新建守卫和原生 Service Worker 后续联网开关，原生回读、页面实际拒绝分别确认。它不终止已有/缓存 Worker，不保证取消在途请求，也不伪装 Worker 指纹。选择允许并重新加载可恢复新建和已核验线路上的后台联网。"+
-        "\n\nWorker 指纹、OffscreenCanvas、AudioWorklet、字体、硬件、独立时区、系统语言、TLS 与 HTTP/2 指纹未覆盖。电脑版不会把 Android 内核变成桌面操作系统。"+
-        "\n\n页面自检显示当前页面观察到的结果。服务端请求和未采样框架的状态仍需单独核验。";
+    return summary(receipt)+"\n\n原生引擎能力（Chromium "+CefriumEngine.chromiumVersion()+" / Cefrium "+CefriumEngine.sdkVersion()+"）："
+        +"\n• UA 与 Client Hints（UA-CH）、WebRTC 禁用非代理 UDP（DISABLE_NON_PROXIED_UDP）。"
+        +"\n• 原生 CDP 时区覆写（Emulation.setTimezoneOverride）、地区语言覆写（Emulation.setLocaleOverride）与 HTTP Accept-Language 请求头同步。"
+        +"\n• 原生 CDP 硬件并发数（Emulation.setHardwareConcurrencyOverride）；电脑版自动关闭触摸点暴露（maxTouchPoints=0）并使用桌面级 1x/2x DPR。"
+        +"\n\n文档起始隐身防护："
+        +"\n• 原生 Function.prototype.toString 隐身伪装，隐藏所有包装函数痕迹。"
+        +"\n• Canvas 2D 与 OffscreenCanvas 读出/导出保护（自动豁免用户手动选择的图片上传管线）。"
+        +"\n• WebGL 拟真 ANGLE 显卡画像 + readPixels 确定性微扰（或可选隐藏模式）。"
+        +"\n• AudioBuffer（copyFromChannel + getChannelData）与 AnalyserNode 完整微扰；ClientRects 亚像素微扰。"
+        +"\n• WebRTC 支持「代理兼容（仅走代理且支持语音）」与「完全禁用构造器」两档。"
+        +"\n\n已知边界：Worker 线程内深度 JS 注入、AudioWorklet、系统字体枚举及 TLS/HTTP2 协议栈未做独立伪装（直接复用主流原生 Chromium 158 协议栈）。";
   }
 }

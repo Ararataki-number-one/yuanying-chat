@@ -2,23 +2,33 @@ package local.pocketchat;
 
 import android.os.Looper;
 import com.cefrium.CefriumBrowser;
+import com.cefrium.CefriumProfile;
 import com.cefrium.CefriumUserAgentMetadata;
 import java.util.*;
 import java.util.regex.*;
 import org.json.*;
 
-/** Installs native Chromium (Cefrium 0.22.0) UA/Client-Hints, desktop viewport, and document-start controls. */
+/** Installs native Chromium (Cefrium 0.22.0) UA/Client-Hints, CDP timezone/locale/hardware/touch, Accept-Language, and document-start controls. */
 final class ChromiumFingerprintRuntime {
   static final String TOKEN="__POCKETCHAT_CHROMIUM_FINGERPRINT_CONFIG__";
   static final WeakHashMap<CefriumBrowser,Boolean> USED=new WeakHashMap<>();
-  static final String[] UNSUPPORTED={"worker","serviceWorker","offscreenCanvas","timezone","hardware","fonts","language","tls","http2","audioGetChannelData","audioWorklet","webglReadPixels"};
+  static final String[] UNSUPPORTED={"worker","serviceWorker","fonts","tls","http2","audioWorklet"};
 
   static Prepared prepare(CefriumBrowser browser,ChromiumFingerprintSpec spec,String seed,String asset){
+    return prepare(browser,null,spec,seed,asset,"","");
+  }
+
+  static Prepared prepare(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String asset,String exitCountryCode,String exitGeoTimezone){
     if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Chromium 指纹设置必须在界面线程应用");
     if(browser==null||spec==null||seed==null||!seed.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Chromium 指纹身份无效");
     if(USED.containsKey(browser))throw new IllegalStateException("指纹配置改变后必须创建新的网页实例");
     boolean protectionScript=spec.scriptsRequired();
-    String script=protectionScript?script(asset,spec,seed):null;
+    String effectiveTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(spec.timezoneMode,exitCountryCode,exitGeoTimezone);
+    String effectiveLocale=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
+    String acceptLang=effectiveLocale.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocale);
+    int cores=FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
+    FingerprintEnvironmentPolicy.WebGlProfile webglProfile=FingerprintEnvironmentPolicy.deriveWebGlProfile(seed,spec.desktop());
+    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cores):null;
     String version=CefriumEngine.chromiumVersion();
     String major=version.split("\\.")[0];
     String ua=spec.desktop()?desktopUserAgent(version):mobileUserAgent(version);
@@ -59,6 +69,7 @@ final class ChromiumFingerprintRuntime {
       }
       browser.setJavaScriptEnabled(true);
       browser.setPinchToZoomEnabled(true);
+      boolean acceptApplied=applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone);
       if(script!=null)handler=browser.addDocumentStartJavaScript(script,Collections.singleton("*"));
       JSONObject limits=new JSONObject();
       for(String field:UNSUPPORTED)limits.put(field,"unsupported");
@@ -68,8 +79,27 @@ final class ChromiumFingerprintRuntime {
           "providerVersion",version,
           "chromiumVersion",version,
           "sdkVersion",CefriumEngine.sdkVersion(),
-          "features",J.obj("documentStart",true,"userAgentMetadata",true,"webRtcIpHandling",true,"embeddedChromium",true),
+          "features",J.obj(
+              "documentStart",true,
+              "userAgentMetadata",true,
+              "webRtcIpHandling",true,
+              "embeddedChromium",true,
+              "nativeTimezoneCdp",!effectiveTz.isEmpty(),
+              "nativeLocaleCdp",!effectiveLocale.isEmpty(),
+              "nativeAcceptLanguage",acceptApplied,
+              "nativeHardwareCdp",cores>0,
+              "stealthToString",protectionScript),
           "requested",spec.json(),
+          "effectiveEnvironment",J.obj(
+              "exitCountryCode",exitCountryCode==null?"":exitCountryCode,
+              "timezone",effectiveTz,
+              "locale",effectiveLocale,
+              "acceptLanguages",acceptLang,
+              "hardwareConcurrency",cores,
+              "webglMode",spec.webglMode,
+              "webglVendor",FingerprintEnvironmentPolicy.WEBGL_REALISTIC.equals(spec.webglMode)?webglProfile.vendor:"",
+              "webglRenderer",FingerprintEnvironmentPolicy.WEBGL_REALISTIC.equals(spec.webglMode)?webglProfile.renderer:"",
+              "webrtcMode",spec.webrtcMode),
           "nativeUserAgent",ua,
           "nativeRequested",metaJson,
           "nativeReadback",metaJson,
@@ -80,12 +110,46 @@ final class ChromiumFingerprintRuntime {
           "fingerprintProtectionVerified",false,
           "workerCoverageVerified",false,
           "pageObserved",false,
-          "desktopIdentityScope",spec.desktop()?"embedded-chromium-desktop-ua-ch-and-"+BrowserDisplay.DESKTOP_VIEWPORT_WIDTH+"px-viewport":"embedded-chromium-mobile");
+          "desktopIdentityScope",spec.desktop()?"embedded-chromium-desktop-ua-ch-touch0-and-"+BrowserDisplay.DESKTOP_VIEWPORT_WIDTH+"px-viewport":"embedded-chromium-mobile");
       return new Prepared(handler,receipt,ua,false);
     }catch(Exception failure){
       if(handler!=null)try{handler.remove();}catch(RuntimeException ignored){}
       throw new IllegalStateException("Chromium 指纹设置失败，网页继续保持断网",failure);
     }
+  }
+
+  /** Applies Chromium-native Accept-Language, CDP timezone, CDP locale, CDP hardwareConcurrency, and desktop touch suppression. */
+  static boolean applyNativeEnvironmentOverrides(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String exitCountryCode,String exitGeoTimezone){
+    if(browser==null||browser.isClosed()||spec==null)return false;
+    String effectiveTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(spec.timezoneMode,exitCountryCode,exitGeoTimezone);
+    String effectiveLocale=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
+    String acceptLang=effectiveLocale.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocale);
+    int cores=FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
+
+    boolean acceptOk=false;
+    if(profile!=null){
+      try{
+        String targetAccept=!acceptLang.isEmpty()?acceptLang:Locale.getDefault().toLanguageTag();
+        acceptOk=profile.setAcceptLanguages(targetAccept)&&!acceptLang.isEmpty();
+      }catch(RuntimeException ignored){}
+    }
+    try{
+      browser.executeDevToolsMethod("Emulation.setTimezoneOverride",J.obj("timezoneId",effectiveTz).toString(),(ok,res)->{});
+    }catch(RuntimeException ignored){}
+    try{
+      browser.executeDevToolsMethod("Emulation.setLocaleOverride",J.obj("locale",effectiveLocale).toString(),(ok,res)->{});
+    }catch(RuntimeException ignored){}
+    if(cores>0){
+      try{
+        browser.executeDevToolsMethod("Emulation.setHardwareConcurrencyOverride",J.obj("hardwareConcurrency",cores).toString(),(ok,res)->{});
+      }catch(RuntimeException ignored){}
+    }
+    if(spec.desktop()){
+      try{
+        browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false,"maxTouchPoints",0).toString(),(ok,res)->{});
+      }catch(RuntimeException ignored){}
+    }
+    return acceptOk;
   }
 
   static String desktopUserAgent(String version){
@@ -101,22 +165,26 @@ final class ChromiumFingerprintRuntime {
     try{browser.setZoomLevel(zoomFactorToLevel(zoomFactor));}catch(RuntimeException ignored){}
   }
 
-  /** Applies native Chromium desktop viewport (CDP Emulation.setDeviceMetricsOverride) + Linux x86_64 UA/platform + page zoom. */
+  /** Applies native Chromium desktop viewport (CDP Emulation.setDeviceMetricsOverride) + Linux x86_64 UA/platform + clean DPR + page zoom. */
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,boolean resetZoom,boolean forceReapply){
-    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,BrowserPreferences.ZOOM_DEFAULT,resetZoom,forceReapply,null);
+    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,BrowserPreferences.ZOOM_DEFAULT,"","",resetZoom,forceReapply,null);
   }
 
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,boolean resetZoom,boolean forceReapply,Runnable onReady){
-    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,BrowserPreferences.ZOOM_DEFAULT,resetZoom,forceReapply,onReady);
+    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,BrowserPreferences.ZOOM_DEFAULT,"","",resetZoom,forceReapply,onReady);
   }
 
-  private static JSONObject desktopMetrics(float surfaceDipWidth,float surfaceDipHeight,float displayDensity){
+  static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,boolean resetZoom,boolean forceReapply,Runnable onReady){
+    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,"","",resetZoom,forceReapply,onReady);
+  }
+
+  private static JSONObject desktopMetrics(float surfaceDipWidth,float surfaceDipHeight,float displayDensity,String seed){
     float dipW=surfaceDipWidth>120f?surfaceDipWidth:390f;
     float dipH=surfaceDipHeight>120f?surfaceDipHeight:640f;
     int targetW=Math.max(BrowserDisplay.DESKTOP_VIEWPORT_WIDTH,Math.round(dipW));
     double scale=Math.min(1.0,dipW/(double)targetW);
     int targetH=Math.max(200,(int)Math.round(dipH/scale));
-    float dpr=displayDensity>0f?displayDensity:1f;
+    double dpr=FingerprintEnvironmentPolicy.desktopDeviceScaleFactor(seed,displayDensity);
     return J.obj(
         "width",targetW,
         "height",targetH,
@@ -129,10 +197,14 @@ final class ChromiumFingerprintRuntime {
 
   /** Fast viewport-only resize (e.g. IME open/close) without clearing metrics or re-applying UA. */
   static void updateDesktopViewport(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,Runnable onReady){
+    updateDesktopViewport(browser,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,"",onReady);
+  }
+
+  static void updateDesktopViewport(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,Runnable onReady){
     if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
     final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
     final JSONObject metrics;
-    try{metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity);}
+    try{metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed);}
     catch(RuntimeException ignored){if(onReady!=null)onReady.run();return;}
     try{
       browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->{
@@ -144,7 +216,7 @@ final class ChromiumFingerprintRuntime {
     }
   }
 
-  static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,boolean resetZoom,boolean forceReapply,Runnable onReady){
+  static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String acceptLanguage,boolean resetZoom,boolean forceReapply,Runnable onReady){
     if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
     final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
     if(!desktop){
@@ -161,7 +233,7 @@ final class ChromiumFingerprintRuntime {
     }
     final JSONObject metrics;
     try{
-      metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity);
+      metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed);
     }catch(RuntimeException ignored){
       if(onReady!=null)onReady.run();
       return;
@@ -195,12 +267,18 @@ final class ChromiumFingerprintRuntime {
             "userAgent",desktopUserAgent(version),
             "platform","Linux x86_64",
             "userAgentMetadata",meta);
+        if(acceptLanguage!=null&&!acceptLanguage.isEmpty()){
+          params.put("acceptLanguage",acceptLanguage);
+        }
+        try{
+          browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false,"maxTouchPoints",0).toString(),(ok,res)->{});
+        }catch(RuntimeException ignored){}
         browser.executeDevToolsMethod("Emulation.setUserAgentOverride",params.toString(),(ok,res)->{
           applyZoom(browser,effectiveZoom);
           if(onReady!=null)onReady.run();
         });
         dispatched=true;
-      }catch(RuntimeException ignored){}
+      }catch(RuntimeException|JSONException ignored){}
       if(!dispatched){
         applyZoom(browser,effectiveZoom);
         if(onReady!=null)onReady.run();
@@ -242,9 +320,31 @@ final class ChromiumFingerprintRuntime {
   }
 
   static String script(String asset,ChromiumFingerprintSpec spec,String seed){
+    FingerprintEnvironmentPolicy.WebGlProfile gl=FingerprintEnvironmentPolicy.deriveWebGlProfile(seed,spec.desktop());
+    return script(asset,spec,seed,gl,"","",FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop()));
+  }
+
+  static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,int cores){
     if(asset==null||asset.length()>131072||asset.indexOf(TOKEN)<0||asset.indexOf(TOKEN)!=asset.lastIndexOf(TOKEN))
       throw new IllegalArgumentException("Chromium 文档开始脚本缺失或无效");
-    return asset.replace(TOKEN,J.obj("schema",1,"seed",seed,"canvas",spec.canvas,"webgl",spec.webgl,"audio",spec.audio,"webrtc",spec.webrtc,"workers",spec.workers).toString());
+    JSONObject cfg=J.obj(
+        "schema",1,
+        "seed",seed,
+        "desktop",spec.desktop(),
+        "canvas",spec.canvas,
+        "webgl",spec.webgl,
+        "webglMode",spec.webglMode,
+        "webglVendor",gl==null?"":gl.vendor,
+        "webglRenderer",gl==null?"":gl.renderer,
+        "audio",spec.audio,
+        "webrtc",spec.webrtc,
+        "webrtcMode",spec.webrtcMode,
+        "clientRects",spec.clientRects,
+        "workers",spec.workers,
+        "timezone",effectiveTz==null?"":effectiveTz,
+        "locale",effectiveLocale==null?"":effectiveLocale,
+        "hardwareConcurrency",cores);
+    return asset.replace(TOKEN,cfg.toString());
   }
 
   private static JSONObject metadataJson(String major,String fullVersion,String platform,String platformVersion,String arch,String model,boolean mobile,int bitness){

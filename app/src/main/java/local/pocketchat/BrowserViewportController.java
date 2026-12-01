@@ -137,7 +137,8 @@ final class BrowserViewportController {
       float density=activity.getResources().getDisplayMetrics().density;
       if(density<=0f)density=1f;
       if(tab.desktop){
-        ChromiumFingerprintRuntime.updateDesktopViewport(cur,pxW/density,pxH/density,density,pageZoom,()->{
+        String seed=tab.fingerprintPolicy!=null?tab.fingerprintPolicy.seed:"";
+        ChromiumFingerprintRuntime.updateDesktopViewport(cur,pxW/density,pxH/density,density,pageZoom,seed,()->{
           if(scrollInput&&!imeAnimating&&!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)){
             scheduleInputScrollNudge(tab,cur,30);
           }
@@ -170,7 +171,8 @@ final class BrowserViewportController {
       if(!origin.isEmpty())tab.lastDesktopOrigin=origin;
       float density=activity.getResources().getDisplayMetrics().density;
       if(density<=0f)density=1f;
-      ChromiumFingerprintRuntime.updateDesktopViewport(view,w/density,h/density,density,pageZoom,null);
+      String seed=tab.fingerprintPolicy!=null?tab.fingerprintPolicy.seed:"";
+      ChromiumFingerprintRuntime.updateDesktopViewport(view,w/density,h/density,density,pageZoom,seed,null);
     }else if(Math.abs(pageZoom-1.0f)>0.001f){
       ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
     }
@@ -182,7 +184,9 @@ final class BrowserViewportController {
     View container=view!=null&&!view.isClosed()?view.getSurfaceContainer():null;
     int pxW=container!=null&&container.getWidth()>0?container.getWidth():(activity.content!=null&&activity.content.getWidth()>0?activity.content.getWidth():activity.getResources().getDisplayMetrics().widthPixels);
     int pxH=container!=null&&container.getHeight()>0?container.getHeight():(activity.content!=null&&activity.content.getHeight()>0?activity.content.getHeight():(int)(activity.getResources().getDisplayMetrics().heightPixels*0.80f));
-    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,pageZoom,resetZoom,forceReapply,onReady);
+    String seed=activity.fp!=null&&activity.fp.state!=null?activity.fp.state.seed:"";
+    String acceptLang=activity.fp!=null?activity.fp.effectiveAcceptLanguages():"";
+    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,pageZoom,seed,acceptLang,resetZoom,forceReapply,onReady);
   }
 
   int zoomPercent(){return Math.round(BrowserPreferences.clampZoom(pageZoom)*100f);}

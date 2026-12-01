@@ -107,12 +107,77 @@ final class BrowserFingerprintController {
     tab.surfaceGeneration=++surfaceGeneration;
     tab.fingerprintReady=adoptedPopup;
     tab.fingerprintStarted=adoptedPopup;
-    tab.fingerprint=ChromiumFingerprintRuntime.prepare(view,spec,policy.seed,script);
+    String exitCc=currentExitCountryCode();
+    String exitTz=currentExitTimezone();
+    tab.fingerprint=ChromiumFingerprintRuntime.prepare(view,a.runtime==null?null:a.runtime.profile(),spec,policy.seed,script,exitCc,exitTz);
     JSONObject nativeReceipt=tab.fingerprint.receipt();
     tab.fingerprintProviderPackage=nativeReceipt.getString("providerPackage");
     tab.fingerprintProviderVersion=nativeReceipt.getString("providerVersion");
     tab.desktop=spec.desktop();
     if(!providerMatches(tab))throw new IllegalStateException("Chromium 内核版本不一致，请重新打开浏览器");
+  }
+
+  String currentExitCountryCode(){
+    String cc=a.networkUi!=null?a.networkUi.exitCountryCode():"";
+    if(!cc.isEmpty())return cc;
+    if(a.runtime!=null&&a.runtime.route!=null){
+      ChromiumRuntime.Route route=a.runtime.route;
+      if(route.receipt!=null&&a.runtime.network!=null){
+        String ip=a.runtime.network.exitIp;
+        cc=NetworkRegion.countryCode(a.runtime.context,ip);
+        if(cc.isEmpty()&&a.runtime.network.settings!=null){
+          cc=NetworkCountryHint.code(a.runtime.network.settings.optString("exitRegion",""));
+        }
+      }else if(route.remoteInternal!=null){
+        cc=route.remoteInternal.exitCountryCode;
+      }
+    }
+    return cc==null?"":cc.trim().toUpperCase(Locale.ROOT);
+  }
+
+  String currentExitTimezone(){
+    String tz=a.networkUi!=null?a.networkUi.exitTimezone():"";
+    if(!tz.isEmpty())return tz;
+    if(a.runtime!=null&&a.runtime.route!=null&&a.runtime.route.receipt!=null&&a.runtime.network!=null){
+      return NetworkRegion.timezone(a.runtime.context,a.runtime.network.exitIp);
+    }
+    return "";
+  }
+
+  String effectiveAcceptLanguages(){
+    if(spec==null)return "";
+    String loc=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,currentExitCountryCode());
+    return loc.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(loc);
+  }
+
+  /** Dynamically updates native CDP timezone/locale and Accept-Language when exit IP geolocation resolves. */
+  void onExitGeoUpdated(String countryCode,String geoTimezone){
+    if(a.destroyed||!stateReady||spec==null||state==null)return;
+    boolean autoTz=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.timezoneMode);
+    boolean autoLoc=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.localeMode);
+    if(!autoTz&&!autoLoc)return;
+    com.cefrium.CefriumProfile profile=a.runtime==null?null:a.runtime.profile();
+    for(BrowserActivity.Tab tab:new ArrayList<>(a.tabs)){
+      CefriumBrowser view=tab.web;
+      if(view!=null&&!view.isClosed()){
+        ChromiumFingerprintRuntime.applyNativeEnvironmentOverrides(view,profile,spec,state.seed,countryCode,geoTimezone);
+      }
+    }
+  }
+
+  FingerprintEnvironmentPolicy.AuditReport auditCurrentEnvironment(){
+    ChromiumFingerprintSpec activeSpec=spec!=null?spec:ChromiumFingerprintSpec.defaults();
+    String seed=state!=null?state.seed:"";
+    String exitCc=currentExitCountryCode();
+    String exitTz=currentExitTimezone();
+    String effTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(activeSpec.timezoneMode,exitCc,exitTz);
+    String effLoc=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc);
+    int cores=FingerprintEnvironmentPolicy.resolveHardwareConcurrency(activeSpec.hardwareMode,seed,activeSpec.desktop());
+    return FingerprintEnvironmentPolicy.auditConsistency(
+        exitCc,exitTz,effTz,TimeZone.getDefault().getID(),
+        effLoc,Locale.getDefault().toLanguageTag(),
+        activeSpec.desktop(),activeSpec.canvas,activeSpec.webglMode,activeSpec.audio,
+        activeSpec.webrtcMode,activeSpec.clientRects,cores);
   }
 
   void clearTabOnRetire(BrowserActivity.Tab tab){
@@ -172,7 +237,7 @@ final class BrowserFingerprintController {
     return J.obj("nativeSetup",J.obj("state","native-readback","value",nativeReceipt),
       "documentStart",J.obj("state",nativeReceipt.optBoolean("documentStartRegistered")?"requested":"saved","registered",nativeReceipt.optBoolean("documentStartRegistered"),"scope","document-start-frames"),
       "workerNetwork",J.obj("state",workerReadback?"native-readback":"requested","value",workerNetwork,"workerCoverageVerified",false),
-      "workers",J.obj("state","unsupported","detail","Worker、Service Worker、OffscreenCanvas、AudioWorklet、字体与 TLS 等未获完整覆盖确认"));
+      "workers",J.obj("state","unsupported","detail","Worker、Service Worker、字体、AudioWorklet 与 TLS/HTTP2 协议栈未做独立伪装"));
   }
 
   ChromiumFingerprintStore.Binding binding(BrowserActivity.Tab tab){
@@ -332,7 +397,8 @@ final class BrowserFingerprintController {
   void showSettings(){
     if(state==null||!stateReady){openAfterLoad=true;loadState();a.message(error.isEmpty()?"正在读取此环境的 Chromium 指纹配置…":error);return;}
     ChromiumFingerprintStore.State currentState=state;JSONObject currentReceipt=receipt;
-    ChromiumFingerprintUi.show(a,currentState,currentReceipt,observing,new ChromiumFingerprintUi.Callback(){
+    FingerprintEnvironmentPolicy.AuditReport audit=auditCurrentEnvironment();
+    ChromiumFingerprintUi.show(a,currentState,currentReceipt,observing,audit,new ChromiumFingerprintUi.Callback(){
       public void save(JSONObject desired,boolean rotateSeed){BrowserFingerprintController.this.save(currentState,desired,rotateSeed);}
       public void observe(){BrowserFingerprintController.this.observe();}
     });
@@ -423,7 +489,25 @@ final class BrowserFingerprintController {
     if(!Integer.valueOf(1).equals(value.opt("schema"))||!"document-start-frames".equals(value.optString("scope"))||!Boolean.FALSE.equals(value.opt("fingerprintProtectionVerified")))throw new JSONException("Self-test scope differs");
     JSONObject fields=value.getJSONObject("fields"),safe=new JSONObject();
     for(String name:new String[]{"canvas","webgl","audio","webrtc"}){JSONObject field=fields.getJSONObject(name);String status=field.getString("state");if(!Arrays.asList("page-observed","unsupported","failed","not-requested").contains(status))throw new JSONException("Self-test field state differs");safe.put(name,J.obj("state",status));}
+    for(String name:new String[]{"stealth","offscreenCanvas","clientRects"}){
+      JSONObject field=fields.optJSONObject(name);
+      if(field!=null){
+        String status=field.optString("state","");
+        if(Arrays.asList("page-observed","unsupported","failed","not-requested").contains(status))safe.put(name,J.obj("state",status));
+      }
+    }
     JSONObject observed=J.obj("schema",1,"scope","document-start-frames","fingerprintProtectionVerified",false,"fields",safe);
+    JSONObject env=value.optJSONObject("environment");
+    if(env!=null){
+      observed.put("environment",J.obj(
+          "timezone",env.optString("timezone",""),
+          "locale",env.optString("locale",""),
+          "hardwareConcurrency",env.optInt("hardwareConcurrency",0),
+          "maxTouchPoints",env.optInt("maxTouchPoints",0),
+          "devicePixelRatio",env.optDouble("devicePixelRatio",0),
+          "webglMode",env.optString("webglMode",""),
+          "webrtcMode",env.optString("webrtcMode","")));
+    }
     if(value.has("workerCreation")){
       JSONObject worker=value.getJSONObject("workerCreation");
       String mode=worker.getString("mode"),status=worker.getString("state");

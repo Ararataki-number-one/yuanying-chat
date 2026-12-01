@@ -22,9 +22,10 @@ final class NetworkRegion {
   static final long RETRY_COOLDOWN=60000L;
   static final class RegionPaths {volatile File region,latency;boolean queued;final Object resolving=new Object();}
   static final class GeoInfo {
-    final String ip,countryCode,region,city,source;
-    GeoInfo(String ip,String countryCode,String region,String city,String source){
-      this.ip=ip;this.countryCode=countryCode;this.region=region;this.city=city;this.source=source;
+    final String ip,countryCode,region,city,timezone,source;
+    GeoInfo(String ip,String countryCode,String region,String city,String timezone,String source){
+      this.ip=ip;this.countryCode=countryCode;this.region=region;this.city=city;
+      this.timezone=timezone==null?"":timezone;this.source=source;
     }
   }
   static RegionPaths paths(Context c){Context root=Profiles.global(c);int slot=Profiles.slot(c);synchronized(paths){RegionPaths[] entries=paths.computeIfAbsent(root,key->new RegionPaths[Profiles.MAX]);if(entries[slot]==null)entries[slot]=new RegionPaths();return entries[slot];}}
@@ -42,6 +43,13 @@ final class NetworkRegion {
     String code=value.optString("countryCode","").trim().toUpperCase(Locale.ROOT);
     if(code.length()==2&&!NetworkCountryHint.country(code).isEmpty())return code;
     return NetworkCountryHint.code(value.optString("region",""));
+  }
+  static String timezone(Context c,String ip){
+    if(ip==null||ip.isEmpty())return "";
+    JSONObject value=read(c);
+    if(!ip.equals(value.optString("ip"))||System.currentTimeMillis()-value.optLong("at")>=REGION_TTL)return "";
+    String tz=value.optString("timezone","").trim();
+    return FingerprintEnvironmentPolicy.isValidIanaTimezone(tz)?tz:"";
   }
   static String shortCountry(String code,String region){
     String iso=code==null?"":code.trim().toUpperCase(Locale.ROOT);
@@ -73,7 +81,7 @@ final class NetworkRegion {
       try{
         GeoInfo info=fetchGeo(null,proxy,expectedIp);
         if(info==null||info.countryCode.isEmpty())return;
-        JSONObject record=J.obj("ip",info.ip,"countryCode",info.countryCode,"region",info.region,"city",info.city,"regionSource",info.source,"at",System.currentTimeMillis());
+        JSONObject record=J.obj("ip",info.ip,"countryCode",info.countryCode,"region",info.region,"city",info.city,"timezone",info.timezone,"regionSource",info.source,"at",System.currentTimeMillis());
         new SecretStore(profile).put("exit-region",record.toString().getBytes(StandardCharsets.UTF_8));
         File file=path(profile,"exit-region");
         if(file!=null)cache.publish(file,record);
@@ -114,8 +122,13 @@ final class NetworkRegion {
         String country=NodeRegion.country(code);
         if(country.isEmpty())country=j.optString("country","").trim();
         String city=j.optString("city","").trim();
+        String tz="";
+        JSONObject tzObj=j.optJSONObject("timezone");
+        if(tzObj!=null)tz=tzObj.optString("id","").trim();
+        if(tz.isEmpty())tz=j.optString("timezone","").trim();
+        if(!FingerprintEnvironmentPolicy.isValidIanaTimezone(tz))tz="";
         if(country.isEmpty())continue;
-        return new GeoInfo(ip,code,country,city,ep[1]);
+        return new GeoInfo(ip,code,country,city,tz,ep[1]);
       }catch(Exception ignored){}
       finally{if(conn!=null)conn.disconnect();}
     }

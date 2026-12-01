@@ -2,7 +2,7 @@ package local.pocketchat;
 
 import java.util.*;
 
-/** Pure-JVM host unit tests for DiagnosticSanitizer, EntryLatencyPolicy, and SavedTabsCodec. */
+/** Pure-JVM host unit tests for DiagnosticSanitizer, EntryLatencyPolicy, SavedTabsCodec, and FingerprintEnvironmentPolicy. */
 public final class PocketCoreFeaturesTest {
   private static int passed = 0;
 
@@ -15,6 +15,7 @@ public final class PocketCoreFeaturesTest {
     testDiagnosticSanitizer();
     testEntryLatencyPolicy();
     testSavedTabsCodec();
+    testFingerprintEnvironmentPolicy();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -119,5 +120,66 @@ public final class PocketCoreFeaturesTest {
 
     // 5. All-invalid URLs return null
     check("all-invalid URLs yield null", SavedTabsCodec.prepare("env-uuid-1", 1, Arrays.asList("javascript:void(0)", "about:blank"), 0, 8) == null);
+  }
+
+  private static void testFingerprintEnvironmentPolicy() {
+    String seedA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    String seedB = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+    // 1. Exit-geo resolution & exact city-level GeoIP timezone priority
+    FingerprintEnvironmentPolicy.LocaleProfile usEast = FingerprintEnvironmentPolicy.resolveForExit("US", "America/New_York");
+    check("US + GeoIP New_York keeps exact timezone", usEast != null
+        && "America/New_York".equals(usEast.timezone)
+        && "en-US".equals(usEast.locale)
+        && usEast.acceptLanguages.startsWith("en-US"));
+
+    FingerprintEnvironmentPolicy.LocaleProfile jpDefault = FingerprintEnvironmentPolicy.resolveForExit("jp", "Invalid/Zone");
+    check("JP ignores invalid GeoIP timezone and uses Asia/Tokyo", jpDefault != null
+        && "Asia/Tokyo".equals(jpDefault.timezone)
+        && "ja-JP".equals(jpDefault.locale)
+        && jpDefault.acceptLanguages.contains("ja-JP"));
+
+    check("unknown empty exit returns null", FingerprintEnvironmentPolicy.resolveForExit("", "") == null);
+
+    // 2. Effective timezone/locale modes
+    check("auto timezone follows exit", "Asia/Singapore".equals(FingerprintEnvironmentPolicy.resolveEffectiveTimezone("auto", "SG", "")));
+    check("system timezone returns empty", "".equals(FingerprintEnvironmentPolicy.resolveEffectiveTimezone("system", "US", "America/New_York")));
+    check("explicit IANA timezone respected", "Europe/Berlin".equals(FingerprintEnvironmentPolicy.resolveEffectiveTimezone("Europe/Berlin", "US", "")));
+    check("rejects malformed timezone id", !FingerprintEnvironmentPolicy.isValidIanaTimezone("../etc/passwd")
+        && !FingerprintEnvironmentPolicy.isValidIanaTimezone("Fake/Mars_City"));
+    check("auto locale resolves Accept-Language", FingerprintEnvironmentPolicy.acceptLanguagesForLocale("zh-TW").startsWith("zh-TW,zh"));
+
+    // 3. Deterministic hardware concurrency & WebGL profiles (mobile vs desktop coherent!)
+    int mobCores1 = FingerprintEnvironmentPolicy.resolveHardwareConcurrency("auto", seedA, false);
+    int mobCores2 = FingerprintEnvironmentPolicy.resolveHardwareConcurrency("auto", seedA, false);
+    int deskCores = FingerprintEnvironmentPolicy.resolveHardwareConcurrency("auto", seedA, true);
+    check("hardwareConcurrency deterministic and valid", mobCores1 == mobCores2 && mobCores1 >= 4 && deskCores >= 4);
+    check("system hardwareConcurrency returns 0", FingerprintEnvironmentPolicy.resolveHardwareConcurrency("system", seedA, false) == 0);
+    check("explicit hardwareConcurrency parses 8", FingerprintEnvironmentPolicy.resolveHardwareConcurrency("8", seedA, false) == 8);
+
+    FingerprintEnvironmentPolicy.WebGlProfile mobGlA = FingerprintEnvironmentPolicy.deriveWebGlProfile(seedA, false);
+    FingerprintEnvironmentPolicy.WebGlProfile mobGlA2 = FingerprintEnvironmentPolicy.deriveWebGlProfile(seedA, false);
+    FingerprintEnvironmentPolicy.WebGlProfile deskGlA = FingerprintEnvironmentPolicy.deriveWebGlProfile(seedA, true);
+    check("mobile WebGL deterministic ANGLE ES", mobGlA.renderer.equals(mobGlA2.renderer) && mobGlA.renderer.contains("OpenGL ES"));
+    check("desktop WebGL coherent OpenGL 4.6 Linux", deskGlA.renderer.contains("OpenGL 4.6") && !deskGlA.renderer.contains("Adreno") && !deskGlA.renderer.contains("Mali"));
+    check("desktop DPR avoids mobile fractional 2.75", FingerprintEnvironmentPolicy.desktopDeviceScaleFactor(seedA, 2.75f) == 1.0
+        || FingerprintEnvironmentPolicy.desktopDeviceScaleFactor(seedA, 2.75f) == 2.0);
+    check("different seeds remain valid profiles", !FingerprintEnvironmentPolicy.deriveWebGlProfile(seedB, true).vendor.isEmpty());
+
+    // 4. Cross-signal consistency audit
+    FingerprintEnvironmentPolicy.AuditReport aligned = FingerprintEnvironmentPolicy.auditConsistency(
+        "US", "America/New_York", "America/New_York", "Asia/Shanghai",
+        "en-US", "zh-CN", false, true, "realistic", true, "proxy", true, 8);
+    check("fully aligned US profile scores 100 and aligned=true", aligned.score == 100 && aligned.aligned && !aligned.needsExitAlignment && aligned.issues.isEmpty());
+
+    FingerprintEnvironmentPolicy.AuditReport mismatch = FingerprintEnvironmentPolicy.auditConsistency(
+        "US", "America/Los_Angeles", "", "Asia/Shanghai",
+        "", "zh-CN", true, true, "hide", true, "proxy", true, 0);
+    check("US exit + Shanghai TZ + zh-CN triggers exit alignment warning", !mismatch.aligned && mismatch.needsExitAlignment && mismatch.score <= 60 && mismatch.issues.size() >= 3);
+
+    // 5. Traditional vs Simplified Chinese locale distinction
+    check("TW exit rejects zh-CN as mismatch", !FingerprintEnvironmentPolicy.localeMatchesCountry("zh-CN", "TW", "zh-TW"));
+    check("TW exit accepts zh-TW and HK accepts en-HK", FingerprintEnvironmentPolicy.localeMatchesCountry("zh-TW", "TW", "zh-TW")
+        && FingerprintEnvironmentPolicy.localeMatchesCountry("en-US", "HK", "zh-HK"));
   }
 }
