@@ -278,7 +278,10 @@ final class ChromiumNetworkUi {
       detailText.append("\n\n").append(routeStatus);
       detailText.append("\n\n每 30 秒自动检测一次当前线路延迟；未取得 IP 或延迟测量时会明确标为未核验、未测。");
       explanation=detailText.toString();
-      if(details!=null&&!TextUtils.equals(details.getText(),explanation))details.setText(explanation);
+      if(details!=null&&!TextUtils.equals(details.getText(),explanation)){
+        details.setText(explanation);
+        if(dialog!=null&&dialog.isShowing())dialog.resize();
+      }
     }
     String fullSummary=(nodeLabel.isEmpty()?"":nodeLabel+" · ")+status+(latencyShort.isEmpty()?"":" · "+latencyShort);
     String description="当前环境网络："+fullSummary;
@@ -888,6 +891,7 @@ final class ChromiumNetworkUi {
     if(verification==null)return;
     verification.setText(value);
     verification.setVisibility(View.VISIBLE);
+    if(dialog!=null&&dialog.isShowing())dialog.resize();
   }
 
   void close(){
