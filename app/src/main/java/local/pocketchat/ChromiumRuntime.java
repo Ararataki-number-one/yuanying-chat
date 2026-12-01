@@ -409,9 +409,10 @@ final class ChromiumRuntime implements AutoCloseable {
     if(active.activity instanceof BrowserActivity){
       BrowserActivity browser=(BrowserActivity)active.activity;
       if(!browser.destroyed){
-        ChromiumFingerprintSpec spec=browser.fingerprintSpec;
-        boolean ready=spec!=null&&browser.fingerprintStateReady&&browser.fingerprintState!=null
-            &&(id==null||id.equals(browser.fingerprintState.identity));
+        BrowserFingerprintController fp=browser.fp;
+        ChromiumFingerprintSpec spec=fp==null?null:fp.spec;
+        boolean ready=fp!=null&&spec!=null&&fp.stateReady&&fp.state!=null
+            &&(id==null||id.equals(fp.state.identity));
         out.putBoolean("fingerprintReady",ready);
         if(ready)out.putBoolean("desktop",spec.desktop());
         if(browser.selected!=null&&browser.selected.fingerprintReady){

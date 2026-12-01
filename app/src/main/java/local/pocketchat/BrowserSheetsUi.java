@@ -276,7 +276,7 @@ final class BrowserSheetsUi {
   }
 
   static void showEngineInfo(BrowserActivity a){
-    String fpShort=a.fingerprintState==null?"待确认":"v"+a.fingerprintState.revision;
+    String fpShort=a.fp==null||a.fp.state==null?"待确认":"v"+a.fp.state.revision;
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"独立 Chromium 内核");
     LinearLayout spec=ReferenceUi.modalGroup(a);
     LinearLayout strip=ReferenceUi.specStrip(a,new String[][]{{"引擎","Blink / V8"},{"隔离","独立 Profile"},{"指纹版本",fpShort}});

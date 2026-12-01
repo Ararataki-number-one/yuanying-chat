@@ -124,9 +124,10 @@ final class EnvironmentOverviewInfo {
     BrowserActivity browser=(BrowserActivity)runtime.activity;
     if(browser.destroyed||!identity.equals(browser.openedEnvironment))return value;
 
-    ChromiumFingerprintSpec spec=browser.fingerprintSpec;
-    if(spec!=null&&browser.fingerprintStateReady&&browser.fingerprintState!=null
-        &&identity.equals(browser.fingerprintState.identity))
+    BrowserFingerprintController fp=browser.fp;
+    ChromiumFingerprintSpec spec=fp==null?null:fp.spec;
+    if(fp!=null&&spec!=null&&fp.stateReady&&fp.state!=null
+        &&identity.equals(fp.state.identity))
       value.browser=(spec.desktop()?"电脑版 ("+BrowserDisplay.DESKTOP_VIEWPORT_WIDTH+"px)":"手机版")+" · 独立 Chromium";
     if(browser.selected!=null&&browser.selected.fingerprintReady){
       String actualAgent=clean(browser.activeUserAgent());

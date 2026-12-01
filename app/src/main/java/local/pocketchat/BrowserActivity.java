@@ -53,15 +53,7 @@ public class BrowserActivity extends ThemedActivity {
     if(runtime!=null&&SystemClock.elapsedRealtime()-lastHeartbeat>=25000)publishHeartbeat(runtime.allowed(),runtime.status(),false);
     fingerprintMain.postDelayed(this,1000);
   }};
-  ChromiumFingerprintJobs fingerprintJobs;
-  final String fingerprintRuntimeEpoch=UUID.randomUUID().toString();
-  volatile ChromiumFingerprintStore.State fingerprintState;
-  ChromiumFingerprintSpec fingerprintSpec;String fingerprintScript,fingerprintError="",fingerprintProvider="";
-  JSONObject fingerprintReceipt=new JSONObject();
-  volatile boolean fingerprintLoading,fingerprintSaving,fingerprintStateReady;
-  boolean fingerprintObserving,fingerprintOpenAfterLoad;long fingerprintLoadGeneration,fingerprintSurfaceGeneration,fingerprintObservationGeneration;
-  Runnable fingerprintObservationTimeout;
-  FingerprintFileChoice fingerprintFileChoice;Intent fingerprintFileResult;int fingerprintFileRequest;
+  BrowserFingerprintController fp;
   Tab selected;volatile boolean foreground,destroyed;boolean createdSurface;
 
   static final class Tab {
@@ -77,15 +69,6 @@ public class BrowserActivity extends ThemedActivity {
     boolean fingerprintValidating,fingerprintStarted,fingerprintBindingPending,fingerprintBindingReady;
     long surfaceGeneration;String fingerprintProviderPackage="",fingerprintProviderVersion="",fingerprintError="",fingerprintNavigation;
     Tab(String url){this.url=url;}
-  }
-
-  static final class FingerprintFileChoice {
-    final BrowserFiles.Pending pending;final Tab tab;final CefriumBrowser view;final ChromiumFingerprintStore.State policy;
-    final long surface,navigation;final String url,providerPackage,providerVersion;
-    FingerprintFileChoice(BrowserFiles.Pending pending,Tab tab){
-      this.pending=pending;this.tab=tab;view=tab.web;policy=tab.fingerprintPolicy;surface=tab.surfaceGeneration;
-      navigation=tab.generation;url=pending.url;providerPackage=tab.fingerprintProviderPackage;providerVersion=tab.fingerprintProviderVersion;
-    }
   }
 
   int profileSlot(){return 0;}
@@ -134,7 +117,7 @@ public class BrowserActivity extends ThemedActivity {
     if(openedEnvironment==null||!acceptsOpening(getIntent())){finish();return;}
     CefriumEngine.enforceSingleActiveSlot(openedEnvironment.slot);
     untrackSession=CefriumEngine.trackSession(openedEnvironment,this::closeForEnvironmentSwitch);
-    fingerprintJobs=createFingerprintJobs();
+    fp=new BrowserFingerprintController(this);
     library=new BrowserLibrary(this);
     viewport=new BrowserViewportController(this,fingerprintMain);
     buildUi();
@@ -329,7 +312,7 @@ public class BrowserActivity extends ThemedActivity {
   void showEnvironments(){startActivity(new Intent(this,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
   CefriumBrowser web(){return selected==null?null:selected.web;}
   String activeUserAgent(){return selected!=null&&selected.fingerprint!=null?selected.fingerprint.userAgent:"";}
-  private static String safeUrl(CefriumBrowser browser){try{return browser==null||browser.isClosed()?null:browser.getUrl();}catch(RuntimeException ignored){return null;}}
+  static String safeUrl(CefriumBrowser browser){try{return browser==null||browser.isClosed()?null:browser.getUrl();}catch(RuntimeException ignored){return null;}}
   private static String safeTitle(CefriumBrowser browser){try{return browser==null||browser.isClosed()?null:browser.getTitle();}catch(RuntimeException ignored){return null;}}
   void syncDarkMode(){
     if(destroyed)return;
@@ -344,190 +327,18 @@ public class BrowserActivity extends ThemedActivity {
   }
   boolean live(Tab tab,CefriumBrowser source){return !destroyed&&tabs.contains(tab)&&tab.web==source&&source!=null&&!source.isClosed();}
   void message(String text){if(destroyed)return;notice.setText(text==null?"":text);notice.setVisibility(!fullscreenMode&&text!=null&&!text.isEmpty()?View.VISIBLE:View.GONE);}
-  static boolean sameFingerprintPolicy(ChromiumFingerprintStore.State first,ChromiumFingerprintStore.State second){return ChromiumFingerprintJobs.samePolicy(first,second);}
-  String fingerprintProviderKey(){return CefriumEngine.providerKey();}
-  boolean fingerprintProviderMatches(Tab tab){return tab!=null&&CefriumEngine.PROVIDER_PACKAGE.equals(tab.fingerprintProviderPackage)&&CefriumEngine.chromiumVersion().equals(tab.fingerprintProviderVersion);}
-  boolean fingerprintTraffic(Tab tab,CefriumBrowser view){return fingerprintTrafficIo(tab,view)&&!view.isClosed();}
-  /** Thread-safe check callable from Chromium's IO thread (never touches main-thread-only CefriumBrowser methods). */
-  boolean fingerprintTrafficIo(Tab tab,CefriumBrowser view){return !destroyed&&fingerprintStateReady&&!fingerprintLoading&&!fingerprintSaving&&tab!=null&&view!=null&&tab.web==view&&tab.fingerprintReady&&tab.fingerprint!=null&&fingerprintState!=null&&tab.fingerprintPolicy==fingerprintState&&runtime!=null&&runtime.allowed();}
-
-  boolean fingerprintBindingCurrent(Tab tab,CefriumBrowser view,ChromiumFingerprintStore.State state,ChromiumFingerprintStore.Binding binding){
-    return tab!=null&&foreground&&selected==tab&&live(tab,view)
-        &&!fingerprintLoading&&!fingerprintSaving&&fingerprintStateReady
-        &&fingerprintState==state&&tab.fingerprintPolicy==state&&tab.fingerprint!=null
-        &&binding!=null&&tab.fingerprintBinding==binding
-        &&binding.providerPackage.equals(tab.fingerprintProviderPackage)
-        &&binding.providerVersion.equals(tab.fingerprintProviderVersion)
-        &&binding.runtimeEpoch.equals(fingerprintRuntimeEpoch)
-        &&binding.surfaceGeneration==tab.surfaceGeneration
-        &&binding.navigationGeneration==tab.generation&&fingerprintProviderMatches(tab);
-  }
-
-  boolean fingerprintCurrent(Tab tab,CefriumBrowser view,ChromiumFingerprintStore.State state,ChromiumFingerprintStore.Binding binding){
-    return fingerprintBindingCurrent(tab,view,state,binding)&&tab.fingerprintReady;
-  }
-
-  void syncFingerprintTraffic(){
-    for(Tab tab:new ArrayList<>(tabs)){
-      CefriumBrowser view=tab.web;
-      if(view!=null&&!fingerprintTraffic(tab,view)){
-        try{if(!view.isClosed())view.stopLoading();}catch(RuntimeException ignored){}
-      }
-    }
-  }
-
-  String fingerprintProblem(Exception error){String value=error.getMessage();return value==null||value.trim().isEmpty()?"配置或内核能力未确认":value.replace('\n',' ').replace('\r',' ').substring(0,Math.min(220,value.length()));}
-
-  void loadFingerprintState(){
-    if(destroyed||fingerprintLoading||fingerprintSaving)return;
-    fingerprintLoading=true;fingerprintStateReady=false;long generation=++fingerprintLoadGeneration;
-    final long workerPolicy=runtime==null?0:runtime.beginWorkerPolicy();
-    invalidateFingerprintObservation();
-    if(selected!=null)retireFingerprintBinding(selected);
-    syncFingerprintTraffic();
-    fingerprintJobs.load(fingerprintScript,loaded->{
-      if(destroyed||generation!=fingerprintLoadGeneration)return;
-      ChromiumFingerprintStore.State state=loaded.state;
-      ChromiumFingerprintSpec spec=loaded.spec;
-      String provider=fingerprintProviderKey();
-      boolean changed=!sameFingerprintPolicy(fingerprintState,state)||!provider.equals(fingerprintProvider);
-      boolean rebuild=changed&&fingerprintState!=null;
-      if(changed){
-        if(files!=null)files.cancelActiveDownload();
-        for(Tab tab:new ArrayList<>(tabs)){
-          retire(tab);tab.savedNavigation=null;tab.fingerprintError="";tab.desktop=spec.desktop();
-        }
-        fingerprintState=state;
-      }
-      fingerprintSpec=spec;fingerprintScript=loaded.script;fingerprintProvider=provider;
-      fingerprintError="";fingerprintLoading=false;
-      if(runtime==null||!runtime.confirmWorkerPolicy(workerPolicy,state.identity,state.revision,spec.restrictWorkers())){
-        fingerprintStateReady=false;
-        fingerprintError="Chromium 后台 Worker 策略未获内核确认，网页联网已暂停";
-        syncFingerprintTraffic();
-        cancelFingerprintFileResult("指纹配置未确认，未向网页交付所选文件");
-        message(fingerprintError);return;
-      }
-      fingerprintStateReady=true;
-      if(rebuild&&runtime.allowed())for(Tab tab:new ArrayList<>(tabs))createSurface(tab);
-      syncFingerprintTraffic();showSelected();drainFingerprintFileResult();updateChrome();
-      if(fingerprintOpenAfterLoad){fingerprintOpenAfterLoad=false;showFingerprintSettings();}
-    },failure->{
-      if(destroyed||generation!=fingerprintLoadGeneration)return;
-      fingerprintLoading=false;fingerprintStateReady=false;
-      fingerprintError="Chromium 指纹配置未确认："+fingerprintProblem(failure);
-      syncFingerprintTraffic();
-      cancelFingerprintFileResult("指纹配置未确认，未向网页交付所选文件");
-      message(fingerprintError);
-    });
-  }
-
-  JSONObject fingerprintNativeFields(JSONObject receipt){
-    JSONObject workerNetwork=runtime==null?new JSONObject():runtime.workerPolicyReceipt();
-    boolean workerReadback=workerNetwork.optBoolean("confirmed")&&workerNetwork.optBoolean("nativeReadbackObserved")&&workerNetwork.optBoolean("nativeSettingMatches");
-    return J.obj("nativeSetup",J.obj("state","native-readback","value",receipt),
-      "documentStart",J.obj("state",receipt.optBoolean("documentStartRegistered")?"requested":"saved","registered",receipt.optBoolean("documentStartRegistered"),"scope","document-start-frames"),
-      "workerNetwork",J.obj("state",workerReadback?"native-readback":"requested","value",workerNetwork,"workerCoverageVerified",false),
-      "workers",J.obj("state","unsupported","detail","Worker、Service Worker、OffscreenCanvas、AudioWorklet、字体与 TLS 等未获完整覆盖确认"));
-  }
-
-  ChromiumFingerprintStore.Binding fingerprintBinding(Tab tab){return new ChromiumFingerprintStore.Binding(tab.fingerprintProviderPackage,tab.fingerprintProviderVersion,fingerprintRuntimeEpoch,tab.surfaceGeneration,tab.generation);}
-
-  void retireFingerprintBinding(Tab tab){
-    ChromiumFingerprintStore.Binding binding=tab.fingerprintBinding;
-    ChromiumFingerprintStore.State state=tab.fingerprintPolicy;
-    tab.fingerprintBinding=null;tab.fingerprintBindingPending=false;tab.fingerprintBindingReady=false;
-    if(tab==selected)fingerprintReceipt=new JSONObject();
-    if(binding==null||state==null)return;
-    fingerprintJobs.retire(state,binding,failure->{});
-  }
-
-  void validateFingerprintSurface(Tab tab,CefriumBrowser view){
-    ChromiumFingerprintStore.State state=fingerprintState;
-    if(!live(tab,view)||tab.fingerprint==null||tab.fingerprintReady||tab.fingerprintValidating||state==null||tab.fingerprintPolicy!=state||!fingerprintStateReady||fingerprintLoading||fingerprintSaving)return;
-    if(!fingerprintProviderMatches(tab)){failFingerprintSurface(tab,view,new IllegalStateException("Chromium 组件已变化，请重新打开浏览器"));return;}
-    tab.fingerprintValidating=true;
-    ChromiumFingerprintStore.Binding binding=selected==tab&&foreground?fingerprintBinding(tab):null;
-    if(binding!=null){retireFingerprintBinding(tab);tab.fingerprintBinding=binding;tab.fingerprintBindingPending=true;}
-    JSONObject fields=fingerprintNativeFields(tab.fingerprint.receipt());
-    fingerprintJobs.validate(state,binding,fields,receipt->{
-      if(!live(tab,view)||tab.fingerprintPolicy!=state)return;
-      tab.fingerprintValidating=false;
-      if(fingerprintState!=state||fingerprintLoading||fingerprintSaving||!fingerprintStateReady)return;
-      if(!fingerprintProviderMatches(tab)){failFingerprintSurface(tab,view,new IllegalStateException("Chromium 组件已变化，旧确认已作废"));return;}
-      tab.fingerprintReady=true;
-      if(binding!=null&&fingerprintCurrent(tab,view,state,binding)){
-        tab.fingerprintBindingPending=false;tab.fingerprintBindingReady=true;fingerprintReceipt=receipt;
-      }
-      syncFingerprintTraffic();startFingerprintSurface(tab,view);ensureFingerprintBinding(tab);drainFingerprintFileResult();
-    },failure->{
-      if(!live(tab,view)||tab.fingerprintPolicy!=state)return;
-      tab.fingerprintValidating=false;failFingerprintSurface(tab,view,failure);
-      fingerprintStateReady=false;syncFingerprintTraffic();loadFingerprintState();
-    });
-  }
-
-  void ensureFingerprintBinding(Tab tab){
-    CefriumBrowser view=tab.web;ChromiumFingerprintStore.State state=fingerprintState;
-    if(selected!=tab||!foreground||!fingerprintTraffic(tab,view)||!fingerprintProviderMatches(tab)||tab.fingerprintBindingPending||tab.fingerprintBindingReady)return;
-    ChromiumFingerprintStore.Binding binding=fingerprintBinding(tab);
-    tab.fingerprintBinding=binding;tab.fingerprintBindingPending=true;
-    JSONObject fields=fingerprintNativeFields(tab.fingerprint.receipt());
-    fingerprintJobs.activate(state,binding,fields,receipt->{
-      if(!fingerprintCurrent(tab,view,state,binding))return;
-      tab.fingerprintBindingPending=false;tab.fingerprintBindingReady=true;fingerprintReceipt=receipt;
-      drainFingerprintFileResult();
-    },failure->{
-      if(!fingerprintCurrent(tab,view,state,binding))return;
-      tab.fingerprintBindingPending=false;failFingerprintSurface(tab,view,failure);
-      fingerprintStateReady=false;syncFingerprintTraffic();loadFingerprintState();
-    });
-  }
-
-  void startFingerprintSurface(Tab tab,CefriumBrowser view){
-    if(!fingerprintTraffic(tab,view)||tab.fingerprintStarted&&tab.fingerprintNavigation==null)return;
-    try{
-      if(!beginPageNavigation(tab,view)||!fingerprintTraffic(tab,view))return;
-      final long navGeneration=tab.generation;
-      tab.fingerprintStarted=true;tab.loading=true;
-      final String pending=tab.fingerprintNavigation;
-      tab.fingerprintNavigation=null;
-      final byte[] restored=pending!=null?null:tab.savedNavigation;
-      tab.savedNavigation=null;
-      final Runnable startLoad=()->{
-        if(!live(tab,view)||tab.generation!=navGeneration||!fingerprintTraffic(tab,view))return;
-        try{
-          if(pending!=null){view.loadUrl(pending);return;}
-          if(restored!=null&&restored.length>0){
-            try{
-              view.restoreNavigationState(restored);
-              tab.restoringNavigation=true;
-              return;
-            }catch(RuntimeException ignored){}
-          }
-          view.loadUrl(tab.url);
-        }catch(RuntimeException failure){failFingerprintSurface(tab,view,failure);}
-      };
-      if(tab.desktop){
-        final boolean[] launched={false};
-        final Runnable launchOnce=()->{if(!launched[0]){launched[0]=true;startLoad.run();}};
-        applyDesktopPresentation(view,true,false,false,launchOnce);
-        fingerprintMain.postDelayed(launchOnce,150);
-      }else{
-        startLoad.run();
-      }
-    }catch(RuntimeException failure){failFingerprintSurface(tab,view,failure);}
-  }
-
-  void failFingerprintSurface(Tab tab,CefriumBrowser view,Exception failure){
-    if(tab.web!=view)return;
-    String reason="独立 Chromium 配置未能应用，网页保持暂停："+fingerprintProblem(failure);
-    retire(tab);tab.savedNavigation=null;tab.failed=true;tab.fingerprintError=reason;fingerprintError=reason;
-    if(selected==tab)message(reason);
-  }
-
-  void invalidateFingerprintObservation(){fingerprintObservationGeneration++;fingerprintObserving=false;if(fingerprintObservationTimeout!=null){fingerprintMain.removeCallbacks(fingerprintObservationTimeout);fingerprintObservationTimeout=null;}}
-  void beforeFingerprintNavigation(Tab tab){retireFingerprintBinding(tab);if(tab==selected)invalidateFingerprintObservation();tab.generation++;}
+  boolean fingerprintTraffic(Tab tab,CefriumBrowser view){return fp!=null&&fp.traffic(tab,view);}
+  boolean fingerprintTrafficIo(Tab tab,CefriumBrowser view){return fp!=null&&fp.trafficIo(tab,view);}
+  void loadFingerprintState(){if(fp!=null)fp.loadState();}
+  void retireFingerprintBinding(Tab tab){if(fp!=null)fp.retireBinding(tab);}
+  void validateFingerprintSurface(Tab tab,CefriumBrowser view){if(fp!=null)fp.validateSurface(tab,view);}
+  void ensureFingerprintBinding(Tab tab){if(fp!=null)fp.ensureBinding(tab);}
+  void startFingerprintSurface(Tab tab,CefriumBrowser view){if(fp!=null)fp.startSurface(tab,view);}
+  void failFingerprintSurface(Tab tab,CefriumBrowser view,Exception failure){if(fp!=null)fp.failSurface(tab,view,failure);}
+  void invalidateFingerprintObservation(){if(fp!=null)fp.invalidateObservation();}
+  void beforeFingerprintNavigation(Tab tab){if(fp!=null)fp.beforeNavigation(tab);}
+  void showFingerprintSettings(){if(fp!=null)fp.showSettings();}
+  void requestFingerprintDesktop(boolean desktop){if(fp!=null)fp.requestDesktop(desktop);}
 
   boolean beginPageNavigation(Tab tab,CefriumBrowser view){
     if(!live(tab,view))return false;
@@ -567,200 +378,6 @@ public class BrowserActivity extends ThemedActivity {
       persistOpenTabs();
     }
     if(tab==selected)updateChrome();
-  }
-
-  boolean fingerprintFileChoiceCurrent(FingerprintFileChoice choice){
-    return choice!=null&&files!=null&&files.pending==choice.pending&&selected==choice.tab&&live(choice.tab,choice.view)
-        &&fingerprintState==choice.policy&&choice.tab.fingerprintPolicy==choice.policy&&choice.surface==choice.tab.surfaceGeneration
-        &&choice.navigation==choice.tab.generation&&Objects.equals(choice.url,safeUrl(choice.view))
-        &&choice.providerPackage.equals(choice.tab.fingerprintProviderPackage)&&choice.providerVersion.equals(choice.tab.fingerprintProviderVersion)
-        &&fingerprintProviderMatches(choice.tab);
-  }
-
-  void cancelFingerprintFileResult(String reason){
-    FingerprintFileChoice choice=fingerprintFileChoice;fingerprintFileChoice=null;fingerprintFileResult=null;fingerprintFileRequest=0;
-    if(choice!=null&&files!=null&&files.pending==choice.pending){files.cancelFor(choice.view);if(reason!=null&&files.pending==null&&fingerprintFileChoice==null)message(reason);}
-  }
-
-  void drainFingerprintFileResult(){
-    if(fingerprintFileResult==null)return;
-    FingerprintFileChoice choice=fingerprintFileChoice;
-    if(!fingerprintFileChoiceCurrent(choice)){cancelFingerprintFileResult("原网页或指纹配置已改变，未交付所选文件");return;}
-    if(!foreground||fingerprintLoading||fingerprintSaving||!fingerprintTraffic(choice.tab,choice.view)||!choice.tab.fingerprintBindingReady)return;
-    Intent result=fingerprintFileResult;int request=fingerprintFileRequest;fingerprintFileChoice=null;fingerprintFileResult=null;fingerprintFileRequest=0;
-    if(notice!=null&&"正在确认原网页与指纹配置，确认后交付所选文件…".contentEquals(notice.getText()))message("");
-    files.result(request,RESULT_OK,result);
-  }
-
-  boolean fingerprintFileResult(int request,int result,Intent data){
-    if(files==null||request<BrowserFiles.FIRST_REQUEST||request>BrowserFiles.LAST_REQUEST)return false;
-    if(files.pending==null||files.pending.request!=request)return files.result(request,result,data);
-    if(result!=RESULT_OK||data==null){fingerprintFileChoice=null;fingerprintFileResult=null;fingerprintFileRequest=0;return files.result(request,result,data);}
-    if(!fingerprintFileChoiceCurrent(fingerprintFileChoice)){cancelFingerprintFileResult("原网页或指纹配置已改变，未交付所选文件");if(files.pending!=null&&files.pending.request==request)files.result(request,RESULT_CANCELED,null);return true;}
-    FingerprintFileChoice choice=fingerprintFileChoice;
-    Intent selectedFile=new Intent(data);fingerprintFileResult=selectedFile;fingerprintFileRequest=request;
-    message("正在确认原网页与指纹配置，确认后交付所选文件…");
-    fingerprintMain.post(this::drainFingerprintFileResult);
-    fingerprintMain.postDelayed(()->{
-      if(fingerprintFileChoice==choice&&fingerprintFileResult==selectedFile)
-        cancelFingerprintFileResult("网页连接或指纹配置确认超时，未添加附件，请重新选择");
-    },15000);
-    return true;
-  }
-
-  void showFingerprintSettings(){
-    if(fingerprintState==null||!fingerprintStateReady){fingerprintOpenAfterLoad=true;loadFingerprintState();message(fingerprintError.isEmpty()?"正在读取此环境的 Chromium 指纹配置…":fingerprintError);return;}
-    ChromiumFingerprintStore.State state=fingerprintState;JSONObject receipt=fingerprintReceipt;
-    ChromiumFingerprintUi.show(this,state,receipt,fingerprintObserving,new ChromiumFingerprintUi.Callback(){public void save(JSONObject spec,boolean rotateSeed){saveFingerprint(state,spec,rotateSeed);}public void observe(){observeFingerprint();}});
-  }
-
-  void saveFingerprint(ChromiumFingerprintStore.State expected,JSONObject desired,boolean rotateSeed){
-    if(destroyed||expected!=fingerprintState||!fingerprintStateReady||fingerprintLoading||fingerprintSaving){message("指纹配置已改变或正在读取，请重新打开设置");return;}
-    final JSONObject selectedSpec;
-    try{
-      selectedSpec=ChromiumFingerprintSpec.from(desired).json();
-      if(rotateSeed&&!selectedSpec.toString().equals(ChromiumFingerprintSpec.from(expected.spec()).json().toString()))
-        throw new IllegalArgumentException("请先保存配置，再单独更换稳定种子");
-    }catch(Exception failure){message("指纹配置未保存："+fingerprintProblem(failure));return;}
-    fingerprintSaving=true;
-    final long workerPolicy=runtime==null?0:runtime.beginWorkerPolicy();
-    invalidateFingerprintObservation();
-    if(files!=null)files.cancelActiveDownload();
-    if(selected!=null)retireFingerprintBinding(selected);
-    syncFingerprintTraffic();
-    fingerprintJobs.save(expected,selectedSpec,rotateSeed,saved->{
-      if(destroyed)return;
-      fingerprintSaving=false;fingerprintStateReady=false;
-      for(Tab tab:new ArrayList<>(tabs)){
-        retire(tab);tab.savedNavigation=null;tab.fingerprintError="";tab.desktop=saved.spec.desktop();
-      }
-      fingerprintState=saved.state;fingerprintSpec=saved.spec;fingerprintError="";
-      if(runtime==null||!runtime.confirmWorkerPolicy(workerPolicy,saved.state.identity,saved.state.revision,saved.spec.restrictWorkers())){
-        fingerprintError="Chromium 后台 Worker 策略未获内核确认，网页联网已暂停";
-        syncFingerprintTraffic();message(fingerprintError);return;
-      }
-      fingerprintStateReady=true;
-      if(runtime.allowed())for(Tab tab:new ArrayList<>(tabs))createSurface(tab);
-      showSelected();updateChrome();message("此环境的独立 Chromium 配置已保存，正在按新配置重新加载全部标签页");
-    },failure->{
-      if(destroyed)return;
-      fingerprintSaving=false;fingerprintStateReady=false;
-      fingerprintError="指纹配置保存未确认："+fingerprintProblem(failure);
-      syncFingerprintTraffic();
-      ReferenceUi.Modal alert=new ReferenceUi.Modal(this,"指纹配置未确认");
-      alert.body.addView(ReferenceUi.modalBanner(this,"shield","保存结果未获确认",fingerprintError+"\n将重新读取实际保存结果；不会回退为未配置的浏览器。",false),new LinearLayout.LayoutParams(-1,-2));
-      alert.buttons("",()->{},"知道了",alert::dismiss);alert.show();
-      loadFingerprintState();
-    });
-  }
-
-  void requestFingerprintDesktop(boolean desktop){
-    ChromiumFingerprintStore.State state=fingerprintState;if(state==null||fingerprintLoading||fingerprintSaving){message("请先等待指纹配置读取完成");return;}
-    JSONObject spec=state.spec();try{spec.put("display",desktop?"desktop":"mobile");}catch(JSONException invalid){return;}
-    ReferenceUi.Modal confirm=new ReferenceUi.Modal(this,desktop?"切换此环境为电脑版网站？":"切换此环境为手机版网站？").hideClose();
-    confirm.body.addView(ReferenceUi.modalWarning(this,"browser","将重新加载此环境全部标签页","将统一此环境所有标签页的 UA 与 UA-CH 身份，并重新加载全部网页。未提交的网页输入可能丢失。"),new LinearLayout.LayoutParams(-1,-2));
-    confirm.buttons("取消",confirm::dismiss,"保存并重新加载",()->{confirm.dismiss();saveFingerprint(state,spec,false);});
-    confirm.show();
-  }
-
-  void observeFingerprint(){
-    Tab tab=selected;CefriumBrowser view=web();ChromiumFingerprintStore.State state=fingerprintState;ChromiumFingerprintStore.Binding binding=tab==null?null:tab.fingerprintBinding;
-    String currentUrl=safeUrl(view);
-    if(tab==null||view==null||state==null||!fingerprintCurrent(tab,view,state,binding)||!tab.fingerprintBindingReady||tab.loading||!fingerprintTraffic(tab,view)||!BrowserAddressPolicy.allowed(currentUrl)){message("请等待当前前台网页、线路与指纹原生确认完成后再自测");return;}
-    if(fingerprintObserving)return;String url=currentUrl;long operation=++fingerprintObservationGeneration;fingerprintObserving=true;
-    fingerprintObservationTimeout=()->finishFingerprintObservation(tab,view,state,binding,url,operation,null,"当前网页自测未响应");fingerprintMain.postDelayed(fingerprintObservationTimeout,8000);
-    String script="JSON.stringify((()=>{const f=globalThis.__pocketchatChromiumFingerprintObserve;if(typeof f!=='function')throw new Error('Document-start self-test unavailable');return f();})())";
-    try{view.evaluateJavaScript(script,raw->{JSONObject result=null;String error=null;try{result=fingerprintObservation(raw);}catch(Exception invalid){error="当前网页未提供有效的文档自测确认";}finishFingerprintObservation(tab,view,state,binding,url,operation,result,error);});}catch(RuntimeException unavailable){finishFingerprintObservation(tab,view,state,binding,url,operation,null,"当前网页已不可用");}
-  }
-
-  static JSONObject fingerprintObservation(String raw)throws JSONException{
-    if(raw==null||raw.length()>32768)throw new JSONException("Self-test response size");
-    JSONTokener outer=new JSONTokener(raw);Object decoded=outer.nextValue();
-    JSONObject value;
-    if(decoded instanceof String){
-      if(outer.nextClean()!=0)throw new JSONException("Self-test response trailing");
-      JSONTokener inner=new JSONTokener((String)decoded);Object parsed=inner.nextValue();
-      if(!(parsed instanceof JSONObject)||inner.nextClean()!=0)throw new JSONException("Self-test JSON differs");
-      value=(JSONObject)parsed;
-    }else if(decoded instanceof JSONObject&&outer.nextClean()==0){
-      value=(JSONObject)decoded;
-    }else throw new JSONException("Self-test response missing");
-    if(!Integer.valueOf(1).equals(value.opt("schema"))||!"document-start-frames".equals(value.optString("scope"))||!Boolean.FALSE.equals(value.opt("fingerprintProtectionVerified")))throw new JSONException("Self-test scope differs");
-    JSONObject fields=value.getJSONObject("fields"),safe=new JSONObject();
-    for(String name:new String[]{"canvas","webgl","audio","webrtc"}){JSONObject field=fields.getJSONObject(name);String status=field.getString("state");if(!Arrays.asList("page-observed","unsupported","failed","not-requested").contains(status))throw new JSONException("Self-test field state differs");safe.put(name,J.obj("state",status));}
-    JSONObject observed=J.obj("schema",1,"scope","document-start-frames","fingerprintProtectionVerified",false,"fields",safe);
-    if(value.has("workerCreation")){
-      JSONObject worker=value.getJSONObject("workerCreation");
-      String mode=worker.getString("mode"),status=worker.getString("state");
-      if(!"page-frame-new-workers-only".equals(worker.optString("scope"))||!Arrays.asList("allow","restrict").contains(mode)
-          ||!Arrays.asList("page-observed","requested","unsupported","failed","not-requested").contains(status)
-          ||!Boolean.FALSE.equals(worker.opt("existingExecutionControlled")))throw new JSONException("Worker observation scope differs");
-      JSONObject current=J.obj("scope","page-frame-new-workers-only","mode",mode,"state",status,"existingExecutionControlled",false,"workerCoverageVerified",false);
-      for(String name:new String[]{"dedicatedAvailable","sharedAvailable","dedicatedCreationDenied","sharedCreationDenied","serviceRegistrationAvailable","serviceRegistrationGuardInstalled","serviceRegistrationDenied"}){
-        Object flag=worker.get(name);if(!(flag instanceof Boolean))throw new JSONException("Worker observation flag differs");current.put(name,flag);
-      }
-      boolean dedicated=worker.getBoolean("dedicatedAvailable"),shared=worker.getBoolean("sharedAvailable"),service=worker.getBoolean("serviceRegistrationAvailable");
-      boolean dedicatedDenied=worker.getBoolean("dedicatedCreationDenied"),sharedDenied=worker.getBoolean("sharedCreationDenied"),guard=worker.getBoolean("serviceRegistrationGuardInstalled"),serviceDenied=worker.getBoolean("serviceRegistrationDenied");
-      if(dedicatedDenied&&!dedicated||sharedDenied&&!shared||guard&&!service||serviceDenied&&(!service||!guard))throw new JSONException("Worker observation availability differs");
-      if("allow".equals(mode)){
-        if(!"not-requested".equals(status)||dedicatedDenied||sharedDenied||guard||serviceDenied)throw new JSONException("Unrestricted Worker observation differs");
-      }else{
-        if("not-requested".equals(status)||"unsupported".equals(status)&&(dedicated||shared||service))throw new JSONException("Restricted Worker observation differs");
-        if("page-observed".equals(status)&&(!(dedicated||shared||service)||dedicated&&!dedicatedDenied||shared&&!sharedDenied||service&&(!guard||!serviceDenied)))throw new JSONException("Worker restriction has not been observed");
-        if("requested".equals(status)&&(!service||!guard||serviceDenied||dedicated&&!dedicatedDenied||shared&&!sharedDenied))throw new JSONException("Worker observation is not waiting on a registration promise");
-      }
-      observed.put("workerCreation",current);
-    }
-    return observed;
-  }
-
-  void finishFingerprintObservation(Tab tab,CefriumBrowser view,ChromiumFingerprintStore.State state,ChromiumFingerprintStore.Binding binding,String url,long operation,JSONObject result,String error){
-    if(operation!=fingerprintObservationGeneration||!fingerprintCurrent(tab,view,state,binding)||tab.loading||!Objects.equals(url,safeUrl(view)))return;
-    invalidateFingerprintObservation();long completedGeneration=fingerprintObservationGeneration;
-    boolean failed=error!=null;
-    if(result!=null){
-      JSONObject observed=result.optJSONObject("fields");
-      for(String name:new String[]{"canvas","webgl","audio","webrtc"})
-        if(observed.optJSONObject(name).optString("state").equals("failed"))failed=true;
-      JSONObject worker=result.optJSONObject("workerCreation");
-      if(fingerprintSpec.restrictWorkers()&&(worker==null||!"restrict".equals(worker.optString("mode"))||"failed".equals(worker.optString("state"))))failed=true;
-    }
-    JSONObject fields=fingerprintNativeFields(tab.fingerprint.receipt());
-    try{
-      fields.put("pageSelfTest",J.obj("state",failed?"failed":"page-observed","value",result==null?J.obj("error",error):result));
-      JSONObject worker=result==null?null:result.optJSONObject("workerCreation");
-      if(worker!=null)fields.put("workerCreation",J.obj("state","not-requested".equals(worker.optString("state"))?"saved":worker.optString("state"),"value",worker));
-    }catch(JSONException impossible){return;}
-    final boolean pause=failed&&(fingerprintSpec.protectedMode()||fingerprintSpec.restrictWorkers());
-    if(pause&&!pauseFingerprintObservation(tab,view,state,binding,url,completedGeneration))return;
-    fingerprintJobs.record(state,binding,fields,receipt->{
-      if(!fingerprintObservationCurrent(tab,view,state,binding,url,completedGeneration))return;
-      fingerprintReceipt=receipt;
-      message(pause?tab.fingerprintError:error==null
-          ?"当前网页自测已记录；原生确认与页内观测分开显示，不代表完整指纹保护"
-          :"网页自测失败："+error);
-    },failure->{
-      if(!fingerprintObservationCurrent(tab,view,state,binding,url,completedGeneration))return;
-      message((pause?tab.fingerprintError+"\n":"")+"自测结果未保存："+fingerprintProblem(failure));
-    });
-  }
-
-  boolean fingerprintObservationCurrent(Tab tab,CefriumBrowser view,ChromiumFingerprintStore.State state,ChromiumFingerprintStore.Binding binding,String url,long operation){
-    return operation==fingerprintObservationGeneration&&fingerprintBindingCurrent(tab,view,state,binding)&&Objects.equals(url,safeUrl(view));
-  }
-
-  boolean pauseFingerprintObservation(Tab tab,CefriumBrowser view,ChromiumFingerprintStore.State state,ChromiumFingerprintStore.Binding binding,String url,long operation){
-    if(!fingerprintObservationCurrent(tab,view,state,binding,url,operation))return false;
-    tab.fingerprintReady=false;
-    tab.fingerprintError="当前网页的指纹自测失败，已暂停此页联网。刷新可重新应用配置。";
-    syncFingerprintTraffic();
-    if(!fingerprintObservationCurrent(tab,view,state,binding,url,operation))return false;
-    try{view.stopLoading();}catch(RuntimeException ignored){}
-    if(!fingerprintObservationCurrent(tab,view,state,binding,url,operation))return false;
-    files.cancelFor(view);
-    if(!fingerprintObservationCurrent(tab,view,state,binding,url,operation))return false;
-    files.cancelActiveDownload();
-    return fingerprintObservationCurrent(tab,view,state,binding,url,operation);
   }
 
   void routeChanged(boolean ready,String reason){
@@ -845,7 +462,7 @@ public class BrowserActivity extends ThemedActivity {
 
   void showSelected(){
     if(selected==null||runtime==null||!runtime.allowed())return;
-    if(!fingerprintStateReady||fingerprintLoading||fingerprintSaving){message(fingerprintError.isEmpty()?"正在确认此环境的独立 Chromium 配置…":fingerprintError);return;}
+    if(fp==null||!fp.readyForSurface()){message(fp==null?"正在确认此环境的独立 Chromium 配置…":fp.pendingReason());return;}
     if(!selected.fingerprintError.isEmpty()){message(selected.fingerprintError);return;}
     Tab tab=selected;if(tab.web==null)createSurface(tab);
     CefriumBrowser view=tab.web;if(view==null||view.isClosed())return;
@@ -872,9 +489,8 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   void createSurface(Tab tab){
-    ChromiumFingerprintStore.State policy=fingerprintState;
     CefriumProfile profile=runtime==null?null:runtime.profile();
-    if(!fingerprintStateReady||fingerprintLoading||fingerprintSaving||policy==null||fingerprintSpec==null||fingerprintScript==null||profile==null)return;
+    if(fp==null||!fp.readyForSurface()||profile==null)return;
     ChromiumRouteLease.Handle lease=ChromiumRouteLease.acquireSurface(this,Profiles.slot(this));
     if(lease==null){runtime.surfaceDeferred();message("正在应用环境线路，完成后再打开网页");return;}
     CefriumBrowser view;
@@ -889,14 +505,12 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   private boolean wireSurface(Tab tab,CefriumBrowser view,ChromiumRouteLease.Handle lease,boolean adoptedPopup){
-    ChromiumFingerprintStore.State policy=fingerprintState;
-    if(!fingerprintStateReady||fingerprintLoading||fingerprintSaving||policy==null||fingerprintSpec==null||fingerprintScript==null){
+    if(fp==null||!fp.readyForSurface()){
       lease.close();
       return false;
     }
     tab.web=view;tab.routeLease=lease;createdSurface=true;
-    tab.fingerprintPolicy=policy;tab.surfaceGeneration=++fingerprintSurfaceGeneration;
-    tab.fingerprintReady=adoptedPopup;tab.fingerprintStarted=adoptedPopup;tab.canGoBack=false;tab.canGoForward=false;
+    tab.canGoBack=false;tab.canGoForward=false;
     tab.lastDesktopW=0;
     tab.lastDesktopH=0;
     tab.lastDesktopOrigin="";
@@ -907,12 +521,7 @@ public class BrowserActivity extends ThemedActivity {
       view.setPullToRefreshEnabled(false);
       view.setDialogActivity(this);
       files.bind(view);
-      tab.fingerprint=ChromiumFingerprintRuntime.prepare(view,fingerprintSpec,policy.seed,fingerprintScript);
-      JSONObject nativeReceipt=tab.fingerprint.receipt();
-      tab.fingerprintProviderPackage=nativeReceipt.getString("providerPackage");
-      tab.fingerprintProviderVersion=nativeReceipt.getString("providerVersion");
-      tab.desktop=fingerprintSpec.desktop();
-      if(!fingerprintProviderMatches(tab))throw new IllegalStateException("Chromium 内核版本不一致，请重新打开浏览器");
+      fp.prepareSurface(tab,view,adoptedPopup);
       applyDesktopPresentation(view,tab.desktop,true,false);
     }catch(Exception failure){failFingerprintSurface(tab,view,failure);return false;}
 
@@ -1039,9 +648,9 @@ public class BrowserActivity extends ThemedActivity {
           if(callback!=null)callback.cancel();
           message("请等待原网页、线路与指纹配置确认完成后再选择文件");return true;
         }
-        cancelFingerprintFileResult(null);
+        if(fp!=null)fp.cancelFileResult(null);
         boolean handled=files.choose(source,params,callback);
-        if(files.pending!=null&&files.pending.owner==source)fingerprintFileChoice=new FingerprintFileChoice(files.pending,tab);
+        if(files.pending!=null&&files.pending.owner==source&&fp!=null)fp.onFileChooserPending(files.pending,tab);
         return handled;
       }
       @Override public boolean onContextMenu(CefriumBrowser source,CefriumContextMenu menu){
@@ -1208,11 +817,9 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   void retire(Tab tab){
-    retireFingerprintBinding(tab);if(tab==selected)invalidateFingerprintObservation();
-    tab.fingerprintReady=false;tab.fingerprintValidating=false;tab.fingerprintStarted=false;
+    if(fp!=null)fp.clearTabOnRetire(tab);
     ChromiumFingerprintRuntime.Prepared prepared=tab.fingerprint;tab.fingerprint=null;tab.fingerprintPolicy=null;
     CefriumBrowser view=tab.web;ChromiumRouteLease.Handle lease=tab.routeLease;tab.routeLease=null;
-    if(fingerprintFileChoice!=null&&fingerprintFileChoice.tab==tab)cancelFingerprintFileResult(null);
     if(view==null){
       if(prepared!=null)try{prepared.close();}catch(RuntimeException ignored){}
       if(lease!=null)lease.close();
@@ -1283,7 +890,7 @@ public class BrowserActivity extends ThemedActivity {
 
   void menu(){BrowserSheetsUi.showMenu(this);}
 
-  boolean fileOperationPending(){return files!=null&&(files.pending!=null||files.hasActiveDownload()||fingerprintFileResult!=null);}
+  boolean fileOperationPending(){return files!=null&&(files.pending!=null||files.hasActiveDownload()||(fp!=null&&fp.fileResult!=null));}
   void openNetworkSettings(){openWorkspace("network");}
   void openWorkspace(String page){
     if(openedEnvironment==null||!openedEnvironment.equals(environmentIdentity())){leaveBrowser();return;}
@@ -1394,7 +1001,7 @@ public class BrowserActivity extends ThemedActivity {
   void exitFullscreenMode(){if(!fullscreenMode)return;fullscreenMode=false;if(web()!=null&&!web().isClosed())try{web().exitFullscreen();}catch(RuntimeException ignored){}updateBrowserBar();}
 
   @Override protected void onActivityResult(int request,int result,Intent data){
-    if(fingerprintFileResult(request,result,data))return;
+    if(fp!=null&&fp.handleFileResult(request,result,data))return;
     if(web()!=null&&!web().isClosed()&&web().onActivityResult(request,result,data))return;
     super.onActivityResult(request,result,data);
   }
@@ -1505,7 +1112,8 @@ public class BrowserActivity extends ThemedActivity {
     if(zoomDialog!=null){try{zoomDialog.dismiss();}catch(RuntimeException ignored){}zoomDialog=null;}
     if(toolsPanel!=null)toolsPanel.panel.dismiss();
     if(networkUi!=null)networkUi.close();
-    fingerprintStateReady=false;invalidateFingerprintObservation();exitFullscreenMode();
+    if(fp!=null)fp.onDestroy();
+    exitFullscreenMode();
     saveCookies();
     if(runtime!=null)runtime.close();
     for(Tab tab:tabs)retire(tab);
@@ -1513,7 +1121,6 @@ public class BrowserActivity extends ThemedActivity {
     if(files!=null)files.destroy();
     if(viewport!=null)viewport.clearPending();
     fingerprintMain.removeCallbacksAndMessages(null);
-    if(fingerprintJobs!=null)fingerprintJobs.close();
     super.onDestroy();
   }
 }
