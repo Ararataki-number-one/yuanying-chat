@@ -1,0 +1,182 @@
+package local.pocketchat;
+
+import android.net.Uri;
+import android.os.Handler;
+import android.os.SystemClock;
+import android.view.View;
+import com.cefrium.CefriumBrowser;
+import java.util.ArrayList;
+
+/** Manages page zoom, desktop viewport resizing, VSYNC IME animation throttling, and focused-input visibility. */
+final class BrowserViewportController {
+  private static final String SCROLL_FOCUSED_INPUT_JS=
+      "(function(){var e=document.activeElement;if(!e||e===document.body||e===document.documentElement)return;"
+      +"var t=(e.tagName||'').toUpperCase();"
+      +"if(t==='INPUT'||t==='TEXTAREA'||e.isContentEditable){"
+      +"var r=e.getBoundingClientRect();"
+      +"var vh=(window.visualViewport&&window.visualViewport.height)||window.innerHeight;"
+      +"if(r.bottom>vh-8||r.top<0){try{e.scrollIntoView({block:'center',inline:'nearest'});}catch(_){}}}})();";
+
+  private final BrowserActivity activity;
+  private final Handler main;
+  private Runnable pendingViewportResize;
+  private Runnable pendingInputScroll;
+  private long lastDesktopResizeMono;
+  boolean keyboardVisible;
+  boolean imeAnimating;
+  float pageZoom=BrowserPreferences.ZOOM_DEFAULT;
+
+  BrowserViewportController(BrowserActivity activity,Handler main){
+    this.activity=activity;
+    this.main=main;
+    this.pageZoom=BrowserPreferences.pageZoom(activity);
+  }
+
+  void onContentLayoutChanged(int w,int h){
+    if(w<=0||h<=0||activity.destroyed||activity.selected==null)return;
+    BrowserActivity.Tab tab=activity.selected;
+    CefriumBrowser cur=tab.web;
+    if(cur==null||cur.isClosed())return;
+    if(w==tab.lastDesktopW&&h==tab.lastDesktopH)return;
+    boolean heightShrunk=tab.lastDesktopH>0&&h<tab.lastDesktopH-activity.dp(80);
+    tab.lastDesktopW=w;tab.lastDesktopH=h;
+    scheduleViewportResize(tab,cur,w,h,keyboardVisible||heightShrunk,false);
+  }
+
+  void onKeyboardVisibilityChanged(boolean visible){
+    boolean opened=visible&&!keyboardVisible;
+    keyboardVisible=visible;
+    activity.keyboardVisible=visible;
+    activity.updateBrowserBar();
+    if(opened&&!imeAnimating&&activity.selected!=null&&activity.selected.web!=null&&!activity.selected.web.isClosed()){
+      final BrowserActivity.Tab tab=activity.selected;
+      final CefriumBrowser cur=tab.web;
+      scheduleInputScrollNudge(tab,cur,80);
+      main.postDelayed(()->{
+        if(!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)&&keyboardVisible&&!imeAnimating){
+          syncCurrentViewportAfterIme(tab,cur,true);
+        }
+      },260);
+    }
+  }
+
+  void onImeAnimationStart(){
+    imeAnimating=true;
+  }
+
+  void onImeAnimationEnd(boolean visible){
+    imeAnimating=false;
+    keyboardVisible=visible;
+    activity.keyboardVisible=visible;
+    activity.updateBrowserBar();
+    if(!activity.destroyed&&activity.selected!=null&&activity.selected.web!=null&&!activity.selected.web.isClosed()){
+      final BrowserActivity.Tab tab=activity.selected;
+      final CefriumBrowser cur=tab.web;
+      syncCurrentViewportAfterIme(tab,cur,visible);
+      if(visible)scheduleInputScrollNudge(tab,cur,120);
+    }
+  }
+
+  private void syncCurrentViewportAfterIme(BrowserActivity.Tab tab,CefriumBrowser cur,boolean scrollInput){
+    int cw=activity.content!=null?activity.content.getWidth():0;
+    int ch=activity.content!=null?activity.content.getHeight():0;
+    if(cw>0&&ch>0&&(cw!=tab.lastDesktopW||ch!=tab.lastDesktopH)){
+      tab.lastDesktopW=cw;tab.lastDesktopH=ch;
+      scheduleViewportResize(tab,cur,cw,ch,scrollInput,true);
+    }else if(scrollInput){
+      scrollFocusedInputIntoView(cur);
+    }
+  }
+
+  void scheduleInputScrollNudge(BrowserActivity.Tab tab,CefriumBrowser cur,long delayMs){
+    if(pendingInputScroll!=null)main.removeCallbacks(pendingInputScroll);
+    pendingInputScroll=()->{
+      pendingInputScroll=null;
+      if(!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)&&keyboardVisible){
+        scrollFocusedInputIntoView(cur);
+      }
+    };
+    main.postDelayed(pendingInputScroll,delayMs);
+  }
+
+  void scheduleViewportResize(BrowserActivity.Tab tab,CefriumBrowser cur,int pxW,int pxH,boolean scrollInput,boolean immediate){
+    if(pendingViewportResize!=null)main.removeCallbacks(pendingViewportResize);
+    pendingViewportResize=()->{
+      pendingViewportResize=null;
+      if(activity.destroyed||activity.selected!=tab||!activity.live(tab,cur))return;
+      float density=activity.getResources().getDisplayMetrics().density;
+      if(density<=0f)density=1f;
+      if(tab.desktop){
+        lastDesktopResizeMono=SystemClock.elapsedRealtime();
+        ChromiumFingerprintRuntime.updateDesktopViewport(cur,pxW/density,pxH/density,density,pageZoom,()->{
+          if(scrollInput&&!imeAnimating&&!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)){
+            scheduleInputScrollNudge(tab,cur,40);
+          }
+        });
+      }else if(scrollInput&&!imeAnimating){
+        scheduleInputScrollNudge(tab,cur,40);
+      }
+    };
+    if(!immediate&&imeAnimating&&tab.desktop){
+      long elapsed=SystemClock.elapsedRealtime()-lastDesktopResizeMono;
+      long delay=elapsed>=48L?0L:(48L-elapsed);
+      if(delay>0L){main.postDelayed(pendingViewportResize,delay);return;}
+    }
+    main.post(pendingViewportResize);
+  }
+
+  void scrollFocusedInputIntoView(CefriumBrowser view){
+    if(activity.destroyed||view==null||view.isClosed())return;
+    try{view.evaluateJavaScriptInFocusedFrame(SCROLL_FOCUSED_INPUT_JS);}catch(RuntimeException ignored){}
+  }
+
+  void syncDesktopViewport(BrowserActivity.Tab tab,CefriumBrowser view){
+    if(activity.destroyed||tab==null||view==null||view.isClosed())return;
+    if(!tab.desktop){
+      if(Math.abs(pageZoom-1.0f)>0.001f)ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
+      return;
+    }
+    int w=activity.content!=null&&activity.content.getWidth()>0?activity.content.getWidth():activity.getResources().getDisplayMetrics().widthPixels;
+    int h=activity.content!=null&&activity.content.getHeight()>0?activity.content.getHeight():(int)(activity.getResources().getDisplayMetrics().heightPixels*0.80f);
+    String origin="";
+    try{Uri u=tab.url==null?null:Uri.parse(tab.url);if(u!=null&&u.getHost()!=null)origin=u.getScheme()+"://"+u.getHost();}catch(RuntimeException ignored){}
+    boolean originChanged=!origin.isEmpty()&&!origin.equals(tab.lastDesktopOrigin);
+    if(w!=tab.lastDesktopW||h!=tab.lastDesktopH||originChanged){
+      tab.lastDesktopW=w;tab.lastDesktopH=h;
+      if(!origin.isEmpty())tab.lastDesktopOrigin=origin;
+      float density=activity.getResources().getDisplayMetrics().density;
+      if(density<=0f)density=1f;
+      ChromiumFingerprintRuntime.updateDesktopViewport(view,w/density,h/density,density,pageZoom,null);
+    }else if(Math.abs(pageZoom-1.0f)>0.001f){
+      ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
+    }
+  }
+
+  void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply,Runnable onReady){
+    float density=activity.getResources().getDisplayMetrics().density;
+    if(density<=0f)density=1f;
+    View container=view!=null&&!view.isClosed()?view.getSurfaceContainer():null;
+    int pxW=container!=null&&container.getWidth()>0?container.getWidth():(activity.content!=null&&activity.content.getWidth()>0?activity.content.getWidth():activity.getResources().getDisplayMetrics().widthPixels);
+    int pxH=container!=null&&container.getHeight()>0?container.getHeight():(activity.content!=null&&activity.content.getHeight()>0?activity.content.getHeight():(int)(activity.getResources().getDisplayMetrics().heightPixels*0.80f));
+    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,pageZoom,resetZoom,forceReapply,onReady);
+  }
+
+  int zoomPercent(){return Math.round(BrowserPreferences.clampZoom(pageZoom)*100f);}
+
+  void setPageZoom(float next){
+    float clamped=BrowserPreferences.clampZoom(next);
+    pageZoom=clamped;
+    BrowserPreferences.savePageZoom(activity,clamped);
+    for(BrowserActivity.Tab tab:new ArrayList<>(activity.tabs)){
+      CefriumBrowser view=tab.web;
+      if(view!=null&&!view.isClosed()){
+        ChromiumFingerprintRuntime.applyZoom(view,clamped);
+      }
+    }
+  }
+
+  void clearPending(){
+    if(pendingViewportResize!=null){main.removeCallbacks(pendingViewportResize);pendingViewportResize=null;}
+    if(pendingInputScroll!=null){main.removeCallbacks(pendingInputScroll);pendingInputScroll=null;}
+  }
+}
