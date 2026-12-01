@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.2.3（128）
+## 最新正式版 2.2.4（129）
 
-开启 R8 代码压缩与资源瘦身（完整 ARM64 安装包直降至 127.4 MB，从 2.2.2 应用内升级经智能复用仅需下载约 10 MB），新增原生 WindowInsetsAnimation 软键盘帧同步与静止态 AGSL 渲染缓存，补齐切网与休眠唤醒无感自愈及首次延迟预热。
+地址栏单手滑切标签与快捷芯片、分环境持久化标签页恢复、入口节点绿/黄/红延迟标签与一键批量测速、设置页一键导出脱敏诊断报告（从 2.2.3 应用内升级仅需下载约 7 MB）
 
-沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。已在 Android 15 模拟器实机复核 R8 正式包运行与智能复用拼包校验。
+沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.2.3 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.3-chromium/PocketChat-2.2.3-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.3-chromium)
-- [2.2.3 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.3-chromium)
+- [下载 2.2.4 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.4-chromium/PocketChat-2.2.4-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.4-chromium)
+- [2.2.4 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.4-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
