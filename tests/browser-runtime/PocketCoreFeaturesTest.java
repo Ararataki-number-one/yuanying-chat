@@ -2,7 +2,7 @@ package local.pocketchat;
 
 import java.util.*;
 
-/** Pure-JVM host unit tests for DiagnosticSanitizer, EntryLatencyPolicy, SavedTabsCodec, and FingerprintEnvironmentPolicy. */
+/** Pure-JVM host unit tests for core PocketChat policies and codecs. */
 public final class PocketCoreFeaturesTest {
   private static int passed = 0;
 
@@ -16,6 +16,9 @@ public final class PocketCoreFeaturesTest {
     testEntryLatencyPolicy();
     testSavedTabsCodec();
     testFingerprintEnvironmentPolicy();
+    testPdfExportFilename();
+    testDeviceProfileCatalog();
+    testEntryCongestionPolicy();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -181,5 +184,121 @@ public final class PocketCoreFeaturesTest {
     check("TW exit rejects zh-CN as mismatch", !FingerprintEnvironmentPolicy.localeMatchesCountry("zh-CN", "TW", "zh-TW"));
     check("TW exit accepts zh-TW and HK accepts en-HK", FingerprintEnvironmentPolicy.localeMatchesCountry("zh-TW", "TW", "zh-TW")
         && FingerprintEnvironmentPolicy.localeMatchesCountry("en-US", "HK", "zh-HK"));
+  }
+
+  private static void testPdfExportFilename() {
+    // 1. Clean title + timestamp
+    check("clean title with timestamp",
+        "ChatGPT 长对话笔记_20261201_1830.pdf".equals(DownloadFileFormat.pdfExportName("ChatGPT 长对话笔记", "https://chatgpt.com/c/123", "20261201_1830")));
+
+    // 2. Strips illegal filesystem chars, control chars, and duplicate .pdf suffix
+    String sanitized = DownloadFileFormat.pdfExportName("Report: Q4/2026*Draft\n.PDF", "https://example.com/", "20261201");
+    check("sanitizes illegal chars and strips duplicate .pdf",
+        sanitized.endsWith("_20261201.pdf") && !sanitized.contains(":") && !sanitized.contains("/") && !sanitized.contains("*") && !sanitized.contains(".PDF"));
+
+    // 3. Falls back to URL host when title is empty
+    check("empty title falls back to URL host",
+        "chatgpt.com_20261201.pdf".equals(DownloadFileFormat.pdfExportName("   ", "https://chatgpt.com/c/abc", "20261201")));
+
+    // 4. Falls back to default Chinese stem when both title and URL are blank
+    check("blank title & URL falls back to 网页导出",
+        "网页导出.pdf".equals(DownloadFileFormat.pdfExportName("", "", "")));
+
+    // 5. Caps very long titles while preserving timestamp and .pdf extension
+    String longTitle = "A".repeat(120);
+    String capped = DownloadFileFormat.pdfExportName(longTitle, "https://example.com/", "20261201_1830");
+    check("long title capped and keeps .pdf", capped.endsWith("_20261201_1830.pdf") && capped.length() <= 80);
+  }
+
+  private static void testDeviceProfileCatalog() {
+    String seedA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    String seedB = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+    // 1. Catalog validation
+    check("auto, generic, pixel-9, linux-nvidia-4060 valid",
+        DeviceProfileCatalog.isValidProfileId("auto")
+            && DeviceProfileCatalog.isValidProfileId("generic")
+            && DeviceProfileCatalog.isValidProfileId("pixel-9")
+            && DeviceProfileCatalog.isValidProfileId("linux-nvidia-4060"));
+    check("unknown and null profile ids rejected",
+        !DeviceProfileCatalog.isValidProfileId(null) && !DeviceProfileCatalog.isValidProfileId("iphone-99"));
+
+    // 2. Deterministic auto resolution per seed and mode
+    DeviceProfileCatalog.Profile m1 = DeviceProfileCatalog.resolve("auto", seedA, false);
+    DeviceProfileCatalog.Profile m2 = DeviceProfileCatalog.resolve("auto", seedA, false);
+    DeviceProfileCatalog.Profile d1 = DeviceProfileCatalog.resolve("auto", seedA, true);
+    check("auto mobile deterministic and Android ES",
+        m1 == m2 && !m1.desktop && "Android".equals(m1.platform) && m1.webglRenderer.contains("OpenGL ES") && m1.deviceMemory >= 4);
+    check("auto desktop deterministic and Linux OpenGL 4.6",
+        d1.desktop && "Linux".equals(d1.platform) && d1.webglRenderer.contains("OpenGL 4.6") && d1.model.isEmpty());
+
+    // 3. Explicit profile resolution and cross-mode fallback safety
+    DeviceProfileCatalog.Profile pixel9 = DeviceProfileCatalog.resolve("pixel-9", seedB, false);
+    check("explicit pixel-9 resolves coherent Pixel 9 / Android 15 / Mali-G715",
+        "pixel-9".equals(pixel9.id) && "Pixel 9".equals(pixel9.model) && "15.0.0".equals(pixel9.platformVersion)
+            && pixel9.webglRenderer.contains("Mali-G715") && pixel9.buildUserAgent("158.0.8127.18").contains("Mobile Safari"));
+
+    DeviceProfileCatalog.Profile mismatchMode = DeviceProfileCatalog.resolve("pixel-9", seedB, true);
+    check("mobile profile id under desktop mode falls back to coherent desktop profile",
+        mismatchMode.desktop && "Linux".equals(mismatchMode.platform) && mismatchMode.webglRenderer.contains("OpenGL 4.6"));
+
+    DeviceProfileCatalog.Profile rtx = DeviceProfileCatalog.resolve("linux-nvidia-4060", seedA, true);
+    check("explicit desktop RTX 4060 builds desktop Chrome UA without Mobile",
+        "linux-nvidia-4060".equals(rtx.id) && rtx.hardwareConcurrency == 16 && !rtx.buildUserAgent("158.0.8127.18").contains("Mobile"));
+
+    // 4. Generic reduced UA profile
+    DeviceProfileCatalog.Profile genMob = DeviceProfileCatalog.resolve("generic", seedA, false);
+    DeviceProfileCatalog.Profile genDesk = DeviceProfileCatalog.resolve("generic", seedA, true);
+    check("generic mobile uses reduced K model and Android 10",
+        "generic".equals(genMob.id) && "K".equals(genMob.model) && "10.0.0".equals(genMob.platformVersion));
+    check("generic desktop uses Linux x86_64",
+        "generic".equals(genDesk.id) && genDesk.desktop && "x86".equals(genDesk.architecture));
+  }
+
+  private static void testEntryCongestionPolicy() {
+    List<String> pool = Arrays.asList("Entry|HK1", "Entry|JP1", "Entry|SG1", "Entry|US1");
+    Map<String, int[]> samples = new HashMap<>();
+    samples.put("Entry|HK1", new int[]{2, 1100});
+    samples.put("Entry|JP1", new int[]{2, 180});
+    samples.put("Entry|SG1", new int[]{1, 420});
+    samples.put("Entry|US1", new int[]{1, -1});
+
+    // 1. Healthy active entry (<800ms) never triggers suggestion
+    check("healthy 320ms entry produces no suggestion",
+        EntryCongestionPolicy.evaluate("Entry|HK1", 320, false, 0, pool, samples) == null);
+
+    // 2. High latency (>=800ms) with >=250ms and <=65% peer suggests fastest healthy peer
+    EntryCongestionPolicy.Suggestion highLat = EntryCongestionPolicy.evaluate("Entry|HK1", 1100, false, 0, pool, samples);
+    check("1100ms suggests fastest 180ms peer JP1",
+        highLat != null && !highLat.currentTimedOut && "Entry|JP1".equals(highLat.targetEntry) && highLat.targetDelayMs == 180);
+
+    // 3. High latency without meaningful improvement (e.g. 900ms vs 700ms) does not nag
+    Map<String, int[]> marginal = new HashMap<>();
+    marginal.put("Entry|HK1", new int[]{2, 900});
+    marginal.put("Entry|JP1", new int[]{2, 700});
+    check("marginal improvement (900ms vs 700ms) suppressed",
+        EntryCongestionPolicy.evaluate("Entry|HK1", 900, false, 0, Arrays.asList("Entry|HK1", "Entry|JP1"), marginal) == null);
+
+    // 4. Single timeout (<2 consecutive) does not prematurely nag; >=2 consecutive timeouts triggers switch
+    check("single timeout does not nag yet",
+        EntryCongestionPolicy.evaluate("Entry|HK1", -1, true, 1, pool, samples) == null);
+    EntryCongestionPolicy.Suggestion timedOut = EntryCongestionPolicy.evaluate("Entry|HK1", -1, true, 2, pool, samples);
+    check("2 consecutive timeouts triggers switch to fastest healthy peer <=600ms",
+        timedOut != null && timedOut.currentTimedOut && "Entry|JP1".equals(timedOut.targetEntry) && timedOut.targetDelayMs == 180);
+
+    // 5. Timeout ignores unmeasured / failed / slow (>600ms) peers
+    Map<String, int[]> allBad = new HashMap<>();
+    allBad.put("Entry|JP1", new int[]{2, 750});
+    allBad.put("Entry|SG1", new int[]{1, -1});
+    check("timeout with only >600ms or failed peers returns null",
+        EntryCongestionPolicy.evaluate("Entry|HK1", -1, true, 3, pool, allBad) == null);
+
+    // 6. Snooze cooldown behavior
+    check("snoozed within 180s for same pair",
+        EntryCongestionPolicy.isSnoozed(10_000L, 120_000L, "Entry|HK1->Entry|JP1", "Entry|HK1->Entry|JP1"));
+    check("snooze expires after 180s",
+        !EntryCongestionPolicy.isSnoozed(10_000L, 195_000L, "Entry|HK1->Entry|JP1", "Entry|HK1->Entry|JP1"));
+    check("different pair is not snoozed",
+        !EntryCongestionPolicy.isSnoozed(10_000L, 20_000L, "Entry|HK1->Entry|JP1", "Entry|HK1->Entry|SG1"));
   }
 }
