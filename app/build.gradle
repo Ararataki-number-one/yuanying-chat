@@ -61,6 +61,52 @@ android {
             sourceSets.main.assets.srcDir noticeDir
         }
     }
+    def externalMihomoDir = providers.gradleProperty('pocketChatMihomoDir')
+        .orElse(providers.environmentVariable('POCKETCHAT_MIHOMO_DIR')).orNull
+    if (externalMihomoDir != null && !externalMihomoDir.trim().isEmpty()) {
+        def dir = file(externalMihomoDir)
+        if (!dir.isDirectory()) {
+            throw new GradleException("pocketChatMihomoDir does not exist: ${dir}")
+        }
+        sourceSets.main.jniLibs.setSrcDirs([dir])
+    }
+}
+
+tasks.register('verifyMihomoBinaries') {
+    group = 'verification'
+    description = 'Verifies arm64-v8a and x86_64 libmihomo.so sizes and SHA-256 digests against app/mihomo-checksums.json.'
+    def manifestFile = layout.projectDirectory.file('mihomo-checksums.json').asFile
+    def externalDirProp = providers.gradleProperty('pocketChatMihomoDir')
+        .orElse(providers.environmentVariable('POCKETCHAT_MIHOMO_DIR'))
+    def defaultJniDir = layout.projectDirectory.dir('src/main/jniLibs').asFile
+    doLast {
+        if (!manifestFile.isFile()) {
+            throw new GradleException("Missing Mihomo checksum manifest: ${manifestFile}")
+        }
+        def parsed = new groovy.json.JsonSlurper().parse(manifestFile)
+        def extVal = externalDirProp.orNull
+        def jniRoot = (extVal != null && !extVal.trim().isEmpty()) ? new File(extVal) : defaultJniDir
+        parsed.binaries.each { abi, spec ->
+            def bin = new File(jniRoot, spec.file as String)
+            if (!bin.isFile()) {
+                throw new GradleException("Missing ${abi} Mihomo binary at ${bin}")
+            }
+            if (bin.length() != (spec.bytes as long)) {
+                throw new GradleException("${abi} libmihomo.so size mismatch: expected ${spec.bytes}, got ${bin.length()}")
+            }
+            def md = java.security.MessageDigest.getInstance('SHA-256')
+            bin.withInputStream { ins ->
+                byte[] buf = new byte[65536]
+                int n
+                while ((n = ins.read(buf)) > 0) md.update(buf, 0, n)
+            }
+            def actual = md.digest().collect { String.format('%02x', it) }.join('')
+            if (actual != (spec.sha256 as String)) {
+                throw new GradleException("${abi} libmihomo.so SHA-256 mismatch: expected ${spec.sha256}, got ${actual}")
+            }
+            logger.lifecycle("  [OK] Mihomo ${abi}: ${bin.length()} bytes, sha256=${actual.substring(0, 12)}...")
+        }
+    }
 }
 
 dependencies {

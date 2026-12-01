@@ -55,7 +55,7 @@ if (-not $SkipGradleBuild) {
     $env:GRADLE_OPTS = "-Xmx4g -Dfile.encoding=UTF-8"
     Push-Location $RepoRoot
     try {
-        & $GradleBat :app:assembleDebug :app:assembleRelease :app:lintRelease --no-daemon --offline
+        & $GradleBat :app:verifyMihomoBinaries :app:assembleDebug :app:assembleRelease :app:lintRelease --no-daemon --offline
         if ($LASTEXITCODE -ne 0) { throw "Gradle 构建/Lint 失败 ($LASTEXITCODE)" }
     } finally { Pop-Location }
     Write-Host "  [OK] Debug/Release APK 与 Lint 全部通过" -ForegroundColor Green
