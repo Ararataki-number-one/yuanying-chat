@@ -39,6 +39,7 @@ final class ChromiumNetworkUi {
   private TextView details;
   private TextView verification;
   private boolean checking,measuringManual,rescanningManual;
+  private boolean needsFastTick;
   private String explanation="";
   private int renderedColor;
 
@@ -283,9 +284,17 @@ final class ChromiumNetworkUi {
         if(dialog!=null&&dialog.isShowing())dialog.resize();
       }
     }
+    needsFastTick=!countdownShort.isEmpty()||"连接中".equals(status)||"测速中".equals(latencyShort)
+        ||(dialog!=null&&dialog.isShowing())||(switcherDialog!=null&&switcherDialog.isShowing())
+        ||checking||measuringManual||rescanningManual;
     String fullSummary=(nodeLabel.isEmpty()?"":nodeLabel+" · ")+status+(latencyShort.isEmpty()?"":" · "+latencyShort);
     String description="当前环境网络："+fullSummary;
     if(!TextUtils.equals(row.getContentDescription(),description))row.setContentDescription(description);
+  }
+
+  /** Uses 1s cadence while countdown/probing/sheet is active, relaxing to 3s while idle reading. */
+  long suggestedTickDelayMs(){
+    return needsFastTick?1000L:3000L;
   }
 
   private void scheduleExternalGeo(ChromiumRuntime.Route route){

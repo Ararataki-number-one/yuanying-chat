@@ -47,11 +47,20 @@ public class BrowserActivity extends ThemedActivity {
   private boolean closingBrowser;
   private Runnable untrackSession;
   private String lastSavedTabsSignature="";
+  private String cachedEnvironmentName="";
+  private int lastProgressValue=-1;
+  private final Runnable reapRenderersTask=()->{
+    if(!this.destroyed)CefriumEngine.reapIdleRenderers();
+  };
   final Runnable networkTick=new Runnable(){public void run(){
     if(!foreground||destroyed)return;
-    if(networkUi!=null)networkUi.update();
+    long delay=3000L;
+    if(networkUi!=null){
+      networkUi.update();
+      delay=networkUi.suggestedTickDelayMs();
+    }
     if(runtime!=null&&SystemClock.elapsedRealtime()-lastHeartbeat>=25000)publishHeartbeat(runtime.allowed(),runtime.status(),false);
-    fingerprintMain.postDelayed(this,1000);
+    fingerprintMain.postDelayed(this,delay);
   }};
   BrowserFingerprintController fp;
   Tab selected;volatile boolean foreground,destroyed;boolean createdSurface;
@@ -385,6 +394,7 @@ public class BrowserActivity extends ThemedActivity {
     if(destroyed)return;message(ready?"":reason);
     if(!ready){if(files!=null)files.cancelActiveDownload();exitFullscreenMode();for(Tab tab:tabs)retire(tab);content.removeAllViews();}
     else if(selected!=null)showSelected();
+    if(networkUi!=null)networkUi.update();
     updateChrome();
   }
 
@@ -450,14 +460,20 @@ public class BrowserActivity extends ThemedActivity {
   void select(Tab tab){
     if(selected==tab)return;
     exitFullscreenMode();closeFind();invalidateFingerprintObservation();
+    lastProgressValue=-1;
     if(selected!=null){
       retireFingerprintBinding(selected);
       if(selected.web!=null&&!selected.web.isClosed()){
         files.cancelFor(selected.web);permissions.onNavigation(selected.web);
-        try{selected.web.setPageVisible(false);selected.web.onPause();}catch(RuntimeException ignored){}
+        try{
+          selected.web.setPageVisible(false);
+          selected.web.onPause();
+          FrameLayout prevContainer=selected.web.getSurfaceContainer();
+          if(prevContainer!=null&&prevContainer.getVisibility()!=View.GONE)prevContainer.setVisibility(View.GONE);
+        }catch(RuntimeException ignored){}
       }
     }
-    selected=tab;content.removeAllViews();showSelected();updateChrome();persistOpenTabs();
+    selected=tab;showSelected();updateChrome();persistOpenTabs();
   }
 
   void showSelected(){
@@ -467,23 +483,21 @@ public class BrowserActivity extends ThemedActivity {
     Tab tab=selected;if(tab.web==null)createSurface(tab);
     CefriumBrowser view=tab.web;if(view==null||view.isClosed())return;
     FrameLayout container=view.getSurfaceContainer();
-    boolean reattached=container.getParent()!=content;
-    if(reattached){
-      content.removeAllViews();
+    for(int i=0;i<content.getChildCount();i++){
+      View child=content.getChildAt(i);
+      if(child!=container&&child.getVisibility()!=View.GONE)child.setVisibility(View.GONE);
+    }
+    boolean newlyAttached=container.getParent()!=content;
+    if(newlyAttached){
       if(container.getParent() instanceof ViewGroup)((ViewGroup)container.getParent()).removeView(container);
       content.addView(container,new FrameLayout.LayoutParams(-1,-1));
     }
+    if(container.getVisibility()!=View.VISIBLE)container.setVisibility(View.VISIBLE);
+    container.bringToFront();
     try{
       view.setPageVisible(foreground);
       if(foreground)view.onResume();else view.onPause();
     }catch(RuntimeException ignored){}
-    if(reattached&&foreground){
-      container.post(()->{
-        if(live(tab,view)&&selected==tab&&foreground){
-          try{view.setPageVisible(false);view.setPageVisible(true);container.requestLayout();container.invalidate();}catch(RuntimeException ignored){}
-        }
-      });
-    }
     if(tab.fingerprintReady){ensureFingerprintBinding(tab);startFingerprintSurface(tab,view);}
     else validateFingerprintSurface(tab,view);
   }
@@ -596,8 +610,12 @@ public class BrowserActivity extends ThemedActivity {
       }
       @Override public void onProgressChanged(CefriumBrowser source,int value){
         if(live(tab,source)&&tab==selected){
-          progress.setProgress(value);
-          progress.setVisibility(fullscreenMode?View.GONE:(value<100?View.VISIBLE:View.GONE));
+          if(value!=lastProgressValue){
+            lastProgressValue=value;
+            progress.setProgress(value);
+          }
+          int vis=fullscreenMode?View.GONE:(value<100?View.VISIBLE:View.GONE);
+          if(progress.getVisibility()!=vis)progress.setVisibility(vis);
         }
       }
       @Override public void onLoadError(CefriumBrowser source,CefriumLoadError error){
@@ -803,13 +821,22 @@ public class BrowserActivity extends ThemedActivity {
     address.setContentDescription("当前网址 "+url+"，点击输入网址或搜索");
   }
 
+  void refreshEnvironmentLabel(){
+    cachedEnvironmentName=Profiles.display(this,Profiles.slot(this));
+    if(environmentName!=null&&!cachedEnvironmentName.contentEquals(environmentName.getText()))environmentName.setText(cachedEnvironmentName);
+    if(environmentTouch!=null){
+      environmentTouch.setContentDescription("当前环境："+cachedEnvironmentName+"，点按切换环境");
+      environmentTouch.setTooltipText(cachedEnvironmentName);
+    }
+  }
+
   void updateChrome(){
     if(selected==null)return;
     showCurrentAddress();
-    String environment=Profiles.display(this,Profiles.slot(this));if(!environment.contentEquals(environmentName.getText()))environmentName.setText(environment);
-    environmentTouch.setContentDescription("当前环境："+environment+"，点按切换环境");environmentTouch.setTooltipText(environment);
+    if(cachedEnvironmentName.isEmpty())refreshEnvironmentLabel();
     address.setTooltipText(selected.url);windows.setTooltipText("网页窗口 · "+tabs.size()+" 个标签页");
-    progress.setVisibility(fullscreenMode?View.GONE:(selected.loading?View.VISIBLE:View.GONE));if(networkUi!=null)networkUi.update();
+    int progVis=fullscreenMode?View.GONE:(selected.loading?View.VISIBLE:View.GONE);
+    if(progress.getVisibility()!=progVis)progress.setVisibility(progVis);
     CefriumBrowser current=web();
     boolean back=current!=null&&!current.isClosed()&&(selected.canGoBack||current.canGoBack());
     boolean fwd=current!=null&&!current.isClosed()&&(selected.canGoForward||current.canGoForward());
@@ -860,6 +887,8 @@ public class BrowserActivity extends ThemedActivity {
     }
     updateChrome();
     persistOpenTabs();
+    fingerprintMain.removeCallbacks(reapRenderersTask);
+    fingerprintMain.postDelayed(reapRenderersTask,600L);
   }
 
   void showTabs(){BrowserSheetsUi.showTabs(this);}
@@ -1027,6 +1056,7 @@ public class BrowserActivity extends ThemedActivity {
     }
     pausedAtMono=0;
     syncDarkMode();
+    refreshEnvironmentLabel();
     if(web()!=null&&!web().isClosed())try{web().setPageVisible(true);web().onResume();}catch(RuntimeException ignored){}
     if(permissions!=null)permissions.resume();
     fingerprintMain.removeCallbacks(networkTick);
@@ -1034,7 +1064,11 @@ public class BrowserActivity extends ThemedActivity {
     showRequestedDiagnostics();
   }
 
-  @Override protected void onStop(){if(permissions!=null)permissions.stopped();super.onStop();}
+  @Override protected void onStop(){
+    if(permissions!=null)permissions.stopped();
+    if(files==null||!files.hasActiveDownload())CefriumEngine.reapIdleRenderers();
+    super.onStop();
+  }
 
   void saveCookies(){
     if(!createdSurface||runtime==null)return;

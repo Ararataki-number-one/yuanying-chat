@@ -67,11 +67,19 @@ final class BrowserToolbarUi {
   static void attachAddressGestures(View view,Runnable onSwipePrevTab,Runnable onSwipeNextTab,Runnable onSwipeUpTabs,Runnable onLongPress){
     final float horizThreshold=ReferenceUi.dp(view.getContext(),44);
     final float upThreshold=ReferenceUi.dp(view.getContext(),34);
+    final float maxDragX=ReferenceUi.dp(view.getContext(),16);
+    final float maxDragY=ReferenceUi.dp(view.getContext(),10);
     final float[] down={0f,0f};
     final boolean[] gestured={false};
+    final Runnable settle=()->{
+      if(Math.abs(view.getTranslationX())>0.5f||Math.abs(view.getTranslationY())>0.5f){
+        view.animate().translationX(0f).translationY(0f).setDuration(140).setInterpolator(ReferenceUi.DAMPED).start();
+      }
+    };
     view.setLongClickable(true);
     view.setOnLongClickListener(v->{
       if(gestured[0])return true;
+      settle.run();
       ReferenceUi.hapticClick(v);
       onLongPress.run();
       return true;
@@ -79,15 +87,24 @@ final class BrowserToolbarUi {
     view.setOnTouchListener((v,event)->{
       switch(event.getActionMasked()){
         case android.view.MotionEvent.ACTION_DOWN:
+          v.animate().cancel();
           down[0]=event.getRawX();down[1]=event.getRawY();gestured[0]=false;
           return false;
         case android.view.MotionEvent.ACTION_MOVE:
           if(gestured[0])return true;
           float dx=event.getRawX()-down[0],dy=event.getRawY()-down[1];
+          if(Math.abs(dx)>Math.abs(dy)*1.2f&&Math.abs(dx)>6f){
+            v.setTranslationX(Math.max(-maxDragX,Math.min(maxDragX,dx*0.32f)));
+            v.setTranslationY(0f);
+          }else if(dy<-6f&&Math.abs(dy)>Math.abs(dx)*1.2f){
+            v.setTranslationY(Math.max(-maxDragY,dy*0.28f));
+            v.setTranslationX(0f);
+          }
           if(Math.abs(dx)>=horizThreshold&&Math.abs(dx)>Math.abs(dy)*1.35f){
             gestured[0]=true;
             v.setPressed(false);
             v.cancelLongPress();
+            settle.run();
             ReferenceUi.hapticTick(v);
             if(dx<0)onSwipeNextTab.run();else onSwipePrevTab.run();
             return true;
@@ -96,6 +113,7 @@ final class BrowserToolbarUi {
             gestured[0]=true;
             v.setPressed(false);
             v.cancelLongPress();
+            settle.run();
             ReferenceUi.hapticClick(v);
             onSwipeUpTabs.run();
             return true;
@@ -103,6 +121,7 @@ final class BrowserToolbarUi {
           return false;
         case android.view.MotionEvent.ACTION_UP:
         case android.view.MotionEvent.ACTION_CANCEL:
+          settle.run();
           if(gestured[0]){
             gestured[0]=false;
             v.setPressed(false);

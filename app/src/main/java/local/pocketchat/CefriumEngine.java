@@ -138,6 +138,17 @@ final class CefriumEngine {
       }
     }
     ChromiumRuntime.stopOtherSlots(activeSlot);
+    reapIdleRenderers();
+  }
+
+  /** Reclaims zero-frame idle Chromium renderer processes to reduce RAM pressure and GC jank. */
+  static void reapIdleRenderers() {
+    if (Looper.myLooper() != Looper.getMainLooper() || !Cefrium.isInitialized()) return;
+    try {
+      if (CefriumBrowser.zeroFrameRenderProcessCount() > 0) {
+        CefriumBrowser.reapUnusedRenderers();
+      }
+    } catch (RuntimeException | LinkageError ignored) {}
   }
 
   /** Closes all live browser activities associated with a slot. Must run on the main thread. */
