@@ -139,6 +139,27 @@ final class ChromiumFingerprintRuntime {
     try{
       browser.executeDevToolsMethod("Emulation.setLocaleOverride",J.obj("locale",effectiveLocale).toString(),(ok,res)->{});
     }catch(RuntimeException ignored){}
+    if(!acceptLang.isEmpty()){
+      try{
+        String version=CefriumEngine.chromiumVersion();
+        String major=version.split("\\.")[0];
+        JSONArray brands=new JSONArray()
+            .put(J.obj("brand","Chromium","version",major))
+            .put(J.obj("brand","Not;A=Brand","version","24"));
+        JSONArray fullBrands=new JSONArray()
+            .put(J.obj("brand","Chromium","version",version))
+            .put(J.obj("brand","Not;A=Brand","version","24.0.0.0"));
+        JSONObject meta=spec.desktop()
+            ?J.obj("brands",brands,"fullVersionList",fullBrands,"fullVersion",version,"platform","Linux","platformVersion","6.6.0","architecture","x86","model","","mobile",false,"bitness","64","wow64",false,"formFactors",new JSONArray().put("Desktop"))
+            :J.obj("brands",brands,"fullVersionList",fullBrands,"fullVersion",version,"platform","Android","platformVersion","10.0.0","architecture","arm","model","K","mobile",true,"bitness","64","wow64",false,"formFactors",new JSONArray().put("Mobile"));
+        JSONObject uaParams=J.obj(
+            "userAgent",spec.desktop()?desktopUserAgent(version):mobileUserAgent(version),
+            "acceptLanguage",acceptLang,
+            "platform",spec.desktop()?"Linux x86_64":"Linux armv8l",
+            "userAgentMetadata",meta);
+        browser.executeDevToolsMethod("Emulation.setUserAgentOverride",uaParams.toString(),(ok,res)->{});
+      }catch(RuntimeException ignored){}
+    }
     if(cores>0){
       try{
         browser.executeDevToolsMethod("Emulation.setHardwareConcurrencyOverride",J.obj("hardwareConcurrency",cores).toString(),(ok,res)->{});
