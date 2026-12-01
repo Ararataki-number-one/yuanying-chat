@@ -23,15 +23,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Pattern;
 
 /** One-tap sanitized diagnostic report for troubleshooting without leaking credentials, URLs, or IPs. */
 final class DiagnosticReport {
   private static final ExecutorService worker=Executors.newSingleThreadExecutor();
   private static final Handler main=new Handler(Looper.getMainLooper());
-  private static final Pattern SCHEME_URL=Pattern.compile("(?i)\\b(?:https?|socks5?|vless|vmess|trojan|ss|ssr|hysteria2?)://\\S+");
-  private static final Pattern IPV4=Pattern.compile("(?<![\\d.])(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(?![\\d.])");
-  private static final Pattern SECRET_PAIR=Pattern.compile("(?i)\\b(password|passwd|pwd|secret|token|authorization|bearer|cookie)\\s*[:=]\\s*\\S+");
 
   private DiagnosticReport() {}
 
@@ -199,11 +195,5 @@ final class DiagnosticReport {
   }
 
   /** Defense-in-depth scrubbing to guarantee no URLs, IPs, or secret tokens ever leak. */
-  static String sanitize(String raw){
-    if(raw==null)return "";
-    String s=SCHEME_URL.matcher(raw).replaceAll("[URL已脱敏]");
-    s=IPV4.matcher(s).replaceAll("[IP已脱敏]");
-    s=SECRET_PAIR.matcher(s).replaceAll("$1=[已脱敏]");
-    return s;
-  }
+  static String sanitize(String raw){return DiagnosticSanitizer.sanitize(raw);}
 }

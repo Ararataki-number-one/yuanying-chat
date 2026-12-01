@@ -43,7 +43,7 @@ final class RouteQuality {
  synchronized void selected(String name,long now){if(!name.equals(selected)){selected=name;switched=now;candidate="";wins=0;save();}}
  synchronized JSONObject snapshotForSubscription(String subscriptionHash,long now){
   JSONObject out=new JSONObject();
-  if(subscriptionHash!=null&&!subscriptionHash.isEmpty()&&!scope.endsWith(":"+subscriptionHash))return out;
+  if(!EntryLatencyPolicy.scopeMatches(scope,subscriptionHash))return out;
   Iterator<String> keys=data.keys();
   while(keys.hasNext()){
    String name=keys.next();
@@ -79,25 +79,17 @@ final class RouteQuality {
   }catch(Exception ignored){return new JSONObject();}
  }
  static List<String> sortByLatency(List<String> entries,JSONObject snapshot){
-  List<String> ordered=new ArrayList<>(entries);
-  Map<String,Integer> index=new HashMap<>();
-  for(int i=0;i<entries.size();i++)index.put(entries.get(i),i);
-  ordered.sort((left,right)->{
-   JSONObject sl=snapshot==null?null:snapshot.optJSONObject(left);
-   JSONObject sr=snapshot==null?null:snapshot.optJSONObject(right);
-   int rl=entryLatencyRank(sl),rr=entryLatencyRank(sr);
-   if(rl!=rr)return Integer.compare(rl,rr);
-   if(rl==0){
-    int dl=sl.optInt("delay",-1),dr=sr.optInt("delay",-1);
-    if(dl!=dr)return Integer.compare(dl,dr);
+  Map<String,int[]> map=new HashMap<>();
+  if(snapshot!=null&&entries!=null){
+   for(String name:entries){
+    JSONObject s=snapshot.optJSONObject(name);
+    if(s!=null)map.put(name,new int[]{s.optInt("samples"),s.optInt("delay",-1)});
    }
-   return Integer.compare(index.getOrDefault(left,0),index.getOrDefault(right,0));
-  });
-  return ordered;
+  }
+  return EntryLatencyPolicy.sortByLatency(entries,map);
  }
  static int entryLatencyRank(JSONObject sample){
-  if(sample==null||sample.optInt("samples")<=0)return 1;
-  return sample.optInt("delay",-1)>0?0:2;
+  return EntryLatencyPolicy.rank(sample==null?0:sample.optInt("samples"),sample==null?-1:sample.optInt("delay",-1));
  }
  void save(){prefs.edit().putString("scope",scope).putString("samples",data.toString()).putString("selected",selected).putString("candidate",candidate).putLong("switched",switched).putInt("wins",wins).apply();}
 }

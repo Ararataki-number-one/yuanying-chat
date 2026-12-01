@@ -258,19 +258,13 @@ final class EntryPickerUi {
     JSONObject s=latencies.get(node);
     int samples=s==null?0:s.optInt("samples");
     int delay=s==null?-1:s.optInt("delay",-1);
+    int tone=EntryLatencyPolicy.badgeTone(samples,delay);
     int ink,bgL,bgD;
-    String text;
-    if(delay>0){
-      text=delay+"ms";
-      if(delay<150){ink=ReferenceUi.greenInk();bgL=0x1815804e;bgD=0x2834d38b;}
-      else if(delay<=400){ink=ReferenceUi.amberInk();bgL=0x1ad97706;bgD=0x28ff9248;}
-      else{ink=ReferenceUi.redInk();bgL=0x18c41c24;bgD=0x28ff7a82;}
-    }else if(samples>0){
-      text="超时";ink=ReferenceUi.redInk();bgL=0x18c41c24;bgD=0x28ff7a82;
-    }else{
-      text="未测";ink=ReferenceUi.secondaryInk();bgL=0x0e111827;bgD=0x16ffffff;
-    }
-    badge.setText(text);
+    if(tone==EntryLatencyPolicy.TONE_GREEN){ink=ReferenceUi.greenInk();bgL=0x1815804e;bgD=0x2834d38b;}
+    else if(tone==EntryLatencyPolicy.TONE_AMBER){ink=ReferenceUi.amberInk();bgL=0x1ad97706;bgD=0x28ff9248;}
+    else if(tone==EntryLatencyPolicy.TONE_RED){ink=ReferenceUi.redInk();bgL=0x18c41c24;bgD=0x28ff7a82;}
+    else{ink=ReferenceUi.secondaryInk();bgL=0x0e111827;bgD=0x16ffffff;}
+    badge.setText(EntryLatencyPolicy.badgeText(samples,delay));
     badge.setTextColor(ink);
     badge.setBackground(new ReferenceUi.AdaptiveSurface(a,6,bgL,bgD));
   }

@@ -33,15 +33,12 @@ final class BrowserLibrary {
   }
 
   void saveTabs(EnvironmentSpec.Identity identity,java.util.List<String> urls,int selected){
-    if(identity==null||identity.environmentId==null||identity.environmentId.isEmpty()||urls==null)return;
+    if(identity==null)return;
+    SavedTabsCodec.Result prepared=SavedTabsCodec.prepare(identity.environmentId,identity.generation,urls,selected,BrowserActivity.MAX_TABS);
+    if(prepared==null){clearSavedTabs();return;}
     JSONArray arr=new JSONArray();
-    for(String u:urls){
-      if(arr.length()>=BrowserActivity.MAX_TABS)break;
-      if(BrowserAddressPolicy.allowed(u))arr.put(u);
-    }
-    if(arr.length()==0){clearSavedTabs();return;}
-    int clamped=Math.max(0,Math.min(selected,arr.length()-1));
-    JSONObject payload=J.obj("id",identity.environmentId,"gen",identity.generation,"selected",clamped,"urls",arr);
+    for(String u:prepared.urls)arr.put(u);
+    JSONObject payload=J.obj("id",identity.environmentId,"gen",identity.generation,"selected",prepared.selected,"urls",arr);
     prefs.edit().putString("savedTabs",payload.toString()).apply();
   }
 
@@ -51,17 +48,13 @@ final class BrowserLibrary {
       String raw=prefs.getString("savedTabs","");
       if(raw.isEmpty()||raw.length()>65536)return null;
       JSONObject obj=new JSONObject(raw);
-      if(!identity.environmentId.equals(obj.optString("id"))||identity.generation!=obj.optInt("gen",-1))return null;
       JSONArray arr=obj.optJSONArray("urls");
       if(arr==null||arr.length()==0)return null;
-      java.util.ArrayList<String> urls=new java.util.ArrayList<>();
-      for(int i=0;i<arr.length()&&urls.size()<BrowserActivity.MAX_TABS;i++){
-        String u=arr.optString(i,"");
-        if(BrowserAddressPolicy.allowed(u))urls.add(u);
-      }
-      if(urls.isEmpty())return null;
-      int selected=Math.max(0,Math.min(obj.optInt("selected",0),urls.size()-1));
-      return new SavedTabs(urls,selected);
+      java.util.ArrayList<String> stored=new java.util.ArrayList<>(arr.length());
+      for(int i=0;i<arr.length();i++)stored.add(arr.optString(i,""));
+      SavedTabsCodec.Result restored=SavedTabsCodec.restore(identity.environmentId,identity.generation,
+          obj.optString("id"),obj.optInt("gen",-1),stored,obj.optInt("selected",0),BrowserActivity.MAX_TABS);
+      return restored==null?null:new SavedTabs(new java.util.ArrayList<>(restored.urls),restored.selected);
     }catch(JSONException|RuntimeException ignored){return null;}
   }
 
