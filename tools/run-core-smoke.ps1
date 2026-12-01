@@ -89,31 +89,56 @@ if ($LASTEXITCODE -ne 0) { throw "publish-chromium-release.ps1 -DryRun 失败" }
 
 Write-Host "`n>>> 4/4 智能复用增量测算" -ForegroundColor Cyan
 if (-not [string]::IsNullOrWhiteSpace($BaselineApk) -and (Test-Path $BaselineApk)) {
-    $baseZip = [System.IO.Compression.ZipFile]::OpenRead($BaselineApk)
-    $nextZip = [System.IO.Compression.ZipFile]::OpenRead($unsignedApk)
+    $crcTmp = Join-Path $env:TEMP ("pocketchat-crc-" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $crcTmp -Force | Out-Null
     try {
-        $baseMap = @{}
-        foreach ($e in $baseZip.Entries) {
-            if ($e.CompressedLength -ge 262144) {
-                $baseMap[$e.FullName] = "$($e.Crc32):$($e.CompressedLength):$($e.Length)"
-            }
+        $probeJava = @'
+import java.io.*;
+import java.util.*;
+import java.util.zip.*;
+public class ReuseEstimate {
+  public static void main(String[] args) throws Exception {
+    Map<String, String> base = new HashMap<>();
+    try (ZipFile zb = new ZipFile(args[0])) {
+      Enumeration<? extends ZipEntry> en = zb.entries();
+      while (en.hasMoreElements()) {
+        ZipEntry e = en.nextElement();
+        if (e.getCompressedSize() >= 262144L) {
+          base.put(e.getName(), e.getCrc() + ":" + e.getCompressedSize() + ":" + e.getSize() + ":" + e.getMethod());
         }
-        $reusedBytes = [int64]0
-        foreach ($e in $nextZip.Entries) {
-            if ($e.CompressedLength -ge 262144) {
-                $key = "$($e.Crc32):$($e.CompressedLength):$($e.Length)"
-                if ($baseMap.ContainsKey($e.FullName) -and $baseMap[$e.FullName] -eq $key) {
-                    $reusedBytes += $e.CompressedLength
-                }
-            }
+      }
+    }
+    long total = new File(args[1]).length(), reused = 0L;
+    int matched = 0;
+    try (ZipFile zn = new ZipFile(args[1])) {
+      Enumeration<? extends ZipEntry> en = zn.entries();
+      while (en.hasMoreElements()) {
+        ZipEntry e = en.nextElement();
+        if (e.getCompressedSize() >= 262144L) {
+          String k = e.getCrc() + ":" + e.getCompressedSize() + ":" + e.getSize() + ":" + e.getMethod();
+          if (k.equals(base.get(e.getName()))) {
+            reused += e.getCompressedSize();
+            matched++;
+          }
         }
-        $downloadEst = [Math]::Max(0L, $fi.Length - $reusedBytes)
-        $pct = [Math]::Round(($reusedBytes * 100.0) / $fi.Length, 2)
+      }
+    }
+    long dl = Math.max(0L, total - reused);
+    double pct = total > 0 ? (reused * 100.0 / total) : 0.0;
+    System.out.printf("MATCHED=%d REUSED_MB=%.2f PCT=%.2f DOWNLOAD_MB=%.2f TOTAL_MB=%.2f%n",
+        matched, reused / 1048576.0, pct, dl / 1048576.0, total / 1048576.0);
+  }
+}
+'@
+        [System.IO.File]::WriteAllText((Join-Path $crcTmp "ReuseEstimate.java"), $probeJava, (New-Object System.Text.UTF8Encoding($false)))
+        & $JavacExe -encoding UTF-8 -d $crcTmp (Join-Path $crcTmp "ReuseEstimate.java")
+        if ($LASTEXITCODE -ne 0) { throw "ReuseEstimate 编译失败" }
+        $est = & $JavaExe -cp $crcTmp ReuseEstimate $BaselineApk $unsignedApk
+        if ($LASTEXITCODE -ne 0) { throw "ReuseEstimate 执行失败" }
         Write-Host ("  基线 APK: {0}" -f (Split-Path -Leaf $BaselineApk))
-        Write-Host ("  预计可复用: {0:N2} MB ({1:N2}%) | 预计需下载: {2:N2} MB" -f ($reusedBytes / 1MB), $pct, ($downloadEst / 1MB)) -ForegroundColor Green
+        Write-Host ("  测算结果: {0}" -f ($est -join " ")) -ForegroundColor Green
     } finally {
-        $baseZip.Dispose()
-        $nextZip.Dispose()
+        Remove-Item $crcTmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 } else {
     Write-Host "  未指定 -BaselineApk，跳过基线增量测算。"
