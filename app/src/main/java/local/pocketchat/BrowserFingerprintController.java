@@ -172,7 +172,10 @@ final class BrowserFingerprintController {
     String exitTz=currentExitTimezone();
     String effTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(activeSpec.timezoneMode,exitCc,exitTz);
     String effLoc=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc);
-    int cores=FingerprintEnvironmentPolicy.resolveHardwareConcurrency(activeSpec.hardwareMode,seed,activeSpec.desktop());
+    DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(activeSpec.deviceProfile,seed,activeSpec.desktop());
+    int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(activeSpec.hardwareMode)
+        ?dp.hardwareConcurrency
+        :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(activeSpec.hardwareMode,seed,activeSpec.desktop());
     return FingerprintEnvironmentPolicy.auditConsistency(
         exitCc,exitTz,effTz,TimeZone.getDefault().getID(),
         effLoc,Locale.getDefault().toLanguageTag(),

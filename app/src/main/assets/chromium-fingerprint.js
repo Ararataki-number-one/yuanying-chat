@@ -464,6 +464,18 @@
     } catch (_) { statuses.clientRects = 'failed'; }
   } else statuses.clientRects = 'not-requested';
 
+  // Coherent navigator.deviceMemory matching the environment's selected device profile.
+  if (typeof policy.deviceMemory === 'number' && policy.deviceMemory > 0 && g.Navigator && g.Navigator.prototype) {
+    try {
+      const dmDesc = descriptor(g.Navigator.prototype, 'deviceMemory');
+      if (dmDesc && dmDesc.configurable !== false) {
+        const memVal = policy.deviceMemory;
+        const dmGetter = maskNative(function getDeviceMemory() { return memVal; }, 'get deviceMemory', 0);
+        define(g.Navigator.prototype, 'deviceMemory', {get: dmGetter, enumerable: dmDesc.enumerable, configurable: true});
+      }
+    } catch (_) {}
+  }
+
   // WebRTC: 'block' disables RTCPeerConnection constructor; 'proxy' keeps media working under native DISABLE_NON_PROXIED_UDP.
   const webrtcMode = policy.webrtcMode || (policy.webrtc ? 'block' : 'proxy');
   if (webrtcMode === 'block') {

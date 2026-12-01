@@ -23,52 +23,38 @@ final class ChromiumFingerprintRuntime {
     if(browser==null||spec==null||seed==null||!seed.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Chromium 指纹身份无效");
     if(USED.containsKey(browser))throw new IllegalStateException("指纹配置改变后必须创建新的网页实例");
     boolean protectionScript=spec.scriptsRequired();
+    DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
     String effectiveTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(spec.timezoneMode,exitCountryCode,exitGeoTimezone);
     String effectiveLocale=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
     String acceptLang=effectiveLocale.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocale);
-    int cores=FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
-    FingerprintEnvironmentPolicy.WebGlProfile webglProfile=FingerprintEnvironmentPolicy.deriveWebGlProfile(seed,spec.desktop());
-    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cores):null;
+    int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.hardwareMode)
+        ?dp.hardwareConcurrency
+        :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
+    FingerprintEnvironmentPolicy.WebGlProfile webglProfile=new FingerprintEnvironmentPolicy.WebGlProfile(dp.webglVendor,dp.webglRenderer);
+    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cores,dp.deviceMemory):null;
     String version=CefriumEngine.chromiumVersion();
     String major=version.split("\\.")[0];
-    String ua=spec.desktop()?desktopUserAgent(version):mobileUserAgent(version);
+    String ua=dp.buildUserAgent(version);
     CefriumBrowser.ScriptHandler handler=null;
     USED.put(browser,Boolean.TRUE);
     try{
-      JSONObject metaJson;
-      if(spec.desktop()){
-        CefriumUserAgentMetadata meta=new CefriumUserAgentMetadata.Builder()
-            .addBrand("Chromium",major)
-            .addBrand("Not;A=Brand","24")
-            .setFullVersion(version)
-            .setPlatform("Linux")
-            .setPlatformVersion("6.6.0")
-            .setArchitecture("x86")
-            .setBitness("64")
-            .setModel("")
-            .setMobile(false)
-            .addFormFactor("Desktop")
-            .build();
-        browser.setUserAgentOverride(ua,meta);
-        metaJson=metadataJson(major,version,"Linux","6.6.0","x86","",false,64);
-      }else{
-        CefriumUserAgentMetadata mobileMeta=new CefriumUserAgentMetadata.Builder()
-            .addBrand("Chromium",major)
-            .addBrand("Not;A=Brand","24")
-            .setFullVersion(version)
-            .setPlatform("Android")
-            .setPlatformVersion("10.0.0")
-            .setArchitecture("arm")
-            .setBitness("64")
-            .setModel("K")
-            .setMobile(true)
-            .addFormFactor("Mobile")
-            .build();
-        browser.setUserAgentOverride(ua,mobileMeta);
-        metaJson=metadataJson(major,version,"Android","10.0.0","arm","K",true,64);
-      }
+      CefriumUserAgentMetadata meta=new CefriumUserAgentMetadata.Builder()
+          .addBrand("Chromium",major)
+          .addBrand("Not;A=Brand","24")
+          .setFullVersion(version)
+          .setPlatform(dp.platform)
+          .setPlatformVersion(dp.platformVersion)
+          .setArchitecture(dp.architecture)
+          .setBitness(dp.bitness)
+          .setModel(dp.model)
+          .setMobile(!dp.desktop)
+          .addFormFactor(dp.desktop?"Desktop":"Mobile")
+          .build();
+      browser.setUserAgentOverride(ua,meta);
+      JSONObject metaJson=metadataJson(major,version,dp.platform,dp.platformVersion,dp.architecture,dp.model,!dp.desktop,64);
       browser.setJavaScriptEnabled(true);
       browser.setPinchToZoomEnabled(true);
+      try{browser.setCookieFilterEnabled(spec.blockThirdPartyCookies);}catch(RuntimeException ignored){}
       boolean acceptApplied=applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone);
       if(script!=null)handler=browser.addDocumentStartJavaScript(script,Collections.singleton("*"));
       JSONObject limits=new JSONObject();
@@ -88,14 +74,21 @@ final class ChromiumFingerprintRuntime {
               "nativeLocaleCdp",!effectiveLocale.isEmpty(),
               "nativeAcceptLanguage",acceptApplied,
               "nativeHardwareCdp",cores>0,
+              "thirdPartyCookieFilter",spec.blockThirdPartyCookies,
               "stealthToString",protectionScript),
           "requested",spec.json(),
           "effectiveEnvironment",J.obj(
               "exitCountryCode",exitCountryCode==null?"":exitCountryCode,
+              "deviceProfileId",dp.id,
+              "deviceProfileLabel",dp.label,
+              "deviceModel",dp.model,
+              "platformVersion",dp.platformVersion,
+              "deviceMemory",dp.deviceMemory,
               "timezone",effectiveTz,
               "locale",effectiveLocale,
               "acceptLanguages",acceptLang,
               "hardwareConcurrency",cores,
+              "blockThirdPartyCookies",spec.blockThirdPartyCookies,
               "webglMode",spec.webglMode,
               "webglVendor",FingerprintEnvironmentPolicy.WEBGL_REALISTIC.equals(spec.webglMode)?webglProfile.vendor:"",
               "webglRenderer",FingerprintEnvironmentPolicy.WEBGL_REALISTIC.equals(spec.webglMode)?webglProfile.renderer:"",
@@ -118,13 +111,16 @@ final class ChromiumFingerprintRuntime {
     }
   }
 
-  /** Applies Chromium-native Accept-Language, CDP timezone, CDP locale, CDP hardwareConcurrency, and desktop touch suppression. */
+  /** Applies Chromium-native Accept-Language, CDP timezone, CDP locale, CDP hardwareConcurrency, UA-CH device profile, and desktop touch suppression. */
   static boolean applyNativeEnvironmentOverrides(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String exitCountryCode,String exitGeoTimezone){
     if(browser==null||browser.isClosed()||spec==null)return false;
+    DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
     String effectiveTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(spec.timezoneMode,exitCountryCode,exitGeoTimezone);
     String effectiveLocale=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
     String acceptLang=effectiveLocale.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocale);
-    int cores=FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
+    int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.hardwareMode)
+        ?dp.hardwareConcurrency
+        :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
 
     boolean acceptOk=false;
     if(profile!=null){
@@ -139,7 +135,7 @@ final class ChromiumFingerprintRuntime {
     try{
       browser.executeDevToolsMethod("Emulation.setLocaleOverride",J.obj("locale",effectiveLocale).toString(),(ok,res)->{});
     }catch(RuntimeException ignored){}
-    if(!acceptLang.isEmpty()){
+    if(!acceptLang.isEmpty()||!DeviceProfileCatalog.PROFILE_GENERIC.equals(dp.id)){
       try{
         String version=CefriumEngine.chromiumVersion();
         String major=version.split("\\.")[0];
@@ -149,16 +145,25 @@ final class ChromiumFingerprintRuntime {
         JSONArray fullBrands=new JSONArray()
             .put(J.obj("brand","Chromium","version",version))
             .put(J.obj("brand","Not;A=Brand","version","24.0.0.0"));
-        JSONObject meta=spec.desktop()
-            ?J.obj("brands",brands,"fullVersionList",fullBrands,"fullVersion",version,"platform","Linux","platformVersion","6.6.0","architecture","x86","model","","mobile",false,"bitness","64","wow64",false,"formFactors",new JSONArray().put("Desktop"))
-            :J.obj("brands",brands,"fullVersionList",fullBrands,"fullVersion",version,"platform","Android","platformVersion","10.0.0","architecture","arm","model","K","mobile",true,"bitness","64","wow64",false,"formFactors",new JSONArray().put("Mobile"));
+        JSONObject meta=J.obj(
+            "brands",brands,
+            "fullVersionList",fullBrands,
+            "fullVersion",version,
+            "platform",dp.platform,
+            "platformVersion",dp.platformVersion,
+            "architecture",dp.architecture,
+            "model",dp.model,
+            "mobile",!dp.desktop,
+            "bitness",dp.bitness,
+            "wow64",false,
+            "formFactors",new JSONArray().put(dp.desktop?"Desktop":"Mobile"));
         JSONObject uaParams=J.obj(
-            "userAgent",spec.desktop()?desktopUserAgent(version):mobileUserAgent(version),
-            "acceptLanguage",acceptLang,
-            "platform",spec.desktop()?"Linux x86_64":"Linux armv8l",
+            "userAgent",dp.buildUserAgent(version),
+            "platform",dp.desktop?"Linux x86_64":"Linux armv8l",
             "userAgentMetadata",meta);
+        if(!acceptLang.isEmpty())uaParams.put("acceptLanguage",acceptLang);
         browser.executeDevToolsMethod("Emulation.setUserAgentOverride",uaParams.toString(),(ok,res)->{});
-      }catch(RuntimeException ignored){}
+      }catch(RuntimeException|JSONException ignored){}
     }
     if(cores>0){
       try{
@@ -341,11 +346,15 @@ final class ChromiumFingerprintRuntime {
   }
 
   static String script(String asset,ChromiumFingerprintSpec spec,String seed){
-    FingerprintEnvironmentPolicy.WebGlProfile gl=FingerprintEnvironmentPolicy.deriveWebGlProfile(seed,spec.desktop());
-    return script(asset,spec,seed,gl,"","",FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop()));
+    DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
+    FingerprintEnvironmentPolicy.WebGlProfile gl=new FingerprintEnvironmentPolicy.WebGlProfile(dp.webglVendor,dp.webglRenderer);
+    int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.hardwareMode)
+        ?dp.hardwareConcurrency
+        :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
+    return script(asset,spec,seed,gl,"","",cores,dp.deviceMemory);
   }
 
-  static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,int cores){
+  static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,int cores,int deviceMemory){
     if(asset==null||asset.length()>131072||asset.indexOf(TOKEN)<0||asset.indexOf(TOKEN)!=asset.lastIndexOf(TOKEN))
       throw new IllegalArgumentException("Chromium 文档开始脚本缺失或无效");
     JSONObject cfg=J.obj(
@@ -364,7 +373,8 @@ final class ChromiumFingerprintRuntime {
         "workers",spec.workers,
         "timezone",effectiveTz==null?"":effectiveTz,
         "locale",effectiveLocale==null?"":effectiveLocale,
-        "hardwareConcurrency",cores);
+        "hardwareConcurrency",cores,
+        "deviceMemory",deviceMemory);
     return asset.replace(TOKEN,cfg.toString());
   }
 

@@ -39,6 +39,7 @@ final class BrowserFiles {
   DownloadLifecycle lifecycle;
   Pending pending;long choiceGeneration;volatile boolean destroyed;
   volatile Transfer transfer;
+  volatile boolean exportingPdf;
   AlertDialog externalDialog,downloadsDialog;
 
   void setDownloadLifecycle(DownloadLifecycle lifecycle){this.lifecycle=lifecycle;}
@@ -374,6 +375,71 @@ final class BrowserFiles {
       activity.startActivity(intent);
     }catch(ActivityNotFoundException unavailable){message("没有可打开此类文件的应用，文件仍保留在下载目录");}
     catch(SecurityException denied){message("文件无法访问，可能已被移除");}
+  }
+
+  /** Exports the current Chromium page to PDF, publishes into the shared DownloadLibrary, and offers open/share. */
+  void exportPagePdf(CefriumBrowser view,String pageTitle,String pageUrl,EnvironmentSpec.Identity owner){
+    if(destroyed||activity.isFinishing()||activity.isDestroyed())return;
+    if(view==null||view.isClosed()){message("请先等待网页加载完成后再导出 PDF");return;}
+    if(exportingPdf){message("正在生成上一份 PDF，请稍候…");return;}
+    exportingPdf=true;
+    String stamp=new java.text.SimpleDateFormat("yyyyMMdd_HHmm",Locale.US).format(new Date());
+    String fileName=DownloadFileFormat.pdfExportName(pageTitle,pageUrl,stamp);
+    File stagingDir=new File(activity.getCacheDir(),"pdf-exports");
+    if(!stagingDir.exists())stagingDir.mkdirs();
+    File tempPdf=new File(stagingDir,"export-"+UUID.randomUUID()+".pdf");
+    message("正在生成网页 PDF…");
+    try{
+      view.printToPdf(tempPdf.getAbsolutePath(),(printedPath,ok)->onMain(()->{
+        if(destroyed){exportingPdf=false;tempPdf.delete();return;}
+        File produced=(printedPath!=null&&!printedPath.isEmpty())?new File(printedPath):tempPdf;
+        if(!ok||!produced.isFile()||produced.length()<=0L){
+          exportingPdf=false;
+          tempPdf.delete();
+          if(produced!=tempPdf)produced.delete();
+          message("导出 PDF 失败，请等待页面完全加载后重试");
+          return;
+        }
+        final File sourceFile=produced;
+        final long bytes=sourceFile.length();
+        publishing.execute(()->{
+          JSONObject saved=null;String err=null;
+          try{
+            BrowserDownloadTransfer.Result res=new BrowserDownloadTransfer.Result(
+                sourceFile,pageUrl==null?"":pageUrl,"","application/pdf",bytes);
+            saved=store.save(res,fileName,()->!destroyed,UUID.randomUUID().toString(),owner);
+          }catch(Exception failure){
+            err=failure.getMessage()==null?"PDF 保存失败":failure.getMessage();
+          }finally{
+            sourceFile.delete();
+            if(tempPdf!=sourceFile)tempPdf.delete();
+          }
+          final JSONObject committed=saved;final String failMsg=err;
+          onMain(()->{
+            exportingPdf=false;
+            if(destroyed||activity.isFinishing()||activity.isDestroyed())return;
+            if(committed==null){
+              message("导出 PDF 未完成："+(failMsg==null?"未知错误":failMsg));
+              return;
+            }
+            DownloadNotifications.completed(activity,committed);
+            message("已保存 PDF："+DownloadMetadataValues.name(committed));
+            ReferenceUi.Modal sheet=new ReferenceUi.Modal(activity,"网页 PDF 已保存").asSheet();
+            sheet.body.addView(ReferenceUi.modalBanner(activity,"check",
+                DownloadMetadataValues.name(committed),
+                DownloadTasks.amount(DownloadMetadataValues.bytes(committed))+" · "+DownloadMetadataValues.location(committed),true),
+                new LinearLayout.LayoutParams(-1,-2));
+            sheet.buttons("打开 PDF",()->{sheet.dismiss();SavedFileActions.open(activity,committed);},
+                "分享 PDF",()->{sheet.dismiss();SavedFileActions.share(activity,committed);});
+            sheet.show();
+          });
+        });
+      }));
+    }catch(RuntimeException failure){
+      exportingPdf=false;
+      tempPdf.delete();
+      message("当前页面暂不支持导出 PDF");
+    }
   }
 
   void destroy(){

@@ -907,8 +907,16 @@ public class BrowserActivity extends ThemedActivity {
     sheet.action("search","网页内查找",()->{findBar.setVisibility(View.VISIBLE);findText.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(findText,InputMethodManager.SHOW_IMPLICIT);});
     sheet.action("zoom","网页缩放 · "+zoomPercent()+"%",this::showZoomSheet);
     sheet.action("star",library.bookmarked(selected.url)?"取消收藏此页":"收藏此页",()->{if(library.bookmarked(selected.url))library.remove("bookmarks",selected.url);else library.remember("bookmarks",selected.url,selected.title,100);message(library.bookmarked(selected.url)?"已收藏此页":"已取消收藏");});
+    sheet.action("download","导出为 PDF",this::exportPagePdf);
     sheet.action("browser",selected.desktop?"手机版网站 · 此环境全部标签页":"电脑版网站 · 此环境全部标签页",()->requestFingerprintDesktop(!selected.desktop));
     sheet.action("shield","当前网站权限",this::sitePermissions);sheet.show();
+  }
+
+  void exportPagePdf(){
+    Tab tab=selected;CefriumBrowser view=web();
+    if(tab==null||view==null||view.isClosed()||files==null){message("请先打开网页后再导出 PDF");return;}
+    String title=tab.title!=null&&!tab.title.isEmpty()?tab.title:safeTitle(view);
+    files.exportPagePdf(view,title,tab.url,openedEnvironment);
   }
 
   void showZoomSheet(){

@@ -24,6 +24,25 @@ final class DownloadFileFormat {
     return safeName(value, number == 0 ? "" : " (" + number + ")");
   }
 
+  /** Builds a clean, collision-resistant .pdf filename from a webpage title, URL fallback, and timestamp stamp. */
+  static String pdfExportName(String pageTitle, String url, String stamp) {
+    String base = pageTitle == null ? "" : pageTitle.replaceAll("[\\r\\n\\t]+", " ").trim();
+    if (base.isEmpty() && url != null) {
+      String stripped = url.trim().replaceFirst("(?i)^https?://", "");
+      int slash = stripped.indexOf('/');
+      base = slash > 0 ? stripped.substring(0, slash) : stripped;
+    }
+    base = base.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").replaceAll("\\s+", " ").trim();
+    if (base.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+      base = base.substring(0, base.length() - 4).trim();
+    }
+    if (base.length() > 56) base = base.substring(0, 56).trim();
+    if (base.isEmpty()) base = "网页导出";
+    String cleanStamp = stamp == null ? "" : stamp.replaceAll("[^0-9A-Za-z_-]", "");
+    String raw = cleanStamp.isEmpty() ? (base + ".pdf") : (base + "_" + cleanStamp + ".pdf");
+    return safeName(raw);
+  }
+
   private static String safeName(String value, String number) {
     String clean = value == null ? "" : value.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
     while (clean.endsWith(".") && !clean.isEmpty()) clean = clean.substring(0, clean.length() - 1).trim();

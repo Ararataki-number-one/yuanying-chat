@@ -56,15 +56,17 @@ final class Profiles {
       return result;
     });
   }
-  static void clearConfiguration(SecretStore vault)throws Exception{for(String record:new String[]{"network","subscription","subscription-meta","subscription-ui","exit-subscription","exit-subscription-meta","exit-subscription-ui","exit-baseline","pending-network","network-application",EnvironmentSpecRepository.STORE,EnvironmentSpecRepository.RESET})vault.remove(record);NetworkShareSelection.clear(vault.context);}
+  static void clearConfiguration(SecretStore vault)throws Exception{for(String record:new String[]{"network","subscription","subscription-meta","subscription-ui","exit-subscription","exit-subscription-meta","exit-subscription-ui","exit-baseline","pending-network","network-application",EnvironmentSpecRepository.STORE,EnvironmentSpecRepository.RESET,ChromiumFingerprintStore.STORE})vault.remove(record);NetworkShareSelection.clear(vault.context);}
   static final class NetworkCopy {
     final String mode,proxy,entry;final boolean requireVpn,configured;final java.util.Map<String,byte[]> records=new java.util.LinkedHashMap<>();
     NetworkCopy(ProfileChatPrefs prefs){mode=prefs.networkMode;proxy=prefs.proxy;entry=prefs.lastGoodEntry;requireVpn=prefs.requireExternalVpn;configured=prefs.networkConfigured;}
   }
   static final class ConfigurationCopy {
-    final EnvironmentSpec source;final NetworkCopy network;final JSONObject preferences;final boolean desktop;
-    ConfigurationCopy(EnvironmentSpec source,NetworkCopy network,JSONObject preferences,boolean desktop){
+    final EnvironmentSpec source;final NetworkCopy network;final JSONObject preferences,chromiumFingerprint;
+    final boolean desktop,restoreTabs;final float pageZoom;
+    ConfigurationCopy(EnvironmentSpec source,NetworkCopy network,JSONObject preferences,boolean desktop,JSONObject chromiumFingerprint,float pageZoom,boolean restoreTabs){
       this.source=source;this.network=network;this.preferences=preferences;this.desktop=desktop;
+      this.chromiumFingerprint=chromiumFingerprint;this.pageZoom=pageZoom;this.restoreTabs=restoreTabs;
     }
   }
   /** Explicit configuration copy. The creation wizard may still borrow only a
@@ -87,7 +89,11 @@ final class Profiles {
       if(NetworkChanges.pendingStrict(source).length()>0)throw new java.io.IOException("请先应用或取消待应用的网络设置，再复制环境配置");
       NetworkCopy network=captureNetwork(source);EnvironmentSpec spec=new EnvironmentSpecRepository(source).load();
       EnvironmentSpecRuntime.requireIdentity(source,identity);if(!spec.identity.equals(identity))throw new java.io.IOException("源环境身份已变化");
-      return new ConfigurationCopy(spec,network,AppPrefs.values(source),catalog.item(identity.slot).optBoolean("desktopSite"));
+      boolean desktop=catalog.item(identity.slot).optBoolean("desktopSite");
+      JSONObject fpSpec=null;
+      try{fpSpec=ChromiumFingerprintStore.load(source).spec();}catch(Exception ignored){}
+      if(fpSpec==null)fpSpec=J.obj("schema",1,"engine","chromium","display",desktop?"desktop":"mobile");
+      return new ConfigurationCopy(spec,network,AppPrefs.values(source),desktop,fpSpec,BrowserPreferences.pageZoom(source),BrowserPreferences.restoreTabs(source));
     });
     Context dest=context(source,target);ProfileCatalog catalog=ProfileCatalog.get(source);
     int first=Math.min(slot(source),target),second=Math.max(slot(source),target);
@@ -109,10 +115,13 @@ final class Profiles {
       android.content.SharedPreferences.Editor edit=prefs.edit().clear().putString("networkMode",copy.network.mode).putString("proxy",copy.network.proxy).putBoolean("requireExternalVpn",copy.network.requireVpn).putBoolean("networkConfigured",copy.network.configured).putString("lastGoodEntry",copy.network.entry).putBoolean("environmentInitialized",true).putBoolean("pageMode",true);
       for(String key:AppPrefs.KEYS)edit.putBoolean(key,copy.preferences.optBoolean(key));
       EnvironmentEngine.stageNew(edit)
-        .putString(BrowserPreferences.KEY_HOME,BrowserPreferences.home(source));
+        .putString(BrowserPreferences.KEY_HOME,BrowserPreferences.home(source))
+        .putFloat(BrowserPreferences.KEY_PAGE_ZOOM,copy.pageZoom)
+        .putBoolean(BrowserPreferences.KEY_RESTORE_TABS,copy.restoreTabs);
       if(!edit.commit())throw new java.io.IOException("环境配置未能复制");
       EnvironmentSpec.Identity next=catalog.identity(target);
       new EnvironmentSpecRepository(dest).initializeCopy(next,BrowserIdentitySpec.legacy(copy.desktop,1).json());
+      ChromiumFingerprintStore.initializeCopy(dest,next,copy.chromiumFingerprint);
       return next;
     }));
     }}

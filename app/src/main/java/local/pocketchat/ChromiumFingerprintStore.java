@@ -117,6 +117,23 @@ final class ChromiumFingerprintStore {
       State after=new State(identity,nextRevision(before.revision),randomSeed(),before.specification,"{}");repository.write(after);repository.forget();return after;
     });
   }
+  /** Initializes a freshly cloned environment slot with copied fingerprint policy and a brand-new random seed (never copies old seed or receipts). */
+  static State initializeCopy(Context dest,EnvironmentSpec.Identity destIdentity,JSONObject copiedSpec)throws Exception{
+    if(destIdentity==null)throw new IOException("目标环境身份无效");
+    JSONObject normalized=ChromiumFingerprintSpec.from(copiedSpec==null?new JSONObject():copiedSpec).json();
+    String selected=specification(normalized);
+    Repository repository=new Repository(dest);
+    if(destIdentity.slot!=repository.slot)throw new IOException("指纹配置环境槽位不匹配");
+    synchronized(GATES[repository.slot]){
+      try(RandomAccessFile file=new RandomAccessFile(new File(repository.context.getNoBackupFilesDir(),"chromium-fingerprint.lock"),"rw");
+          FileLock ignored=file.getChannel().lock()){
+        State created=new State(destIdentity,1,randomSeed(),selected,"{}");
+        repository.write(created);
+        repository.forget();
+        return created;
+      }
+    }
+  }
   /** Call before configuring/observing the current surface, not on an old async
    * completion. Native owners still validate actual view/URL/provider ownership. */
   static void activate(Context context,EnvironmentSpec.Identity expected,long expectedRevision,Binding binding)throws Exception{

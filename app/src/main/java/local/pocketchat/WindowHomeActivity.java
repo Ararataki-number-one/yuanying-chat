@@ -534,7 +534,7 @@ public class WindowHomeActivity extends ThemedActivity {
     name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
     name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
     dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    ReferenceUi.modalFooterNote(dialog.body,"复制网页显示、网络和使用偏好。新环境需要单独登录。");
+    ReferenceUi.modalFooterNote(dialog.body,"将复制网络线路、浏览器首页/缩放与 Chromium 指纹策略，并自动生成全新独立保护种子（不复制登录 Cookie、聊天记录与历史）。");
     TextView copyErr=ReferenceUi.modalErrorBanner(dialog.body);
     dialog.buttons("取消",dialog::dismiss,"创建副本",()->{
       String title=name.getText().toString().trim();

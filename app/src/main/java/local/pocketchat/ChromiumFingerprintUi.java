@@ -120,6 +120,21 @@ final class ChromiumFingerprintUi {
     DesignUi.note(form,"网页显示");
     Spinner display=spinner(activity,form,"Chromium 网页显示模式",new String[]{"手机版","电脑版（含去触摸点与桌面 DPR）"},selected.desktop()?1:0);
 
+    DesignUi.note(form,"设备机型画像（UA-CH / GPU / 核数 / 内存成套联动）");
+    List<String> dpVals=new ArrayList<>();
+    List<String> dpLabs=new ArrayList<>();
+    dpVals.add(DeviceProfileCatalog.PROFILE_AUTO);
+    dpLabs.add("按环境自动分配真实机型（推荐）");
+    dpVals.add(DeviceProfileCatalog.PROFILE_GENERIC);
+    dpLabs.add("通用标准画像");
+    for(DeviceProfileCatalog.Profile p:DeviceProfileCatalog.MOBILE_PROFILES){
+      dpVals.add(p.id);dpLabs.add("手机 · "+p.label);
+    }
+    for(DeviceProfileCatalog.Profile p:DeviceProfileCatalog.DESKTOP_PROFILES){
+      dpVals.add(p.id);dpLabs.add("桌面 · "+p.label);
+    }
+    Spinner deviceProfile=spinner(activity,form,"Chromium 设备机型画像",dpLabs.toArray(new String[0]),indexOrAppend(dpVals,dpLabs,selected.deviceProfile,"自定义 · "+selected.deviceProfile));
+
     DesignUi.note(form,"时区策略（Chromium 原生 CDP 接管）");
     List<String> tzVals=new ArrayList<>(Arrays.asList(TZ_VALUES));
     List<String> tzLabs=new ArrayList<>(Arrays.asList(TZ_LABELS));
@@ -144,6 +159,7 @@ final class ChromiumFingerprintUi {
     CheckBox canvas=option(activity,form,"Canvas + OffscreenCanvas 读出保护",selected.canvas);
     CheckBox audio=option(activity,form,"音频完整保护（copy + getChannelData + Analyser）",selected.audio);
     CheckBox clientRects=option(activity,form,"ClientRects 亚像素微扰保护",selected.clientRects);
+    CheckBox thirdPartyCookies=option(activity,form,"屏蔽第三方 Cookie 跨站跟踪（如遇第三方登录异常可关闭）",selected.blockThirdPartyCookies);
 
     DesignUi.note(form,"Worker 与网站后台联网");
     Spinner workers=spinner(activity,form,"Chromium Worker 新建与后台联网策略",
@@ -178,6 +194,8 @@ final class ChromiumFingerprintUi {
           "webrtc",FingerprintEnvironmentPolicy.WEBRTC_BLOCK.equals(selWebrtc),
           "webrtcMode",selWebrtc,
           "clientRects",clientRects.isChecked(),
+          "blockThirdPartyCookies",thirdPartyCookies.isChecked(),
+          "deviceProfile",dpVals.get(deviceProfile.getSelectedItemPosition()),
           "timezoneMode",tzVals.get(timezone.getSelectedItemPosition()),
           "localeMode",locVals.get(locale.getSelectedItemPosition()),
           "hardwareMode",HW_VALUES[hardware.getSelectedItemPosition()],
@@ -249,10 +267,14 @@ final class ChromiumFingerprintUi {
     String loc=pageEnv!=null&&!pageEnv.optString("locale").isEmpty()?pageEnv.optString("locale"):(eff==null?"":eff.optString("locale"));
     int cores=pageEnv!=null&&pageEnv.optInt("hardwareConcurrency")>0?pageEnv.optInt("hardwareConcurrency"):(eff==null?0:eff.optInt("hardwareConcurrency"));
     String renderer=eff==null?"":eff.optString("webglRenderer");
+    String dpLabel=eff==null?"":eff.optString("deviceProfileLabel");
+    boolean block3p=eff!=null&&eff.optBoolean("blockThirdPartyCookies");
     StringBuilder sb=new StringBuilder("当前生效环境：");
+    if(!dpLabel.isEmpty())sb.append(dpLabel).append("\n");
     sb.append("时区 ").append(tz.isEmpty()?"系统默认":tz);
     sb.append(" · 语言 ").append(loc.isEmpty()?"系统默认":loc);
     if(cores>0)sb.append(" · CPU ").append(cores).append(" 核");
+    if(block3p)sb.append(" · 已屏蔽第三方 Cookie");
     if(!renderer.isEmpty())sb.append("\nWebGL 画像：").append(renderer);
     return sb.toString();
   }

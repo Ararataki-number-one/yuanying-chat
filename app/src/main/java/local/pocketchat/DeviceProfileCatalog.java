@@ -1,0 +1,149 @@
+package local.pocketchat;
+
+import java.util.*;
+
+/** Coherent real-world device profile catalog (UA-CH model/OS, GPU ANGLE, CPU cores, W3C deviceMemory, DPR). */
+final class DeviceProfileCatalog {
+  private DeviceProfileCatalog() {}
+
+  static final String PROFILE_AUTO = "auto";
+  static final String PROFILE_GENERIC = "generic";
+
+  static final class Profile {
+    final String id;
+    final String label;
+    final boolean desktop;
+    final String platform;
+    final String platformVersion;
+    final String architecture;
+    final String bitness;
+    final String model;
+    final String uaPlatformToken;
+    final int hardwareConcurrency;
+    final int deviceMemory;
+    final int screenWidth;
+    final int screenHeight;
+    final double dpr;
+    final String webglVendor;
+    final String webglRenderer;
+
+    Profile(String id, String label, boolean desktop, String platform, String platformVersion,
+        String architecture, String bitness, String model, String uaPlatformToken,
+        int hardwareConcurrency, int deviceMemory, int screenWidth, int screenHeight, double dpr,
+        String webglVendor, String webglRenderer) {
+      this.id = id;
+      this.label = label;
+      this.desktop = desktop;
+      this.platform = platform;
+      this.platformVersion = platformVersion;
+      this.architecture = architecture;
+      this.bitness = bitness;
+      this.model = model;
+      this.uaPlatformToken = uaPlatformToken;
+      this.hardwareConcurrency = hardwareConcurrency;
+      this.deviceMemory = deviceMemory;
+      this.screenWidth = screenWidth;
+      this.screenHeight = screenHeight;
+      this.dpr = dpr;
+      this.webglVendor = webglVendor;
+      this.webglRenderer = webglRenderer;
+    }
+
+    String buildUserAgent(String chromiumVersion) {
+      String ver = chromiumVersion == null || chromiumVersion.isEmpty() ? "158.0.8127.18" : chromiumVersion;
+      if (desktop) {
+        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + ver + " Safari/537.36";
+      }
+      return "Mozilla/5.0 (" + uaPlatformToken + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + ver + " Mobile Safari/537.36";
+    }
+  }
+
+  private static final Profile GENERIC_MOBILE = new Profile(
+      PROFILE_GENERIC, "通用 Android · 标准缩减 UA", false,
+      "Android", "10.0.0", "arm", "64", "K", "Linux; Android 10; K",
+      8, 8, 412, 915, 2.625,
+      "Google Inc. (Qualcomm)", "ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)");
+
+  private static final Profile GENERIC_DESKTOP = new Profile(
+      PROFILE_GENERIC, "通用 Linux 桌面 · 标准 x86_64", true,
+      "Linux", "6.6.0", "x86", "64", "", "X11; Linux x86_64",
+      8, 8, 1920, 1080, 1.0,
+      "Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) UHD Graphics 770 (ADL-S GT1), OpenGL 4.6)");
+
+  static final List<Profile> MOBILE_PROFILES = Collections.unmodifiableList(Arrays.asList(
+      new Profile("pixel-9", "Google Pixel 9 · Android 15", false,
+          "Android", "15.0.0", "arm", "64", "Pixel 9", "Linux; Android 10; K",
+          8, 8, 412, 915, 2.625,
+          "Google Inc. (ARM)", "ANGLE (ARM, Mali-G715, OpenGL ES 3.2)"),
+      new Profile("galaxy-s24", "Samsung Galaxy S24 · Android 14", false,
+          "Android", "14.0.0", "arm", "64", "SM-S921B", "Linux; Android 10; K",
+          8, 8, 360, 780, 3.0,
+          "Google Inc. (Qualcomm)", "ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)"),
+      new Profile("oneplus-13", "OnePlus 13 · Android 15", false,
+          "Android", "15.0.0", "arm", "64", "CPH2653", "Linux; Android 10; K",
+          8, 8, 412, 919, 3.5,
+          "Google Inc. (Qualcomm)", "ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)"),
+      new Profile("xiaomi-14", "Xiaomi 14 · Android 14", false,
+          "Android", "14.0.0", "arm", "64", "23127PN0CG", "Linux; Android 10; K",
+          8, 8, 400, 890, 3.0,
+          "Google Inc. (Qualcomm)", "ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)"),
+      new Profile("pixel-8a", "Google Pixel 8a · Android 14", false,
+          "Android", "14.0.0", "arm", "64", "Pixel 8a", "Linux; Android 10; K",
+          8, 8, 412, 915, 2.625,
+          "Google Inc. (ARM)", "ANGLE (ARM, Mali-G715, OpenGL ES 3.2)"),
+      new Profile("xperia-1-vi", "Sony Xperia 1 VI · Android 14", false,
+          "Android", "14.0.0", "arm", "64", "XQ-EC72", "Linux; Android 10; K",
+          8, 8, 360, 780, 3.0,
+          "Google Inc. (Qualcomm)", "ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)")
+  ));
+
+  static final List<Profile> DESKTOP_PROFILES = Collections.unmodifiableList(Arrays.asList(
+      new Profile("linux-intel-xe", "Linux 桌面 · Intel Iris Xe", true,
+          "Linux", "6.6.0", "x86", "64", "", "X11; Linux x86_64",
+          8, 8, 1920, 1080, 1.0,
+          "Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)"),
+      new Profile("linux-nvidia-4060", "Linux 桌面 · NVIDIA RTX 4060", true,
+          "Linux", "6.8.0", "x86", "64", "", "X11; Linux x86_64",
+          16, 8, 2560, 1440, 1.0,
+          "Google Inc. (NVIDIA Corporation)", "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4060/PCIe/SSE2, OpenGL 4.6)"),
+      new Profile("linux-amd-navi", "Linux 桌面 · AMD Radeon", true,
+          "Linux", "6.6.0", "x86", "64", "", "X11; Linux x86_64",
+          12, 8, 1920, 1080, 2.0,
+          "Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon Graphics (radeonsi, navi31, LLVM 17.0.6), OpenGL 4.6)"),
+      new Profile("linux-intel-uhd", "Linux 桌面 · Intel UHD 770", true,
+          "Linux", "6.5.0", "x86", "64", "", "X11; Linux x86_64",
+          8, 8, 1920, 1080, 1.0,
+          "Google Inc. (Intel)", "ANGLE (Intel, Mesa Intel(R) UHD Graphics 770 (ADL-S GT1), OpenGL 4.6)")
+  ));
+
+  private static final Map<String, Profile> BY_ID = buildIndex();
+
+  private static Map<String, Profile> buildIndex() {
+    Map<String, Profile> m = new LinkedHashMap<>();
+    for (Profile p : MOBILE_PROFILES) m.put(p.id, p);
+    for (Profile p : DESKTOP_PROFILES) m.put(p.id, p);
+    return Collections.unmodifiableMap(m);
+  }
+
+  static boolean isValidProfileId(String id) {
+    if (id == null) return false;
+    return PROFILE_AUTO.equals(id) || PROFILE_GENERIC.equals(id) || BY_ID.containsKey(id);
+  }
+
+  static Profile resolve(String requestedId, String seed, boolean desktop) {
+    if (PROFILE_GENERIC.equals(requestedId)) {
+      return desktop ? GENERIC_DESKTOP : GENERIC_MOBILE;
+    }
+    if (requestedId != null && !PROFILE_AUTO.equals(requestedId)) {
+      Profile exact = BY_ID.get(requestedId);
+      if (exact != null && exact.desktop == desktop) return exact;
+    }
+    List<Profile> pool = desktop ? DESKTOP_PROFILES : MOBILE_PROFILES;
+    int h = FingerprintEnvironmentPolicy.stableHash(seed, desktop ? "device:desktop" : "device:mobile");
+    return pool.get(Math.floorMod(h, pool.size()));
+  }
+
+  static List<Profile> profilesForMode(boolean desktop) {
+    return desktop ? DESKTOP_PROFILES : MOBILE_PROFILES;
+  }
+}
