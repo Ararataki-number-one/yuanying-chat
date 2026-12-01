@@ -2,7 +2,7 @@
 
 使用内置 `image_gen` 工具，根据用户提供设计图中的启动页插画生成单张不含文字的应用背景；未使用 CLI/API 密钥模式。
 
-项目使用文件：`app/src/main/assets/brand-portal.png`。工作副本：`assets/brand-portal.png`。品牌文字、按钮、图标和普通界面在应用中原生绘制，便于后续调整，不烘焙到背景图中。
+项目启动页现已改为全原生绘制（`BrandLaunchActivity` + `Ui.Icon`），原插画文件已从 APK 打包目录移至归档路径 `docs/assets/brand-portal.png`，避免安装包携带未引用的 2.2 MB 静态大图。
 
 ## 实际提示词
 

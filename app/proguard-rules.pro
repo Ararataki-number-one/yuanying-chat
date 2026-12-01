@@ -1,0 +1,18 @@
+# PocketChat R8 / ProGuard rules
+# Cefrium 0.22.0 + Chromium 158 consumer rules are merged automatically from cefrium-sdk-core.
+
+# Preserve stack trace readability for field diagnostics while still shrinking/optimizing.
+-keepattributes SourceFile,LineNumberTable
+
+# SnakeYAML optional JavaBeans/desktop introspector classes are absent on Android;
+# PocketChat only uses SafeConstructor + Composer + ParserImpl + StreamReader.
+-dontwarn java.beans.**
+-dontwarn org.yaml.snakeyaml.introspector.**
+-dontwarn org.yaml.snakeyaml.constructor.CustomClassLoaderConstructor
+
+# Keep local.pocketchat component subclasses instantiated by Android framework / process isolation.
+-keep public class local.pocketchat.PocketApplication { *; }
+-keep public class local.pocketchat.** extends android.app.Activity { *; }
+-keep public class local.pocketchat.** extends android.app.Service { *; }
+-keep public class local.pocketchat.** extends android.content.ContentProvider { *; }
+-keep public class local.pocketchat.** extends android.content.BroadcastReceiver { *; }
