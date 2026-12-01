@@ -73,7 +73,7 @@ class NativeNetwork {
   final Context context;final SecretStore secrets;final Handler main=new Handler(Looper.getMainLooper());
   final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();final ExecutorService probes=Executors.newFixedThreadPool(4);final ExecutorService closers=Executors.newFixedThreadPool(4);final ThreadLocal<NetworkWork> maintenance=new ThreadLocal<>();volatile NetworkWork backgroundWork;volatile long maintenanceGeneration=0,lastMaintenanceAt=0;
   final NetworkTransportClient transport;final NetworkDiagnostics diagnostics;volatile String coreGeneration=NetworkDiagnostics.UNKNOWN;volatile java.util.concurrent.atomic.AtomicReference<NetworkDiagnostics.Reason> coreStopReason=new java.util.concurrent.atomic.AtomicReference<>(NetworkDiagnostics.Reason.UNKNOWN);long reconnectAttempts;final RouteQuality quality,websiteQuality;final NetworkDns dns;volatile JSONObject websiteResult=new JSONObject();volatile int webProbePort;int scanCursor,optimizationRounds;final Map<String,JSONObject> websiteSamples=new HashMap<>();String websiteSampleEpoch="";volatile String activeDns="";final TrafficMonitor traffic;volatile boolean measuringLatency=false;volatile long lastManualProbe=-5000;final File root;volatile boolean ready=false,starting=false;volatile String message="未连接",currentEntry="",exitIp="",observedExitIp="";volatile JSONArray results=new JSONArray();
-  volatile boolean recoveryBlocked=false;boolean restartQueued=false;final List<Callback> startWaiters=new ArrayList<>();volatile long lastVerified=0,lastObserved=0;
+  volatile boolean recoveryBlocked=false,switchingEntry=false;boolean restartQueued=false;final List<Callback> startWaiters=new ArrayList<>();volatile long lastVerified=0,lastObserved=0;
   java.lang.Process process;JSONObject settings;volatile int controllerPort,proxyPort;int failures;volatile String token="";String fingerprint="";List<String> names=new ArrayList<>();long lastScan=0;int totalEntries=0;volatile long startupDuration=0;volatile String startupPath="";volatile long startupBeganAt=0,coreDuration=0,providerDuration=0,exitCheckDuration=0;volatile boolean startupCached=false;
   static final String MEASUREMENT_PROFILE="unified-delay-trace-v2";volatile long lastProbeDuration=0,lastProbeDurationAt=0;volatile String lastProbeEntry="";
   final java.util.concurrent.atomic.AtomicLong probeSequence=new java.util.concurrent.atomic.AtomicLong();final ThreadLocal<ProbeTicket> probeTicket=new ThreadLocal<>();volatile ProbeResult currentProbe;
@@ -677,13 +677,15 @@ class NativeNetwork {
     if(expected==null||expected!=verifiedRoute||!verifiedRouteCurrent())return false;
     try{return expected.entry.equals(api("GET","/proxies/EntryChoice",null,3000).optString("now"))&&expected==verifiedRoute&&verifiedRouteCurrent();}catch(Exception unavailable){return false;}
   }
-  void selectNow(String name)throws Exception{
-    ChromiumRouteLease.Handle change=ChromiumRouteLease.tryChange();if(change==null)throw retained(ChromiumRouteLease.REASON);
+  void selectNow(String name)throws Exception{selectNow(name,false);}
+  void selectNow(String name,boolean userInitiated)throws Exception{
+    ChromiumRouteLease.Handle change=userInitiated?null:ChromiumRouteLease.tryChange();
+    if(!userInitiated&&change==null)throw retained(ChromiumRouteLease.REASON);
     try{
     invalidateVerifiedRoute();api("PUT","/proxies/EntryChoice",J.obj("name",name),3000);
     if(!name.equals(api("GET","/proxies/EntryChoice",null,3000).optString("now")))throw new IOException("入口切换未得到确认");currentEntry=name;
 
-    }finally{change.close();}
+    }finally{if(change!=null)change.close();}
   }
   void commitSelection(){long now=System.currentTimeMillis();quality.selected(currentEntry,now);websiteQuality.selected(currentEntry,now);websiteResult=new JSONObject();}
   /** Only startNow can grant initial-route admission for a newly launched core.
@@ -769,20 +771,24 @@ class NativeNetwork {
     selectVerifiedRoute(name,measure,bootstrap,null);
   }
   void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap,RecoveryRoute recovery)throws Exception{
-    ChromiumRouteLease.Handle change=ChromiumRouteLease.tryChange();if(change==null)throw retained(ChromiumRouteLease.REASON);
+    selectVerifiedRoute(name,measure,bootstrap,recovery,false);
+  }
+  void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap,RecoveryRoute recovery,boolean userInitiated)throws Exception{
+    ChromiumRouteLease.Handle change=userInitiated?null:ChromiumRouteLease.tryChange();
+    if(!userInitiated&&change==null)throw retained(ChromiumRouteLease.REASON);
     try{
-    maintenanceCheck();if(bootstrap==null&&routeBusy())throw retained("正在回复或处理附件，入口切换已暂停");
+    maintenanceCheck();if(bootstrap==null&&!userInitiated&&routeBusy())throw retained("正在回复或处理附件，入口切换已暂停");
     ExitRouteReceipt previous=bootstrap==null&&verifiedRouteCurrent()?verifiedRoute:null;String old=currentEntry;
-    maintenanceCheck();if(bootstrap!=null)startupState(bootstrap,true);else if(routeBusy())throw retained("正在回复或处理附件，入口切换已暂停");if(recovery!=null)recoveryState(recovery);
+    maintenanceCheck();if(bootstrap!=null)startupState(bootstrap,true);else if(!userInitiated&&routeBusy())throw retained("正在回复或处理附件，入口切换已暂停");if(recovery!=null)recoveryState(recovery);
     try{
-      if(recovery==null)selectNow(name);else{
-        recovery.serial++;selectNow(name);if(routeSerial!=recovery.serial)throw new RouteTransactionFailure("恢复入口的选择代次已变化，当前窗口连接已暂停",null);
+      if(recovery==null)selectNow(name,userInitiated);else{
+        recovery.serial++;selectNow(name,userInitiated);if(routeSerial!=recovery.serial)throw new RouteTransactionFailure("恢复入口的选择代次已变化，当前窗口连接已暂停",null);
       }
       ProbeResult sample=null;
       if(measure){sample=probeMeasured("FixedExit",name);if(sample.delay<=0||!probeCurrent(sample))throw new IOException("候选入口未通过探测");}
       verifyExit();ExitRouteReceipt candidate=verifiedRoute;JSONObject observed=bootstrap!=null?startupState(bootstrap,false):recovery!=null?recoveryState(recovery):transport==null?null:transport.call("snapshot","");
       if(candidate==null||candidate!=verifiedRoute||!name.equals(candidate.entry)||!candidate.matches(this,observed)){if(recovery!=null)throw new RouteTransactionFailure("提交恢复入口前核验回执已变化，当前窗口连接已暂停",null);throw new IOException("提交入口前网络实例已变化");}
-      maintenanceCheck();if(bootstrap==null&&routeBusy())throw new InterruptedIOException("当前操作需要保留原入口");
+      maintenanceCheck();if(bootstrap==null&&!userInitiated&&routeBusy())throw new InterruptedIOException("当前操作需要保留原入口");
       if(recovery!=null&&(android.os.SystemClock.elapsedRealtime()>=recovery.deadline||candidate!=verifiedRoute||!candidate.matches(this,transport==null?null:transport.state)))throw new RouteTransactionFailure("恢复入口的核验期限或实例已变化，当前窗口连接已暂停",null);
       commitSelection();if(sample!=null)publishCurrentProbe(sample);return;
     }catch(Exception failed){
@@ -792,7 +798,7 @@ class NativeNetwork {
       try{
         JSONObject state=transport==null?null:transport.call("snapshot","");
         if(!previous.sameCore(this,state))throw new IOException("回退前网络实例已变化");
-        selectNow(old);verifyExit();
+        selectNow(old,userInitiated);verifyExit();
         state=transport==null?null:transport.call("snapshot","");
         if(!previous.sameCore(this,state)||verifiedRoute==null||!verifiedRoute.matches(this,state))throw new IOException("原入口重新核验未得到确认");
         recoveryBlocked=false;commitSelection();optimizationFailures=Math.min(4,optimizationFailures+1);nextOptimizationAt=android.os.SystemClock.elapsedRealtime()+exitRetryDelayMs(optimizationFailures);note(NetworkDiagnostics.Event.ROLLBACK,NetworkDiagnostics.Reason.CANDIDATE_UNAVAILABLE,NetworkDiagnostics.Stage.VERIFY,1);
@@ -801,7 +807,7 @@ class NativeNetwork {
       throw retained("候选入口未通过验证，已恢复并重新核验原入口");
     }
 
-    }finally{change.close();}
+    }finally{if(change!=null)change.close();}
   }
   /** A stale transaction can revoke its own admission, never stop a replacement core. */
   void stopFailedTransaction(ExitRouteReceipt owned){stopOwnedCore(owned,NetworkDiagnostics.Reason.ROLLBACK_FAILED);}
@@ -864,6 +870,108 @@ class NativeNetwork {
     try{if(!ready||!names.contains(name))throw new IOException("请先连接并选择有效入口");selectVerifiedRoute(name,true);report("已切换入口 · "+display(currentEntry));main.post(()->cb.done(true,message));}
     catch(Exception failure){if(!(failure instanceof RouteTransactionFailure)&&!retainedFailure(failure)){if(verifiedRouteCurrent())report("入口未切换，原线路保持连接");else{stopNow(NetworkDiagnostics.Reason.HEALTH_FAILED);report("出口无法通过核实，连接已停止");}}main.post(()->cb.done(false,message));}
   });}
+  /** Explicit user-initiated hot-switch from inside the browser: keeps tabs open, still enforces probe + fixed-exit verification + rollback. */
+  void selectInteractive(String name,Callback cb){
+    cancelMaintenance();
+    worker.execute(()->{
+      boolean ok=false;
+      String text="入口未切换，原线路保持连接";
+      switchingEntry=true;
+      try{
+        if(!ready||starting||recoveryBlocked||!coreAlive())throw new IOException("请先连接内置网络");
+        if(name==null||!names.contains(name))throw new IOException("入口不在当前允许池中");
+        if(name.equals(currentEntry)){ok=true;text="当前已在使用 "+display(name);}
+        else{
+          selectVerifiedRoute(name,true,null,null,true);
+          ok=true;
+          text="已切换入口 · "+display(currentEntry);
+          report(text);
+        }
+      }catch(Exception failure){
+        if(failure instanceof RetainedRouteFailure){text=failure.getMessage();}
+        else if(failure instanceof RouteTransactionFailure){text=message;}
+        else if(verifiedRouteCurrent()){text=failure.getMessage()==null||failure.getMessage().isEmpty()?"入口未切换，原线路保持连接":failure.getMessage();}
+        else{
+          stopNow(failure instanceof ExitMismatch?NetworkDiagnostics.Reason.EXIT_MISMATCH:NetworkDiagnostics.Reason.HEALTH_FAILED);
+          if(failure instanceof ExitMismatch)recoveryBlocked=true;
+          text="出口无法通过核实，连接已停止";
+          report(text);
+        }
+      }finally{
+        switchingEntry=false;
+        WindowNetworkState.save(context,this);
+        routeChanged();
+      }
+      final boolean success=ok;final String detail=text;
+      main.post(()->cb.done(success,detail));
+    });
+  }
+  /** Explicit user-initiated batch probe from inside the browser: measures isolated ProbeExit chains without interrupting active tabs. */
+  void rescanInteractive(Callback cb){
+    cancelMaintenance();
+    long generation=maintenanceGeneration;
+    worker.execute(()->{
+      NetworkWork work=beginMaintenance(generation,true);
+      if(work==null){main.post(()->cb.done(false,"测速已让位于其他网络操作，请稍后再试"));return;}
+      boolean ok=false;String text="批量测速未完成";
+      try{
+        if(!ready||starting||recoveryBlocked||!coreAlive())throw new IOException("请先连接内置网络");
+        List<String> batch=new ArrayList<>(names);
+        if(batch.isEmpty())throw new IOException("当前允许池为空");
+        int good=0;
+        JSONArray measured=new JSONArray();
+        for(int offset=0;offset<batch.size();offset+=2){
+          maintenanceCheck();
+          List<Future<ProbeResult>> tasks=new ArrayList<>();
+          List<String> round=batch.subList(offset,Math.min(offset+2,batch.size()));
+          try{
+            for(String entryName:round){
+              final int index=names.indexOf(entryName);
+              if(index<0)throw new IOException("入口池已变化");
+              api("PUT","/proxies/ProbeEntry"+index,J.obj("name",entryName),3000);
+              Future<ProbeResult> task=probes.submit(()->{
+                if(work!=null)maintenance.set(work);
+                try{return probeMeasured("ProbeExit"+index,entryName);}
+                finally{maintenance.remove();}
+              });
+              tasks.add(task);
+              work.add(task);
+            }
+            for(int i=0;i<tasks.size();i++){
+              ProbeResult result=tasks.get(i).get();
+              maintenanceCheck();
+              String entryName=round.get(i);
+              if(!probeCurrent(result)||!entryName.equals(result.binding.entry))throw new IOException("测速线路已变化");
+              long now=System.currentTimeMillis();
+              recordProbe(result,now);
+              JSONObject stats=quality.stats(entryName,now);
+              measured.put(J.obj("name",display(entryName),"internalName",entryName,"delay",result.delay,"samples",stats.optInt("samples"),"successRate",stats.optDouble("rate"),"mean",stats.optLong("mean"),"jitter",stats.optLong("jitter"),"score",stats.optDouble("score"),"kind",result.kind(),"probe",result.publicSummary()));
+              if(result.delay>0)good++;
+            }
+          }finally{
+            for(Future<ProbeResult> task:tasks)if(!task.isDone())task.cancel(true);
+          }
+        }
+        results=measured;lastScan=System.currentTimeMillis();
+        ok=good>0;
+        text=ok?"测速完成 · "+good+"/"+batch.size()+" 个入口可用":"本轮探测全部超时，已保留当前线路";
+      }catch(Exception failure){
+        text=failure.getMessage()==null||failure.getMessage().isEmpty()?"批量测速已暂停，当前线路保持不变":failure.getMessage();
+      }finally{
+        finishMaintenance(work);
+        WindowNetworkState.save(context,this);
+      }
+      final boolean success=ok;final String detail=text;
+      main.post(()->cb.done(success,detail));
+    });
+  }
+  synchronized JSONObject entryPoolSnapshot(){
+    JSONArray arr=new JSONArray();
+    for(String item:names)arr.put(item);
+    String subHash=settings==null?"":hash(settings.optString("subscriptionUrl"));
+    return J.obj("entries",arr,"current",currentEntry==null?"":currentEntry,
+        "latencies",quality.snapshotForSubscription(subHash,System.currentTimeMillis()));
+  }
   /** A bounded HEAD on the current protected route after primary failure only.
    * No cookies, redirects, candidate selection, response body or application replay. */
   NetworkHealthPolicy.TargetEvidence secondaryHealth(ProbeResult primary)throws Exception{

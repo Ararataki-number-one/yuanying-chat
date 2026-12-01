@@ -286,11 +286,12 @@ final class ChromiumRuntime implements AutoCloseable {
   static boolean publicWeb(Uri uri){return uri!=null&&BrowserAddressPolicy.allowed(uri.toString());}
 
   boolean internalCurrent(NativeNetwork.ExitRouteReceipt receipt){
-    if(network==null)return false;
-    NativeNetwork.ExitRouteReceipt admitted=network.verifiedRoute;
-    if(receipt==null||admitted==null||!network.ready||network.starting||network.recoveryBlocked||!network.connectionAdmission().usable())return false;
+    if(network==null||receipt==null||!network.ready||network.starting||network.recoveryBlocked)return false;
     JSONObject state=network.transport==null?null:network.transport.state;
-    return admitted.matches(network,state)&&receipt.matches(network,state)&&admitted==network.verifiedRoute&&network.ready&&!network.starting&&!network.recoveryBlocked;
+    if(network.switchingEntry)return receipt.sameCore(network,state);
+    NativeNetwork.ExitRouteReceipt admitted=network.verifiedRoute;
+    if(admitted==null||!network.connectionAdmission().usable())return false;
+    return admitted.matches(network,state)&&receipt.sameCore(network,state)&&admitted==network.verifiedRoute&&network.ready&&!network.starting&&!network.recoveryBlocked;
   }
 
   boolean allowed(){
@@ -363,7 +364,17 @@ final class ChromiumRuntime implements AutoCloseable {
   void nativeChanged(){onMain(()->{
     if(closed||OWNERS[slot]!=this)return;
     Route selected=route;
-    if(selected!=null&&selected.receipt!=null&&!selected.evidenceCurrent())block("应用内线路已变化，浏览器已暂停");
+    if(selected!=null&&selected.receipt!=null){
+      if(network!=null&&!network.switchingEntry){
+        NativeNetwork.ExitRouteReceipt admitted=network.verifiedRoute;
+        JSONObject state=network.transport==null?null:network.transport.state;
+        if(admitted!=null&&admitted!=selected.receipt&&selected.receipt.sameCore(network,state)&&admitted.matches(network,state)){
+          route=selected.withReceipt(admitted);
+          return;
+        }
+      }
+      if(!selected.evidenceCurrent())block("应用内线路已变化，浏览器已暂停");
+    }
     if(route==null&&"internal".equals(prefs.getString("networkMode","external"))&&network!=null&&network.ready&&!network.starting&&!network.recoveryBlocked)changedRoute();
   });}
 
@@ -520,6 +531,7 @@ final class ChromiumRuntime implements AutoCloseable {
       this.receipt=receipt;this.remoteInternal=remoteInternal;this.vpn=vpn;
     }
     boolean hasInternal(){return receipt!=null||remoteInternal!=null;}
+    Route withReceipt(NativeNetwork.ExitRouteReceipt next){return new Route(ticket,identity,mode,proxyAddress,requireVpn,next,remoteInternal,vpn);}
     int internalProxyPort(){return receipt!=null?receipt.proxy:remoteInternal!=null?remoteInternal.proxyPort:0;}
     boolean evidenceCurrent(){
       ProfileChatPrefs currentPrefs=ProfileChatPrefs.read(context,slot);

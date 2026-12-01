@@ -177,6 +177,7 @@ public class NetworkUiProvider extends ContentProvider {
     if("updateRoute".equals(method)||"validateUpdateRoute".equals(method))return updateRoutes.response(extras,"validateUpdateRoute".equals(method));
     if("state".equals(method)){NativeNetwork n=NativeNetwork.peek();JSONObject state=WindowNetworkState.live(profile,n);NetworkCatalog.put(state,"configurationHash",NetworkChanges.hash(profile));result.putString("json",state.toString());return result;}
     if("entryLatencies".equals(method)){NativeNetwork n=NativeNetwork.peek();RouteQuality rq=n!=null?n.quality:new RouteQuality(profile);result.putString("json",rq.snapshotForSubscription(arg==null?"":arg,System.currentTimeMillis()).toString());return result;}
+    if("entryPool".equals(method)){NativeNetwork n=NativeNetwork.peek();result.putString("json",(n!=null&&n.ready?n.entryPoolSnapshot():J.obj("entries",new JSONArray(),"current","","latencies",new JSONObject())).toString());return result;}
     if("job".equals(method)){JSONObject status=jobs.get(arg);result.putString("json",status==null?J.obj("done",true,"ok",false,"message","操作记录已过期").toString():status.toString());return result;}
     if("decide".equals(method)){String token=extras==null?"":extras.getString("token",""),policy=extras==null?"":extras.getString("policy","");main.post(()->resolveChoice(arg,token,policy));result.putBoolean("accepted",true);return result;}
     if(!"start".equals(method))throw new IllegalArgumentException();String action=extras==null?"":extras.getString("action","");JSONObject candidate=J.parse(extras==null?"{}":extras.getString("config","{}"));String baseline=extras==null?"":extras.getString("baseline","");
@@ -338,6 +339,16 @@ public class NetworkUiProvider extends ContentProvider {
           }
         });
       }
+      return;
+    }
+    if("selectEntry".equals(action)){
+      if(!"internal".equals(profile.getSharedPreferences("chat",0).getString("networkMode","external"))){finish(id,false,"当前环境未使用内置订阅入口");return;}
+      n.selectInteractive(candidate==null?"":candidate.optString("entry"),(ok,msg)->finish(id,ok,msg));
+      return;
+    }
+    if("rescanEntries".equals(action)){
+      if(!"internal".equals(profile.getSharedPreferences("chat",0).getString("networkMode","external"))){finish(id,false,"当前环境未使用内置订阅入口");return;}
+      n.rescanInteractive((ok,msg)->finish(id,ok,msg));
       return;
     }
     boolean apply="apply".equals(action)||"external".equals(action);RequestBinding binding=bindings.get(id);boolean immediate=apply&&binding!=null&&NetworkApplyCoordinator.IMMEDIATE.equals(J.parse(binding.snapshot).optString("applicationPolicy"));
