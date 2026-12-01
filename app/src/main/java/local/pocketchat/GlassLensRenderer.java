@@ -29,6 +29,12 @@ final class GlassLensRenderer {
   private long lastRevision=-1;
   private GlassBackdrop lastSource;
   private boolean hadBackdrop,reportedBackdrop;
+  private boolean effectReady,lastDark,lastEffectBackdrop;
+  private int lastEffectW=-1,lastEffectH=-1,lastAlpha=-1;
+  private float lastRadius=Float.NaN,lastPressure=Float.NaN,lastBend=Float.NaN;
+  private float lastLightX=Float.NaN,lastLightY=Float.NaN;
+  private float lastBumpLocalX=Float.NaN,lastBumpLocalY=Float.NaN;
+  private float lastTouchLocalX=Float.NaN,lastTouchLocalY=Float.NaN;
 
   GlassLensRenderer(Context context,float density) throws Exception {
     this.density=density;
@@ -84,25 +90,37 @@ final class GlassLensRenderer {
       lastX=relativeX;lastY=relativeY;lastColor=clear;
       if(backdrop&&!reportedBackdrop){reportedBackdrop=true;Log.i(TAG,"native backdrop recorded");}
     }
-    shader.setFloatUniform("size",w,h);
-    shader.setFloatUniform("margin",margin);
-    shader.setFloatUniform("density",density);
-    shader.setFloatUniform("radius",radius);
-    shader.setFloatUniform("press",pressure);
-    shader.setFloatUniform("bend",bend);
-    shader.setFloatUniform("light",lightX,lightY);
-    shader.setFloatUniform("bump",bumpX-bounds.left,bumpY-bounds.top);
-    shader.setFloatUniform("touch",touchX-bounds.left,touchY-bounds.top);
-    shader.setFloatUniform("darkTheme",dark?1f:0f);
-    shader.setFloatUniform("hasBackdrop",backdrop?1f:0f);
-    shader.setFloatUniform("opacity",alpha/255f);
-    // RenderEffect snapshots shader uniforms; rebuilding this lightweight chain
-    // is required for a new optical state. The recorded pixels and blur are reused.
-    RenderEffect lens=RenderEffect.createRuntimeShaderEffect(shader,"content");
-    content.setRenderEffect(backdrop?RenderEffect.createChainEffect(lens,dark?darkBlur:blur):lens);
+    float bumpLocalX=bumpX-bounds.left,bumpLocalY=bumpY-bounds.top;
+    float touchLocalX=touchX-bounds.left,touchLocalY=touchY-bounds.top;
+    boolean effectChanged=!effectReady||lastEffectW!=w||lastEffectH!=h||lastDark!=dark||lastEffectBackdrop!=backdrop
+        ||lastAlpha!=alpha||lastRadius!=radius||lastPressure!=pressure||lastBend!=bend
+        ||lastLightX!=lightX||lastLightY!=lightY
+        ||lastBumpLocalX!=bumpLocalX||lastBumpLocalY!=bumpLocalY
+        ||lastTouchLocalX!=touchLocalX||lastTouchLocalY!=touchLocalY;
+    if(effectChanged){
+      shader.setFloatUniform("size",w,h);
+      shader.setFloatUniform("margin",margin);
+      shader.setFloatUniform("density",density);
+      shader.setFloatUniform("radius",radius);
+      shader.setFloatUniform("press",pressure);
+      shader.setFloatUniform("bend",bend);
+      shader.setFloatUniform("light",lightX,lightY);
+      shader.setFloatUniform("bump",bumpLocalX,bumpLocalY);
+      shader.setFloatUniform("touch",touchLocalX,touchLocalY);
+      shader.setFloatUniform("darkTheme",dark?1f:0f);
+      shader.setFloatUniform("hasBackdrop",backdrop?1f:0f);
+      shader.setFloatUniform("opacity",alpha/255f);
+      // RenderEffect snapshots shader uniforms; rebuild only when optical state changes
+      // so resting redraws reuse the cached RenderNode without re-running AGSL + blur.
+      RenderEffect lens=RenderEffect.createRuntimeShaderEffect(shader,"content");
+      content.setRenderEffect(backdrop?RenderEffect.createChainEffect(lens,dark?darkBlur:blur):lens);
+      effectReady=true;lastEffectW=w;lastEffectH=h;lastDark=dark;lastEffectBackdrop=backdrop;lastAlpha=alpha;
+      lastRadius=radius;lastPressure=pressure;lastBend=bend;lastLightX=lightX;lastLightY=lightY;
+      lastBumpLocalX=bumpLocalX;lastBumpLocalY=bumpLocalY;lastTouchLocalX=touchLocalX;lastTouchLocalY=touchLocalY;
+    }
     canvas.drawRenderNode(content);
     return true;
   }
 
-  void discard(){content.discardDisplayList();lastRevision=-1;lastSource=null;hadBackdrop=false;}
+  void discard(){content.discardDisplayList();lastRevision=-1;lastSource=null;hadBackdrop=false;effectReady=false;}
 }

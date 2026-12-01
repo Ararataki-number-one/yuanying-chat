@@ -47,6 +47,8 @@ public class BrowserActivity extends ThemedActivity {
   private Runnable untrackSession;
   private Runnable pendingViewportResize;
   private Runnable pendingInputScroll;
+  private boolean imeAnimating;
+  private long lastDesktopResizeMono;
   private static final String SCROLL_FOCUSED_INPUT_JS=
       "(function(){var e=document.activeElement;if(!e||e===document.body||e===document.documentElement)return;"
       +"var t=(e.tagName||'').toUpperCase();"
@@ -296,22 +298,40 @@ public class BrowserActivity extends ThemedActivity {
       boolean opened=visible&&!keyboardVisible;
       keyboardVisible=visible;
       updateBrowserBar();
-      if(opened&&selected!=null&&selected.web!=null&&!selected.web.isClosed()){
+      if(opened&&!imeAnimating&&selected!=null&&selected.web!=null&&!selected.web.isClosed()){
         final Tab tab=selected;final CefriumBrowser cur=tab.web;
         scheduleInputScrollNudge(tab,cur,80);
         fingerprintMain.postDelayed(()->{
-          if(!destroyed&&selected==tab&&live(tab,cur)&&keyboardVisible){
-            int cw=content!=null?content.getWidth():0,ch=content!=null?content.getHeight():0;
-            if(cw>0&&ch>0&&(cw!=tab.lastDesktopW||ch!=tab.lastDesktopH)){
-              tab.lastDesktopW=cw;tab.lastDesktopH=ch;
-              scheduleViewportResize(tab,cur,cw,ch,true);
-            }else{
-              scrollFocusedInputIntoView(cur);
-            }
+          if(!destroyed&&selected==tab&&live(tab,cur)&&keyboardVisible&&!imeAnimating){
+            syncCurrentViewportAfterIme(tab,cur,true);
           }
-        },280);
+        },260);
+      }
+    },new ReferenceUi.ImeAnimationListener(){
+      @Override public void onImeAnimationStart(){
+        imeAnimating=true;
+      }
+      @Override public void onImeAnimationEnd(boolean visible){
+        imeAnimating=false;
+        keyboardVisible=visible;
+        updateBrowserBar();
+        if(!destroyed&&selected!=null&&selected.web!=null&&!selected.web.isClosed()){
+          final Tab tab=selected;final CefriumBrowser cur=tab.web;
+          syncCurrentViewportAfterIme(tab,cur,visible);
+          if(visible)scheduleInputScrollNudge(tab,cur,120);
+        }
       }
     });
+  }
+
+  private void syncCurrentViewportAfterIme(Tab tab,CefriumBrowser cur,boolean scrollInput){
+    int cw=content!=null?content.getWidth():0,ch=content!=null?content.getHeight():0;
+    if(cw>0&&ch>0&&(cw!=tab.lastDesktopW||ch!=tab.lastDesktopH)){
+      tab.lastDesktopW=cw;tab.lastDesktopH=ch;
+      scheduleViewportResize(tab,cur,cw,ch,scrollInput,true);
+    }else if(scrollInput){
+      scrollFocusedInputIntoView(cur);
+    }
   }
 
   private void scheduleInputScrollNudge(Tab tab,CefriumBrowser cur,long delayMs){
@@ -326,6 +346,10 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   private void scheduleViewportResize(Tab tab,CefriumBrowser cur,int pxW,int pxH,boolean scrollInput){
+    scheduleViewportResize(tab,cur,pxW,pxH,scrollInput,false);
+  }
+
+  private void scheduleViewportResize(Tab tab,CefriumBrowser cur,int pxW,int pxH,boolean scrollInput,boolean immediate){
     if(pendingViewportResize!=null)fingerprintMain.removeCallbacks(pendingViewportResize);
     pendingViewportResize=()->{
       pendingViewportResize=null;
@@ -333,15 +357,21 @@ public class BrowserActivity extends ThemedActivity {
       float density=getResources().getDisplayMetrics().density;
       if(density<=0f)density=1f;
       if(tab.desktop){
+        lastDesktopResizeMono=SystemClock.elapsedRealtime();
         ChromiumFingerprintRuntime.updateDesktopViewport(cur,pxW/density,pxH/density,density,pageZoom,()->{
-          if(scrollInput&&!destroyed&&selected==tab&&live(tab,cur)){
-            scheduleInputScrollNudge(tab,cur,50);
+          if(scrollInput&&!imeAnimating&&!destroyed&&selected==tab&&live(tab,cur)){
+            scheduleInputScrollNudge(tab,cur,40);
           }
         });
-      }else if(scrollInput){
-        scheduleInputScrollNudge(tab,cur,50);
+      }else if(scrollInput&&!imeAnimating){
+        scheduleInputScrollNudge(tab,cur,40);
       }
     };
+    if(!immediate&&imeAnimating&&tab.desktop){
+      long elapsed=SystemClock.elapsedRealtime()-lastDesktopResizeMono;
+      long delay=elapsed>=48L?0L:(48L-elapsed);
+      if(delay>0L){fingerprintMain.postDelayed(pendingViewportResize,delay);return;}
+    }
     fingerprintMain.post(pendingViewportResize);
   }
 

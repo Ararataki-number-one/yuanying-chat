@@ -165,6 +165,7 @@ final class ReferenceUi {
   }
   static final class AdaptiveSurface extends GradientDrawable {
     final int lightFill,darkFill,lightStroke,darkStroke,strokePx;
+    private boolean synced,lastDark;
     AdaptiveSurface(Context c,int radiusDp,int lightFill,int darkFill){this(c,radiusDp,lightFill,darkFill,0,0,0);}
     AdaptiveSurface(Context c,int radiusDp,int lightFill,int darkFill,int lightStroke,int darkStroke){
       this(c,radiusDp,lightFill,darkFill,lightStroke,darkStroke,Math.max(1,Math.round(dpF(c,0.55f))));
@@ -175,6 +176,8 @@ final class ReferenceUi {
     }
     void sync(){
       boolean dark=AppAppearance.dark();
+      if(synced&&lastDark==dark)return;
+      synced=true;lastDark=dark;
       setColor(dark?darkFill:lightFill);
       int stroke=dark?darkStroke:lightStroke;
       setStroke(stroke==0?0:strokePx,stroke);
@@ -1608,13 +1611,75 @@ final class ReferenceUi {
     }
     if(dock!=null)dock.selectionChanged();
   }
-  static void insets(Activity a,View root){insets(a,root,null);}
-  static void insets(Activity a,View root,java.util.function.Consumer<Boolean> keyboard){
+  interface ImeAnimationListener {
+    void onImeAnimationStart();
+    void onImeAnimationEnd(boolean visible);
+  }
+  static void insets(Activity a,View root){insets(a,root,null,null);}
+  static void insets(Activity a,View root,java.util.function.Consumer<Boolean> keyboard){insets(a,root,keyboard,null);}
+  static void insets(Activity a,View root,java.util.function.Consumer<Boolean> keyboard,ImeAnimationListener imeAnimation){
     a.getWindow().setStatusBarColor(CHAT_BG);a.getWindow().setNavigationBarColor(WHITE);if(Build.VERSION.SDK_INT>=29)a.getWindow().setNavigationBarContrastEnforced(false);
-    if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,ins)->{
-      Insets safe=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
-      if(keyboard!=null)keyboard.accept(ins.isVisible(WindowInsets.Type.ime())&&ins.getInsets(WindowInsets.Type.ime()).bottom>0);return WindowInsets.CONSUMED;
-    });else{root.setFitsSystemWindows(true);if(keyboard!=null)root.getViewTreeObserver().addOnGlobalLayoutListener(()->{
+    if(Build.VERSION.SDK_INT>=30){
+      final boolean[] imeAnimating={false};
+      final boolean[] lastImeVisible={false};
+      final WindowInsets[] deferredFinal={null};
+      final Runnable[] safetyTimeout={null};
+      final java.util.function.Consumer<WindowInsets> applyPadding=ins->{
+        Insets safe=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+        if(root.getPaddingLeft()!=safe.left||root.getPaddingTop()!=safe.top||root.getPaddingRight()!=safe.right||root.getPaddingBottom()!=safe.bottom){
+          root.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+        }
+      };
+      root.setOnApplyWindowInsetsListener((v,ins)->{
+        boolean imeVisible=ins.isVisible(WindowInsets.Type.ime())&&ins.getInsets(WindowInsets.Type.ime()).bottom>0;
+        lastImeVisible[0]=imeVisible;
+        if(imeAnimating[0]){
+          deferredFinal[0]=ins;
+          // Apply non-IME horizontal/top safe insets immediately; let WindowInsetsAnimation drive bottom smoothly.
+          Insets bars=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+          int keepBottom=Math.max(bars.bottom,v.getPaddingBottom());
+          if(v.getPaddingLeft()!=bars.left||v.getPaddingTop()!=bars.top||v.getPaddingRight()!=bars.right||v.getPaddingBottom()!=keepBottom){
+            v.setPadding(bars.left,bars.top,bars.right,keepBottom);
+          }
+        }else{
+          deferredFinal[0]=null;
+          applyPadding.accept(ins);
+        }
+        if(keyboard!=null)keyboard.accept(imeVisible);
+        return WindowInsets.CONSUMED;
+      });
+      root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP){
+        @Override public void onPrepare(WindowInsetsAnimation animation){
+          if((animation.getTypeMask()&WindowInsets.Type.ime())!=0){
+            imeAnimating[0]=true;
+            if(safetyTimeout[0]!=null)root.removeCallbacks(safetyTimeout[0]);
+            safetyTimeout[0]=()->{
+              safetyTimeout[0]=null;
+              if(!imeAnimating[0])return;
+              imeAnimating[0]=false;
+              WindowInsets pending=deferredFinal[0];deferredFinal[0]=null;
+              if(pending!=null)applyPadding.accept(pending);
+              if(imeAnimation!=null)imeAnimation.onImeAnimationEnd(lastImeVisible[0]);
+            };
+            root.postDelayed(safetyTimeout[0],600);
+            if(imeAnimation!=null)imeAnimation.onImeAnimationStart();
+          }
+        }
+        @Override public WindowInsets onProgress(WindowInsets insets,java.util.List<WindowInsetsAnimation> runningAnimations){
+          applyPadding.accept(insets);
+          return insets;
+        }
+        @Override public void onEnd(WindowInsetsAnimation animation){
+          if((animation.getTypeMask()&WindowInsets.Type.ime())!=0){
+            if(safetyTimeout[0]!=null){root.removeCallbacks(safetyTimeout[0]);safetyTimeout[0]=null;}
+            imeAnimating[0]=false;
+            WindowInsets pending=deferredFinal[0];deferredFinal[0]=null;
+            if(pending!=null)applyPadding.accept(pending);
+            if(imeAnimation!=null)imeAnimation.onImeAnimationEnd(lastImeVisible[0]);
+          }
+        }
+      });
+    }else{root.setFitsSystemWindows(true);if(keyboard!=null)root.getViewTreeObserver().addOnGlobalLayoutListener(()->{
       Rect visible=new Rect();a.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);int missing=a.getWindow().getDecorView().getHeight()-visible.bottom;
       keyboard.accept(missing>dp(a,120));
     });}root.requestApplyInsets();
