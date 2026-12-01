@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.2.4",
-    "versionCode":  129,
+    "version":  "2.2.5",
+    "versionCode":  130,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133596199,
-    "sha256":  "cff80f154ed4f3d473e8b9cb634c93bb28df121b6f24c7ef42778c3eaf82eeba",
+    "bytes":  133600295,
+    "sha256":  "3306798de5d9665ab9866264ab4a669c65ef88b59f25ff444ddefd50835cc4c8",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.4-chromium/PocketChat-2.2.4-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **地址栏单手手势、快捷芯片与分环境持久化标签页恢复**：\n  - 底部地址栏新增左右滑动快速切换标签页、上滑直开网页窗口管理面板，以及长按弹出「粘贴并前往 / 复制当前网址 / 网页窗口」快捷操作。\n  - 地址输入弹窗新增横向快捷芯片，支持一键点击剪贴板「粘贴并前往」、星标收藏与近期访问域名（自动按展示名去重）。\n  - 支持按独立环境（绑定环境 ID 与代次）持久化保存与恢复上次打开的标签页，并在「此环境的浏览器与首页」中提供「重开后恢复上次标签页」开关。\n- **入口节点延迟标签、按延迟排序与一键批量测速**：\n  - 入口选择器在手机端优化为清晰单列布局，每个入口展示颜色分级延迟标签（`\u003c150ms` 绿 / `150–400ms` 黄 / `\u003e400ms` 或超时红 / 未测灰）。\n  - 新增「排序：默认顺序 / 按延迟 ↑」切换与「一键测速」按钮，同时在窗口更多菜单与详情页接入一键批量测速全部入口。\n- **设置页一键导出脱敏诊断报告**：\n  - 在「设置 → 帮助与应用 → 导出诊断报告」新增一键诊断预览、复制与系统分享，汇总应用与 Chromium 158 内核版本、内存堆占用、活跃进程、各环境线路状态与近期结构化事件。\n  - 严格自动排除代理账号密码、订阅链接、出口服务器地址、原始 IP、网页访问记录与登录 Cookie。\n- **工程结构与校验加固**：\n  - 将 `BrowserActivity` 指纹状态机抽离为独立 `BrowserFingerprintController`，清理零引用旧脚本资源，新增 `app/mihomo-checksums.json` 双架构 SHA-256 校验与外置缓存构建支持。\n\n## 从 2.2.3 / 2.2.2 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、网页缩放与下载记录均会保留。若你当前已安装 2.2.3，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.5-chromium/PocketChat-2.2.5-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **浏览页右上角直接热切入口节点与一键批量测速**：\n  - 使用内置订阅线路时，点击浏览页右上角网络状态即可直接打开「切换入口节点」与「一键批量测速」，全程不关闭已开网页标签、不丢失当前输入框内容。\n  - 热切入口列表展示国家/地区国旗图标与颜色分级延迟胶囊，支持「排序：按延迟 ↑ / 默认顺序」即时切换与下载中防误切保护；切换时仍严格执行固定出口核验与异常自动回滚，批量测速走独立探测链，不中断当前网页连接。\n  - 优化「网络情况」底部弹窗在状态文案动态更新与测速提示弹出时的高度自适应，彻底避免底部选项裁切。\n- **工程模块解耦与核心回归测试加固**：\n  - 将原先 1,802 行的 `ReferenceUi` 拆分为 `ReferenceSurfaces`、`ReferenceControls` 与 `ReferenceModal` 三个高内聚模块，保留完整兼容层且零破坏现有界面与调用。\n  - 抽出诊断脱敏、入口延迟分级排序与分环境标签持久化编解码三个纯 Java 策略模块，新增 31 项纯 JVM 主机单元测试并接入发版前冒烟脚本与 GitHub Actions CI（主机回归检查增至 98 项）。\n\n## 从 2.2.4 / 2.2.3 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、网页缩放与下载记录均会保留。若你当前已安装 2.2.4，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "6a56b34afaec14e6da5bbf35d3a69f90bc582582",
+    "sourceCommit":  "02bc5a1ef8856d66dd6d3df3377b9e7a507f2c3c",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.2.4-chromium",
-    "publishedAt":  "2026-12-01T07:47:24Z"
+    "releaseTag":  "v2.2.5-chromium",
+    "publishedAt":  "2026-12-01T08:53:32Z"
 }
