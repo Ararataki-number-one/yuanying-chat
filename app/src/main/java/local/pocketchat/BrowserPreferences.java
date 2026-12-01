@@ -10,6 +10,7 @@ final class BrowserPreferences {
   static final String DEFAULT_URL="https://chatgpt.com/";
   static final String KEY_HOME="browserHomeUrl";
   static final String KEY_PAGE_ZOOM="browserPageZoom";
+  static final String KEY_RESTORE_TABS="browserRestoreTabs";
   static final float ZOOM_MIN=0.50f,ZOOM_MAX=2.50f,ZOOM_DEFAULT=1.00f;
   private BrowserPreferences() {}
   private static SharedPreferences preferences(Context context){return context.getSharedPreferences("chat",Context.MODE_PRIVATE);}
@@ -29,6 +30,28 @@ final class BrowserPreferences {
     float clamped=clampZoom(value);
     try{return preferences(context).edit().putFloat(KEY_PAGE_ZOOM,clamped).commit();}
     catch(RuntimeException unavailable){return false;}
+  }
+  static boolean restoreTabs(Context context){
+    try{
+      int slot=Profiles.slot(context);
+      if(slot==Profiles.processSlot())return preferences(context).getBoolean(KEY_RESTORE_TABS,true);
+      return ProfileChatPrefs.read(context,slot).flag(KEY_RESTORE_TABS,true);
+    }catch(RuntimeException ignored){return true;}
+  }
+  static boolean saveRestoreTabs(Context context,boolean value){
+    int slot=Profiles.slot(context);
+    if(slot!=Profiles.processSlot()){
+      try{
+        android.os.Bundle args=new android.os.Bundle();args.putBoolean("value",value);
+        android.os.Bundle reply=Profiles.global(context).getContentResolver()
+            .call(NetworkBridge.uri(context,slot),"saveBrowserRestoreTabs",null,args);
+        ProfileChatPrefs.invalidate(slot);
+        return reply!=null&&reply.getBoolean("ok");
+      }catch(RuntimeException unavailable){return false;}
+    }
+    boolean ok=preferences(context).edit().putBoolean(KEY_RESTORE_TABS,value).commit();
+    ProfileChatPrefs.invalidate(slot);
+    return ok;
   }
   static EnvironmentEngine engine(Context context){
     try{

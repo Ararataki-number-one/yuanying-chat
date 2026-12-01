@@ -159,6 +159,16 @@ public class NetworkUiProvider extends ContentProvider {
       try{
         String normalized=BrowserPreferences.normalizeHome(arg);
         boolean ok=profile.getSharedPreferences("chat",Context.MODE_PRIVATE).edit().putString(BrowserPreferences.KEY_HOME,normalized).commit();
+        ProfileChatPrefs.invalidate(Profiles.slot(profile));
+        result.putBoolean("ok",ok);
+      }catch(RuntimeException invalid){result.putBoolean("ok",false);}
+      return result;
+    }
+    if("saveBrowserRestoreTabs".equals(method)){
+      try{
+        boolean val=extras==null||extras.getBoolean("value",true);
+        boolean ok=profile.getSharedPreferences("chat",Context.MODE_PRIVATE).edit().putBoolean(BrowserPreferences.KEY_RESTORE_TABS,val).commit();
+        ProfileChatPrefs.invalidate(Profiles.slot(profile));
         result.putBoolean("ok",ok);
       }catch(RuntimeException invalid){result.putBoolean("ok",false);}
       return result;

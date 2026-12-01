@@ -363,4 +363,118 @@ final class BrowserSheetsUi {
     d.buttons("取消",d::dismiss,"打开",()->{d.dismiss();try{a.startActivity(new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE));}catch(ActivityNotFoundException missing){a.message("没有可以打开此链接的应用");}});
     d.show();
   }
+
+  static void showAddressLongPress(BrowserActivity a){
+    String currentUrl=a.selected!=null&&a.selected.url!=null?a.selected.url:"";
+    String clipRaw=clipboardText(a);
+    String clipTarget=null;
+    if(!clipRaw.isEmpty()){
+      try{
+        String normalized=BrowserAddressPolicy.normalizeInput(clipRaw);
+        if(!normalized.equals(currentUrl))clipTarget=normalized;
+      }catch(IllegalArgumentException ignored){}
+    }
+    if(clipTarget==null){
+      if(!currentUrl.isEmpty()){
+        ClipboardManager cm=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+        if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("网址",currentUrl));
+        a.message("已复制当前网址");
+      }
+      return;
+    }
+    final String goTarget=clipTarget;
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"地址栏快捷操作").asSheet();
+    String preview=goTarget.startsWith("https://")?goTarget.substring(8):goTarget;
+    if(preview.length()>42)preview=preview.substring(0,42)+"…";
+    a.action(d,"粘贴并前往 · "+preview,()->a.go(goTarget));
+    if(!currentUrl.isEmpty()){
+      a.action(d,"复制当前网址",()->{
+        ClipboardManager cm=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+        if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("网址",currentUrl));
+        a.message("已复制当前网址");
+      });
+    }
+    a.action(d,"打开网页窗口（"+a.tabs.size()+"/"+BrowserActivity.MAX_TABS+"）",a::showTabs);
+    d.show();
+  }
+
+  static void addQuickAddressChips(BrowserActivity a,LinearLayout parent,String currentUrl,java.util.function.Consumer<String> onSelect){
+    java.util.LinkedHashMap<String,String> chips=new java.util.LinkedHashMap<>();
+    String clipRaw=clipboardText(a);
+    String pasteTarget=null;
+    if(!clipRaw.isEmpty()){
+      try{
+        String normalized=BrowserAddressPolicy.normalizeInput(clipRaw);
+        if(!normalized.equals(currentUrl))pasteTarget=normalized;
+      }catch(IllegalArgumentException ignored){}
+    }
+    if(a.library!=null){
+      JSONArray bm=a.library.list("bookmarks");
+      for(int i=0;i<bm.length()&&chips.size()<4;i++){
+        JSONObject row=bm.optJSONObject(i);if(row==null)continue;
+        String u=row.optString("url");
+        if(u.isEmpty()||u.equals(currentUrl)||chips.containsKey(u))continue;
+        chips.put(u,"★ "+shortLabel(row.optString("title"),u));
+      }
+      JSONArray hist=a.library.list("history");
+      for(int i=0;i<hist.length()&&chips.size()<7;i++){
+        JSONObject row=hist.optJSONObject(i);if(row==null)continue;
+        String u=row.optString("url");
+        if(u.isEmpty()||u.equals(currentUrl)||chips.containsKey(u))continue;
+        chips.put(u,shortLabel("",u));
+      }
+    }
+    if(pasteTarget==null&&chips.isEmpty())return;
+    android.widget.HorizontalScrollView hsv=new android.widget.HorizontalScrollView(a);
+    hsv.setHorizontalScrollBarEnabled(false);
+    LinearLayout row=DesignUi.row(a);
+    row.setPadding(0,a.dp(8),0,a.dp(2));
+    if(pasteTarget!=null){
+      final String target=pasteTarget;
+      row.addView(quickChip(a,"粘贴并前往",true,()->onSelect.accept(target)));
+    }
+    for(java.util.Map.Entry<String,String> entry:chips.entrySet()){
+      final String target=entry.getKey();
+      row.addView(quickChip(a,entry.getValue(),false,()->onSelect.accept(target)));
+    }
+    hsv.addView(row);
+    parent.addView(hsv,new LinearLayout.LayoutParams(-1,-2));
+  }
+
+  private static TextView quickChip(BrowserActivity a,String label,boolean accent,Runnable onClick){
+    TextView chip=ReferenceUi.crisp(ReferenceUi.workspaceText(a,label,12,accent?ReferenceUi.brandBlue():ReferenceUi.inkPrimary(),accent));
+    chip.setSingleLine(true);chip.setMaxLines(1);chip.setEllipsize(TextUtils.TruncateAt.END);
+    chip.setMaxWidth(a.dp(160));
+    chip.setPadding(a.dp(10),a.dp(6),a.dp(10),a.dp(6));
+    chip.setBackground(new ReferenceUi.AdaptiveSurface(a,14,accent?0x160067d8:0x10111827,accent?0x266da4ff:0x1cffffff));
+    chip.setClickable(true);chip.setFocusable(true);
+    chip.setOnClickListener(v->{ReferenceUi.hapticClick(v);onClick.run();});
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
+    lp.setMarginEnd(a.dp(6));
+    chip.setLayoutParams(lp);
+    return chip;
+  }
+
+  private static String shortLabel(String title,String url){
+    String candidate=title==null?"":title.trim();
+    if(candidate.isEmpty()){
+      try{Uri u=Uri.parse(url);if(u!=null&&u.getHost()!=null)candidate=u.getHost().replaceFirst("^www\\.","");}
+      catch(RuntimeException ignored){}
+    }
+    if(candidate.isEmpty())candidate=url;
+    return candidate.length()>18?candidate.substring(0,18)+"…":candidate;
+  }
+
+  private static String clipboardText(Context c){
+    try{
+      ClipboardManager cm=(ClipboardManager)c.getSystemService(Context.CLIPBOARD_SERVICE);
+      if(cm==null||!cm.hasPrimaryClip())return "";
+      ClipData clip=cm.getPrimaryClip();
+      if(clip==null||clip.getItemCount()==0)return "";
+      CharSequence seq=clip.getItemAt(0).coerceToText(c);
+      if(seq==null)return "";
+      String s=seq.toString().trim();
+      return s.length()>2048?"":s;
+    }catch(RuntimeException ignored){return "";}
+  }
 }

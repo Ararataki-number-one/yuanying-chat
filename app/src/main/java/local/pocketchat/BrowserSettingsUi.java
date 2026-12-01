@@ -126,6 +126,8 @@ final class BrowserSettingsUi {
       }
     });
     LinearLayout actionsCard=ReferenceUi.modalGroup(activity);
+    Switch restoreTabsSwitch=ReferenceUi.modalSwitchRow(actionsCard,"重开后恢复上次标签页",BrowserPreferences.restoreTabs(profile));
+    actionsCard.addView(ReferenceUi.modalDivider(activity,16));
     ReferenceUi.modalRowAction(actionsCard,"home","恢复默认网站为 ChatGPT",false,()->{
       home.setText(BrowserPreferences.DEFAULT_URL);
       ReferenceUi.hapticClick(home);
@@ -138,9 +140,17 @@ final class BrowserSettingsUi {
       final String address;
       try{address=BrowserPreferences.normalizeHome(home.getText().toString());}
       catch(IllegalArgumentException invalid){ReferenceUi.fieldError(home,problem,invalid.getMessage());dialog.resize();return;}
+      final boolean restoreTabs=restoreTabsSwitch.isChecked();
       try{
-        boolean saved=ProfileCatalog.get(activity).withIdentity(expected,()->BrowserPreferences.saveHome(profile,address));
+        boolean saved=ProfileCatalog.get(activity).withIdentity(expected,()->{
+          boolean okHome=BrowserPreferences.saveHome(profile,address);
+          boolean okTabs=BrowserPreferences.saveRestoreTabs(profile,restoreTabs);
+          return okHome&&okTabs;
+        });
         if(!saved){ReferenceUi.fieldError(null,problem,"偏好暂时无法保存，请重试。");ReferenceUi.hapticReject(dialog.root);dialog.resize();return;}
+        if(!restoreTabs&&activity instanceof BrowserActivity&&((BrowserActivity)activity).library!=null){
+          ((BrowserActivity)activity).library.clearSavedTabs();
+        }
         ReferenceUi.hapticConfirm(dialog.root);
         dialog.dismiss();refresh.run();
       }catch(Exception changed){ReferenceUi.fieldError(null,problem,"环境已变化或暂时无法保存，请重新打开浏览器设置。");ReferenceUi.hapticReject(dialog.root);dialog.resize();}

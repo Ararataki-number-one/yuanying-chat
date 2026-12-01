@@ -25,4 +25,45 @@ final class BrowserLibrary {
   void remove(String key,String url){JSONArray next=new JSONArray(),old=list(key);for(int i=0;i<old.length();i++){JSONObject row=old.optJSONObject(i);if(row!=null&&!url.equals(row.optString("url")))next.put(row);}prefs.edit().putString(key,next.toString()).apply();}
   boolean bookmarked(String url){JSONArray rows=list("bookmarks");for(int i=0;i<rows.length();i++)if(url.equals(rows.optJSONObject(i)==null?"":rows.optJSONObject(i).optString("url")))return true;return false;}
   void clearHistory(){prefs.edit().remove("history").apply();}
+
+  static final class SavedTabs {
+    final java.util.List<String> urls;
+    final int selected;
+    SavedTabs(java.util.List<String> urls,int selected){this.urls=urls;this.selected=selected;}
+  }
+
+  void saveTabs(EnvironmentSpec.Identity identity,java.util.List<String> urls,int selected){
+    if(identity==null||identity.environmentId==null||identity.environmentId.isEmpty()||urls==null)return;
+    JSONArray arr=new JSONArray();
+    for(String u:urls){
+      if(arr.length()>=BrowserActivity.MAX_TABS)break;
+      if(BrowserAddressPolicy.allowed(u))arr.put(u);
+    }
+    if(arr.length()==0){clearSavedTabs();return;}
+    int clamped=Math.max(0,Math.min(selected,arr.length()-1));
+    JSONObject payload=J.obj("id",identity.environmentId,"gen",identity.generation,"selected",clamped,"urls",arr);
+    prefs.edit().putString("savedTabs",payload.toString()).apply();
+  }
+
+  SavedTabs restoreTabs(EnvironmentSpec.Identity identity){
+    if(identity==null||identity.environmentId==null||identity.environmentId.isEmpty())return null;
+    try{
+      String raw=prefs.getString("savedTabs","");
+      if(raw.isEmpty()||raw.length()>65536)return null;
+      JSONObject obj=new JSONObject(raw);
+      if(!identity.environmentId.equals(obj.optString("id"))||identity.generation!=obj.optInt("gen",-1))return null;
+      JSONArray arr=obj.optJSONArray("urls");
+      if(arr==null||arr.length()==0)return null;
+      java.util.ArrayList<String> urls=new java.util.ArrayList<>();
+      for(int i=0;i<arr.length()&&urls.size()<BrowserActivity.MAX_TABS;i++){
+        String u=arr.optString(i,"");
+        if(BrowserAddressPolicy.allowed(u))urls.add(u);
+      }
+      if(urls.isEmpty())return null;
+      int selected=Math.max(0,Math.min(obj.optInt("selected",0),urls.size()-1));
+      return new SavedTabs(urls,selected);
+    }catch(JSONException|RuntimeException ignored){return null;}
+  }
+
+  void clearSavedTabs(){prefs.edit().remove("savedTabs").apply();}
 }

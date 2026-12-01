@@ -63,6 +63,57 @@ final class BrowserToolbarUi {
     view.setBackground(DesignUi.glass(context,24));
   }
 
+  /** One-handed address pill gestures: swipe left/right to switch tabs, swipe up for tabs sheet, long-press for paste-and-go. */
+  static void attachAddressGestures(View view,Runnable onSwipePrevTab,Runnable onSwipeNextTab,Runnable onSwipeUpTabs,Runnable onLongPress){
+    final float horizThreshold=ReferenceUi.dp(view.getContext(),44);
+    final float upThreshold=ReferenceUi.dp(view.getContext(),34);
+    final float[] down={0f,0f};
+    final boolean[] gestured={false};
+    view.setLongClickable(true);
+    view.setOnLongClickListener(v->{
+      if(gestured[0])return true;
+      ReferenceUi.hapticClick(v);
+      onLongPress.run();
+      return true;
+    });
+    view.setOnTouchListener((v,event)->{
+      switch(event.getActionMasked()){
+        case android.view.MotionEvent.ACTION_DOWN:
+          down[0]=event.getRawX();down[1]=event.getRawY();gestured[0]=false;
+          return false;
+        case android.view.MotionEvent.ACTION_MOVE:
+          if(gestured[0])return true;
+          float dx=event.getRawX()-down[0],dy=event.getRawY()-down[1];
+          if(Math.abs(dx)>=horizThreshold&&Math.abs(dx)>Math.abs(dy)*1.35f){
+            gestured[0]=true;
+            v.setPressed(false);
+            v.cancelLongPress();
+            ReferenceUi.hapticTick(v);
+            if(dx<0)onSwipeNextTab.run();else onSwipePrevTab.run();
+            return true;
+          }
+          if(dy<=-upThreshold&&Math.abs(dy)>Math.abs(dx)*1.35f){
+            gestured[0]=true;
+            v.setPressed(false);
+            v.cancelLongPress();
+            ReferenceUi.hapticClick(v);
+            onSwipeUpTabs.run();
+            return true;
+          }
+          return false;
+        case android.view.MotionEvent.ACTION_UP:
+        case android.view.MotionEvent.ACTION_CANCEL:
+          if(gestured[0]){
+            gestured[0]=false;
+            v.setPressed(false);
+            return true;
+          }
+          return false;
+      }
+      return false;
+    });
+  }
+
   /**
    * Five genuine browser controls, with the address receiving all spare width.
    * Long URLs and larger text use the address editor instead of forcing a second

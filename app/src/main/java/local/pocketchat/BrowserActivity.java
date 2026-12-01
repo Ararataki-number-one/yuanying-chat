@@ -46,6 +46,7 @@ public class BrowserActivity extends ThemedActivity {
   private long pausedAtMono;
   private boolean closingBrowser;
   private Runnable untrackSession;
+  private String lastSavedTabsSignature="";
   final Runnable networkTick=new Runnable(){public void run(){
     if(!foreground||destroyed)return;
     if(networkUi!=null)networkUi.update();
@@ -164,6 +165,13 @@ public class BrowserActivity extends ThemedActivity {
       for(String url:urls)if(tabs.size()<MAX_TABS&&BrowserAddressPolicy.allowed(url))tabs.add(new Tab(url));
       if(!tabs.isEmpty())select(tabs.get(Math.max(0,Math.min(at,tabs.size()-1))));
     }
+    if(tabs.isEmpty()&&initial==null&&BrowserPreferences.restoreTabs(this)){
+      BrowserLibrary.SavedTabs saved=library.restoreTabs(openedEnvironment);
+      if(saved!=null&&!saved.urls.isEmpty()){
+        for(String url:saved.urls)if(tabs.size()<MAX_TABS&&BrowserAddressPolicy.allowed(url))tabs.add(new Tab(url));
+        if(!tabs.isEmpty())select(tabs.get(Math.max(0,Math.min(saved.selected,tabs.size()-1))));
+      }
+    }
     if(tabs.isEmpty()&&initial!=null)openAddress(initial);
     if(tabs.isEmpty())newTab(BrowserPreferences.home(this));
     if(tabs.isEmpty())newTab(BrowserAddressPolicy.home());
@@ -226,6 +234,7 @@ public class BrowserActivity extends ThemedActivity {
     address.setAllCaps(false);
     BrowserToolbarUi.address(address);
     GlassMotion.press(address,false);
+    BrowserToolbarUi.attachAddressGestures(address,()->switchTabBy(-1),()->switchTabBy(1),this::showTabs,()->BrowserSheetsUi.showAddressLongPress(this));
     LinearLayout topHeader=DesignUi.column(this);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
     LinearLayout topBar=DesignUi.row(this);topBar.setPadding(dp(12),dp(3),dp(12),dp(5));topBar.setMinimumHeight(dp(46));topBar.setClipChildren(false);topBar.setClipToPadding(false);
     environmentName=ReferenceUi.text(this,Profiles.display(this,Profiles.slot(this)),14,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
@@ -555,6 +564,7 @@ public class BrowserActivity extends ThemedActivity {
       String liveTitle=safeTitle(source);
       if(liveTitle!=null&&!liveTitle.trim().isEmpty())tab.title=BrowserLibrary.title(liveTitle,url);
       library.remember("history",url,tab.title,200);
+      persistOpenTabs();
     }
     if(tab==selected)updateChrome();
   }
@@ -782,7 +792,42 @@ public class BrowserActivity extends ThemedActivity {
 
   void newTab(String input){
     if(tabs.size()>=MAX_TABS){message("最多打开 8 个标签页，请先关闭一个标签页");showTabs();return;}
-    try{Tab tab=new Tab(BrowserAddressPolicy.normalizeInput(input));tabs.add(tab);select(tab);}catch(IllegalArgumentException invalid){message(invalid.getMessage());}
+    try{Tab tab=new Tab(BrowserAddressPolicy.normalizeInput(input));tabs.add(tab);select(tab);persistOpenTabs();}catch(IllegalArgumentException invalid){message(invalid.getMessage());}
+  }
+
+  void switchTabBy(int delta){
+    if(destroyed||tabs.isEmpty())return;
+    if(tabs.size()==1){
+      message("当前仅 1 个标签页，上滑地址栏可管理窗口");
+      fingerprintMain.postDelayed(()->{if(!destroyed&&notice!=null&&"当前仅 1 个标签页，上滑地址栏可管理窗口".contentEquals(notice.getText()))message("");},1800);
+      return;
+    }
+    int idx=tabs.indexOf(selected);
+    if(idx<0)idx=0;
+    int next=(idx+delta+tabs.size())%tabs.size();
+    select(tabs.get(next));
+  }
+
+  void persistOpenTabs(){
+    if(destroyed||library==null||openedEnvironment==null)return;
+    if(!BrowserPreferences.restoreTabs(this)){
+      if(!lastSavedTabsSignature.isEmpty()){lastSavedTabsSignature="";library.clearSavedTabs();}
+      return;
+    }
+    ArrayList<String> urls=new ArrayList<>(tabs.size());
+    StringBuilder sig=new StringBuilder();
+    int selIdx=Math.max(0,tabs.indexOf(selected));
+    sig.append(selIdx).append('|');
+    for(Tab tab:tabs){
+      if(tab.url!=null&&BrowserAddressPolicy.allowed(tab.url)){
+        urls.add(tab.url);
+        sig.append(tab.url).append('\n');
+      }
+    }
+    String nextSig=sig.toString();
+    if(nextSig.equals(lastSavedTabsSignature))return;
+    lastSavedTabsSignature=nextSig;
+    library.saveTabs(openedEnvironment,urls,selIdx);
   }
 
   void select(Tab tab){
@@ -795,7 +840,7 @@ public class BrowserActivity extends ThemedActivity {
         try{selected.web.setPageVisible(false);selected.web.onPause();}catch(RuntimeException ignored){}
       }
     }
-    selected=tab;content.removeAllViews();showSelected();updateChrome();
+    selected=tab;content.removeAllViews();showSelected();updateChrome();persistOpenTabs();
   }
 
   void showSelected(){
@@ -1207,6 +1252,7 @@ public class BrowserActivity extends ThemedActivity {
       else select(tabs.get(Math.min(index,tabs.size()-1)));
     }
     updateChrome();
+    persistOpenTabs();
   }
 
   void showTabs(){BrowserSheetsUi.showTabs(this);}
@@ -1272,8 +1318,14 @@ public class BrowserActivity extends ThemedActivity {
     err.setPadding(dp(2),dp(8),dp(2),0);
     err.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     box.addView(err);
+    final AlertDialog[] dialogRef={null};
+    BrowserSheetsUi.addQuickAddressChips(this,box,currentUrl,target->{
+      if(dialogRef[0]!=null&&dialogRef[0].isShowing())dialogRef[0].dismiss();
+      go(target);
+    });
     AlertDialog dialog=AppAppearance.dialog(this).setTitle("打开网址").setView(box)
         .setPositiveButton("前往",null).setNeutralButton("主页",null).setNegativeButton("取消",null).create();
+    dialogRef[0]=dialog;
     addressDialog=dialog;addressEditor=input;
     Runnable submit=()->{
       if(destroyed||isFinishing()||addressDialog!=dialog||!dialog.isShowing())return;
@@ -1385,6 +1437,7 @@ public class BrowserActivity extends ThemedActivity {
 
   @Override protected void onPause(){
     pausedAtMono=SystemClock.elapsedRealtime();
+    persistOpenTabs();
     if(runtime!=null&&!closingBrowser)publishHeartbeat(runtime.allowed(),runtime.status(),true);
     foreground=false;fingerprintMain.removeCallbacks(networkTick);invalidateFingerprintObservation();
     if(selected!=null)retireFingerprintBinding(selected);
