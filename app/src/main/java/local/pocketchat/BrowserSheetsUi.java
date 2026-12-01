@@ -409,19 +409,24 @@ final class BrowserSheetsUi {
       }catch(IllegalArgumentException ignored){}
     }
     if(a.library!=null){
+      java.util.HashSet<String> seenLabels=new java.util.HashSet<>();
       JSONArray bm=a.library.list("bookmarks");
       for(int i=0;i<bm.length()&&chips.size()<4;i++){
         JSONObject row=bm.optJSONObject(i);if(row==null)continue;
         String u=row.optString("url");
         if(u.isEmpty()||u.equals(currentUrl)||chips.containsKey(u))continue;
-        chips.put(u,"★ "+shortLabel(row.optString("title"),u));
+        String lbl=shortLabel(row.optString("title"),u);
+        seenLabels.add(lbl.toLowerCase(java.util.Locale.ROOT));
+        chips.put(u,"★ "+lbl);
       }
       JSONArray hist=a.library.list("history");
       for(int i=0;i<hist.length()&&chips.size()<7;i++){
         JSONObject row=hist.optJSONObject(i);if(row==null)continue;
         String u=row.optString("url");
         if(u.isEmpty()||u.equals(currentUrl)||chips.containsKey(u))continue;
-        chips.put(u,shortLabel("",u));
+        String lbl=shortLabel("",u);
+        if(!seenLabels.add(lbl.toLowerCase(java.util.Locale.ROOT)))continue;
+        chips.put(u,lbl);
       }
     }
     if(pasteTarget==null&&chips.isEmpty())return;
