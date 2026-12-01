@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.2.6（131）
+## 最新正式版 2.2.7（132）
 
-浏览器界面流畅度专项优化（无闪白热切标签页、键盘动画暂缓桌面重排、自适应轮询与闲置渲染进程回收）与 Chromium 原生级指纹能力跃升（出口 IP 自动对齐时区/语言/Accept-Language、原生 CPU 核数、桌面去触摸点、toString 隐身、完整 Audio/WebGL 拟真/OffscreenCanvas/ClientRects 防护与防关联一致性体检）。
+内置独立 **Chromium 158（Cefrium 0.22.0）** 与 Mihomo 网络引擎的正式版：新增**网页 / ChatGPT 长对话一键导出 PDF**（自动命名入库并弹出直开/分享底单）、**真实设备机型画像**（6 款 Android 旗舰 + 4 款 Linux 桌面工作站成套联动 UA-CH / GPU / CPU / 内存）、**原生屏蔽第三方 Cookie**、**环境克隆同步指纹策略并自动换新种子**，以及**入口拥堵智能提示一键最快热切换**与**下载中心多环境快筛胶囊 + 一键直开**。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.2.6 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.6-chromium/PocketChat-2.2.6-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.6-chromium)
-- [2.2.6 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.6-chromium)
+- [下载 2.2.7 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.7-chromium/PocketChat-2.2.7-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.7-chromium)
+- [2.2.7 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.7-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
