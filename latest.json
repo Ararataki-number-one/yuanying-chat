@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.2.5",
-    "versionCode":  130,
+    "version":  "2.2.6",
+    "versionCode":  131,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133600295,
-    "sha256":  "3306798de5d9665ab9866264ab4a669c65ef88b59f25ff444ddefd50835cc4c8",
+    "bytes":  133616679,
+    "sha256":  "5db962f80a1024c61a4853c2cc3b96f54170fcf3612ddb51cd8939d452b0bac8",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.5-chromium/PocketChat-2.2.5-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **浏览页右上角直接热切入口节点与一键批量测速**：\n  - 使用内置订阅线路时，点击浏览页右上角网络状态即可直接打开「切换入口节点」与「一键批量测速」，全程不关闭已开网页标签、不丢失当前输入框内容。\n  - 热切入口列表展示国家/地区国旗图标与颜色分级延迟胶囊，支持「排序：按延迟 ↑ / 默认顺序」即时切换与下载中防误切保护；切换时仍严格执行固定出口核验与异常自动回滚，批量测速走独立探测链，不中断当前网页连接。\n  - 优化「网络情况」底部弹窗在状态文案动态更新与测速提示弹出时的高度自适应，彻底避免底部选项裁切。\n- **工程模块解耦与核心回归测试加固**：\n  - 将原先 1,802 行的 `ReferenceUi` 拆分为 `ReferenceSurfaces`、`ReferenceControls` 与 `ReferenceModal` 三个高内聚模块，保留完整兼容层且零破坏现有界面与调用。\n  - 抽出诊断脱敏、入口延迟分级排序与分环境标签持久化编解码三个纯 Java 策略模块，新增 31 项纯 JVM 主机单元测试并接入发版前冒烟脚本与 GitHub Actions CI（主机回归检查增至 98 项）。\n\n## 从 2.2.4 / 2.2.3 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、网页缩放与下载记录均会保留。若你当前已安装 2.2.4，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.6-chromium/PocketChat-2.2.6-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **浏览器界面流畅度专项优化**：\n  - **无闪白热切标签页**：保留已打开标签页的原生 `SurfaceContainer` 挂载，切换标签页时不再反复卸载重建 Surface，彻底消除切页闪白与二次重绘卡顿；底栏地址栏横滑切标签与上滑窗口面板新增跟手位移与阻尼回弹反馈。\n  - **更顺滑的键盘与打字体验**：电脑版模式下键盘弹起/收起动画期间暂缓高频 CDP 视口重排，动画结束后一次性提交并收敛输入框滚动，显著减少 ChatGPT 等重前端页面的输入前掉帧。\n  - **低开销主线程与闲置渲染进程回收**：浏览页状态轮询改为按需自适应（静默浏览由 1 秒降至 3 秒）、缓存环境标题并去重进度条重绘；关闭标签、切换环境与退后台时自动回收零页面闲置 Chromium 渲染进程，减轻内存占用与 GC 抖动。\n- **Chromium 原生级指纹能力跃升与防关联体检**：\n  - **出口 IP 自动对齐时区与语言**：新增 GeoIP 精确城市级 IANA 时区识别与 35+ 国家/地区语言映射，通过 Chromium 原生 CDP（`Emulation.setTimezoneOverride` / `setLocaleOverride` / `setUserAgentOverride`）与 `CefriumProfile.setAcceptLanguages` 同步网页时区、`Intl`、`navigator.language` 与 HTTP `Accept-Language` 请求头。\n  - **原生硬件并发与桌面模式防穿帮**：支持按环境种子通过原生 CDP 稳定设定 CPU 核数（`hardwareConcurrency`）；电脑版自动关闭触摸点暴露（`maxTouchPoints=0`）并切换为桌面级 1x/2x DPR。\n  - **全面强化页内隐身与防检测覆盖**：为所有注入 API 启用原生 `Function.prototype.toString` 隐身伪装（返回 `[native code]`）；补全 `AudioBuffer.getChannelData`、`AnalyserNode.getFloatFrequencyData`、`OffscreenCanvas` 与 `ClientRects` 亚像素微扰；WebGL 升级为按平台与种子匹配的真实 ANGLE 显卡画像 + `readPixels` 确定性微扰（兼保留隐藏模式）；WebRTC 支持「代理兼容（仅走代理且支持语音）」与「完全禁用构造器」两档。\n  - **防关联一致性体检面板**：在「Chromium 指纹设置」顶部新增综合评分与冲突诊断卡，发现出口地区与时区/语言不一致时支持「一键对齐」。\n\n## 从 2.2.5 / 2.2.4 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、网页缩放与下载记录均会保留。若你当前已安装 2.2.5，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "02bc5a1ef8856d66dd6d3df3377b9e7a507f2c3c",
+    "sourceCommit":  "ac2bfe9322fdc103f5eae63f41b481334cecfa7e",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.2.5-chromium",
-    "publishedAt":  "2026-12-01T08:53:32Z"
+    "releaseTag":  "v2.2.6-chromium",
+    "publishedAt":  "2026-12-01T09:52:55Z"
 }
