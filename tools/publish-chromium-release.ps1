@@ -132,9 +132,22 @@ function Extract-DefaultSummary([string]$NotesLf, [string]$Ver) {
     return "独立 Chromium $Ver 正式版更新，包含稳定性与性能优化。"
 }
 
+function Invoke-GhApi([string]$GhPath, [string[]]$ApiArgs) {
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        $prevErr = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        $out = & $GhPath api @ApiArgs 2>&1
+        $code = $LASTEXITCODE; $ErrorActionPreference = $prevErr
+        if ($code -eq 0) { return ($out -join "`n") }
+        if ($attempt -lt 4) {
+            Write-Warning ("GitHub API 重试 ($attempt/3): " + ($ApiArgs -join " "))
+            Start-Sleep -Seconds ($attempt * 2)
+        }
+    }
+    Fail ("GitHub API 失败: gh api " + ($ApiArgs -join " "))
+}
+
 function Put-GitHubFile([string]$GhPath, [string]$RepoSlug, [string]$Branch, [string]$FilePath, [string]$Utf8Content, [string]$CommitMessage) {
-    $metaRaw = (& $GhPath api "repos/$RepoSlug/contents/$($FilePath)?ref=$Branch") -join "`n"
-    if ($LASTEXITCODE -ne 0) { Fail "读取 $Branch/$FilePath 元数据失败" }
+    $metaRaw = Invoke-GhApi $GhPath @("repos/$RepoSlug/contents/$($FilePath)?ref=$Branch")
     $meta = $metaRaw | ConvertFrom-Json
     $b64 = [Convert]::ToBase64String($Utf8NoBom.GetBytes($Utf8Content))
     $payload = [ordered]@{
@@ -151,8 +164,7 @@ function Put-GitHubFile([string]$GhPath, [string]$RepoSlug, [string]$Branch, [st
     $tmp = Join-Path $env:TEMP ("pocketchat-gh-put-" + [Guid]::NewGuid().ToString("N") + ".json")
     try {
         Write-Utf8NoBom $tmp $payload
-        $sha = (& $GhPath api -X PUT "repos/$RepoSlug/contents/$FilePath" --input $tmp --jq ".commit.sha") -join ""
-        if ($LASTEXITCODE -ne 0) { Fail "通过 GitHub API 更新 $Branch/$FilePath 失败" }
+        $sha = Invoke-GhApi $GhPath @("-X", "PUT", "repos/$RepoSlug/contents/$FilePath", "--input", $tmp, "--jq", ".commit.sha")
         return $sha.Trim()
     } finally {
         Remove-Item $tmp -Force -ErrorAction SilentlyContinue
@@ -481,12 +493,11 @@ if ($DryRun) {
     Write-Utf8NoBom (Join-Path $DistDir "dryrun-latest.json") $fJson
 
     if ($ghAuthed) {
-        $currentReadme = (& $GhExe api "repos/$Repo/contents/README.md?ref=main" -H "Accept: application/vnd.github.raw+json") -join "`n"
-        if ($LASTEXITCODE -ne 0) { Fail "读取 main README.md 失败" }
+        $currentReadme = Invoke-GhApi $GhExe @("repos/$Repo/contents/README.md?ref=main", "-H", "Accept: application/vnd.github.raw+json")
         Write-Utf8NoBom (Join-Path $DistDir "dryrun-main-README.md") (Build-HomepageReadme $currentReadme $HomepageSummary)
         Write-Pass "main 首页 README.md 替换预览校验通过"
 
-        $currentFeed = ((& $GhExe api "repos/$Repo/contents/latest.json?ref=app-updates" -H "Accept: application/vnd.github.raw+json") -join "`n") | ConvertFrom-Json
+        $currentFeed = (Invoke-GhApi $GhExe @("repos/$Repo/contents/latest.json?ref=app-updates", "-H", "Accept: application/vnd.github.raw+json")) | ConvertFrom-Json
         Write-Pass "当前远端 app-updates/latest.json 为 $($currentFeed.version) ($($currentFeed.versionCode))"
     } else {
         $localReadme = [System.IO.File]::ReadAllText((Join-Path $RepoRoot "README.md"), [System.Text.Encoding]::UTF8)
@@ -594,7 +605,7 @@ try {
 # Step 7: Atomically update app-updates/latest.json via GitHub API
 # ==============================================================================
 Write-Step "7/8 通过 GitHub API 推进 app-updates/latest.json"
-$currentFeed = ((& $GhExe api "repos/$Repo/contents/latest.json?ref=app-updates" -H "Accept: application/vnd.github.raw+json") -join "`n") | ConvertFrom-Json
+$currentFeed = (Invoke-GhApi $GhExe @("repos/$Repo/contents/latest.json?ref=app-updates", "-H", "Accept: application/vnd.github.raw+json")) | ConvertFrom-Json
 if ($currentFeed.versionCode -gt $VersionCode) { Fail "远端 app-updates/latest.json 已有更高版本 ($($currentFeed.versionCode) > $VersionCode)" }
 $feedJson = ((((New-FeedObject $signedMeta.Bytes $signedMeta.Sha256 $PublishedAt) | ConvertTo-Json -Depth 5) -replace "`r`n", "`n").TrimEnd("`n")) + "`n"
 Assert-AppUpdateContract -ManifestJson $manifestJson -FeedJson $feedJson
@@ -607,7 +618,7 @@ Write-Pass "app-updates/latest.json 已推送 ($feedSha)"
 # ==============================================================================
 if (-not $SkipHomepageUpdate) {
     Write-Step "8/8 通过 GitHub API 更新 main 分支首页 README.md"
-    $oldReadme = (& $GhExe api "repos/$Repo/contents/README.md?ref=main" -H "Accept: application/vnd.github.raw+json") -join "`n"
+    $oldReadme = Invoke-GhApi $GhExe @("repos/$Repo/contents/README.md?ref=main", "-H", "Accept: application/vnd.github.raw+json")
     $newReadme = Build-HomepageReadme $oldReadme $HomepageSummary
     $readmeSha = Put-GitHubFile $GhExe $Repo "main" "README.md" $newReadme "Update homepage for PocketChat $Version"
     Write-Pass "main/README.md 已推送 ($readmeSha)"
