@@ -139,6 +139,12 @@ public class NetworkUiProvider extends ContentProvider {
       fillInternalLatency(result,n,refresh,profile);
       return result;
     }
+    if("chromiumNetworkSwitch".equals(method)){
+      NativeNetwork n=NativeNetwork.peek();
+      if(n!=null)n.onUnderlyingNetworkChanged();
+      result.putBoolean("ok",n!=null);
+      return result;
+    }
     if("stopForDelete".equals(method)||"stopForReset".equals(method)){
       int targetSlot=Profiles.slot(profile);
       if(!ProfileCatalog.get(profile).item(targetSlot).optBoolean("stopForReset".equals(method)?"resetting":"deleting"))throw new IllegalStateException();

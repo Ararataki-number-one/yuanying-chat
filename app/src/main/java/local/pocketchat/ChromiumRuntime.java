@@ -319,11 +319,38 @@ final class ChromiumRuntime implements AutoCloseable {
     observedNetworkKey=key;
     Route selected=route;
     if(selected!=null){
-      if(!selected.evidenceCurrent())changedRoute();
+      if(!selected.evidenceCurrent()){changedRoute();return;}
+      if(selected.hasInternal()&&!"unavailable".equals(key)&&!previousKey.isEmpty()&&!key.equals(previousKey)){
+        probeAfterNetworkChange(selected);
+      }
       return;
     }
     if(!"unavailable".equals(key)&&(!key.equals(previousKey)||!policy.hasPending()))changedRoute();
   });}
+
+  void probeAfterWake(){onMain(()->{
+    if(closed||OWNERS[slot]!=this)return;
+    Route selected=route;
+    if(selected!=null&&selected.hasInternal()&&selected.evidenceCurrent()){
+      probeAfterNetworkChange(selected);
+    }
+  });}
+
+  private void probeAfterNetworkChange(Route selected){
+    if(selected==null||closed)return;
+    if(network!=null){
+      network.onUnderlyingNetworkChanged();
+    }else if(selected.remoteInternal!=null){
+      final int targetSlot=slot;
+      final Context global=Profiles.global(context);
+      try{
+        reader.execute(()->{
+          if(closed)return;
+          try{global.getContentResolver().call(NetworkBridge.uri(global,targetSlot),"chromiumNetworkSwitch",null,null);}catch(RuntimeException ignored){}
+        });
+      }catch(RejectedExecutionException ignored){}
+    }
+  }
 
   void changedRoute(){onMain(()->{
     if(closed||OWNERS[slot]!=this)return;

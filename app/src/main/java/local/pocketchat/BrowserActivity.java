@@ -43,6 +43,7 @@ public class BrowserActivity extends ThemedActivity {
   ProgressBar progress;ChromiumRuntime runtime;BrowserFiles files;BrowserLibrary library;BrowserPermissions permissions;
   final Handler fingerprintMain=new Handler(Looper.getMainLooper());
   private long lastHeartbeat=-60000;
+  private long pausedAtMono;
   private boolean closingBrowser;
   private Runnable untrackSession;
   private Runnable pendingViewportResize;
@@ -1807,6 +1808,10 @@ public class BrowserActivity extends ThemedActivity {
     AppPrefs.maintainCache(this);
     loadFingerprintState();
     runtime.refresh();
+    if(pausedAtMono>0&&SystemClock.elapsedRealtime()-pausedAtMono>=15000L){
+      runtime.probeAfterWake();
+    }
+    pausedAtMono=0;
     syncDarkMode();
     if(web()!=null&&!web().isClosed())try{web().setPageVisible(true);web().onResume();}catch(RuntimeException ignored){}
     if(permissions!=null)permissions.resume();
@@ -1824,6 +1829,7 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   @Override protected void onPause(){
+    pausedAtMono=SystemClock.elapsedRealtime();
     if(runtime!=null&&!closingBrowser)publishHeartbeat(runtime.allowed(),runtime.status(),true);
     foreground=false;fingerprintMain.removeCallbacks(networkTick);invalidateFingerprintObservation();
     if(selected!=null)retireFingerprintBinding(selected);

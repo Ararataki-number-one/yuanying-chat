@@ -283,7 +283,7 @@ class NativeNetwork {
       callbacks=new ArrayList<>(startWaiters);
       startWaiters.clear();
     }
-    if(success)NetworkCoreApplication.observeRunning(this);
+    if(success){NetworkCoreApplication.observeRunning(this);refreshLatency(true);}
     main.post(()->{for(Callback cb:callbacks)if(cb instanceof RecoveryAdapter)((RecoveryAdapter)cb).complete(outcome);else cb.done(success,detail);});
     return false;
   }
@@ -521,6 +521,43 @@ class NativeNetwork {
       catch(Exception cancelled){/* A new user operation keeps priority; no failed sample is fabricated. */}
       finally{if(work!=null)finishMaintenance(work);synchronized(this){if(!probed&&route.equals(latencyRefreshRoute)){latencyRefreshAttempted=-LatencyRefreshPolicy.INTERVAL;latencyRefreshRoute="";}latencyRefreshQueued=false;}WindowNetworkState.save(context,this);}
     });
+  }
+  private volatile long lastNetworkSwitchProbeMono=-5000L;
+  /** Lightweight debounced liveness check after Wi-Fi/5G handoff or sleep wake; heals via health(false) only on failure. */
+  synchronized void onUnderlyingNetworkChanged(){
+    if(!ready||starting||recoveryBlocked||activeConfiguration!=null||!coreAlive()||currentEntry.isEmpty())return;
+    long mono=android.os.SystemClock.elapsedRealtime();
+    if(mono-lastNetworkSwitchProbeMono<3000L)return;
+    lastNetworkSwitchProbeMono=mono;
+    final String entry=currentEntry,epoch=token;final long generation=maintenanceGeneration;
+    try{
+      worker.execute(()->{
+        NetworkWork work=beginMaintenance(generation,true);
+        if(work==null)return;
+        boolean needsHealth=false;
+        try{
+          if(!ready||starting||recoveryBlocked||!coreAlive()||!entry.equals(currentEntry)||!epoch.equals(token))return;
+          ProbeResult sample=probeMeasured("FixedExit",entry);
+          maintenanceCheck();
+          if(ready&&!starting&&probeCurrent(sample)){
+            publishCurrentProbe(sample);
+            if(sample.delay>0)recordProbe(sample,sample.at);
+            else needsHealth=true;
+          }
+        }catch(Exception ignored){
+        }finally{
+          finishMaintenance(work);
+          WindowNetworkState.save(context,this);
+        }
+        if(needsHealth&&ready&&!starting&&!recoveryBlocked&&!routeBusy()){
+          NetworkWork heal=beginMaintenance(maintenanceGeneration);
+          if(heal!=null){
+            try{health(false);}
+            finally{finishMaintenance(heal);WindowNetworkState.save(context,this);}
+          }
+        }
+      });
+    }catch(RejectedExecutionException ignored){}
   }
   void runHealth(){
     if(!ready||starting)return;
