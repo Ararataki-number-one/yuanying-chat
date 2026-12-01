@@ -29,9 +29,16 @@ final class DownloadNotifications {
       if(manager==null||manager.getNotificationChannel(FILES).getImportance()==NotificationManager.IMPORTANCE_NONE)return;
       Intent open=openIntent(context,row);
       PendingIntent action=PendingIntent.getActivity(context,0,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+      long size=DownloadMetadataValues.bytes(row);
+      int slot=row.optInt("slot",-1);
+      String env=slot>=0&&slot<Profiles.MAX?Profiles.display(context,slot):"";
+      StringBuilder detail=new StringBuilder();
+      if(!env.isEmpty())detail.append(env).append(" · ");
+      if(size>=0)detail.append(DownloadTasks.amount(size)).append(" · ");
+      detail.append(name);
       manager.notify(id,4104,new Notification.Builder(context,FILES)
           .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle("文件已下载")
-          .setContentText(name).setContentIntent(action).setAutoCancel(true)
+          .setContentText(detail.toString()).setContentIntent(action).setAutoCancel(true)
           .setVisibility(Notification.VISIBILITY_PRIVATE).build());
     }catch(RuntimeException ignored){/* The file was already saved. */}
   }

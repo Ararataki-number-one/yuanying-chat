@@ -38,10 +38,18 @@ final class ChromiumNetworkUi {
   private ReferenceUi.Modal switcherDialog;
   private TextView details;
   private TextView verification;
-  private boolean checking,measuringManual,rescanningManual;
+  private boolean checking,measuringManual,rescanningManual,quickSwitching;
   private boolean needsFastTick;
   private String explanation="";
   private int renderedColor;
+  private String trackedEntryForFails="";
+  private long lastCountedDelayAt;
+  private int consecutiveFails;
+  private long congestionSnoozedAtMono;
+  private String congestionSnoozedKey="";
+  private long lastRemotePoolFetchMono;
+  private volatile JSONObject cachedRemotePool;
+  private EntryCongestionPolicy.Suggestion activeSuggestion;
 
   // Remote internal (:profile1..7) live status cache
   private volatile Object remoteTicket;
@@ -166,9 +174,13 @@ final class ChromiumNetworkUi {
         if(runtime.route!=route||!runtime.internalCurrent(route.receipt)){
           admitted=false;nodeLabel="";address="出口 IP 未核验";latencyFull="延迟未测";latencyShort="";countdownShort="";
           status="状态待核实";routeStatus="线路状态已变化，等待重新确认";
+          clearCongestion();
+        }else{
+          evaluateLocalCongestion(network,now);
         }
       }else{
         admitted=false;status="状态待核实";routeStatus="线路状态已变化，等待重新确认";
+        clearCongestion();
       }
     }else if(admitted&&route.remoteInternal!=null){
       if(remoteTicket!=route.ticket){
@@ -201,10 +213,12 @@ final class ChromiumNetworkUi {
           latencyShort=compactLatency(rawLat);
           if(rem>0)countdownShort=LatencyRefreshPolicy.shortCountdown(rem);
         }
+        evaluateRemoteCongestion(runtime,snap,now);
       }else{
         latencyShort="测速中";latencyFull="测速中";
       }
     }else if(admitted&&route!=null){
+      clearCongestion();
       // External proxy or phone VPN / system network
       if(externalTicket!=route.ticket){
         externalTicket=route.ticket;externalDelayMs=-1;externalMeasuredAt=0;externalError="";
@@ -238,6 +252,9 @@ final class ChromiumNetworkUi {
       }
     }else if(route!=null){
       nodeLabel=route.hasInternal()?"内置网络":formatExternalNode(route);
+      clearCongestion();
+    }else{
+      clearCongestion();
     }
 
     if(nodeLabel.isEmpty()){
@@ -313,6 +330,165 @@ final class ChromiumNetworkUi {
     observedExitTimezone=tz;
     if(activity.fp!=null&&!activity.destroyed){
       activity.fp.onExitGeoUpdated(cc,tz);
+    }
+  }
+
+  private void trackProbeHealth(String entry,long measuredAt,int delay,boolean fresh){
+    if(entry==null)entry="";
+    if(!entry.equals(trackedEntryForFails)){
+      trackedEntryForFails=entry;
+      lastCountedDelayAt=0;
+      consecutiveFails=0;
+    }
+    if(measuredAt<=0||measuredAt==lastCountedDelayAt)return;
+    lastCountedDelayAt=measuredAt;
+    if(fresh&&delay<=0)consecutiveFails++;
+    else if(delay>0)consecutiveFails=0;
+  }
+
+  private void evaluateLocalCongestion(NativeNetwork network,long now){
+    String entry=network.currentEntry==null?"":network.currentEntry;
+    JSONObject reading=network.latencyReading;
+    boolean current=WindowNetworkState.matchesLatencyReading(network,reading);
+    JSONObject sample=current?reading:network.quality.currentSample(entry,now,network.probeRouteKey());
+    long measuredAt=sample.optLong("at");
+    int delay=sample.optInt("delay",-1);
+    boolean fresh=measuredAt>0&&LatencyRefreshPolicy.fresh(measuredAt,now)&&(current||sample.optLong("measurement")>0);
+    trackProbeHealth(entry,measuredAt,delay,fresh);
+    if(!fresh||(delay>0&&delay<EntryCongestionPolicy.HIGH_LATENCY_MS)){
+      clearCongestion();
+      return;
+    }
+    applyPoolCongestionCheck(entry,delay,delay<=0,network.entryPoolSnapshot());
+  }
+
+  private void evaluateRemoteCongestion(ChromiumRuntime runtime,RemoteSnapshot snap,long now){
+    String entry=snap.entry==null?"":snap.entry;
+    boolean fresh=snap.delayAt>0&&LatencyRefreshPolicy.fresh(snap.delayAt,now)&&snap.delayCurrent;
+    trackProbeHealth(entry,snap.delayAt,snap.delay,fresh);
+    if(!fresh||(snap.delay>0&&snap.delay<EntryCongestionPolicy.HIGH_LATENCY_MS)){
+      clearCongestion();
+      return;
+    }
+    JSONObject pool=cachedRemotePool;
+    long mono=SystemClock.elapsedRealtime();
+    if(pool==null||mono-lastRemotePoolFetchMono>=10000L){
+      lastRemotePoolFetchMono=mono;
+      final int targetSlot=runtime.slot;
+      probeWorker.execute(()->{
+        JSONObject fetched=null;
+        try{
+          Bundle res=Profiles.global(activity).getContentResolver().call(NetworkBridge.uri(activity,targetSlot),"entryPool",null,null);
+          if(res!=null)fetched=J.parse(res.getString("json","{}"));
+        }catch(RuntimeException ignored){}
+        if(fetched!=null){
+          cachedRemotePool=fetched;
+          activity.runOnUiThread(this::update);
+        }
+      });
+    }
+    if(pool!=null)applyPoolCongestionCheck(entry,snap.delay,snap.delay<=0,pool);
+  }
+
+  private void applyPoolCongestionCheck(String entry,int delay,boolean freshFail,JSONObject poolSnap){
+    if(poolSnap==null||activity.fullscreenMode||(activity.files!=null&&activity.files.hasActiveDownload())){
+      clearCongestion();
+      return;
+    }
+    JSONArray arr=poolSnap.optJSONArray("entries");
+    JSONObject lat=poolSnap.optJSONObject("latencies");
+    if(arr==null||arr.length()<2||lat==null){clearCongestion();return;}
+    List<String> allowed=new ArrayList<>(arr.length());
+    java.util.Map<String,int[]> map=new java.util.HashMap<>();
+    for(int i=0;i<arr.length();i++){
+      String name=arr.optString(i);
+      if(!name.isEmpty()){
+        allowed.add(name);
+        JSONObject s=lat.optJSONObject(name);
+        if(s!=null)map.put(name,new int[]{s.optInt("samples",0),s.optInt("delay",-1)});
+      }
+    }
+    EntryCongestionPolicy.Suggestion next=EntryCongestionPolicy.evaluate(entry,delay,freshFail,consecutiveFails,allowed,map);
+    if(next==null){clearCongestion();return;}
+    String key=next.currentEntry+"->"+next.targetEntry;
+    if(EntryCongestionPolicy.isSnoozed(congestionSnoozedAtMono,SystemClock.elapsedRealtime(),congestionSnoozedKey,key)){
+      clearCongestion();
+      return;
+    }
+    activeSuggestion=next;
+    renderCongestionBar();
+  }
+
+  private void clearCongestion(){
+    activeSuggestion=null;
+    if(!quickSwitching&&activity.congestionBar!=null&&activity.congestionBar.getVisibility()!=View.GONE){
+      activity.congestionBar.setVisibility(View.GONE);
+    }
+  }
+
+  void snoozeCongestion(){
+    if(activeSuggestion!=null){
+      congestionSnoozedKey=activeSuggestion.currentEntry+"->"+activeSuggestion.targetEntry;
+      congestionSnoozedAtMono=SystemClock.elapsedRealtime();
+    }
+    activeSuggestion=null;
+    if(activity.congestionBar!=null)activity.congestionBar.setVisibility(View.GONE);
+  }
+
+  void renderCongestionBar(){
+    if(activity.congestionBar==null||activity.congestionText==null||activity.congestionSwitchBtn==null)return;
+    EntryCongestionPolicy.Suggestion s=activeSuggestion;
+    if(s==null||activity.fullscreenMode){
+      if(!quickSwitching)activity.congestionBar.setVisibility(View.GONE);
+      return;
+    }
+    String targetLabel=NodeRegion.label(NativeNetwork.display(s.targetEntry));
+    String flag=NetworkCountryHint.flag(NetworkCountryHint.code(s.targetEntry));
+    String shown=(flag.isEmpty()?"":flag+" ")+targetLabel;
+    String msg=s.reason+" · 推荐热切至 "+shown+" ("+s.targetDelayMs+"ms)";
+    if(!TextUtils.equals(activity.congestionText.getText(),msg))activity.congestionText.setText(msg);
+    activity.congestionSwitchBtn.setEnabled(!quickSwitching);
+    activity.congestionSwitchBtn.setText(quickSwitching?"切换中…":"一键切换");
+    activity.congestionSwitchBtn.setOnClickListener(v->hotSwitchToSuggested(s));
+    if(activity.congestionBar.getVisibility()!=View.VISIBLE)activity.congestionBar.setVisibility(View.VISIBLE);
+  }
+
+  private void hotSwitchToSuggested(EntryCongestionPolicy.Suggestion suggestion){
+    if(quickSwitching||suggestion==null||activity.destroyed)return;
+    ChromiumRuntime runtime=activity.runtime;
+    ChromiumRuntime.Route route=runtime==null?null:runtime.route;
+    if(runtime==null||route==null||!route.hasInternal())return;
+    if(activity.files!=null&&activity.files.hasActiveDownload()){
+      ReferenceUi.hapticReject(activity.congestionBar);
+      activity.message("当前有文件正在下载，完成后即可切换入口");
+      return;
+    }
+    ReferenceUi.hapticTick(activity.congestionSwitchBtn);
+    quickSwitching=true;
+    renderCongestionBar();
+    String targetLabel=NodeRegion.label(NativeNetwork.display(suggestion.targetEntry));
+    NativeNetwork.Callback done=(ok,msg)->{
+      if(activity.destroyed)return;
+      quickSwitching=false;
+      if(ok){
+        ReferenceUi.hapticConfirm(activity.root);
+        activeSuggestion=null;
+        consecutiveFails=0;
+        if(activity.congestionBar!=null)activity.congestionBar.setVisibility(View.GONE);
+        activity.message("已热切至更快入口："+targetLabel+"（固定出口已核验）");
+      }else{
+        ReferenceUi.hapticReject(activity.root);
+        snoozeCongestion();
+        activity.message(msg==null||msg.isEmpty()?"入口热切未通过，已保留原线路":msg);
+      }
+      lastRemotePollMono=0;
+      cachedRemotePool=null;
+      update();
+    };
+    if(route.receipt!=null&&runtime.network!=null){
+      runtime.network.selectInteractive(suggestion.targetEntry,done);
+    }else{
+      NetworkBridge.run(activity,runtime.slot,"selectEntry",J.obj("entry",suggestion.targetEntry),"",activity.openedEnvironment,(ok,msg,snap)->done.done(ok,msg));
     }
   }
 

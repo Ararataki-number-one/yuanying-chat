@@ -50,6 +50,7 @@ final class DesignDownloads {
     final Map<String,Row> views=new LinkedHashMap<>();int filter=-1;String packageKey="";LinearLayout tabs;
     DownloadQuery query;final android.content.SharedPreferences preferences;final EditText search;
     final Button scopeButton,kindButton,sortButton,collectButton,basketButton;final DownloadCollection collection;final DownloadCollectionSession.State collectionSession;
+    final HorizontalScrollView scopeChipScroll;final LinearLayout scopeChipRow;String scopeChipStamp="";
     final Button toolsButton;final LinearLayout toolsPanel;final TextView toolSummary,sectionLabel;boolean toolsExpanded;
     final Map<String,String> scopes=new LinkedHashMap<>();boolean collecting;String collectionNotice="",emptyDiscoveryKey="";
     final Handler discoveryHandler=new Handler(Looper.getMainLooper());final Runnable discovery=()->refresh(this.requestedFilter);
@@ -91,13 +92,18 @@ final class DesignDownloads {
       searchRow.addView(searchBox,new LinearLayout.LayoutParams(0,-2,1));
       toolsButton=ReferenceUi.iconButton(a,"filter","展开下载工具",()->setToolsExpanded(!toolsExpanded));toolsButton.setBackground(DesignUi.glass(a,24));GlassMotion.press(toolsButton,true);
       LinearLayout.LayoutParams toolButtonParams=new LinearLayout.LayoutParams(DesignUi.dp(a,48),DesignUi.dp(a,48));toolButtonParams.leftMargin=DesignUi.dp(a,8);searchRow.addView(toolsButton,toolButtonParams);box.addView(searchRow);
+      scopeChipScroll=new HorizontalScrollView(a);scopeChipScroll.setHorizontalScrollBarEnabled(false);scopeChipScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+      scopeChipRow=DesignUi.row(a);scopeChipRow.setPadding(DesignUi.dp(a,2),DesignUi.dp(a,8),DesignUi.dp(a,2),DesignUi.dp(a,2));
+      scopeChipScroll.addView(scopeChipRow,new HorizontalScrollView.LayoutParams(-2,-2));
+      scopeChipScroll.setVisibility(View.GONE);
+      box.addView(scopeChipScroll,new LinearLayout.LayoutParams(-1,-2));
       toolSummary=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);toolSummary.setMaxLines(2);toolSummary.setEllipsize(android.text.TextUtils.TruncateAt.END);toolSummary.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,3),DesignUi.dp(a,4),DesignUi.dp(a,5));toolSummary.setVisibility(View.GONE);box.addView(toolSummary);
       toolsPanel=DesignUi.column(a);toolsPanel.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,8),DesignUi.dp(a,12),DesignUi.dp(a,8));toolsPanel.setBackground(DownloadWorkspaceStyle.card(a));
       LinearLayout discoveryTools=DesignUi.row(a);if(a.getResources().getConfiguration().fontScale>=1.4f||a.getResources().getConfiguration().screenWidthDp<360)discoveryTools.setOrientation(LinearLayout.VERTICAL);
       scopeButton=DesignUi.button(a,"全部环境",false,this::chooseScope);kindButton=DesignUi.button(a,DownloadQuery.KINDS[query.kind],false,this::chooseKind);sortButton=DesignUi.button(a,DownloadQuery.SORTS[query.sort],false,this::chooseSort);
       int controlIndex=0;for(Button button:new Button[]{scopeButton,kindButton,sortButton}){button.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(button);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(discoveryTools.getOrientation()==LinearLayout.VERTICAL?-1:0,-2,discoveryTools.getOrientation()==LinearLayout.VERTICAL?0:1);params.topMargin=DesignUi.dp(a,4);if(controlIndex++>0&&discoveryTools.getOrientation()!=LinearLayout.VERTICAL)params.leftMargin=DesignUi.dp(a,5);discoveryTools.addView(button,params);}toolsPanel.addView(discoveryTools);
       Button folder=ReferenceUi.link(a,"保存位置",()->folder(a));folder.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(folder);LinearLayout.LayoutParams folderParams=new LinearLayout.LayoutParams(-2,-2);folderParams.gravity=Gravity.END;toolsPanel.addView(folder,folderParams);
-      toolsExpanded=!query.owner.isEmpty()||query.kind!=0||query.sort!=0;toolsPanel.setVisibility(toolsExpanded?View.VISIBLE:View.GONE);LinearLayout.LayoutParams toolsParams=new LinearLayout.LayoutParams(-1,-2);toolsParams.topMargin=DesignUi.dp(a,6);box.addView(toolsPanel,toolsParams);
+      toolsExpanded=query.kind!=0||query.sort!=0;toolsPanel.setVisibility(toolsExpanded?View.VISIBLE:View.GONE);LinearLayout.LayoutParams toolsParams=new LinearLayout.LayoutParams(-1,-2);toolsParams.topMargin=DesignUi.dp(a,6);box.addView(toolsPanel,toolsParams);
       LinearLayout link=DesignUi.row(a);link.setPadding(DesignUi.dp(a,2),DesignUi.dp(a,4),0,0);boolean stackCollection=discoveryTools.getOrientation()==LinearLayout.VERTICAL;
       sectionLabel=DownloadWorkspaceStyle.text(a,"全部文件",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);sectionLabel.setMaxLines(1);sectionLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);link.addView(sectionLabel,new LinearLayout.LayoutParams(0,-2,1));
       LinearLayout collectionTools=DesignUi.row(a);if(stackCollection)collectionTools.setOrientation(LinearLayout.VERTICAL);
@@ -125,8 +131,53 @@ final class DesignDownloads {
     void setToolsExpanded(boolean expanded){toolsExpanded=expanded;Row.visible(toolsPanel,expanded);toolsButton.setContentDescription(expanded?"收起下载工具":"展开下载工具");toolsButton.setTooltipText(expanded?"收起下载工具":"展开下载工具");discoveryLabels();}
     void discoveryLabels(){
       Row.text(scopeButton,scopes.getOrDefault(query.owner,query.owner.isEmpty()?"全部环境":"原环境文件"));Row.text(kindButton,DownloadQuery.KINDS[query.kind]);Row.text(sortButton,DownloadQuery.SORTS[query.sort]);if(latest!=null)Row.text(latest,query.sort<2?"返回最新":"回到开头");
-      List<String> selected=new ArrayList<>();if(!query.owner.isEmpty())selected.add(scopeButton.getText().toString());if(query.kind!=0)selected.add(DownloadQuery.KINDS[query.kind]);if(query.sort!=0)selected.add(DownloadQuery.SORTS[query.sort]);
+      syncScopeChips();
+      List<String> selected=new ArrayList<>();if(!query.owner.isEmpty()&&scopeChipScroll.getVisibility()!=View.VISIBLE)selected.add(scopeButton.getText().toString());if(query.kind!=0)selected.add(DownloadQuery.KINDS[query.kind]);if(query.sort!=0)selected.add(DownloadQuery.SORTS[query.sort]);
       Row.text(toolSummary,String.join(" · ",selected));Row.visible(toolSummary,!toolsExpanded&&!selected.isEmpty());toolsButton.setSelected(toolsExpanded||!selected.isEmpty());
+    }
+    void syncScopeChips(){
+      List<Map.Entry<String,String>> chips=new ArrayList<>();
+      for(Map.Entry<String,String> entry:scopes.entrySet()){
+        String k=entry.getKey();
+        if("unknown".equals(k)&&!"unknown".equals(query.owner))continue;
+        chips.add(entry);
+      }
+      boolean show=chips.size()>1;
+      Row.visible(scopeChipScroll,show);
+      if(!show)return;
+      StringBuilder sb=new StringBuilder(query.owner).append('|');
+      for(Map.Entry<String,String> entry:chips)sb.append(entry.getKey()).append('=').append(entry.getValue()).append(';');
+      String stamp=sb.toString();
+      if(stamp.equals(scopeChipStamp))return;
+      scopeChipStamp=stamp;
+      scopeChipRow.removeAllViews();
+      int padH=DesignUi.dp(a,12),padV=DesignUi.dp(a,6),gap=DesignUi.dp(a,7);
+      for(int i=0;i<chips.size();i++){
+        final String key=chips.get(i).getKey();
+        String label="historical".equals(key)?"历史环境":chips.get(i).getValue();
+        boolean active=key.equals(query.owner);
+        Button chip=new Button(a);
+        chip.setAllCaps(false);
+        chip.setText(label);
+        chip.setTextSize(12.5f);
+        chip.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
+        chip.setTextColor(active?android.graphics.Color.WHITE:DesignUi.TEXT);
+        chip.setMinHeight(DesignUi.dp(a,34));
+        chip.setMinimumHeight(DesignUi.dp(a,34));
+        chip.setMinWidth(0);chip.setMinimumWidth(0);
+        chip.setPadding(padH,padV,padH,padV);
+        chip.setSingleLine(true);
+        chip.setBackground(active
+            ?ReferenceUi.surface(a,ReferenceUi.brandBlue(),17,android.graphics.Color.TRANSPARENT)
+            :DesignUi.surface(a,DesignUi.CARD,17,DesignUi.LINE));
+        chip.setSelected(active);
+        chip.setContentDescription("按环境筛选："+label+(active?"（当前选中）":""));
+        GlassMotion.press(chip,false);
+        chip.setOnClickListener(v->{ReferenceUi.hapticTick(v);changeQuery(query.owner(key),false);});
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
+        if(i>0)lp.setMarginStart(gap);
+        scopeChipRow.addView(chip,lp);
+      }
     }
     void chooseScope(){
       List<String> keys=new ArrayList<>(scopes.keySet());if(keys.isEmpty())keys.add("");
@@ -273,7 +324,7 @@ final class DesignDownloads {
     }
   }
   static final class Row {
-    final Activity a;final LinearLayout card;final ImageView icon;final TextView name,status,stateLabel,time,progressText,reason,stale,location,arrow;final Button menu;final ProgressBar progress;final CheckBox collected;boolean syncingSelection,selectionKnown,selectionVisible,selectionChecked,selectionEnabled;Controller selectionOwner;JSONObject value,selectionKeyRow;String appearance="",selectionLabel="",selectedKey="";
+    final Activity a;final LinearLayout card;final ImageView icon;final TextView name,status,stateLabel,time,progressText,reason,stale,location,arrow;final Button openBtn,menu;final ProgressBar progress;final CheckBox collected;boolean syncingSelection,selectionKnown,selectionVisible,selectionChecked,selectionEnabled;Controller selectionOwner;JSONObject value,selectionKeyRow;String appearance="",selectionLabel="",selectedKey="";
     final DownloadRowBinding binding=new DownloadRowBinding();
     Row(Activity a,SavedFileActions actions){
       this.a=a;card=DesignUi.card(a);card.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,12),DesignUi.dp(a,12),DesignUi.dp(a,12));card.setBackground(DownloadWorkspaceStyle.card(a));
@@ -282,7 +333,15 @@ final class DesignDownloads {
       LinearLayout labels=DesignUi.column(a);labels.setPadding(DesignUi.dp(a,12),0,DesignUi.dp(a,4),0);
       name=DownloadWorkspaceStyle.text(a,"",ReferenceUi.CARD_TITLE_SIZE,DesignUi.TEXT,true);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
       status=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);status.setMaxLines(2);status.setEllipsize(android.text.TextUtils.TruncateAt.END);status.setPadding(0,DesignUi.dp(a,4),0,0);labels.addView(status);top.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-      menu=ReferenceUi.more(a,()->actions.show(value));top.addView(menu,new LinearLayout.LayoutParams(DesignUi.dp(a,48),DesignUi.dp(a,48)));
+      openBtn=new Button(a);openBtn.setAllCaps(false);openBtn.setText("打开");openBtn.setTextSize(12.5f);openBtn.setTypeface(ReferenceUi.TYPE_SEMIBOLD);openBtn.setTextColor(DesignUi.BLUE);
+      openBtn.setMinWidth(0);openBtn.setMinimumWidth(0);openBtn.setMinHeight(DesignUi.dp(a,36));openBtn.setMinimumHeight(DesignUi.dp(a,36));
+      openBtn.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,4),DesignUi.dp(a,12),DesignUi.dp(a,4));
+      openBtn.setBackground(DesignUi.surface(a,(DesignUi.BLUE&0xffffff)|0x16000000,18,android.graphics.Color.TRANSPARENT));
+      GlassMotion.press(openBtn,false);
+      openBtn.setOnClickListener(v->{if(value!=null){ReferenceUi.hapticTick(v);SavedFileActions.open(a,value);}});
+      LinearLayout.LayoutParams openLp=new LinearLayout.LayoutParams(-2,-2);openLp.setMarginEnd(DesignUi.dp(a,2));
+      top.addView(openBtn,openLp);
+      menu=ReferenceUi.more(a,()->actions.show(value));top.addView(menu,new LinearLayout.LayoutParams(DesignUi.dp(a,44),DesignUi.dp(a,44)));
       arrow=DownloadWorkspaceStyle.text(a,"",22,DesignUi.MUTED,false);Ui.Icon disclosure=new Ui.Icon("chevron-right",DesignUi.MUTED);disclosure.setBounds(0,0,DesignUi.dp(a,18),DesignUi.dp(a,18));arrow.setCompoundDrawables(disclosure,null,null,null);arrow.setGravity(Gravity.CENTER);arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);top.addView(arrow,new LinearLayout.LayoutParams(DesignUi.dp(a,48),DesignUi.dp(a,48)));card.addView(top);
       LinearLayout date=DesignUi.row(a);date.setPadding(0,DesignUi.dp(a,6),DesignUi.dp(a,4),0);
       time=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);time.setMaxLines(2);date.addView(time,new LinearLayout.LayoutParams(0,-2,1));
@@ -297,7 +356,7 @@ final class DesignDownloads {
     String collectionKey(){if(value!=selectionKeyRow){selectionKeyRow=value;selectedKey=value==null?"":DownloadCollection.key(value);}return selectedKey;}
     void selection(boolean mode,boolean checked,boolean enabled,Controller owner){
       selectionOwner=owner;boolean shown=mode&&DownloadCollection.eligible(value);syncingSelection=true;
-      if(!selectionKnown||selectionVisible!=shown){selectionVisible=shown;collected.setVisibility(shown?View.VISIBLE:View.GONE);icon.setVisibility(shown?View.GONE:View.VISIBLE);}
+      if(!selectionKnown||selectionVisible!=shown){selectionVisible=shown;collected.setVisibility(shown?View.VISIBLE:View.GONE);icon.setVisibility(shown?View.GONE:View.VISIBLE);visible(openBtn,value!=null&&"saved".equals(value.optString("state"))&&!shown);}
       if(!selectionKnown||collected.isChecked()!=checked){selectionChecked=checked;collected.setChecked(checked);}
       if(!selectionKnown||selectionEnabled!=enabled){selectionEnabled=enabled;collected.setEnabled(enabled);}
       String label=value==null?"":DownloadMetadataValues.name(value);if(!selectionKnown||!selectionLabel.equals(label)){selectionLabel=label;collected.setContentDescription("收集文件 "+label);}
@@ -307,7 +366,11 @@ final class DesignDownloads {
       value=row;String state=row.optString("state");boolean saved="saved".equals(state);int color="failed".equals(state)?DesignUi.RED:saved?DownloadWorkspaceStyle.savedColor(DownloadMetadataValues.name(row)):"paused".equals(state)?DesignUi.MUTED:DesignUi.GREEN;
       String glyph=saved?DownloadWorkspaceStyle.savedGlyph(DownloadMetadataValues.name(row)):"paused".equals(state)?"pause":"failed".equals(state)?"info":"download";
       int stateColor=saved?DesignUi.GREEN:color;String next=glyph+":"+color+":"+stateColor;if(!next.equals(appearance)){appearance=next;icon.setImageDrawable(new Ui.Icon(glyph,color));icon.setBackground(DesignUi.surface(a,(color&0xffffff)|0x0c000000,12,android.graphics.Color.TRANSPARENT));arrow.setTextColor(color);stateLabel.setTextColor(stateColor);stateLabel.setBackground(DesignUi.surface(a,(stateColor&0xffffff)|0x0c000000,10,android.graphics.Color.TRANSPARENT));}
-      text(name,DownloadMetadataValues.name(row));text(status,environmentName+(saved?" · "+DownloadTasks.amount(DownloadMetadataValues.bytes(row)):""));text(stateLabel,DownloadTasks.label(state));text(time,binding.time(row,()->timeLabel(row)));String description="管理 "+DownloadMetadataValues.name(row);if(!android.text.TextUtils.equals(menu.getContentDescription(),description))menu.setContentDescription(description);visible(menu,saved);visible(arrow,!saved);
+      String fileName=DownloadMetadataValues.name(row);
+      text(name,fileName);text(status,environmentName+(saved?" · "+DownloadTasks.amount(DownloadMetadataValues.bytes(row)):""));text(stateLabel,DownloadTasks.label(state));text(time,binding.time(row,()->timeLabel(row)));
+      String openDesc="打开 "+fileName;if(!android.text.TextUtils.equals(openBtn.getContentDescription(),openDesc))openBtn.setContentDescription(openDesc);
+      String description="管理 "+fileName;if(!android.text.TextUtils.equals(menu.getContentDescription(),description))menu.setContentDescription(description);
+      visible(openBtn,saved&&!selectionVisible);visible(menu,saved);visible(arrow,!saved);
       boolean failed="failed".equals(state),hasReceived=row.optLong("received")>0;
       visible(progress,!saved&&(!failed||(hasReceived&&row.optLong("total",-1)>0)));visible(progressText,!saved&&(!failed||hasReceived));visible(reason,!saved&&!row.optString("reason").isEmpty());visible(stale,!saved&&busy(state)&&row.optLong("updated")>0&&now-row.optLong("updated")>15000);visible(location,false);
       long total=row.optLong("total",-1),received=row.optLong("received");boolean indefinite=total<=0&&busy(state);if(progress.isIndeterminate()!=indefinite)progress.setIndeterminate(indefinite);int percent=total>0?(int)Math.min(100,received*100/total):0;if(progress.getProgress()!=percent)progress.setProgress(percent);text(progressText,DownloadTasks.progress(row));text(reason,row.optString("reason"));

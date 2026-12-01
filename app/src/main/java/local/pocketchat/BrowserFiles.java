@@ -245,7 +245,13 @@ final class BrowserFiles {
     }
     job.task.progress(Math.max(count,0),total);
     if(!item.isComplete()){
-      message("正在下载 · "+bytes(Math.max(count,0))+(total>0?" / "+bytes(total):""));
+      long safeCount=Math.max(count,0);
+      if(total>0){
+        int pct=(int)Math.min(100L,safeCount*100L/total);
+        message("正在下载 · "+pct+"% ("+bytes(safeCount)+" / "+bytes(total)+")");
+      }else{
+        message("正在下载 · "+bytes(safeCount));
+      }
       return;
     }
     if(count<0||total>=0&&total!=count||!job.payload.getAbsolutePath().equals(item.getFullPath())){
@@ -274,13 +280,14 @@ final class BrowserFiles {
 
   private void publish(Transfer job,BrowserDownloadTransfer.Result completed,String fileName,String destination){
     String result;
+    JSONObject saved=null;
     try{
       if(!Files.isRegularFile(job.payload.toPath(),LinkOption.NOFOLLOW_LINKS)||Files.size(job.payload.toPath())!=completed.bytes
           ||!job.payload.getCanonicalFile().equals(job.payload))throw new IOException("文件未下载完整，未保存");
       CefriumDownloadFormat.verifyPayload(job.payload,fileName,completed.mime);
       BooleanSupplier valid=()->downloadCurrent(job)&&destination!=null;
       if(!valid.getAsBoolean())throw new IOException("下载连接已变化，文件未保存");
-      JSONObject saved=store.save(completed,fileName,valid,job.task.id,job.owner);
+      saved=store.save(completed,fileName,valid,job.task.id,job.owner);
       DownloadNotifications.completed(activity,saved);
       result="已保存 · "+saved.optString("name")+" · 可在下载中心打开";
     }catch(Exception failure){
@@ -292,10 +299,15 @@ final class BrowserFiles {
       job.taskLease.close();
       job.lease.close();
     }
-    String notice=result;
+    final JSONObject committed=saved;
+    final String notice=result;
     main.post(()->{
       if(transfer==job){transfer=null;message(notice);}
       if(!destroyed&&lifecycle!=null)lifecycle.onDownloadFinished(job.source);
+      if(committed!=null&&!destroyed&&!activity.isFinishing()&&!activity.isDestroyed()
+          &&(!(activity instanceof BrowserActivity)||((BrowserActivity)activity).foreground)){
+        showSavedSheet("文件已下载",committed,"打开文件","分享文件");
+      }
     });
   }
 
@@ -424,14 +436,7 @@ final class BrowserFiles {
             }
             DownloadNotifications.completed(activity,committed);
             message("已保存 PDF："+DownloadMetadataValues.name(committed));
-            ReferenceUi.Modal sheet=new ReferenceUi.Modal(activity,"网页 PDF 已保存").asSheet();
-            sheet.body.addView(ReferenceUi.modalBanner(activity,"check",
-                DownloadMetadataValues.name(committed),
-                DownloadTasks.amount(DownloadMetadataValues.bytes(committed))+" · "+DownloadMetadataValues.location(committed),true),
-                new LinearLayout.LayoutParams(-1,-2));
-            sheet.buttons("打开 PDF",()->{sheet.dismiss();SavedFileActions.open(activity,committed);},
-                "分享 PDF",()->{sheet.dismiss();SavedFileActions.share(activity,committed);});
-            sheet.show();
+            showSavedSheet("网页 PDF 已保存",committed,"打开 PDF","分享 PDF");
           });
         });
       }));
@@ -440,6 +445,17 @@ final class BrowserFiles {
       tempPdf.delete();
       message("当前页面暂不支持导出 PDF");
     }
+  }
+
+  private void showSavedSheet(String title,JSONObject committed,String openLabel,String shareLabel){
+    ReferenceUi.Modal sheet=new ReferenceUi.Modal(activity,title).asSheet();
+    sheet.body.addView(ReferenceUi.modalBanner(activity,"check",
+        DownloadMetadataValues.name(committed),
+        DownloadTasks.amount(DownloadMetadataValues.bytes(committed))+" · "+DownloadMetadataValues.location(committed),true),
+        new LinearLayout.LayoutParams(-1,-2));
+    sheet.buttons(openLabel,()->{sheet.dismiss();SavedFileActions.open(activity,committed);},
+        shareLabel,()->{sheet.dismiss();SavedFileActions.share(activity,committed);});
+    sheet.show();
   }
 
   void destroy(){

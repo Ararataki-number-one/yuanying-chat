@@ -37,6 +37,7 @@ public class BrowserActivity extends ThemedActivity {
   LinearLayout root,findBar;FrameLayout content;EditText findText;TextView environmentName,notice,findCount;View networkLine;Button address,home,windows,tools,menu;
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
   BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand;boolean keyboardVisible,fullscreenMode;
+  LinearLayout congestionBar;TextView congestionText;Button congestionSwitchBtn;
   private AlertDialog addressDialog;private EditText addressEditor;
   private ReferenceUi.Modal zoomDialog;BrowserViewportController viewport;
   String lastFindQuery="";boolean findAutoFocused;
@@ -244,6 +245,30 @@ public class BrowserActivity extends ThemedActivity {
     topHeader.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2)));
     identityHeader=topHeader;networkBand=null;root.addView(topHeader,new LinearLayout.LayoutParams(-1,-2));
     notice=ReferenceUi.text(this,"正在准备独立 Chromium 引擎与网络…",13,ReferenceUi.TEXT,false);notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);notice.setPadding(dp(12),dp(6),dp(12),dp(6));notice.setOnClickListener(v->{if(selected!=null)selected.fingerprintError="";loadFingerprintState();if(runtime!=null)runtime.refresh(true);});root.addView(notice);
+    congestionBar=DesignUi.row(this);
+    congestionBar.setGravity(Gravity.CENTER_VERTICAL);
+    congestionBar.setPadding(dp(12),dp(6),dp(8),dp(6));
+    congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
+    congestionText=ReferenceUi.crisp(ReferenceUi.workspaceText(this,"",12,ReferenceUi.amberInk(),false));
+    congestionText.setMaxLines(2);
+    congestionText.setEllipsize(TextUtils.TruncateAt.END);
+    congestionBar.addView(congestionText,new LinearLayout.LayoutParams(0,-2,1));
+    congestionSwitchBtn=new Button(this);
+    congestionSwitchBtn.setAllCaps(false);
+    congestionSwitchBtn.setText("一键切换");
+    congestionSwitchBtn.setTextSize(12);
+    congestionSwitchBtn.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    congestionSwitchBtn.setTextColor(android.graphics.Color.WHITE);
+    congestionSwitchBtn.setMinHeight(dp(32));
+    congestionSwitchBtn.setMinimumHeight(dp(32));
+    congestionSwitchBtn.setPadding(dp(12),dp(4),dp(12),dp(4));
+    congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.brandBlue(),16,android.graphics.Color.TRANSPARENT));
+    LinearLayout.LayoutParams swLp=new LinearLayout.LayoutParams(-2,-2);swLp.setMarginStart(dp(8));
+    congestionBar.addView(congestionSwitchBtn,swLp);
+    Button dismissCongestion=ReferenceUi.iconButton(this,"close","暂不提示",()->{if(networkUi!=null)networkUi.snoozeCongestion();});
+    congestionBar.addView(dismissCongestion,new LinearLayout.LayoutParams(dp(36),dp(36)));
+    congestionBar.setVisibility(View.GONE);
+    root.addView(congestionBar,new LinearLayout.LayoutParams(-1,-2));
     findBar=DesignUi.row(this);findBar.setPadding(dp(8),dp(4),dp(8),dp(4));findText=new EditText(this);findText.setSingleLine(true);findText.setTextSize(15);findText.setIncludeFontPadding(true);if(Build.VERSION.SDK_INT>=28)findText.setFallbackLineSpacing(true);findText.setMinimumHeight(dp(48));findText.setPadding(dp(10),dp(10),dp(10),dp(10));findText.setHint("在网页中查找");findText.setContentDescription("页内查找文字");findText.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     findText.setOnEditorActionListener((view,action,event)->{if(action==EditorInfo.IME_ACTION_SEARCH||action==EditorInfo.IME_ACTION_DONE||event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){String q=findText.getText().toString();if(web()!=null&&!web().isClosed()&&!q.isEmpty()){findAutoFocused=true;web().find(q,true,false,true);}return true;}return false;});
     findBar.addView(findText,new LinearLayout.LayoutParams(0,-2,1));
@@ -289,6 +314,7 @@ public class BrowserActivity extends ThemedActivity {
       if(networkBand!=null)networkBand.setVisibility(View.GONE);
       if(browserBar!=null)browserBar.setVisibility(View.GONE);
       if(notice!=null)notice.setVisibility(View.GONE);
+      if(congestionBar!=null)congestionBar.setVisibility(View.GONE);
       if(findBar!=null)findBar.setVisibility(View.GONE);
       if(progress!=null)progress.setVisibility(View.GONE);
       return;
@@ -296,6 +322,7 @@ public class BrowserActivity extends ThemedActivity {
     if(identityHeader!=null)identityHeader.setVisibility(View.VISIBLE);
     if(networkBand!=null)networkBand.setVisibility(View.VISIBLE);
     if(notice!=null)notice.setVisibility(notice.getText().length()>0?View.VISIBLE:View.GONE);
+    if(networkUi!=null)networkUi.renderCongestionBar();
     if(progress!=null)progress.setVisibility(selected!=null&&selected.loading?View.VISIBLE:View.GONE);
     if(browserBar!=null){int visible=keyboardVisible?View.GONE:View.VISIBLE;if(browserBar.getVisibility()!=visible)browserBar.setVisibility(visible);}
   }
@@ -327,6 +354,9 @@ public class BrowserActivity extends ThemedActivity {
     if(destroyed)return;
     boolean dark=AppAppearance.dark();
     if(root!=null)root.setBackgroundColor(ReferenceUi.CHAT_BG);
+    if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
+    if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
+    if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.brandBlue(),16,android.graphics.Color.TRANSPARENT));
     for(Tab tab:new ArrayList<>(tabs)){
       CefriumBrowser view=tab.web;
       if(view!=null&&!view.isClosed()){
