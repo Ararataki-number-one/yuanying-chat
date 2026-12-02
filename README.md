@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.3.0（139）
+## 最新正式版 2.3.1（140）
 
-新增 15 秒首次启动一键直连引导、单环境 Cookie（JSON / Netscape）原生双向迁移、生物识别应用锁与 FLAG_SECURE 防截屏防窥；基于 CreepJS / BrowserScan / BrowserLeaks 实机体检完成 ServiceWorker 隔离、桌面 5 插件与去触摸、非构造式原型隐身与跨 iframe Canvas 一致性加固，并修复 Android 15 版本号缓存问题。
+新增单环境实时 DNS 防泄漏检测与自定义加密 DoH（支持 Cloudflare / Google / Quad9 及自定义 HTTPS DoH）、强制代理远端 DNS 解析（#FixedExit）与脱敏诊断报告；新增 GNU GPL-3.0 开源许可、英文说明（README_EN.md）与 Obtainium 一键订阅配置，并通过 Android 15 七维度高强度实战压测（0 崩溃 / 0 ANR）。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.3.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.3.0-chromium/PocketChat-2.3.0-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.3.0-chromium)
-- [2.3.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.3.0-chromium)
+- [下载 2.3.1 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.3.1-chromium/PocketChat-2.3.1-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.3.1-chromium)
+- [2.3.1 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.3.1-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
