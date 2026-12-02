@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.2.13",
-    "versionCode":  138,
+    "version":  "2.3.0",
+    "versionCode":  139,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133669927,
-    "sha256":  "39261cffb0097d374e42e0140fde07b310d51dbcaca5122c2b6f09fc830a13a8",
+    "bytes":  133690407,
+    "sha256":  "ec71baffca4e3b9e0b49885f65190d1f987dba28005845d673c410baaa9c385e",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.13-chromium/PocketChat-2.2.13-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **Worker 线程指纹一致性补注与 16 项实时自检**：\n  - **同源与 Blob `Worker` / `SharedWorker` 透明补注**：在允许新建 Worker 模式下，自动为同源及 `blob:` 后台线程（含经典脚本、ES Module 与空白 `iframe` 内新建的 Worker）前置注入与主线程同种子的轻量指纹补丁，全面对齐 `navigator.platform`、`hardwareConcurrency`、`deviceMemory`、`language`/`languages`、`userAgentData`、`webdriver`、`OffscreenCanvas`、`WebGL`/`WebGL2`（含桌面能力上限）、`WebGPU` 与线程内 `Function.prototype.toString` 隐身，消除主线程与 Worker 交叉比对穿帮。\n  - **16 项指纹实时自检报告**：「指纹实时检测报告」升级至 16 项现场实测，新增第 16 项「Worker 线程一致性 (DedicatedWorker)」实测探针，自动识别并展示「与主线程一致」「已禁用新建」「受 CSP 限制」或异常穿帮状态。\n- **旗舰级浏览手势、顶部下拉刷新与横屏 / 宽屏自适应**：\n  - **整条底栏左右滑动秒切标签 + 玻璃胶囊 HUD**：在底栏任意位置左右滑动即可瞬时切换上/下标签页，配合阻尼跟手回弹、触觉反馈与自动渐隐的悬浮玻璃胶囊提示；上滑地址栏管理窗口与长按快捷粘贴保持顺手可用。\n  - **原生网页顶部下拉刷新**：启用 Chromium 合成器级顶部下拉刷新（仅页面顶部触发、不干扰页内滚动），并可在「网页工具 → 下拉刷新」一键开关。\n  - **横屏、平板/折叠屏宽屏与视频全屏自动横屏**：浏览器主体支持跟随系统自动旋转与不断流平滑重排，旋转不重载网页；手机横屏自动收紧顶栏释放视野，宽屏/平板自动拓宽环境胶囊与底栏留白；网页视频进入全屏自动沉浸隐藏系统栏并横屏播放，退出自动恢复；「网页工具 → 屏幕方向」支持「自动旋转 / 锁定横屏 / 锁定竖屏」即时切换。\n\n## 从 2.2.12 / 2.2.11 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.2.12，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.3.0-chromium/PocketChat-2.3.0-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **15 秒首次启动引导（开箱即用）**：\n  - 首次安装启动即呈现极简引导页，展示独立 Chromium 158 内核、16 项实时自检与多环境隔离能力。\n  - 提供「**立即体验 · 使用手机当前网络**」一键直连体验入口，无需提前准备代理订阅即可零门槛直接进入浏览器；同时保留「导入代理订阅 / 配置专属线路」与「稍后配置（保持严控断网）」入口。\n- **单环境 Cookie 导入/导出（JSON / Netscape 双向迁移）**：\n  - 入口位于「浏览器菜单 → 此环境的 Cookie 导入导出」，底层直连当前独立 `CefriumProfile` 原生 Cookie 引擎，完整支持 `HttpOnly`、`Secure`、`SameSite` 与跨域名会话。\n  - 兼容 **Chrome Cookie-Editor / EditThisCookie / AdsPower JSON** 与 **Netscape `.txt`** 格式，支持按环境或按当前站点一键复制、系统分享导出、剪贴板粘贴实时解析回导以及单环境安全清空。\n- **原生生物识别应用锁与防截屏防窥**：\n  - 入口位于「设置 → 应用锁与隐私防窥」，调用 Android 系统原生 `BiometricPrompt`（指纹/面容）与设备锁屏凭据，不采集或存储任何生物特征信息。\n  - 支持 **切后台立即锁定 / 离开 30 秒后锁定 / 离开 5 分钟后锁定** 三档策略与时钟回拨保护；支持全局 `FLAG_SECURE` 防截屏与多任务后台预览隐私模糊。\n- **外部强风控检测站实战加固（CreepJS / BrowserScan / BrowserLeaks）**：\n  - 桌面/定制画像下隔离未受控 `ServiceWorker` 注册，消除 `ServiceWorkerGlobalScope` 原生 Android / `Cefrium/1.0` 泄露，使 Worker 检测回落至与主线程 100% 对齐的线程管道。\n  - 桌面模式补全真实 Chrome 5 个内置 PDF `PluginArray`、2 个 `MimeType`、`pdfViewerEnabled=true` 与三品牌 UA-CH（含 `Google Chrome`），并移除桌面不应存在的 `ontouchstart` 事件属性；`Emulation.setDeviceMetricsOverride` 动态同步当前设备画像的物理屏幕分辨率与合理 DPR，使 JS `screen` 与 CSS `@media` 屏幕查询 100% 一致。\n  - 全部防指纹包装函数与 `Function.prototype.toString` 升级为**不可构造的 ES6 简洁方法**，移除 `TextMetrics`/`matchMedia` 的 `Proxy` 包装，对透明及纯色陷阱画布免微扰并补齐跨 `iframe` `toDataURL/toBlob` 一致性（CreepJS `like headless` 由 `31%` 降至 `13%`、`rgba noise` 清零，页内 16 项实时自检保持 `100/100`）。\n- **Android 15 版本号缓存修复**：\n  - 修复 Android 15 上引擎初始化覆写进程缓存 `PackageInfo.versionName` 导致版本号展示与应用内更新比对异常的问题。\n\n## 从 2.2.13 / 2.2.12 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.2.13，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "bcc5dc06c4de3fe93b5dbb74e8339eccd1e04907",
+    "sourceCommit":  "591acbab62796122f15e3121dfa085b392e82cce",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.2.13-chromium",
-    "publishedAt":  "2026-12-02T12:30:32Z"
+    "releaseTag":  "v2.3.0-chromium",
+    "publishedAt":  "2026-12-02T14:13:15Z"
 }
