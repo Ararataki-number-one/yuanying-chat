@@ -700,7 +700,8 @@ final class ChromiumNetworkUi {
     boolean isInternal=route!=null&&route.hasInternal();
     if(isInternal){
       ReferenceUi.menuAction(opened,"切换入口节点",()->{opened.dismiss();showEntrySwitcher();});
-      ReferenceUi.menuAction(opened,"一键批量测速",this::rescanEntriesNow);
+      ReferenceUi.menuAction(opened,"一键测速并切最快节点",this::rescanAndSelectFastestNow);
+      ReferenceUi.menuAction(opened,"一键批量测速（仅测速）",this::rescanEntriesNow);
     }
     ReferenceUi.menuAction(opened,"立即测速",this::measureNow);
     ReferenceUi.menuAction(opened,"核对当前线路",this::checkRoute);
@@ -712,29 +713,34 @@ final class ChromiumNetworkUi {
     if(checkOnOpen)checkRoute();
   }
 
-  private void rescanEntriesNow(){
+  private void rescanEntriesNow(){rescanEntriesNow(false);}
+  private void rescanAndSelectFastestNow(){rescanEntriesNow(true);}
+  private void rescanEntriesNow(boolean autoSelectFastest){
     ReferenceUi.Modal opened=dialog;
     ChromiumRuntime runtime=activity.runtime;
     if(opened==null||runtime==null||rescanningManual||activity.destroyed||activity.isFinishing())return;
     ChromiumRuntime.Route route=runtime.route;
     if(route==null||!route.hasInternal()){showVerification("当前线路未使用内置订阅入口。");return;}
+    if(autoSelectFastest&&activity.files!=null&&activity.files.hasActiveDownload()){
+      ReferenceUi.hapticReject(opened.root);
+      showVerification("当前有文件正在下载，完成后即可自动切换入口。");
+      return;
+    }
     rescanningManual=true;
-    showVerification("正在批量探测允许池中的全部入口节点…");
+    showVerification(autoSelectFastest?"正在批量测速并切至最低延迟入口…":"正在批量探测允许池中的全部入口节点…");
+    NativeNetwork.Callback done=(ok,msg)->{
+      if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
+      rescanningManual=false;
+      lastRemotePollMono=0;
+      if(autoSelectFastest&&ok)ReferenceUi.hapticConfirm(opened.root);
+      showVerification(msg==null||msg.isEmpty()?(ok?"测速完成":"批量测速未完成"):msg);
+      update();
+    };
     if(route.receipt!=null&&runtime.network!=null){
-      runtime.network.rescanInteractive((ok,msg)->{
-        if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
-        rescanningManual=false;
-        showVerification(msg==null||msg.isEmpty()?(ok?"测速完成":"批量测速未完成"):msg);
-        update();
-      });
+      if(autoSelectFastest)runtime.network.rescanAndSelectFastestInteractive(done);
+      else runtime.network.rescanInteractive(done);
     }else if(route.remoteInternal!=null){
-      NetworkBridge.run(activity,runtime.slot,"rescanEntries",null,"",activity.openedEnvironment,(ok,result,state)->{
-        if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
-        rescanningManual=false;
-        lastRemotePollMono=0;
-        showVerification(result==null||result.isEmpty()?(ok?"测速完成":"批量测速未完成"):result);
-        update();
-      });
+      NetworkBridge.run(activity,runtime.slot,autoSelectFastest?"rescanAndSelectFastest":"rescanEntries",null,"",activity.openedEnvironment,(ok,result,state)->done.done(ok,result));
     }else{
       rescanningManual=false;
     }
@@ -764,7 +770,7 @@ final class ChromiumNetworkUi {
     toolsLp.bottomMargin=activity.dp(8);
 
     Button sortBtn=makeSheetPill("排序：按延迟 ↑");
-    Button scanBtn=makeSheetPill("一键测速");
+    Button scanBtn=makeSheetPill("仅测速");
     tools.addView(sortBtn,new LinearLayout.LayoutParams(0,-2,1));
     LinearLayout.LayoutParams scanLp=new LinearLayout.LayoutParams(-2,-2);
     scanLp.setMarginStart(activity.dp(8));
@@ -795,9 +801,14 @@ final class ChromiumNetworkUi {
           12,
           sortByLatency[0]?ReferenceUi.tone(0xff99bdff,0xff3a639c):ReferenceUi.tone(0xffe1e5ec,0xff313847)));
       sortBtn.setEnabled(!busy[0]);
-      scanBtn.setEnabled(!busy[0]);
-      scanBtn.setText(busy[0]?"处理中…":"一键测速");
-      scanBtn.setTextColor(busy[0]?ReferenceUi.secondaryInk():ReferenceUi.brandBlue());
+      scanBtn.setEnabled(!busy[0]&&!allEntries.isEmpty());
+      scanBtn.setText(busy[0]?"处理中…":"仅测速");
+      scanBtn.setTextColor(busy[0]||allEntries.isEmpty()?ReferenceUi.secondaryInk():ReferenceUi.brandBlue());
+      Button primary=sheet.primary();
+      if(primary!=null){
+        primary.setEnabled(!busy[0]&&!allEntries.isEmpty());
+        primary.setText(busy[0]?"测速优选处理中…":"一键测速并切最快");
+      }
     };
     final Runnable rebuildOrder=()->{
       displayed.clear();
@@ -955,7 +966,42 @@ final class ChromiumNetworkUi {
     int screenH=visible.height()>0?visible.height():activity.getResources().getDisplayMetrics().heightPixels;
     int maxListH=Math.max(activity.dp(120),(int)(screenH*0.46));
     sheet.body.addView(list,new LinearLayout.LayoutParams(-1,maxListH));
-    sheet.buttons("关闭",sheet::dismiss,"",()->{});
+    sheet.buttons("关闭",sheet::dismiss,"一键测速并切最快",()->{
+      if(busy[0]||allEntries.isEmpty())return;
+      if(activity.files!=null&&activity.files.hasActiveDownload()){
+        ReferenceUi.hapticReject(sheet.root);
+        status.setTextColor(ReferenceUi.amberInk());
+        status.setText("当前有文件正在下载，完成后即可自动切换入口");
+        sheet.resize();
+        return;
+      }
+      ReferenceUi.hapticTick(sheet.root);
+      busy[0]=true;
+      syncControls.run();
+      status.setTextColor(ReferenceUi.secondaryInk());
+      status.setText("正在批量测速全部入口并切至最低延迟节点…");
+      sheet.resize();
+      NativeNetwork.Callback done=(ok,msg)->{
+        if(activity.destroyed||!sheet.isShowing())return;
+        busy[0]=false;
+        if(ok){
+          sortByLatency[0]=true;
+          ReferenceUi.hapticConfirm(sheet.root);
+        }else{
+          ReferenceUi.hapticReject(sheet.root);
+        }
+        status.setTextColor(ok?ReferenceUi.greenInk():ReferenceUi.amberInk());
+        status.setText(msg==null||msg.isEmpty()?(ok?"已切至最低延迟入口":"批量测速未完成"):msg);
+        lastRemotePollMono=0;
+        update();
+        loadPool[0].run();
+      };
+      if(route.receipt!=null&&runtime.network!=null){
+        runtime.network.rescanAndSelectFastestInteractive(done);
+      }else{
+        NetworkBridge.run(activity,runtime.slot,"rescanAndSelectFastest",null,"",activity.openedEnvironment,(ok,msg,snap)->done.done(ok,msg));
+      }
+    });
     sheet.setOnDismissListener(ignored->{if(switcherDialog==sheet)switcherDialog=null;});
     syncControls.run();
     sheet.show();

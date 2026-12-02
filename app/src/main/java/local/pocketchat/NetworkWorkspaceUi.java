@@ -322,7 +322,10 @@ final class NetworkWorkspaceUi {
     WindowNetworkState s=state(item);ReferenceUi.Modal d=new ReferenceUi.Modal(a,s.name).asSheet();
     List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
     labels.add("测速");actions.add(()->operate(s,"measure"));
-    if(s.internal){labels.add("一键批量测速");actions.add(()->operate(s,"rescan"));}
+    if(s.internal){
+      labels.add("一键测速并切最快入口");actions.add(()->operate(s,"rescanAndSelectFastest"));
+      labels.add("一键批量测速（仅测速）");actions.add(()->operate(s,"rescan"));
+    }
     labels.add("分享整条线路");actions.add(()->NetworkShareUi.route(a,s));
     labels.add("窗口详情");actions.add(()->details(item));
     labels.add("重新连接");actions.add(()->operate(s,"reconnect"));
@@ -354,7 +357,8 @@ final class NetworkWorkspaceUi {
     ReferenceUi.modalSection(d.body,"诊断与管理");
     LinearLayout actions=ReferenceUi.modalGroup(a);
     if(s.internal){
-      ReferenceUi.modalRowAction(actions,"network","批量测速全部入口",false,()->{d.dismiss();operate(s,"rescan");});
+      ReferenceUi.modalRowAction(actions,"network","一键测速并切最快入口",false,()->{d.dismiss();operate(s,"rescanAndSelectFastest");});
+      ReferenceUi.modalRowAction(actions,"network","批量测速全部入口（仅测速）",false,()->{d.dismiss();operate(s,"rescan");});
     }
     ReferenceUi.modalRowAction(actions,"search","查看耗时诊断",false,()->{d.dismiss();diagnostics(item);});
     d.body.addView(actions,new LinearLayout.LayoutParams(-1,-2));
@@ -906,8 +910,8 @@ final class NetworkWorkspaceUi {
   void operate(int slot,String action){JSONObject item=windowItem(slot);if(item==null){reload();return;}operate(state(item),action);}
   void operate(WindowNetworkState expected,String action){
     boolean internal=expected.internal;
-    String title=action.equals("rescan")?"批量测速入口":action.equals("measure")?(internal?"完整线路测速":"连接响应测速"):action.equals("verify")?"核验出口":"重新连接";
-    String progress=action.equals("rescan")?"正在探测当前允许池中的全部入口节点，并优选最稳线路…":action.equals("measure")?(internal?"正在测量入口与固定出口的完整线路…":"正在测量当前连接的响应…"):"正在检查此窗口网络…";
+    String title=action.equals("rescanAndSelectFastest")?"测速并切最快入口":action.equals("rescan")?"批量测速入口":action.equals("measure")?(internal?"完整线路测速":"连接响应测速"):action.equals("verify")?"核验出口":"重新连接";
+    String progress=action.equals("rescanAndSelectFastest")?"正在批量测速全部入口并切换至最低延迟节点…":action.equals("rescan")?"正在探测当前允许池中的全部入口节点，并优选最稳线路…":action.equals("measure")?(internal?"正在测量入口与固定出口的完整线路…":"正在测量当前连接的响应…"):"正在检查此窗口网络…";
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,title);d.body.addView(DesignUi.modalProgress(a,progress,""));d.buttons("收起",d::dismiss,"",()->{});d.show();
     NetworkBridge.run(a,expected.slot,action,null,null,identity(expected),(ok,message,snapshot)->{if(!active())return;reload();if(d.isShowing()){boolean current=diagnosticWindowCurrent(expected);d.body.removeAllViews();d.body.addView(ReferenceUi.modalBanner(a,current&&ok?"check":"info",current&&ok?"已完成":"检查结果",current?message:"环境已变化，请重新打开网络设置。",current&&ok),new LinearLayout.LayoutParams(-1,-2));d.buttons("关闭",d::dismiss,"",()->{});d.resize();}});
   }

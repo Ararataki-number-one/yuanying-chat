@@ -35,20 +35,26 @@ final class BrowserToolbarUi {
     if(button.isEnabled()!=enabled)button.setEnabled(enabled);
   }
 
-  /** The compact glass face and its native hit region share one slim row. */
+  /** The compact glass face and its native hit region share one slim row: tap returns to environments, long-press switches environment. */
   static final class EnvironmentButton extends FrameLayout {
     final TextView label;
-    EnvironmentButton(Context context,TextView label,Runnable choose){
+    EnvironmentButton(Context context,TextView label,Runnable openHome,Runnable switchEnvironment){
       super(context);this.label=label;setMinimumHeight(ReferenceUi.dp(context,42));
       setPadding(0,ReferenceUi.dp(context,2),0,ReferenceUi.dp(context,2));
-      setClipChildren(false);setClipToPadding(false);setFocusable(true);setLongClickable(false);
+      setClipChildren(false);setClipToPadding(false);setFocusable(true);setLongClickable(true);
       label.setDuplicateParentStateEnabled(true);label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       addView(label,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER_VERTICAL|Gravity.START));
-      setOnClickListener(view->choose.run());
+      setOnClickListener(view->{ReferenceUi.hapticTick(view);openHome.run();});
+      setOnLongClickListener(view->{ReferenceUi.hapticClick(view);switchEnvironment.run();return true;});
     }
     @Override public void drawableHotspotChanged(float x,float y){super.drawableHotspotChanged(x,y);if(label!=null&&label.getBackground()!=null)label.getBackground().setHotspot(x-label.getLeft(),y-label.getTop());}
     @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}
-    @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(info);info.setText(label.getText());info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,"切换环境"));}
+    @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info){
+      super.onInitializeAccessibilityNodeInfo(info);
+      info.setText(label.getText());
+      info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,"回到环境页"));
+      info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK,"切换环境"));
+    }
   }
 
   /** Both engines share the same address material and system font scaling. */

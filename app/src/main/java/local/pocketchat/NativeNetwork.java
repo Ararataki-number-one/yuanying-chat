@@ -907,7 +907,10 @@ class NativeNetwork {
     });
   }
   /** Explicit user-initiated batch probe from inside the browser: measures isolated ProbeExit chains without interrupting active tabs. */
-  void rescanInteractive(Callback cb){
+  void rescanInteractive(Callback cb){rescanInteractive(false,cb);}
+  /** Explicit user-initiated batch probe + auto-switch to the lowest-latency verified entry. */
+  void rescanAndSelectFastestInteractive(Callback cb){rescanInteractive(true,cb);}
+  private void rescanInteractive(boolean autoSelectFastest,Callback cb){
     cancelMaintenance();
     long generation=maintenanceGeneration;
     worker.execute(()->{
@@ -920,6 +923,7 @@ class NativeNetwork {
         if(batch.isEmpty())throw new IOException("当前允许池为空");
         int good=0;
         JSONArray measured=new JSONArray();
+        Map<String,int[]> freshSamples=new HashMap<>(batch.size()*2);
         for(int offset=0;offset<batch.size();offset+=2){
           maintenanceCheck();
           List<Future<ProbeResult>> tasks=new ArrayList<>();
@@ -929,8 +933,9 @@ class NativeNetwork {
               final int index=names.indexOf(entryName);
               if(index<0)throw new IOException("入口池已变化");
               api("PUT","/proxies/ProbeEntry"+index,J.obj("name",entryName),3000);
+              final NetworkWork activeWork=work;
               Future<ProbeResult> task=probes.submit(()->{
-                if(work!=null)maintenance.set(work);
+                if(activeWork!=null)maintenance.set(activeWork);
                 try{return probeMeasured("ProbeExit"+index,entryName);}
                 finally{maintenance.remove();}
               });
@@ -944,6 +949,7 @@ class NativeNetwork {
               if(!probeCurrent(result)||!entryName.equals(result.binding.entry))throw new IOException("测速线路已变化");
               long now=System.currentTimeMillis();
               recordProbe(result,now);
+              freshSamples.put(entryName,new int[]{1,result.delay});
               JSONObject stats=quality.stats(entryName,now);
               measured.put(J.obj("name",display(entryName),"internalName",entryName,"delay",result.delay,"samples",stats.optInt("samples"),"successRate",stats.optDouble("rate"),"mean",stats.optLong("mean"),"jitter",stats.optLong("jitter"),"score",stats.optDouble("score"),"kind",result.kind(),"probe",result.publicSummary()));
               if(result.delay>0)good++;
@@ -953,12 +959,65 @@ class NativeNetwork {
           }
         }
         results=measured;lastScan=System.currentTimeMillis();
-        ok=good>0;
-        text=ok?"测速完成 · "+good+"/"+batch.size()+" 个入口可用":"本轮探测全部超时，已保留当前线路";
+        if(!autoSelectFastest){
+          ok=good>0;
+          text=ok?"测速完成 · "+good+"/"+batch.size()+" 个入口可用":"本轮探测全部超时，已保留当前线路";
+        }else{
+          List<String> ranked=EntryLatencyPolicy.healthyByLatency(batch,freshSamples);
+          if(ranked.isEmpty()){
+            ok=false;
+            text="本轮探测全部超时，已保留当前线路";
+          }else{
+            finishMaintenance(work);work=null;
+            String fastest=ranked.get(0);
+            int fastestDelay=EntryLatencyPolicy.delayOf(freshSamples,fastest);
+            if(fastest.equals(currentEntry)){
+              ok=true;
+              text="测速完成 · 当前入口 "+display(currentEntry)+" 已是最低延迟（"+fastestDelay+"ms）";
+            }else{
+              switchingEntry=true;
+              try{
+                int attempts=Math.min(3,ranked.size());
+                String lastFailure="";
+                for(int idx=0;idx<attempts;idx++){
+                  String candidate=ranked.get(idx);
+                  int candDelay=EntryLatencyPolicy.delayOf(freshSamples,candidate);
+                  if(candidate.equals(currentEntry)){
+                    ok=true;
+                    text="测速完成 · 当前入口 "+display(currentEntry)+" 已是最快可用节点（"+candDelay+"ms）";
+                    break;
+                  }
+                  try{
+                    selectVerifiedRoute(candidate,true,null,null,true);
+                    ok=true;
+                    text="已测速并切至最低延迟入口 · "+display(currentEntry)+"（"+candDelay+"ms）";
+                    report(text);
+                    break;
+                  }catch(Exception switchFailure){
+                    lastFailure=switchFailure.getMessage()==null?"":switchFailure.getMessage();
+                    if(!verifiedRouteCurrent()){
+                      if(!(switchFailure instanceof RouteTransactionFailure)){
+                        stopNow(switchFailure instanceof ExitMismatch?NetworkDiagnostics.Reason.EXIT_MISMATCH:NetworkDiagnostics.Reason.HEALTH_FAILED);
+                        if(switchFailure instanceof ExitMismatch)recoveryBlocked=true;
+                      }
+                      text=message==null||message.isEmpty()?"固定出口核验未通过，连接已停止":message;
+                      break;
+                    }
+                  }
+                }
+                if(!ok&&verifiedRouteCurrent()){
+                  text="测速完成（"+good+"/"+batch.size()+" 可用），但更低延迟入口未通过固定出口核验，已保留原线路"+(lastFailure.isEmpty()?"":"："+lastFailure);
+                }
+              }finally{
+                switchingEntry=false;
+              }
+            }
+          }
+        }
       }catch(Exception failure){
         text=failure.getMessage()==null||failure.getMessage().isEmpty()?"批量测速已暂停，当前线路保持不变":failure.getMessage();
       }finally{
-        finishMaintenance(work);
+        if(work!=null)finishMaintenance(work);
         WindowNetworkState.save(context,this);
       }
       final boolean success=ok;final String detail=text;

@@ -241,8 +241,9 @@ public class BrowserActivity extends ThemedActivity {
     environmentName.setMinWidth(dp(84));environmentName.setMaxWidth(dp(164));environmentName.setMinHeight(dp(36));environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);environmentName.setPadding(dp(13),dp(5),dp(13),dp(5));
     Ui.Icon environmentIcon=new Ui.Icon("globe",DesignUi.GLASS_MUTED);environmentIcon.setBounds(0,0,dp(16),dp(16));environmentName.setCompoundDrawables(environmentIcon,null,null,null);environmentName.setCompoundDrawablePadding(dp(7));
     environmentName.setBackground(DesignUi.glass(this,18));GlassMotion.press(environmentName,false);
-    environmentTouch=new BrowserToolbarUi.EnvironmentButton(this,environmentName,()->EnvironmentSwitcherUi.show(this));
-    environmentTouch.setContentDescription("当前环境："+environmentName.getText()+"，点按切换环境");
+    environmentTouch=new BrowserToolbarUi.EnvironmentButton(this,environmentName,this::openEnvironmentsHome,()->EnvironmentSwitcherUi.show(this));
+    environmentTouch.setContentDescription("当前环境："+environmentName.getText()+"，点按回到环境页，长按切换环境");
+    environmentTouch.setTooltipText(environmentName.getText()+" · 点按回环境页 · 长按切换");
     topBar.addView(environmentTouch,new LinearLayout.LayoutParams(-2,-2));
     networkUi=new ChromiumNetworkUi(this);networkLine=networkUi.row;
     LinearLayout.LayoutParams netLp=new LinearLayout.LayoutParams(0,dp(40),1);netLp.setMarginStart(dp(8));
@@ -966,8 +967,8 @@ public class BrowserActivity extends ThemedActivity {
     cachedEnvironmentName=Profiles.display(this,Profiles.slot(this));
     if(environmentName!=null&&!cachedEnvironmentName.contentEquals(environmentName.getText()))environmentName.setText(cachedEnvironmentName);
     if(environmentTouch!=null){
-      environmentTouch.setContentDescription("当前环境："+cachedEnvironmentName+"，点按切换环境");
-      environmentTouch.setTooltipText(cachedEnvironmentName);
+      environmentTouch.setContentDescription("当前环境："+cachedEnvironmentName+"，点按回到环境页，长按切换环境");
+      environmentTouch.setTooltipText(cachedEnvironmentName+" · 点按回环境页 · 长按切换");
     }
   }
 
@@ -1070,6 +1071,11 @@ public class BrowserActivity extends ThemedActivity {
   void menu(){BrowserSheetsUi.showMenu(this);}
 
   boolean fileOperationPending(){return files!=null&&(files.pending!=null||files.hasActiveDownload()||(fp!=null&&fp.fileResult!=null));}
+  void openEnvironmentsHome(){
+    if(destroyed||isFinishing())return;
+    startActivity(new Intent(this,WindowHomeActivity.class)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+  }
   void openNetworkSettings(){openWorkspace("network");}
   void openWorkspace(String page){
     if(openedEnvironment==null||!openedEnvironment.equals(environmentIdentity())){leaveBrowser();return;}

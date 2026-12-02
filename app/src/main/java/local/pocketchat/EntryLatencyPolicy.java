@@ -56,4 +56,28 @@ final class EntryLatencyPolicy {
     });
     return ordered;
   }
+
+  /** Healthy measured entries ordered by ascending latency, preserving original order on ties. */
+  static List<String> healthyByLatency(List<String> entries,Map<String,int[]> samplesAndDelay){
+    List<String> out=new ArrayList<>();
+    if(entries==null||entries.isEmpty()||samplesAndDelay==null)return out;
+    for(String name:sortByLatency(entries,samplesAndDelay)){
+      if(delayOf(samplesAndDelay,name)>0)out.add(name);
+    }
+    return out;
+  }
+
+  /** Pick the lowest-latency healthy entry, or empty string if none are reachable. */
+  static String pickFastestHealthy(List<String> entries,Map<String,int[]> samplesAndDelay){
+    List<String> healthy=healthyByLatency(entries,samplesAndDelay);
+    return healthy.isEmpty()?"":healthy.get(0);
+  }
+
+  /** Return positive measured latency in ms for a healthy entry, or -1 if unmeasured/failed. */
+  static int delayOf(Map<String,int[]> samplesAndDelay,String entry){
+    if(samplesAndDelay==null||entry==null)return -1;
+    int[] pair=samplesAndDelay.get(entry);
+    if(pair==null||pair.length<2||pair[0]<=0||pair[1]<=0)return -1;
+    return pair[1];
+  }
 }

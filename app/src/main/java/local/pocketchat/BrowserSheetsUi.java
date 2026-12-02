@@ -427,8 +427,8 @@ final class BrowserSheetsUi {
     LinearLayout notes=ReferenceUi.modalGroup(a);
     String[][] sections={
       {"browser","独立 Chromium 引擎","直接内置 Chromium "+CefriumEngine.chromiumVersion()+"（Cefrium "+CefriumEngine.sdkVersion()+"），不依赖手机系统 WebView。默认打开电脑版视口，支持原生双指缩放。"},
-      {"shield","指纹与自检边界","原生桌面 UA / Client Hints、文档起始脚本注册与 WebRTC 禁用非代理 UDP 独立生效；Worker、OffscreenCanvas、字体、时区、硬件与 TLS 仍不宣称完整伪装。"},
-      {"globe","网络与隔离范围","每个环境对应独立 CefriumProfile 数据目录与 Cookie，独立绑定应用内线路、HTTP/HTTPS/SOCKS5 代理或系统网络；下载（含 Blob 文件）走内核原生网络栈。"},
+      {"shield","指纹与自检边界","支持原生 CDP 接管桌面/移动 UA、Client Hints、时区、多语言优先级（含 Accept-Language / Intl）与 CPU 核数，配合页面侧 WebGL 拟真、Canvas / Audio / ClientRects 稳定微扰、去触控点、WebRTC 防泄漏与 toString 隐身伪装，并可在指纹设置中实时自检；TLS / HTTP2 直接复用内置原生 Chromium 协议栈，Worker 线程内深度脚本、AudioWorklet 与系统字体枚举仍以原生边界为准。"},
+      {"globe","网络与隔离范围","每个环境对应独立 CefriumProfile 数据目录与 Cookie，独立绑定应用内线路、HTTP/HTTPS/SOCKS5 代理或系统网络；下载（含 Blob 文件）走内核原生网络栈，后台标签按需唤醒并自动 LRU 休眠释放内存。"},
       {"lock","权限与扩展限制","摄像头、麦克风和大致位置按网站逐次授权。Chrome 商店 .crx 扩展暂不支持。"}
     };
     for(String[] s:sections)ReferenceUi.modalTopicItem(notes,s[0],s[1],s[2]);

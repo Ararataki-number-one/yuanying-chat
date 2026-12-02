@@ -95,6 +95,23 @@ public final class PocketCoreFeaturesTest {
     );
     check("sort order healthy asc -> unmeasured -> failed with stable ties", expected.equals(sorted));
     check("sort does not mutate caller list", "Entry|Timeout1".equals(input.get(0)));
+
+    // 4. Fastest healthy candidate selection & delay lookup
+    List<String> healthy = EntryLatencyPolicy.healthyByLatency(input, map);
+    check("healthyByLatency excludes unmeasured & failed and preserves ties",
+        Arrays.asList("Entry|Fast45", "Entry|Fast90B", "Entry|Fast90A", "Entry|Slow300").equals(healthy));
+    check("pickFastestHealthy returns lowest positive delay node",
+        "Entry|Fast45".equals(EntryLatencyPolicy.pickFastestHealthy(input, map)));
+    check("pickFastestHealthy tie-breaks by original list order",
+        "Entry|Fast90B".equals(EntryLatencyPolicy.pickFastestHealthy(
+            Arrays.asList("Entry|Timeout1", "Entry|Fast90B", "Entry|Fast90A"), map)));
+    check("pickFastestHealthy returns empty when all unreachable or unmeasured",
+        "".equals(EntryLatencyPolicy.pickFastestHealthy(
+            Arrays.asList("Entry|Timeout1", "Entry|Unmeasured1", "Entry|Timeout2"), map)));
+    check("delayOf returns positive ms or -1 for unmeasured/failed",
+        EntryLatencyPolicy.delayOf(map, "Entry|Fast45") == 45
+            && EntryLatencyPolicy.delayOf(map, "Entry|Timeout1") == -1
+            && EntryLatencyPolicy.delayOf(map, "Entry|Unmeasured1") == -1);
   }
 
   private static void testSavedTabsCodec() {

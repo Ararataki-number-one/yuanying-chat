@@ -50,10 +50,11 @@ final class EntryPickerUi {
     dialog.buttons("取消",dialog::dismiss,"确定",this::confirm);
     render();
     dialog.show();
-    loadLatencies(false);
+    loadLatencies(false,false);
     return dialog;
   }
-  void loadLatencies(boolean autoSort){
+  void loadLatencies(boolean autoSort){loadLatencies(autoSort,false);}
+  void loadLatencies(boolean autoSort,boolean autoPickFastest){
     String subHash=NativeNetwork.hash(source.optString("url"));
     NetworkWorkspaceUi.libraryWork(()->{
       JSONObject snap=RouteQuality.readForSlot(a,draft.slot,subHash);
@@ -69,9 +70,35 @@ final class EntryPickerUi {
           }
         }
         if(autoSort&&!latencies.isEmpty())sortByLatency=true;
+        String pickedFastest="";
+        int pickedDelay=-1;
+        if(autoPickFastest&&!latencies.isEmpty()){
+          Map<String,int[]> sampleMap=new HashMap<>(latencies.size()*2);
+          for(Map.Entry<String,JSONObject> e:latencies.entrySet()){
+            JSONObject s=e.getValue();
+            if(s!=null)sampleMap.put(e.getKey(),new int[]{s.optInt("samples"),s.optInt("delay",-1)});
+          }
+          List<String> scope=NetworkOptimizationPolicy.pooled(mode)&&!pool.isEmpty()?new ArrayList<>(pool):nodes;
+          pickedFastest=EntryLatencyPolicy.pickFastestHealthy(scope,sampleMap);
+          if(pickedFastest.isEmpty()&&scope!=nodes)pickedFastest=EntryLatencyPolicy.pickFastestHealthy(nodes,sampleMap);
+          pickedDelay=EntryLatencyPolicy.delayOf(sampleMap,pickedFastest);
+          if(!pickedFastest.isEmpty()&&nodes.contains(pickedFastest)){
+            if(NetworkOptimizationPolicy.pooled(mode))pool.add(pickedFastest);
+            entry=pickedFastest;
+            updateResult();
+          }
+        }
         rebuildDisplayOrder();
         updateToolbarState();
         if(adapter!=null)adapter.notifyDataSetChanged();
+        if(autoPickFastest&&!pickedFastest.isEmpty()){
+          if(grid!=null)grid.setSelection(0);
+          if(error!=null){
+            error.setTextColor(ReferenceUi.greenInk());
+            error.setText("已测速并定位最低延迟入口 · "+NodeRegion.label(NativeNetwork.display(pickedFastest))+(pickedDelay>0?"（"+pickedDelay+"ms）":""));
+            dialog.resize();
+          }
+        }
       });
     });
   }
@@ -109,7 +136,7 @@ final class EntryPickerUi {
     }
     if(scanBtn!=null){
       scanBtn.setEnabled(!checking&&!scanning);
-      scanBtn.setText(scanning?"测速中…":"一键测速");
+      scanBtn.setText(scanning?"测速优选中…":"测速并选最快");
       scanBtn.setTextColor(scanning?ReferenceUi.secondaryInk():ReferenceUi.brandBlue());
     }
   }
@@ -119,19 +146,19 @@ final class EntryPickerUi {
     updateToolbarState();
     if(error!=null){
       error.setTextColor(ReferenceUi.secondaryInk());
-      error.setText("正在批量测速当前窗口允许池中的全部入口…");
+      error.setText("正在批量测速全部入口并定位最低延迟节点…");
       dialog.resize();
     }
-    NetworkBridge.run(a,draft.slot,"rescan",null,null,null,(ok,msg,snapshot)->{
+    NetworkBridge.run(a,draft.slot,"rescanAndSelectFastest",null,null,null,(ok,msg,snapshot)->{
       if(a.isDestroyed()||!dialog.isShowing())return;
       scanning=false;
       updateToolbarState();
       if(error!=null){
         error.setTextColor(ok?ReferenceUi.greenInk():ReferenceUi.amberInk());
-        error.setText(ok?"测速完成 · 已按延迟升序排列":(msg==null||msg.isEmpty()?"请先连接此窗口，再一键批量测速":msg));
+        error.setText(msg!=null&&!msg.isEmpty()?msg:(ok?"测速完成 · 已按延迟升序排列":"请先连接此窗口，再一键批量测速"));
         dialog.resize();
       }
-      if(ok)loadLatencies(true);
+      if(ok)loadLatencies(true,true);
     });
   }
   private Button makeToolbarPill(String label,Runnable action){
@@ -173,7 +200,7 @@ final class EntryPickerUi {
       updateToolbarState();
       if(adapter!=null)adapter.notifyDataSetChanged();
     });
-    scanBtn=makeToolbarPill("一键测速",this::triggerBatchScan);
+    scanBtn=makeToolbarPill("测速并选最快",this::triggerBatchScan);
     tools.addView(sortBtn,new LinearLayout.LayoutParams(0,-2,1));
     LinearLayout.LayoutParams scanLp=new LinearLayout.LayoutParams(-2,-2);
     scanLp.setMarginStart(dp(8));

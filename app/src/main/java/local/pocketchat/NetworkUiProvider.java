@@ -351,6 +351,11 @@ public class NetworkUiProvider extends ContentProvider {
       n.rescanInteractive((ok,msg)->finish(id,ok,msg));
       return;
     }
+    if("rescanAndSelectFastest".equals(action)){
+      if(!"internal".equals(profile.getSharedPreferences("chat",0).getString("networkMode","external"))){finish(id,false,"当前环境未使用内置订阅入口");return;}
+      n.rescanAndSelectFastestInteractive((ok,msg)->finish(id,ok,msg));
+      return;
+    }
     boolean apply="apply".equals(action)||"external".equals(action);RequestBinding binding=bindings.get(id);boolean immediate=apply&&binding!=null&&NetworkApplyCoordinator.IMMEDIATE.equals(J.parse(binding.snapshot).optString("applicationPolicy"));
     if(leaseHeld()){if(apply)selectPolicy(id,action,candidate,baseline,NetworkApplyCoordinator.DEFER);else finish(id,false,ChromiumRouteLease.REASON);return;}
     if(busy(n)&&!immediate){if(apply)waitSaved(id,"等待回复和文件操作结束");else finish(id,false,"当前回复继续进行，网络配置可以先编辑保存");return;}
