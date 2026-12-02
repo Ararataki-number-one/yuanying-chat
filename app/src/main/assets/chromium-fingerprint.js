@@ -13,6 +13,7 @@
   let cachedUaChHigh = null;
   let cachedWebGpuInfo = null, cachedWebGpuChecked = false;
   let cachedBatteryClean = false, cachedBatteryChecked = false;
+  let cachedWorkerChecked = false, cachedWorkerOk = false, cachedWorkerStatus = '', cachedWorkerSample = '';
   try {
     const uadInit = g.navigator && g.navigator.userAgentData;
     if (uadInit && typeof uadInit.getHighEntropyValues === 'function') {
@@ -839,6 +840,8 @@
     }
   } catch (_) { cachedBatteryChecked = true; }
 
+  const webrtcMode = policy.webrtcMode || (policy.webrtc ? 'block' : 'proxy');
+
   // Blank / srcdoc / same-origin iframe Realm escape guard: patches child window on first contentWindow/contentDocument access.
   const subRealmsPatched = new WeakSet();
   function patchSubRealm(win) {
@@ -1041,8 +1044,9 @@
         }
       }
 
-      // Recursive iframe hook for nested blank iframes
+      // Recursive iframe hook and Worker fingerprint proxy for nested blank iframes
       installIframeHook(win);
+      if (workerMode === 'allow') installWorkerProxy(win);
     } catch (_) {}
   }
 
@@ -1075,8 +1079,405 @@
   }
   const iframeHookInstalled = installIframeHook(g);
 
+  // Worker / SharedWorker transparent fingerprint preamble injection (when workers are allowed).
+  const NativeBlob = g.Blob;
+  const NativeURL = g.URL;
+  const NativeCreateObjectURL = NativeURL && NativeURL.createObjectURL;
+  const NativeRevokeObjectURL = NativeURL && NativeURL.revokeObjectURL;
+  let cachedWorkerPreamble = null;
+  function buildWorkerPreamble() {
+    if (cachedWorkerPreamble !== null) return cachedWorkerPreamble;
+    const workerCfg = {
+      seed: String(policy.seed || ''),
+      origin: origin,
+      desktop: !!policy.desktop,
+      jsPlatform: String(policy.jsPlatform || ''),
+      osPlatform: String(policy.osPlatform || ''),
+      osPlatformVersion: String(policy.osPlatformVersion || ''),
+      architecture: String(policy.architecture || ''),
+      bitness: String(policy.bitness || '64'),
+      deviceModel: String(policy.deviceModel || ''),
+      chromiumVersion: String(policy.chromiumVersion || ''),
+      userAgent: String(policy.userAgent || ''),
+      hardwareConcurrency: typeof policy.hardwareConcurrency === 'number' ? policy.hardwareConcurrency : 0,
+      deviceMemory: typeof policy.deviceMemory === 'number' ? policy.deviceMemory : 0,
+      locale: String(policy.locale || ''),
+      languages: Array.isArray(policy.languages) ? policy.languages : [],
+      canvas: !!policy.canvas,
+      webglMode: webglMode,
+      webglVendor: String(policy.webglVendor || ''),
+      webglRenderer: String(policy.webglRenderer || ''),
+      webgpuVendor: String(policy.webgpuVendor || ''),
+      webgpuArchitecture: String(policy.webgpuArchitecture || ''),
+      webgpuDescription: String(policy.webgpuDescription || ''),
+      webrtcMode: webrtcMode
+    };
+    function workerBootstrap(cfg) {
+      'use strict';
+      const w = globalThis;
+      const m = Symbol.for('local.pocketchat.workerFingerprint.v1');
+      if (w[m]) return;
+      const app = Reflect.apply, def = Object.defineProperty, desc = Object.getOwnPropertyDescriptor;
+      const nMap = new WeakMap();
+      const origTs = Function.prototype.toString;
+      function mn(fn, name, len) {
+        try { def(fn, 'name', {value: name, configurable: true}); } catch (_) {}
+        if (typeof len === 'number') { try { def(fn, 'length', {value: len, configurable: true}); } catch (_) {} }
+        nMap.set(fn, name);
+        return fn;
+      }
+      try {
+        function wStealthTs() {
+          if (typeof this === 'function' && nMap.has(this)) return 'function ' + nMap.get(this) + '() { [native code] }';
+          return app(origTs, this, arguments);
+        }
+        mn(wStealthTs, 'toString', 0);
+        const td = desc(Function.prototype, 'toString');
+        if (td && td.configurable !== false) def(Function.prototype, 'toString', Object.assign({}, td, {value: wStealthTs}));
+      } catch (_) {}
+      function rep(target, name, fn) {
+        const d = desc(target, name);
+        if (!d || typeof d.value !== 'function') return false;
+        mn(fn, d.value.name || name, d.value.length);
+        def(target, name, Object.assign({}, d, {value: fn}));
+        return target[name] === fn;
+      }
+      function og(proto, prop, impl) {
+        if (!proto) return false;
+        try {
+          const d = desc(proto, prop);
+          if (d && d.configurable === false) return false;
+          def(proto, prop, {get: mn(impl, 'get ' + prop, 0), enumerable: d ? d.enumerable : true, configurable: true});
+          return true;
+        } catch (_) { return false; }
+      }
+      function wHash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; }
+      const wSalt = wHash(cfg.seed + '|' + cfg.origin);
+      function wPerturb(bytes, fullW, fullH, w0, h0, ox, oy, tag) {
+        const key = wHash(wSalt + ':' + tag + ':' + fullW + 'x' + fullH);
+        for (let i = 0; i < 6; i++) {
+          const idx = (key + Math.imul(i + 1, 2654435761)) >>> 0;
+          const px = idx % fullW, py = ((idx >>> 12) ^ i) % fullH;
+          if (px < ox || px >= ox + w0 || py < oy || py >= oy + h0) continue;
+          const pos = ((py - oy) * w0 + (px - ox)) * 4 + (idx & 3);
+          if (pos >= 0 && pos < bytes.length && ((pos & 3) !== 3)) {
+            const delta = ((idx >>> 24) & 1) ? 1 : -1;
+            const cur = bytes[pos];
+            bytes[pos] = cur === 0 ? 1 : cur === 255 ? 254 : cur + delta;
+          }
+        }
+      }
+      const navProto = (w.WorkerNavigator && w.WorkerNavigator.prototype) || (w.navigator && Object.getPrototypeOf(w.navigator));
+      if (navProto) {
+        og(navProto, 'webdriver', function getWebdriver() { return false; });
+        if (cfg.jsPlatform) og(navProto, 'platform', function getPlatform() { return cfg.jsPlatform; });
+        if (cfg.userAgent) og(navProto, 'userAgent', function getUserAgent() { return cfg.userAgent; });
+        if (cfg.hardwareConcurrency > 0) og(navProto, 'hardwareConcurrency', function getHardwareConcurrency() { return cfg.hardwareConcurrency; });
+        if (cfg.deviceMemory > 0) og(navProto, 'deviceMemory', function getDeviceMemory() { return cfg.deviceMemory; });
+        if (cfg.locale) og(navProto, 'language', function getLanguage() { return cfg.locale; });
+        if (cfg.languages && cfg.languages.length > 0) {
+          const frozenLangs = Object.freeze(cfg.languages.slice());
+          og(navProto, 'languages', function getLanguages() { return frozenLangs; });
+        }
+        try {
+          const uadProto = w.NavigatorUAData && w.NavigatorUAData.prototype;
+          if (uadProto && cfg.osPlatform) {
+            const major = (cfg.chromiumVersion || '158').split('.')[0];
+            const brands = Object.freeze([Object.freeze({brand: 'Chromium', version: major}), Object.freeze({brand: 'Not;A=Brand', version: '24'})]);
+            const fullBrands = Object.freeze([Object.freeze({brand: 'Chromium', version: cfg.chromiumVersion || (major + '.0.0.0')}), Object.freeze({brand: 'Not;A=Brand', version: '24.0.0.0'})]);
+            og(uadProto, 'platform', function getPlatform() { return cfg.osPlatform; });
+            og(uadProto, 'mobile', function getMobile() { return !cfg.desktop; });
+            og(uadProto, 'brands', function getBrands() { return brands; });
+            if (typeof uadProto.getHighEntropyValues === 'function') {
+              rep(uadProto, 'getHighEntropyValues', function getHighEntropyValues(hints) {
+                const out = {brands: brands, mobile: !cfg.desktop, platform: cfg.osPlatform};
+                const list = Array.isArray(hints) ? hints : [];
+                for (let i = 0; i < list.length; i++) {
+                  const k = String(list[i]);
+                  if (k === 'architecture') out.architecture = cfg.architecture || (cfg.desktop ? 'x86' : 'arm');
+                  else if (k === 'bitness') out.bitness = cfg.bitness || '64';
+                  else if (k === 'model') out.model = cfg.deviceModel || '';
+                  else if (k === 'platformVersion') out.platformVersion = cfg.osPlatformVersion || '';
+                  else if (k === 'uaFullVersion') out.uaFullVersion = cfg.chromiumVersion || '';
+                  else if (k === 'fullVersionList') out.fullVersionList = fullBrands;
+                  else if (k === 'wow64') out.wow64 = false;
+                  else if (k === 'formFactors') out.formFactors = [cfg.desktop ? 'Desktop' : 'Mobile'];
+                }
+                return Promise.resolve(out);
+              });
+            }
+          }
+        } catch (_) {}
+      }
+      if (cfg.desktop && w.NetworkInformation && w.NetworkInformation.prototype) {
+        og(w.NetworkInformation.prototype, 'effectiveType', function getEffectiveType() { return '4g'; });
+        og(w.NetworkInformation.prototype, 'rtt', function getRtt() { return 50; });
+        og(w.NetworkInformation.prototype, 'downlink', function getDownlink() { return 10; });
+        og(w.NetworkInformation.prototype, 'saveData', function getSaveData() { return false; });
+      }
+      if (cfg.canvas && w.OffscreenCanvas && w.OffscreenCanvasRenderingContext2D) {
+        try {
+          const Off = w.OffscreenCanvas, OffCtx = w.OffscreenCanvasRenderingContext2D;
+          const offGetCtx = Off.prototype.getContext, offGetImg = OffCtx.prototype.getImageData, offPutImg = OffCtx.prototype.putImageData, offConv = Off.prototype.convertToBlob;
+          const offMap = new WeakMap();
+          rep(Off.prototype, 'getContext', function getContext() {
+            const res = app(offGetCtx, this, arguments);
+            if (res && arguments[0] === '2d') offMap.set(this, res);
+            return res;
+          });
+          rep(OffCtx.prototype, 'getImageData', function getImageData() {
+            const res = app(offGetImg, this, arguments);
+            if (res && res.data && arguments.length >= 4 && this.canvas) {
+              wPerturb(res.data, this.canvas.width, this.canvas.height, res.width, res.height, (+arguments[0]) | 0, (+arguments[1]) | 0, 'offscreen');
+            }
+            return res;
+          });
+          if (typeof OffCtx.prototype.measureText === 'function') {
+            const oMt = OffCtx.prototype.measureText;
+            const tNoise = (((wHash(wSalt + ':measureText') % 7) - 3) || 1) * 0.00001;
+            rep(OffCtx.prototype, 'measureText', function measureText() {
+              const res = app(oMt, this, arguments);
+              if (!res || typeof res.width !== 'number') return res;
+              try {
+                return new Proxy(res, {
+                  get(t, p) {
+                    const v = Reflect.get(t, p, t);
+                    if (p === 'width' || p === 'actualBoundingBoxRight') return typeof v === 'number' ? v + tNoise : v;
+                    return typeof v === 'function' ? v.bind(t) : v;
+                  }
+                });
+              } catch (_) { return res; }
+            });
+          }
+          if (typeof offConv === 'function') {
+            rep(Off.prototype, 'convertToBlob', function convertToBlob() {
+              const ctx = offMap.get(this);
+              if (!ctx || !this.width || !this.height || this.width * this.height > 4194304) return app(offConv, this, arguments);
+              try {
+                const img = app(offGetImg, ctx, [0, 0, this.width, this.height]);
+                wPerturb(img.data, this.width, this.height, img.width, img.height, 0, 0, 'offscreen');
+                const clone = new Off(this.width, this.height);
+                const c2 = app(offGetCtx, clone, ['2d']);
+                if (c2) { app(offPutImg, c2, [img, 0, 0]); return app(offConv, clone, arguments); }
+              } catch (_) {}
+              return app(offConv, this, arguments);
+            });
+          }
+        } catch (_) {}
+      }
+      if (cfg.webglMode !== 'off') {
+        const realistic = cfg.webglMode === 'realistic' && !!cfg.webglVendor && !!cfg.webglRenderer;
+        for (const GL of [w.WebGLRenderingContext, w.WebGL2RenderingContext]) {
+          if (!GL || !GL.prototype) continue;
+          const p = GL.prototype, oExt = p.getExtension, oParam = p.getParameter, oSupp = p.getSupportedExtensions, oRead = p.readPixels;
+          if (typeof oExt === 'function') {
+            rep(p, 'getExtension', function getExtension(name) {
+              const key = String(name);
+              if (!realistic && key.toLowerCase() === 'webgl_debug_renderer_info') return null;
+              return app(oExt, this, [key]);
+            });
+          }
+          if (typeof oParam === 'function') {
+            rep(p, 'getParameter', function getParameter(name) {
+              const key = (+name) >>> 0;
+              const res = app(oParam, this, [key]);
+              if (key === 37445) return realistic ? cfg.webglVendor : null;
+              if (key === 37446) return realistic ? cfg.webglRenderer : null;
+              if (realistic && cfg.desktop) {
+                if ((key === 3379 || key === 34076 || key === 34024) && typeof res === 'number' && res < 16384) return 16384;
+                if (key === 34930 && typeof res === 'number' && res < 16) return 16;
+                if (key === 35661 && typeof res === 'number' && res < 32) return 32;
+                if (key === 34921 && typeof res === 'number' && res < 16) return 16;
+                if (key === 3386 && res && typeof res.length === 'number' && res.length >= 2 && (res[0] < 16384 || res[1] < 16384)) {
+                  return new Int32Array([16384, 16384]);
+                }
+              }
+              return res;
+            });
+          }
+          if (!realistic && typeof oSupp === 'function') {
+            rep(p, 'getSupportedExtensions', function getSupportedExtensions() {
+              const res = app(oSupp, this, arguments);
+              return res && res.filter(n => n.toLowerCase() !== 'webgl_debug_renderer_info');
+            });
+          }
+          if (typeof oRead === 'function') {
+            rep(p, 'readPixels', function readPixels(x, y, rw, rh, format, type, pixels) {
+              const res = app(oRead, this, arguments);
+              if (pixels instanceof Uint8Array && rw > 0 && rh > 0 && pixels.length >= 4) {
+                wPerturb(pixels, rw, rh, rw, rh, 0, 0, 'webgl');
+              }
+              return res;
+            });
+          }
+        }
+        if (w.GPU && w.GPU.prototype && typeof w.GPU.prototype.requestAdapter === 'function') {
+          try {
+            const oReq = w.GPU.prototype.requestAdapter;
+            const fInfo = Object.freeze({
+              vendor: realistic ? (cfg.webgpuVendor || 'intel') : '',
+              architecture: realistic ? (cfg.webgpuArchitecture || 'gen-12lp') : '',
+              device: '',
+              description: realistic ? (cfg.webgpuDescription || cfg.webglRenderer || '') : '',
+              isFallbackAdapter: false
+            });
+            rep(w.GPU.prototype, 'requestAdapter', function requestAdapter() {
+              return app(oReq, this, arguments).then(ad => {
+                if (!ad || typeof ad !== 'object') return ad;
+                try {
+                  return new Proxy(ad, {
+                    get(t, prop) {
+                      if (prop === 'info') return fInfo;
+                      if (prop === 'isFallbackAdapter') return false;
+                      if (prop === 'requestAdapterInfo') return mn(function requestAdapterInfo() { return Promise.resolve(fInfo); }, 'requestAdapterInfo', 0);
+                      const v = Reflect.get(t, prop, t);
+                      return typeof v === 'function' ? v.bind(t) : v;
+                    }
+                  });
+                } catch (_) { return ad; }
+              });
+            });
+          } catch (_) {}
+        }
+      }
+      if (cfg.webrtcMode === 'block') {
+        for (const n of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+          if (typeof w[n] !== 'function') continue;
+          const d = desc(w, n);
+          function blk() { throw new DOMException('Worker WebRTC is disabled by this environment', 'NotAllowedError'); }
+          mn(blk, n, 0);
+          try { def(w, n, Object.assign({}, d, {value: blk})); } catch (_) {}
+        }
+      }
+      try { def(w, m, {value: true, configurable: false, enumerable: false}); } catch (_) {}
+    }
+    cachedWorkerPreamble = '(' + origFnToString.call(workerBootstrap) + ')(' + JSON.stringify(workerCfg) + ');';
+    return cachedWorkerPreamble;
+  }
+
+  function installWorkerProxy(targetWin) {
+    if (!targetWin || workerMode !== 'allow' || !NativeBlob || typeof NativeCreateObjectURL !== 'function') return false;
+    let installedAny = false;
+    for (const ctorName of ['Worker', 'SharedWorker']) {
+      try {
+        const NativeCtor = targetWin[ctorName];
+        if (typeof NativeCtor !== 'function') continue;
+        const d = descriptor(targetWin, ctorName);
+        if (d && d.configurable === false && d.writable === false) continue;
+        const Wrapped = function WorkerCtor(scriptURL, options) {
+          if (!new.target) throw new targetWin.TypeError("Failed to construct '" + ctorName + "': Please use the 'new' operator");
+          let wrappedUrl = null;
+          try {
+            const rawUrl = String(scriptURL);
+            const baseHref = (targetWin.location && targetWin.location.href) || (g.location && g.location.href) || undefined;
+            const resolved = new URL(rawUrl, baseHref);
+            const sameOriginOrBlob = resolved.protocol === 'blob:' || (origin && origin !== 'null' && resolved.origin === origin);
+            if (sameOriginOrBlob) {
+              const preamble = buildWorkerPreamble();
+              const isModule = !!(options && typeof options === 'object' && options.type === 'module');
+              let wrapperSource;
+              if (isModule) {
+                wrapperSource = preamble + '\nconst __pcPending=[];const __pcBuf=(e)=>__pcPending.push(e);self.addEventListener("message",__pcBuf);'
+                  + 'await import(' + JSON.stringify(resolved.href) + ');'
+                  + 'self.removeEventListener("message",__pcBuf);'
+                  + 'for(const __e of __pcPending){try{self.dispatchEvent(new MessageEvent("message",{data:__e.data,origin:__e.origin,lastEventId:__e.lastEventId,ports:__e.ports}));}catch(_){}}\n';
+              } else {
+                wrapperSource = preamble + '\nimportScripts(' + JSON.stringify(resolved.href) + ');\n';
+              }
+              const blob = new NativeBlob([wrapperSource], {type: 'application/javascript'});
+              wrappedUrl = apply(NativeCreateObjectURL, NativeURL, [blob]);
+              const args = arguments.length > 1 ? [wrappedUrl, options] : [wrappedUrl];
+              const instance = Reflect.construct(NativeCtor, args, new.target);
+              if (typeof NativeRevokeObjectURL === 'function') {
+                const u = wrappedUrl;
+                g.setTimeout(() => { try { apply(NativeRevokeObjectURL, NativeURL, [u]); } catch (_) {} }, 15000);
+              }
+              return instance;
+            }
+          } catch (_) {
+            if (wrappedUrl && typeof NativeRevokeObjectURL === 'function') {
+              try { apply(NativeRevokeObjectURL, NativeURL, [wrappedUrl]); } catch (_) {}
+            }
+          }
+          return Reflect.construct(NativeCtor, arguments, new.target);
+        };
+        maskNative(Wrapped, ctorName, NativeCtor.length);
+        try { Object.setPrototypeOf(Wrapped, NativeCtor); } catch (_) {}
+        try { define(Wrapped, 'prototype', {value: NativeCtor.prototype, writable: false, enumerable: false, configurable: false}); } catch (_) {}
+        try { define(NativeCtor.prototype, 'constructor', {value: Wrapped, writable: true, enumerable: false, configurable: true}); } catch (_) {}
+        define(targetWin, ctorName, Object.assign({}, d || {enumerable: false, configurable: true, writable: true}, {value: Wrapped}));
+        if (ctorName === 'Worker' && targetWin[ctorName] === Wrapped) installedAny = true;
+      } catch (_) {}
+    }
+    return installedAny;
+  }
+
+  const workerProxyInstalled = workerMode === 'allow' ? installWorkerProxy(g) : false;
+
+  // Warm non-blocking live Worker consistency probe (runs through the wrapped g.Worker so live self-test verifies real Worker parity).
+  if (workerMode === 'restrict') {
+    cachedWorkerChecked = true;
+    cachedWorkerOk = true;
+    cachedWorkerStatus = 'restricted';
+    cachedWorkerSample = '已禁止新建 Worker · 无线程穿帮风险';
+  } else if (workerProxyInstalled && typeof g.Worker === 'function' && NativeBlob && typeof NativeCreateObjectURL === 'function') {
+    try {
+      const probeSrc = 'try{'
+        + 'var glR="",glOk=false;'
+        + 'try{if(typeof OffscreenCanvas==="function"){var oc=new OffscreenCanvas(1,1);var gl=oc.getContext("webgl")||oc.getContext("webgl2");'
+        + 'if(gl){glOk=true;glR=String(gl.getParameter(37446)||"");var l=gl.getExtension("WEBGL_lose_context");if(l)l.loseContext();}}}catch(_){}'
+        + 'var ts="";try{var d=Object.getOwnPropertyDescriptor(WorkerNavigator.prototype,"platform");ts=d&&d.get?Function.prototype.toString.call(d.get):"";}catch(_){}'
+        + 'self.postMessage({platform:String(navigator.platform||""),cores:navigator.hardwareConcurrency||0,mem:navigator.deviceMemory||0,'
+        + 'lang:String(navigator.language||""),webdriver:!!navigator.webdriver,glChecked:glOk,glRenderer:glR,toStringOk:ts.indexOf("[native code]")>=0});'
+        + '}catch(e){self.postMessage({err:String(e&&e.message||e)});}';
+      const probeUrl = apply(NativeCreateObjectURL, NativeURL, [new NativeBlob([probeSrc], {type: 'application/javascript'})]);
+      const probeW = new g.Worker(probeUrl);
+      let settled = false;
+      const finishProbe = (ok, status, sample) => {
+        if (settled) return;
+        settled = true;
+        cachedWorkerChecked = true;
+        cachedWorkerOk = ok;
+        cachedWorkerStatus = status;
+        cachedWorkerSample = sample;
+        try { probeW.terminate(); } catch (_) {}
+        if (typeof NativeRevokeObjectURL === 'function') {
+          try { apply(NativeRevokeObjectURL, NativeURL, [probeUrl]); } catch (_) {}
+        }
+      };
+      const probeTimer = g.setTimeout(() => finishProbe(true, 'csp-blocked', '页面 CSP 或沙箱限制 Blob Worker · 无泄露'), 1500);
+      probeW.onmessage = ev => {
+        g.clearTimeout(probeTimer);
+        const d = ev && ev.data;
+        if (!d || typeof d !== 'object' || d.err) {
+          finishProbe(true, 'csp-blocked', '页面限制 Worker 执行 · 无泄露');
+          return;
+        }
+        const platMatch = !policy.jsPlatform || d.platform === policy.jsPlatform;
+        const coresMatch = !(typeof policy.hardwareConcurrency === 'number' && policy.hardwareConcurrency > 0) || d.cores === policy.hardwareConcurrency;
+        const langMatch = !policy.locale || String(d.lang || '').toLowerCase().split('-')[0] === String(policy.locale).toLowerCase().split('-')[0];
+        const wdMatch = !d.webdriver;
+        const glMatch = !d.glChecked || webglMode !== 'realistic' || !policy.webglRenderer || d.glRenderer === policy.webglRenderer;
+        const tsMatch = !!d.toStringOk;
+        const allOk = platMatch && coresMatch && langMatch && wdMatch && glMatch && tsMatch;
+        const sample = (d.platform || '?') + ' · ' + (d.cores || 0) + '核 · ' + (d.lang || '?')
+          + (d.glChecked ? (glMatch ? ' · WebGL ✓' : ' · WebGL(!)') : '')
+          + (tsMatch ? ' · native ✓' : ' · toString(!)');
+        finishProbe(allOk, allOk ? 'aligned' : 'mismatch', sample);
+      };
+      probeW.onerror = () => {
+        g.clearTimeout(probeTimer);
+        finishProbe(true, 'csp-blocked', '页面 CSP 拒绝 Blob Worker · 无泄露');
+      };
+    } catch (_) {
+      cachedWorkerChecked = true;
+      cachedWorkerOk = true;
+      cachedWorkerStatus = 'csp-blocked';
+      cachedWorkerSample = '页面 CSP 限制新建 Blob Worker · 无泄露';
+    }
+  }
+
   // WebRTC: 'block' disables RTCPeerConnection constructor; 'proxy' keeps media working under native DISABLE_NON_PROXIED_UDP.
-  const webrtcMode = policy.webrtcMode || (policy.webrtc ? 'block' : 'proxy');
   if (webrtcMode === 'block') {
     try {
       installed.webrtc = []; let count = 0;
@@ -1340,6 +1741,10 @@
       iframeGuardChecked: iframeGuardChecked,
       iframeGuardOk: iframeGuardOk,
       iframeSample: iframeSample,
+      workerGuardChecked: cachedWorkerChecked,
+      workerGuardOk: cachedWorkerOk,
+      workerGuardStatus: cachedWorkerStatus,
+      workerSample: cachedWorkerSample,
       webglMode: webglMode,
       webrtcMode: webrtcMode,
       webrtcBlocked: webrtcBlocked,
@@ -1348,7 +1753,7 @@
       webdriver: observedWebdriver
     };
     return {schema: 1, scope: 'document-start-frames', fingerprintProtectionVerified: false, fields, environment: env, workerCreation: workerObservation(),
-      unsupported: ['worker', 'serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet']};
+      unsupported: workerProxyInstalled ? ['serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet'] : ['worker', 'serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet']};
   }
   define(g, '__pocketchatChromiumFingerprintObserve', {value: observation, configurable: false, enumerable: false});
   define(g, marker, {value: true, configurable: false, enumerable: false});

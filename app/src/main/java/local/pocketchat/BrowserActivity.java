@@ -38,9 +38,12 @@ public class BrowserActivity extends ThemedActivity {
   private static final String NETWORK_CHECK="network", FINGERPRINT_CHECK="fingerprint";
   EnvironmentSpec.Identity openedEnvironment;
   final ArrayList<Tab> tabs=new ArrayList<>();
-  LinearLayout root,findBar;FrameLayout content;EditText findText;TextView environmentName,notice,findCount;View networkLine;Button address,home,windows,tools,menu;
+  LinearLayout root,findBar,topBar;FrameLayout content;EditText findText;TextView environmentName,notice,findCount,gestureHud;View networkLine;Button address,home,windows,tools,menu;
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
   BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand;boolean keyboardVisible,fullscreenMode;
+  String orientationMode=BrowserOrientationPolicy.MODE_AUTO;
+  boolean pullToRefreshEnabled=true;
+  private Runnable hideGestureHudTask;
   LinearLayout congestionBar;TextView congestionText;Button congestionSwitchBtn;
   private AlertDialog addressDialog;private EditText addressEditor;
   private ReferenceUi.Modal zoomDialog;BrowserViewportController viewport;
@@ -150,6 +153,9 @@ public class BrowserActivity extends ThemedActivity {
     library=new BrowserLibrary(this);
     adBlockEnabled=BrowserPreferences.adBlockEnabled(this);
     adBlockWhitelist=BrowserPreferences.adBlockWhitelist(this);
+    orientationMode=BrowserPreferences.orientationMode(this);
+    pullToRefreshEnabled=BrowserPreferences.pullToRefresh(this);
+    applyRequestedOrientation();
     viewport=new BrowserViewportController(this,fingerprintMain);
     buildUi();
     runtime=new ChromiumRuntime(this,this::routeChanged);
@@ -248,9 +254,9 @@ public class BrowserActivity extends ThemedActivity {
     address.setAllCaps(false);
     BrowserToolbarUi.address(address);
     GlassMotion.press(address,false);
-    BrowserToolbarUi.attachAddressGestures(address,()->switchTabBy(-1),()->switchTabBy(1),this::showTabs,()->BrowserSheetsUi.showAddressLongPress(this));
+    BrowserToolbarUi.attachAddressGestures(address,()->switchTabBy(-1,true),()->switchTabBy(1,true),this::showTabs,()->BrowserSheetsUi.showAddressLongPress(this));
     LinearLayout topHeader=DesignUi.column(this);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
-    LinearLayout topBar=DesignUi.row(this);topBar.setPadding(dp(12),dp(3),dp(12),dp(5));topBar.setMinimumHeight(dp(46));topBar.setClipChildren(false);topBar.setClipToPadding(false);
+    topBar=DesignUi.row(this);topBar.setPadding(dp(12),dp(3),dp(12),dp(5));topBar.setMinimumHeight(dp(46));topBar.setClipChildren(false);topBar.setClipToPadding(false);
     environmentName=ReferenceUi.text(this,Profiles.display(this,Profiles.slot(this)),14,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
     environmentName.setMinWidth(dp(84));environmentName.setMaxWidth(dp(164));environmentName.setMinHeight(dp(36));environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);environmentName.setPadding(dp(13),dp(5),dp(13),dp(5));
     Ui.Icon environmentIcon=new Ui.Icon("globe",DesignUi.GLASS_MUTED);environmentIcon.setBounds(0,0,dp(16),dp(16));environmentName.setCompoundDrawables(environmentIcon,null,null,null);environmentName.setCompoundDrawablePadding(dp(7));
@@ -314,13 +320,29 @@ public class BrowserActivity extends ThemedActivity {
     stage.addView(content,new FrameLayout.LayoutParams(-1,-1));
     progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setVisibility(View.GONE);
     stage.addView(progress,new FrameLayout.LayoutParams(-1,dp(2),Gravity.TOP));
+    gestureHud=ReferenceUi.crisp(ReferenceUi.workspaceText(this,"",13,ReferenceUi.inkPrimary(),true));
+    gestureHud.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    gestureHud.setSingleLine(true);gestureHud.setEllipsize(TextUtils.TruncateAt.END);
+    gestureHud.setMaxWidth(dp(280));
+    gestureHud.setPadding(dp(14),dp(8),dp(14),dp(8));
+    gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf01c202a,0x1f111827,0x26ffffff,Math.max(1,dp(1))));
+    gestureHud.setElevation(dp(6));
+    gestureHud.setClickable(false);gestureHud.setFocusable(false);
+    gestureHud.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    gestureHud.setVisibility(View.GONE);
+    FrameLayout.LayoutParams hudLp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+    hudLp.bottomMargin=dp(14);
+    stage.addView(gestureHud,hudLp);
     root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
     content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->viewport.onContentLayoutChanged(r-l,b-t));
     home=BrowserToolbarUi.action(this,"home","打开当前环境主页",()->go(BrowserPreferences.home(this)));
     windows=BrowserToolbarUi.action(this,"window","网页窗口",this::showTabs);
     tools=BrowserToolbarUi.action(this,"grid","网页工具",this::toolsSheet);
     menu=BrowserToolbarUi.action(this,"more","浏览器菜单",this::menu);
-    browserBar=new BrowserToolbarUi.NavigationBar(this,address,home,windows,tools,menu);root.addView(browserBar,new LinearLayout.LayoutParams(-1,-2));
+    browserBar=new BrowserToolbarUi.NavigationBar(this,address,home,windows,tools,menu);
+    browserBar.attachBarSwipeGestures(()->switchTabBy(-1,true),()->switchTabBy(1,true));
+    root.addView(browserBar,new LinearLayout.LayoutParams(-1,-2));
+    applyResponsiveChrome();
     root.setFocusableInTouchMode(true);root.requestFocus();
     setContentView(root);ReferenceUi.insets(this,root,viewport::onKeyboardVisibilityChanged,new ReferenceUi.ImeAnimationListener(){
       @Override public void onImeAnimationStart(){viewport.onImeAnimationStart();}
@@ -383,6 +405,10 @@ public class BrowserActivity extends ThemedActivity {
     if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
     if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
     if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.brandBlue(),16,android.graphics.Color.TRANSPARENT));
+    if(gestureHud!=null){
+      gestureHud.setTextColor(ReferenceUi.inkPrimary());
+      gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf01c202a,0x1f111827,0x26ffffff,Math.max(1,dp(1))));
+    }
     for(Tab tab:new ArrayList<>(tabs)){
       CefriumBrowser view=tab.web;
       if(view!=null&&!view.isClosed()){
@@ -492,17 +518,107 @@ public class BrowserActivity extends ThemedActivity {
     try{Tab tab=new Tab(BrowserAddressPolicy.normalizeInput(input));tabs.add(tab);select(tab);persistOpenTabs();}catch(IllegalArgumentException invalid){message(invalid.getMessage());}
   }
 
-  void switchTabBy(int delta){
+  void switchTabBy(int delta){switchTabBy(delta,false);}
+
+  void switchTabBy(int delta,boolean showHud){
     if(destroyed||tabs.isEmpty())return;
     if(tabs.size()==1){
-      message("当前仅 1 个标签页，上滑地址栏可管理窗口");
-      fingerprintMain.postDelayed(()->{if(!destroyed&&notice!=null&&"当前仅 1 个标签页，上滑地址栏可管理窗口".contentEquals(notice.getText()))message("");},1800);
+      if(showHud)showGestureHud("当前仅 1 个标签页 · 上滑地址栏新建");
+      else{
+        message("当前仅 1 个标签页，上滑地址栏可管理窗口");
+        fingerprintMain.postDelayed(()->{if(!destroyed&&notice!=null&&"当前仅 1 个标签页，上滑地址栏可管理窗口".contentEquals(notice.getText()))message("");},1800);
+      }
       return;
     }
     int idx=tabs.indexOf(selected);
     if(idx<0)idx=0;
     int next=(idx+delta+tabs.size())%tabs.size();
-    select(tabs.get(next));
+    Tab target=tabs.get(next);
+    select(target);
+    if(showHud){
+      String host=BrowserTrackerBlocker.normalizeSiteHost(target.url);
+      String lbl=!host.isEmpty()?host:(target.title!=null&&!target.title.isEmpty()?target.title:"新标签页");
+      String text=delta<0?("← "+(next+1)+"/"+tabs.size()+" · "+lbl):((next+1)+"/"+tabs.size()+" · "+lbl+" →");
+      showGestureHud(text);
+    }
+  }
+
+  void showGestureHud(String text){
+    if(destroyed||gestureHud==null||text==null||text.isEmpty())return;
+    if(hideGestureHudTask!=null)fingerprintMain.removeCallbacks(hideGestureHudTask);
+    gestureHud.animate().cancel();
+    gestureHud.setText(text);
+    gestureHud.setVisibility(View.VISIBLE);
+    gestureHud.setAlpha(0f);
+    gestureHud.setTranslationY(dp(6));
+    gestureHud.animate().alpha(1f).translationY(0f).setDuration(140).setInterpolator(ReferenceUi.DAMPED).start();
+    hideGestureHudTask=()->{
+      hideGestureHudTask=null;
+      if(destroyed||gestureHud==null)return;
+      gestureHud.animate().alpha(0f).translationY(dp(4)).setDuration(180).withEndAction(()->{
+        if(!destroyed&&gestureHud!=null&&hideGestureHudTask==null)gestureHud.setVisibility(View.GONE);
+      }).start();
+    };
+    fingerprintMain.postDelayed(hideGestureHudTask,950L);
+  }
+
+  @Override protected boolean supportsAdaptiveOrientation(){return true;}
+
+  void applyRequestedOrientation(){
+    try{setRequestedOrientation(BrowserOrientationPolicy.androidOrientationValue(orientationMode,fullscreenMode));}
+    catch(RuntimeException ignored){}
+  }
+
+  void applyImmersiveSystemBars(boolean immersive){
+    try{
+      Window w=getWindow();if(w==null)return;
+      if(Build.VERSION.SDK_INT>=30){
+        WindowInsetsController ctrl=w.getInsetsController();
+        if(ctrl!=null){
+          if(immersive){
+            ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            ctrl.hide(WindowInsets.Type.statusBars()|WindowInsets.Type.navigationBars());
+          }else{
+            ctrl.show(WindowInsets.Type.statusBars()|WindowInsets.Type.navigationBars());
+          }
+        }
+      }else{
+        View decor=w.getDecorView();
+        int flags=decor.getSystemUiVisibility();
+        int mask=View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
+        decor.setSystemUiVisibility(immersive?(flags|mask):(flags&~mask));
+      }
+    }catch(RuntimeException ignored){}
+  }
+
+  void applyResponsiveChrome(){
+    android.content.res.Configuration cfg=getResources().getConfiguration();
+    int wDp=cfg.screenWidthDp,hDp=cfg.screenHeightDp;
+    if(wDp<=0||hDp<=0){
+      float d=getResources().getDisplayMetrics().density;
+      if(d<=0f)d=1f;
+      wDp=Math.round(getResources().getDisplayMetrics().widthPixels/d);
+      hDp=Math.round(getResources().getDisplayMetrics().heightPixels/d);
+    }
+    int barH=dp(BrowserOrientationPolicy.topBarHeightDp(wDp,hDp));
+    boolean compact=BrowserOrientationPolicy.isCompactLandscape(wDp,hDp);
+    if(topBar!=null){
+      topBar.setMinimumHeight(barH);
+      topBar.setPadding(dp(BrowserOrientationPolicy.isWideScreen(wDp)?16:12),dp(compact?1:3),dp(BrowserOrientationPolicy.isWideScreen(wDp)?16:12),dp(compact?2:5));
+      ViewGroup.LayoutParams lp=topBar.getLayoutParams();
+      if(lp!=null&&lp.height!=barH){lp.height=barH;topBar.setLayoutParams(lp);}
+    }
+    if(environmentName!=null){
+      environmentName.setMaxWidth(dp(BrowserOrientationPolicy.envPillMaxWidthDp(wDp)));
+    }
+  }
+
+  @Override public void onConfigurationChanged(android.content.res.Configuration newConfig){
+    super.onConfigurationChanged(newConfig);
+    if(destroyed)return;
+    applyResponsiveChrome();
+    updateBrowserBar();
+    if(viewport!=null)viewport.onOrientationChanged();
   }
 
   void persistOpenTabs(){
@@ -735,7 +851,7 @@ public class BrowserActivity extends ThemedActivity {
       view.setDarkMode(AppAppearance.dark());
       view.setBackgroundColor(ReferenceUi.CHAT_BG);
       view.setMediaPlaybackRequiresUserGesture(true);
-      view.setPullToRefreshEnabled(false);
+      view.setPullToRefreshEnabled(pullToRefreshEnabled);
       view.setDialogActivity(this);
       files.bind(view);
       fp.prepareSurface(tab,view,adoptedPopup);
@@ -749,7 +865,11 @@ public class BrowserActivity extends ThemedActivity {
           String target=request.url;
           if(target==null)return true;
           if("about:blank".equals(target)||target.startsWith("data:"))return false;
-          if(target.startsWith("blob:"))return BrowserFiles.downloadAddress(request.documentUrl,target)==null;
+          if(target.startsWith("blob:")){
+            String doc=(request.documentUrl!=null&&!request.documentUrl.isEmpty())?request.documentUrl
+                :(request.topLevelUrl!=null&&!request.topLevelUrl.isEmpty()?request.topLevelUrl:tab.url);
+            return BrowserFiles.downloadAddress(doc,target)==null;
+          }
           if(target.regionMatches(true,0,"wss://",0,6))target="https://"+target.substring(6);
           else if(target.regionMatches(true,0,"ws://",0,5))target="http://"+target.substring(5);
           if(!BrowserAddressPolicy.allowedResourceFast(target))return true;
@@ -860,6 +980,8 @@ public class BrowserActivity extends ThemedActivity {
       @Override public void onFullscreenChanged(CefriumBrowser source,boolean fullscreen){
         if(!live(tab,source)||tab!=selected)return;
         fullscreenMode=fullscreen;
+        applyImmersiveSystemBars(fullscreen);
+        applyRequestedOrientation();
         updateBrowserBar();
       }
       @Override public void onFindResult(CefriumBrowser source,int activeMatchOrdinal,int totalMatches){
@@ -1125,8 +1247,32 @@ public class BrowserActivity extends ThemedActivity {
     sheet.action("zoom","网页缩放 · "+zoomPercent()+"%",this::showZoomSheet);
     sheet.action("star",library.bookmarked(selected.url)?"取消收藏此页":"收藏此页",()->{if(library.bookmarked(selected.url))library.remove("bookmarks",selected.url);else library.remember("bookmarks",selected.url,selected.title,100);message(library.bookmarked(selected.url)?"已收藏此页":"已取消收藏");});
     sheet.action("download","导出为 PDF",this::exportPagePdf);
+    sheet.action("refresh","下拉刷新 · "+(pullToRefreshEnabled?"已开启":"已关闭"),this::togglePullToRefresh);
+    sheet.action("window","屏幕方向 · "+BrowserOrientationPolicy.label(orientationMode),this::showOrientationSheet);
     sheet.action("browser",selected.desktop?"手机版网站 · 此环境全部标签页":"电脑版网站 · 此环境全部标签页",()->requestFingerprintDesktop(!selected.desktop));
     sheet.action("shield","当前网站权限",this::sitePermissions);sheet.show();
+  }
+
+  void togglePullToRefresh(){
+    pullToRefreshEnabled=!pullToRefreshEnabled;
+    BrowserPreferences.savePullToRefresh(this,pullToRefreshEnabled);
+    for(Tab tab:new ArrayList<>(tabs)){
+      CefriumBrowser view=tab.web;
+      if(view!=null&&!view.isClosed()){
+        try{view.setPullToRefreshEnabled(pullToRefreshEnabled);}catch(RuntimeException ignored){}
+      }
+    }
+    showGestureHud(pullToRefreshEnabled?"网页顶部下拉刷新 · 已开启":"网页顶部下拉刷新 · 已关闭");
+  }
+
+  void showOrientationSheet(){BrowserSheetsUi.showOrientationSheet(this);}
+
+  void applyOrientationMode(String mode){
+    String next=BrowserOrientationPolicy.normalize(mode);
+    orientationMode=next;
+    BrowserPreferences.saveOrientationMode(this,next);
+    applyRequestedOrientation();
+    showGestureHud("屏幕方向 · "+BrowserOrientationPolicy.label(next));
   }
 
   void exportPagePdf(){
@@ -1290,7 +1436,14 @@ public class BrowserActivity extends ThemedActivity {
     if(web()!=null&&!web().isClosed())try{web().stopFinding(true);}catch(RuntimeException ignored){}
     if(wasVisible){hideKeyboard();updateBrowserBar();}
   }
-  void exitFullscreenMode(){if(!fullscreenMode)return;fullscreenMode=false;if(web()!=null&&!web().isClosed())try{web().exitFullscreen();}catch(RuntimeException ignored){}updateBrowserBar();}
+  void exitFullscreenMode(){
+    if(!fullscreenMode)return;
+    fullscreenMode=false;
+    if(web()!=null&&!web().isClosed())try{web().exitFullscreen();}catch(RuntimeException ignored){}
+    applyImmersiveSystemBars(false);
+    applyRequestedOrientation();
+    updateBrowserBar();
+  }
 
   @Override protected void onActivityResult(int request,int result,Intent data){
     if(fp!=null&&fp.handleFileResult(request,result,data))return;

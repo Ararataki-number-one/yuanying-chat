@@ -251,8 +251,10 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
         }
     }
     $portraitCount = ($tree | Where-Object { $_ -match 'android:screenOrientation\(0x0101001e\)=1\s*$' }).Count
-    if ($activities.Count -lt 20 -or $portraitCount -ne $activities.Count) {
-        Fail "$Label APK 竖屏 Activity 数量异常 (activities=$($activities.Count), portrait=$portraitCount)"
+    $adaptiveCount = ($tree | Where-Object { $_ -match 'android:screenOrientation\(0x0101001e\)=2\s*$' }).Count
+    $browserActivities = @($activities | Where-Object { $_ -match '^local\.pocketchat\.BrowserActivity(\$.*)?$' }).Count
+    if ($activities.Count -lt 20 -or $browserActivities -ne 8 -or $adaptiveCount -ne $browserActivities -or ($portraitCount + $adaptiveCount) -ne $activities.Count) {
+        Fail "$Label APK 屏幕方向契约异常 (activities=$($activities.Count), portrait=$portraitCount, adaptiveBrowser=$adaptiveCount)"
     }
     $badActivities = @($activities | Where-Object { $_ -match 'Test|Instrumentation|androidx\.test|android\.test' })
     if ($badActivities.Count -gt 0) { Fail ("$Label APK 包含测试组件: " + ($badActivities -join ", ")) }
@@ -274,7 +276,7 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
         if ($forbidden.Count -gt 0) { Fail ("$Label APK 包含敏感或测试文件: " + ($forbidden -join ", ")) }
     } finally { $zip.Dispose() }
 
-    Write-Pass "$Label APK 校验通过 (bytes=$($fi.Length), $([Math]::Round($fi.Length/1MB,2)) MB, sha256=$sha, portraitActivities=$portraitCount)"
+    Write-Pass "$Label APK 校验通过 (bytes=$($fi.Length), $([Math]::Round($fi.Length/1MB,2)) MB, sha256=$sha, portraitActivities=$portraitCount, adaptiveBrowserActivities=$adaptiveCount)"
     return [PSCustomObject]@{ Bytes = [int64]$fi.Length; Sha256 = $sha; PortraitActivities = [int]$portraitCount }
 }
 

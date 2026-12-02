@@ -13,6 +13,8 @@ final class BrowserPreferences {
   static final String KEY_RESTORE_TABS="browserRestoreTabs";
   static final String KEY_AD_BLOCK_ENABLED="browserAdBlockEnabled";
   static final String KEY_AD_BLOCK_WHITELIST="browserAdBlockWhitelist";
+  static final String KEY_ORIENTATION_MODE="browserOrientationMode";
+  static final String KEY_PULL_TO_REFRESH="browserPullToRefresh";
   static final float ZOOM_MIN=0.50f,ZOOM_MAX=2.50f,ZOOM_DEFAULT=1.00f;
   private BrowserPreferences() {}
   private static SharedPreferences preferences(Context context){return context.getSharedPreferences("chat",Context.MODE_PRIVATE);}
@@ -47,6 +49,22 @@ final class BrowserPreferences {
   }
   static boolean saveAdBlockWhitelist(Context context,java.util.Set<String> hosts){
     try{return preferences(context).edit().putString(KEY_AD_BLOCK_WHITELIST,BrowserTrackerBlocker.serializeWhitelist(hosts)).commit();}
+    catch(RuntimeException unavailable){return false;}
+  }
+  static String orientationMode(Context context){
+    try{return BrowserOrientationPolicy.normalize(preferences(context).getString(KEY_ORIENTATION_MODE,BrowserOrientationPolicy.MODE_AUTO));}
+    catch(RuntimeException ignored){return BrowserOrientationPolicy.MODE_AUTO;}
+  }
+  static boolean saveOrientationMode(Context context,String mode){
+    try{return preferences(context).edit().putString(KEY_ORIENTATION_MODE,BrowserOrientationPolicy.normalize(mode)).commit();}
+    catch(RuntimeException unavailable){return false;}
+  }
+  static boolean pullToRefresh(Context context){
+    try{return preferences(context).getBoolean(KEY_PULL_TO_REFRESH,true);}
+    catch(RuntimeException ignored){return true;}
+  }
+  static boolean savePullToRefresh(Context context,boolean enabled){
+    try{return preferences(context).edit().putBoolean(KEY_PULL_TO_REFRESH,enabled).commit();}
     catch(RuntimeException unavailable){return false;}
   }
   static boolean restoreTabs(Context context){

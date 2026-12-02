@@ -228,6 +228,19 @@ final class BrowserViewportController {
     }
   }
 
+  void onOrientationChanged(){
+    if(activity.destroyed)return;
+    for(BrowserActivity.Tab tab:new ArrayList<>(activity.tabs)){
+      tab.lastDesktopW=0;
+      tab.lastDesktopH=0;
+    }
+    main.postDelayed(()->{
+      if(activity.destroyed||activity.selected==null||activity.content==null)return;
+      int w=activity.content.getWidth(),h=activity.content.getHeight();
+      if(w>0&&h>0)onContentLayoutChanged(w,h);
+    },60L);
+  }
+
   void clearPending(){
     if(pendingViewportResize!=null){main.removeCallbacks(pendingViewportResize);pendingViewportResize=null;}
     if(pendingInputScroll!=null){main.removeCallbacks(pendingInputScroll);pendingInputScroll=null;}

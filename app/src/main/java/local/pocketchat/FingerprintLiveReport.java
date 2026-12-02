@@ -55,6 +55,10 @@ final class FingerprintLiveReport {
     boolean iframeGuardChecked;
     boolean iframeGuardOk;
     String iframeSample = "";
+    boolean workerGuardChecked;
+    boolean workerGuardOk;
+    String workerGuardStatus = "";
+    String workerSample = "";
     String webrtcMode = "";
     boolean webrtcBlocked;
     boolean toStringStealthOk;
@@ -544,6 +548,29 @@ final class FingerprintLiveReport {
         items.add(new Item("iframe", "空白 iframe 防逃逸 (contentWindow)",
             sampleText.isEmpty() ? "子窗口存在属性穿帮" : sampleText, FAIL, "存在逃逸",
             "动态空白 iframe 子窗口未能完全对齐主环境指纹，可能被风控脚本通过 contentWindow 识别真机。"));
+      }
+    }
+
+    // 16. DedicatedWorker / SharedWorker thread fingerprint consistency (when probed)
+    if (s.workerGuardChecked) {
+      String wStatus = safe(s.workerGuardStatus);
+      String wSample = safe(s.workerSample);
+      if ("restricted".equals(wStatus)) {
+        items.add(new Item("worker", "Worker 线程一致性 (DedicatedWorker)",
+            wSample.isEmpty() ? "已限制新建 Worker · 无泄露" : wSample, PASS, "已禁用新建",
+            "当前环境已禁止新建 Worker 与 Service Worker，不存在通过后台线程交叉比对泄露真机的风险。"));
+      } else if ("csp-blocked".equals(wStatus)) {
+        items.add(new Item("worker", "Worker 线程一致性 (DedicatedWorker)",
+            wSample.isEmpty() ? "页面 CSP 限制 Blob Worker · 无泄露" : wSample, PASS, "受 CSP 限制",
+            "当前页面安全策略已限制 Blob Worker 创建，风控脚本无法通过新建 Worker 探测主线程差异。"));
+      } else if (s.workerGuardOk) {
+        items.add(new Item("worker", "Worker 线程一致性 (DedicatedWorker)",
+            wSample.isEmpty() ? "Worker 与主线程画像一致" : wSample, PASS, "与主线程一致",
+            "新建同源与 Blob Worker 已自动注入轻量指纹补丁，线程内平台、CPU 核数、语言、OffscreenCanvas/WebGL 与 toString 隐身均与主线程保持一致。"));
+      } else {
+        items.add(new Item("worker", "Worker 线程一致性 (DedicatedWorker)",
+            wSample.isEmpty() ? "Worker 线程存在属性穿帮" : wSample, FAIL, "Worker 穿帮",
+            "新建 Worker 线程读取到的平台、CPU 核数、语言或 WebGL 与主线程不一致，可能被高级风控脚本交叉比对识别。"));
       }
     }
 

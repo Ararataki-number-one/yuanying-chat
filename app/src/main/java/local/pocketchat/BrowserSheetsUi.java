@@ -454,6 +454,35 @@ final class BrowserSheetsUi {
     dialog.show();
   }
 
+  static void showOrientationSheet(BrowserActivity a){
+    if(a.destroyed||a.isFinishing())return;
+    String current=BrowserOrientationPolicy.normalize(a.orientationMode);
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"屏幕方向与宽屏").asSheet();
+    LinearLayout group=ReferenceUi.modalGroup(a);
+    ReferenceUi.modalChoice(group,"自动旋转（默认）",
+        "跟随系统自动旋转，横握手机、平板或折叠屏展开时自动切换宽屏布局，视频全屏自动横屏",
+        BrowserOrientationPolicy.MODE_AUTO.equals(current),()->{
+          dialog.dismiss();
+          a.applyOrientationMode(BrowserOrientationPolicy.MODE_AUTO);
+        });
+    ReferenceUi.modalChoice(group,"锁定横屏",
+        "始终以宽屏横屏显示，适合电脑版网页、宽表格与沉浸式阅读",
+        BrowserOrientationPolicy.MODE_LANDSCAPE.equals(current),()->{
+          dialog.dismiss();
+          a.applyOrientationMode(BrowserOrientationPolicy.MODE_LANDSCAPE);
+        });
+    ReferenceUi.modalChoice(group,"锁定竖屏",
+        "日常浏览固定竖屏；仅在网页视频进入全屏时自动切换横屏",
+        BrowserOrientationPolicy.MODE_PORTRAIT.equals(current),()->{
+          dialog.dismiss();
+          a.applyOrientationMode(BrowserOrientationPolicy.MODE_PORTRAIT);
+        });
+    dialog.body.addView(group,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalFooterNote(dialog.body,"旋转或切换方向时不重载当前网页，电脑版视口与缩放自动平滑适配。");
+    dialog.buttons("关闭",dialog::dismiss,"",()->{});
+    dialog.show();
+  }
+
   static void showLinkMenu(BrowserActivity a,String url){
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"链接").asSheet();
     boolean secure=url!=null&&url.startsWith("https://"),plainHttp=url!=null&&url.startsWith("http://");
@@ -538,8 +567,8 @@ final class BrowserSheetsUi {
     ReferenceUi.modalSection(d.body,"说明与边界");
     LinearLayout notes=ReferenceUi.modalGroup(a);
     String[][] sections={
-      {"browser","独立 Chromium 引擎","直接内置 Chromium "+CefriumEngine.chromiumVersion()+"（Cefrium "+CefriumEngine.sdkVersion()+"），不依赖手机系统 WebView。默认打开电脑版视口，支持原生双指缩放，并在同源切换时自动去重冗余视口同步。"},
-      {"shield","指纹与自检边界","支持 Windows 11 / macOS / Linux 多平台桌面成套画像与原生 CDP 接管 UA、Client Hints、时区、多语言优先级（含 Accept-Language / Intl）与 CPU 核数，配合桌面屏幕尺寸与 pointer/hover 媒体查询对齐、WebGL/WebGPU 拟真与能力上限一致化、Canvas/measureText、Audio/Analyser、Element/Range ClientRects 稳定微扰、空白 iframe 同源防逃逸补注、桌面电源/外设隐身、WebRTC 防泄漏与 toString 伪装，并可在指纹设置中生成 15 项实时自检报告；TLS / HTTP2 复用内置原生 Chromium 协议栈，Worker 线程内深度脚本与 AudioWorklet 仍以原生边界为准。"},
+      {"browser","独立 Chromium 引擎","直接内置 Chromium "+CefriumEngine.chromiumVersion()+"（Cefrium "+CefriumEngine.sdkVersion()+"），不依赖手机系统 WebView。默认打开电脑版视口，支持原生双指缩放、顶部下拉刷新、底栏左右滑动秒切标签、横屏/折叠屏自适应与视频全屏自动横屏，并在同源切换时自动去重冗余视口同步。"},
+      {"shield","指纹与自检边界","支持 Windows 11 / macOS / Linux 多平台桌面成套画像与原生 CDP 接管 UA、Client Hints、时区、多语言优先级（含 Accept-Language / Intl）与 CPU 核数，配合桌面屏幕尺寸与 pointer/hover 媒体查询对齐、WebGL/WebGPU 拟真与能力上限一致化、Canvas/measureText、Audio/Analyser、Element/Range ClientRects 稳定微扰、空白 iframe 防逃逸、同源/Blob Worker 线程指纹补注、桌面电源/外设隐身、WebRTC 防泄漏与 toString 伪装，并可在指纹设置中生成 16 项实时自检报告；TLS / HTTP2 复用内置原生 Chromium 协议栈，Service Worker、AudioWorklet 与系统字体枚举仍以原生边界为准。"},
       {"globe","网络与隔离范围","每个环境对应独立 CefriumProfile 数据目录与 Cookie，独立绑定应用内线路、HTTP/HTTPS/SOCKS5 代理或系统网络；支持按环境可选开启纯本地广告与追踪拦截及站点白名单；下载（含 Blob 文件）走内核原生网络栈，后台标签按需唤醒并自动 LRU 休眠释放内存。"},
       {"lock","权限与扩展限制","摄像头、麦克风和大致位置按网站逐次授权。Chrome 商店 .crx 扩展暂不支持。"}
     };

@@ -240,7 +240,7 @@ final class BrowserFingerprintController {
     return J.obj("nativeSetup",J.obj("state","native-readback","value",nativeReceipt),
       "documentStart",J.obj("state",nativeReceipt.optBoolean("documentStartRegistered")?"requested":"saved","registered",nativeReceipt.optBoolean("documentStartRegistered"),"scope","document-start-frames"),
       "workerNetwork",J.obj("state",workerReadback?"native-readback":"requested","value",workerNetwork,"workerCoverageVerified",false),
-      "workers",J.obj("state","unsupported","detail","Worker、Service Worker、字体、AudioWorklet 与 TLS/HTTP2 协议栈未做独立伪装"));
+      "workers",J.obj("state","unsupported","detail","同源/Blob Worker 已自动补注指纹；Service Worker、系统字体、AudioWorklet 与 TLS/HTTP2 协议栈以原生边界为准"));
   }
 
   ChromiumFingerprintStore.Binding binding(BrowserActivity.Tab tab){
@@ -510,6 +510,10 @@ final class BrowserFingerprintController {
     snap.iframeGuardChecked=env.optBoolean("iframeGuardChecked",false);
     snap.iframeGuardOk=env.optBoolean("iframeGuardOk",false);
     snap.iframeSample=env.optString("iframeSample","");
+    snap.workerGuardChecked=env.optBoolean("workerGuardChecked",false);
+    snap.workerGuardOk=env.optBoolean("workerGuardOk",false);
+    snap.workerGuardStatus=env.optString("workerGuardStatus","");
+    snap.workerSample=env.optString("workerSample","");
     snap.webrtcMode=env.optString("webrtcMode","");
     snap.webrtcBlocked=env.optBoolean("webrtcBlocked",false);
     snap.toStringStealthOk=env.optBoolean("toStringStealthOk",false);
@@ -698,6 +702,10 @@ final class BrowserFingerprintController {
       safeEnv.put("iframeGuardChecked",env.optBoolean("iframeGuardChecked",false));
       safeEnv.put("iframeGuardOk",env.optBoolean("iframeGuardOk",false));
       safeEnv.put("iframeSample",trimStr(env,"iframeSample",160));
+      safeEnv.put("workerGuardChecked",env.optBoolean("workerGuardChecked",false));
+      safeEnv.put("workerGuardOk",env.optBoolean("workerGuardOk",false));
+      safeEnv.put("workerGuardStatus",trimStr(env,"workerGuardStatus",32));
+      safeEnv.put("workerSample",trimStr(env,"workerSample",160));
       safeEnv.put("webglMode",trimStr(env,"webglMode",24));
       safeEnv.put("webrtcMode",trimStr(env,"webrtcMode",24));
       safeEnv.put("webrtcBlocked",env.optBoolean("webrtcBlocked",false));

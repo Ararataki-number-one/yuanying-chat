@@ -147,16 +147,78 @@ final class BrowserToolbarUi {
    */
   static final class NavigationBar extends ViewGroup {
     final TextView address;final Button[] actions;boolean stacked;
+    private Runnable onSwipePrev,onSwipeNext;
+    private float downX,downY;
+    private boolean interceptingSwipe,swipeFired;
+    private final int touchSlop;
     NavigationBar(Context context,TextView address,Button home,Button windows,Button tools,Button menu){
       super(context);this.address=address;actions=new Button[]{home,windows,tools,menu};
+      touchSlop=android.view.ViewConfiguration.get(context).getScaledTouchSlop();
       addView(home);addView(windows);addView(address);addView(tools);addView(menu);
       setPadding(dp(6),dp(3),dp(6),dp(4));setClipChildren(false);setClipToPadding(false);
       setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+    void attachBarSwipeGestures(Runnable prevTab,Runnable nextTab){
+      this.onSwipePrev=prevTab;this.onSwipeNext=nextTab;
+    }
+    private void settleAddress(){
+      if(Math.abs(address.getTranslationX())>0.5f){
+        address.animate().translationX(0f).setDuration(140).setInterpolator(ReferenceUi.DAMPED).start();
+      }
+    }
+    @Override public boolean onInterceptTouchEvent(android.view.MotionEvent ev){
+      if(onSwipePrev==null||onSwipeNext==null)return super.onInterceptTouchEvent(ev);
+      switch(ev.getActionMasked()){
+        case android.view.MotionEvent.ACTION_DOWN:
+          downX=ev.getRawX();downY=ev.getRawY();
+          interceptingSwipe=false;swipeFired=false;
+          return false;
+        case android.view.MotionEvent.ACTION_MOVE:
+          float dx=ev.getRawX()-downX,dy=ev.getRawY()-downY;
+          float minDrag=Math.max(touchSlop*1.35f,dp(14));
+          if(Math.abs(dx)>=minDrag&&Math.abs(dx)>Math.abs(dy)*1.5f){
+            interceptingSwipe=true;
+            address.animate().cancel();
+            return true;
+          }
+          return false;
+        case android.view.MotionEvent.ACTION_UP:
+        case android.view.MotionEvent.ACTION_CANCEL:
+          interceptingSwipe=false;swipeFired=false;
+          return false;
+      }
+      return super.onInterceptTouchEvent(ev);
+    }
+    @Override public boolean onTouchEvent(android.view.MotionEvent ev){
+      if(!interceptingSwipe||onSwipePrev==null||onSwipeNext==null)return super.onTouchEvent(ev);
+      float maxDrag=dp(18),threshold=dp(42);
+      switch(ev.getActionMasked()){
+        case android.view.MotionEvent.ACTION_MOVE:
+          if(swipeFired)return true;
+          address.animate().cancel();
+          float dx=ev.getRawX()-downX;
+          address.setTranslationX(Math.max(-maxDrag,Math.min(maxDrag,dx*0.36f)));
+          if(Math.abs(dx)>=threshold){
+            swipeFired=true;
+            settleAddress();
+            ReferenceUi.hapticTick(this);
+            if(dx<0)onSwipeNext.run();else onSwipePrev.run();
+          }
+          return true;
+        case android.view.MotionEvent.ACTION_UP:
+        case android.view.MotionEvent.ACTION_CANCEL:
+          settleAddress();
+          interceptingSwipe=false;swipeFired=false;
+          return true;
+      }
+      return true;
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     @Override protected void onMeasure(int widthSpec,int heightSpec){
       int action=dp(48),gap=dp(4),minimum=dp(72);
       int width=resolveSize(getPaddingLeft()+getPaddingRight()+4*action+2*gap+minimum,widthSpec);
+      int sidePad=width>=dp(600)?dp(14):dp(6);
+      if(getPaddingLeft()!=sidePad)setPadding(sidePad,dp(3),sidePad,dp(4));
       int available=Math.max(0,width-getPaddingLeft()-getPaddingRight());
       stacked=available<4*action+2*gap+minimum;
       int addressWidth=stacked?available:available-4*action-2*gap;

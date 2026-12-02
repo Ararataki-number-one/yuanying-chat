@@ -10,9 +10,10 @@ import android.view.KeyEvent;
 
 /** Native windows change colors in place, retaining browser, form and picker state. */
 public class ThemedActivity extends Activity {
-  /** Browser fullscreen and embedded SDK requests must keep the application's portrait orientation. */
+  /** Non-browser management windows remain portrait; BrowserActivity opts in to adaptive/fullscreen landscape. */
+  protected boolean supportsAdaptiveOrientation(){return false;}
   @Override public final void setRequestedOrientation(int orientation){
-    super.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    super.setRequestedOrientation(supportsAdaptiveOrientation()?orientation:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
   }
   @Override protected void onCreate(Bundle state){AppAppearance.attach(this);super.onCreate(state);AppAppearance.window(getWindow());}
   @Override public void setContentView(View view){super.setContentView(view);AppAppearance.apply(view);}

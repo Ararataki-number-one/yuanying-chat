@@ -195,7 +195,7 @@ final class ChromiumFingerprintUi {
         new String[]{"保护模式 · 完整隐身与校验","兼容模式 · 允许降级继续加载"},selected.protectedMode()?0:1);
 
     dialog.note("所有注入函数均自动启用原生 Function.prototype.toString 隐身伪装；同一环境、同一网站保持稳定种子，不同环境彻底隔离。");
-    dialog.note("说明：TLS / HTTP2 直接复用内置原生 Chromium 158 协议栈；Worker 线程内深度 JS 注入、AudioWorklet 与系统字体枚举仍以原生边界为准。");
+    dialog.note("说明：同源/Blob Worker 已自动补注轻量指纹补丁并与主线程对齐；TLS / HTTP2 复用内置原生 Chromium 158 协议栈，Service Worker、AudioWorklet 与系统字体枚举仍以原生边界为准。");
 
     android.view.View observe=DesignUi.button(activity,observing?"当前页面正在自检…":"自检当前页面（生成实时报告）",false,()->{
       if(observing)return;

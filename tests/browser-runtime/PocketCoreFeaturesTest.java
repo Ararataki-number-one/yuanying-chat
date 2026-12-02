@@ -24,6 +24,7 @@ public final class PocketCoreFeaturesTest {
     testCustomMultiLanguagePolicy();
     testTrimMemoryAndDeepFingerprintReport();
     testMultiOsDesktopIframeGuardAndTrackerBlocker();
+    testWorkerConsistencyAndOrientationPolicy();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -881,5 +882,138 @@ public final class PocketCoreFeaturesTest {
         "".equals(BrowserTrackerBlocker.extractHost("https://[2001:db8::1]/a"))
             && "".equals(BrowserTrackerBlocker.normalizeSiteHost("not a host"))
             && "example.com".equals(BrowserTrackerBlocker.normalizeSiteHost("https://WWW.Example.com:8443/path?x=1")));
+  }
+
+  private static void testWorkerConsistencyAndOrientationPolicy() {
+    // 1. 16-item live report with DedicatedWorker consistency (aligned, restricted, csp-blocked, mismatch)
+    DeviceProfileCatalog.Profile win11 = DeviceProfileCatalog.resolve("win11-rtx-4060", "d".repeat(64), true);
+    FingerprintLiveReport.Snapshot snap = new FingerprintLiveReport.Snapshot();
+    snap.pageUrl = "https://www.iana.org/help/example-domains";
+    snap.userAgent = win11.buildUserAgent("158.0.8127.18");
+    snap.uaChAvailable = true;
+    snap.uaChPlatform = "Windows";
+    snap.uaChPlatformVersion = win11.platformVersion;
+    snap.uaChArchitecture = "x86";
+    snap.uaChBitness = "64";
+    snap.uaChMobile = false;
+    snap.timezone = "Asia/Tokyo";
+    snap.tzOffsetMinutes = -540;
+    snap.intlLocale = "ja-JP";
+    snap.intlCalendar = "gregory";
+    snap.language = "ja-JP";
+    snap.languages = "ja-JP, ja, en-US";
+    snap.webglContextAvailable = true;
+    snap.webglVendor = win11.webglVendor;
+    snap.webglRenderer = win11.webglRenderer;
+    snap.webglMaxTextureSize = 16384;
+    snap.hardwareConcurrency = win11.hardwareConcurrency;
+    snap.deviceMemory = win11.deviceMemory;
+    snap.maxTouchPoints = 0;
+    snap.devicePixelRatio = 1.0;
+    snap.pointerFine = true;
+    snap.hoverHover = true;
+    snap.pointerCoarse = false;
+    snap.screenWidth = win11.screenWidth;
+    snap.screenHeight = win11.screenHeight;
+    snap.availHeight = win11.screenHeight - 40;
+    snap.colorDepth = 24;
+    snap.screenOrientation = "landscape-primary";
+    snap.webgpuChecked = true;
+    snap.webgpuAvailable = true;
+    snap.webgpuVendor = "nvidia";
+    snap.webgpuDescription = win11.webgpuDescription();
+    snap.batteryChecked = true;
+    snap.batteryDesktopClean = true;
+    snap.rangeClientRectsOk = true;
+    snap.measureTextOk = true;
+    snap.iframeGuardChecked = true;
+    snap.iframeGuardOk = true;
+    snap.iframeSample = "Win32 · touch=0 · 2560×1440 · fine · WebGL ✓";
+    snap.workerGuardChecked = true;
+    snap.workerGuardOk = true;
+    snap.workerGuardStatus = "aligned";
+    snap.workerSample = "Win32 · 16核 · ja-JP · WebGL ✓ · native ✓";
+    snap.webrtcMode = "proxy";
+    snap.toStringStealthOk = true;
+    snap.toStringSample = "function toDataURL() { [native code] }";
+    snap.canvasState = "page-observed";
+    snap.offscreenCanvasState = "page-observed";
+    snap.audioState = "page-observed";
+    snap.clientRectsState = "page-observed";
+
+    FingerprintLiveReport.Expected exp = new FingerprintLiveReport.Expected();
+    exp.exitCountryCode = "JP";
+    exp.exitGeoTimezone = "Asia/Tokyo";
+    exp.desktop = true;
+    exp.deviceProfileLabel = win11.label;
+    exp.expectedPlatform = "Windows";
+    exp.expectedTimezone = "Asia/Tokyo";
+    exp.expectedLocale = "ja-JP";
+    exp.expectedCores = win11.hardwareConcurrency;
+    exp.expectedDeviceMemory = win11.deviceMemory;
+    exp.webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
+    exp.expectedWebglVendor = win11.webglVendor;
+    exp.expectedWebglRenderer = win11.webglRenderer;
+    exp.expectedScreenWidth = win11.screenWidth;
+    exp.expectedScreenHeight = win11.screenHeight;
+    exp.expectedWebgpuVendor = "nvidia";
+    exp.webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_PROXY;
+
+    FingerprintLiveReport.Report ok16 = FingerprintLiveReport.evaluate(snap, exp);
+    check("16-item live report passes 16/16 with score 100 when Worker is aligned",
+        ok16.score == 100 && ok16.passCount == 16 && ok16.warnCount == 0 && ok16.failCount == 0
+            && ok16.items.stream().anyMatch(i -> "worker".equals(i.id) && FingerprintLiveReport.PASS.equals(i.verdict)));
+
+    snap.workerGuardStatus = "restricted";
+    snap.workerGuardOk = true;
+    FingerprintLiveReport.Report restrictedRep = FingerprintLiveReport.evaluate(snap, exp);
+    check("restricted Worker policy passes 16th check with zero-leak verdict",
+        restrictedRep.score == 100 && restrictedRep.passCount == 16
+            && restrictedRep.items.stream().anyMatch(i -> "worker".equals(i.id) && "已禁用新建".equals(i.badgeText)));
+
+    snap.workerGuardStatus = "csp-blocked";
+    snap.workerGuardOk = true;
+    FingerprintLiveReport.Report cspRep = FingerprintLiveReport.evaluate(snap, exp);
+    check("CSP-blocked Blob Worker passes 16th check without false failure",
+        cspRep.score == 100 && cspRep.passCount == 16
+            && cspRep.items.stream().anyMatch(i -> "worker".equals(i.id) && "受 CSP 限制".equals(i.badgeText)));
+
+    snap.workerGuardStatus = "mismatch";
+    snap.workerGuardOk = false;
+    snap.workerSample = "Linux armv8l · 4核 · en-US · WebGL(!)";
+    FingerprintLiveReport.Report badWorker = FingerprintLiveReport.evaluate(snap, exp);
+    check("mismatched Worker thread triggers FAIL verdict on worker item",
+        badWorker.failCount == 1
+            && badWorker.items.stream().anyMatch(i -> "worker".equals(i.id) && FingerprintLiveReport.FAIL.equals(i.verdict)));
+
+    // 2. Adaptive orientation & responsive wide-screen layout policy
+    check("orientation normalize handles unknown, null, and case-insensitive values",
+        BrowserOrientationPolicy.MODE_AUTO.equals(BrowserOrientationPolicy.normalize(null))
+            && BrowserOrientationPolicy.MODE_AUTO.equals(BrowserOrientationPolicy.normalize("bogus"))
+            && BrowserOrientationPolicy.MODE_PORTRAIT.equals(BrowserOrientationPolicy.normalize("PORTRAIT"))
+            && BrowserOrientationPolicy.MODE_LANDSCAPE.equals(BrowserOrientationPolicy.normalize("Landscape")));
+    check("orientation cycle and labels remain coherent",
+        BrowserOrientationPolicy.MODE_LANDSCAPE.equals(BrowserOrientationPolicy.nextMode(BrowserOrientationPolicy.MODE_AUTO))
+            && BrowserOrientationPolicy.MODE_PORTRAIT.equals(BrowserOrientationPolicy.nextMode(BrowserOrientationPolicy.MODE_LANDSCAPE))
+            && BrowserOrientationPolicy.MODE_AUTO.equals(BrowserOrientationPolicy.nextMode(BrowserOrientationPolicy.MODE_PORTRAIT))
+            && "自动旋转".equals(BrowserOrientationPolicy.label(BrowserOrientationPolicy.MODE_AUTO))
+            && "锁定横屏".equals(BrowserOrientationPolicy.label(BrowserOrientationPolicy.MODE_LANDSCAPE))
+            && "锁定竖屏".equals(BrowserOrientationPolicy.label(BrowserOrientationPolicy.MODE_PORTRAIT)));
+    check("android orientation constants map user/portrait/landscape and force landscape in fullscreen video",
+        BrowserOrientationPolicy.androidOrientationValue(BrowserOrientationPolicy.MODE_AUTO, false) == BrowserOrientationPolicy.ANDROID_USER
+            && BrowserOrientationPolicy.androidOrientationValue(BrowserOrientationPolicy.MODE_PORTRAIT, false) == BrowserOrientationPolicy.ANDROID_PORTRAIT
+            && BrowserOrientationPolicy.androidOrientationValue(BrowserOrientationPolicy.MODE_LANDSCAPE, false) == BrowserOrientationPolicy.ANDROID_SENSOR_LANDSCAPE
+            && BrowserOrientationPolicy.androidOrientationValue(BrowserOrientationPolicy.MODE_PORTRAIT, true) == BrowserOrientationPolicy.ANDROID_SENSOR_LANDSCAPE);
+    check("responsive layout compacts phone landscape top bar and widens tablet/foldable environment pill",
+        !BrowserOrientationPolicy.isCompactLandscape(412, 915)
+            && BrowserOrientationPolicy.topBarHeightDp(412, 915) == 46
+            && BrowserOrientationPolicy.envPillMaxWidthDp(412) == 164
+            && BrowserOrientationPolicy.isCompactLandscape(915, 412)
+            && BrowserOrientationPolicy.topBarHeightDp(915, 412) == 38
+            && BrowserOrientationPolicy.envPillMaxWidthDp(915) == 240
+            && !BrowserOrientationPolicy.isCompactLandscape(840, 680)
+            && BrowserOrientationPolicy.isWideScreen(840)
+            && BrowserOrientationPolicy.topBarHeightDp(840, 680) == 46
+            && BrowserOrientationPolicy.envPillMaxWidthDp(840) == 240);
   }
 }

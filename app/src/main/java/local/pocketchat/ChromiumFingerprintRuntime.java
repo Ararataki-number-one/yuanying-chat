@@ -32,10 +32,10 @@ final class ChromiumFingerprintRuntime {
         ?dp.hardwareConcurrency
         :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
     FingerprintEnvironmentPolicy.WebGlProfile webglProfile=new FingerprintEnvironmentPolicy.WebGlProfile(dp.webglVendor,dp.webglRenderer);
-    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cores,dp.deviceMemory,dp):null;
     String version=CefriumEngine.chromiumVersion();
-    String major=version.split("\\.")[0];
     String ua=dp.buildUserAgent(version);
+    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cdpAcceptLanguage(acceptLang),cores,dp.deviceMemory,dp,version,ua):null;
+    String major=version.split("\\.")[0];
     CefriumBrowser.ScriptHandler handler=null;
     USED.put(browser,Boolean.TRUE);
     try{
@@ -334,8 +334,23 @@ final class ChromiumFingerprintRuntime {
   }
 
   static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,int cores,int deviceMemory,DeviceProfileCatalog.Profile dp){
+    String ver=CefriumEngine.chromiumVersion();
+    String ua=dp==null?"":dp.buildUserAgent(ver);
+    return script(asset,spec,seed,gl,effectiveTz,effectiveLocale,"",cores,deviceMemory,dp,ver,ua);
+  }
+
+  static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,String acceptLanguages,int cores,int deviceMemory,DeviceProfileCatalog.Profile dp,String chromiumVersion,String userAgent){
     if(asset==null||asset.length()>131072||asset.indexOf(TOKEN)<0||asset.indexOf(TOKEN)!=asset.lastIndexOf(TOKEN))
       throw new IllegalArgumentException("Chromium 文档开始脚本缺失或无效");
+    JSONArray langArr=new JSONArray();
+    if(acceptLanguages!=null&&!acceptLanguages.isEmpty()){
+      for(String part:acceptLanguages.split(",")){
+        String tag=part.trim();
+        if(!tag.isEmpty())langArr.put(tag);
+      }
+    }else if(effectiveLocale!=null&&!effectiveLocale.isEmpty()){
+      langArr.put(effectiveLocale);
+    }
     JSONObject cfg=J.obj(
         "schema",1,
         "seed",seed,
@@ -352,6 +367,12 @@ final class ChromiumFingerprintRuntime {
         "screenHeight",dp==null?1080:dp.screenHeight,
         "jsPlatform",dp==null?(spec.desktop()?"Linux x86_64":"Linux armv8l"):dp.jsPlatform(),
         "osPlatform",dp==null?(spec.desktop()?"Linux":"Android"):dp.platform,
+        "osPlatformVersion",dp==null?"":dp.platformVersion,
+        "architecture",dp==null?(spec.desktop()?"x86":"arm"):dp.architecture,
+        "bitness",dp==null?"64":dp.bitness,
+        "deviceModel",dp==null?"":dp.model,
+        "chromiumVersion",chromiumVersion==null?"":chromiumVersion,
+        "userAgent",userAgent==null?"":userAgent,
         "audio",spec.audio,
         "webrtc",spec.webrtc,
         "webrtcMode",spec.webrtcMode,
@@ -359,6 +380,7 @@ final class ChromiumFingerprintRuntime {
         "workers",spec.workers,
         "timezone",effectiveTz==null?"":effectiveTz,
         "locale",effectiveLocale==null?"":effectiveLocale,
+        "languages",langArr,
         "hardwareConcurrency",cores,
         "deviceMemory",deviceMemory);
     return asset.replace(TOKEN,cfg.toString());
