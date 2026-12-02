@@ -111,6 +111,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **2.3.0** | 139 | 15 秒首次启动一键直连引导、单环境 Cookie JSON/Netscape 原生双向迁移、生物识别应用锁与 `FLAG_SECURE` 防截屏、CreepJS/BrowserScan 外部实战加固、Android 15 版本号修复 | [RELEASE-v2.3.0.md](docs/RELEASE-v2.3.0.md) |
 | **2.2.13** | 138 | Worker 线程指纹补注 + 16 项实时自检、底栏全局滑动切签 HUD、原生下拉刷新、横屏/视频全屏/宽屏自适应 | [RELEASE-v2.2.13.md](docs/RELEASE-v2.2.13.md) |
 | **2.2.12** | 137 | Windows 11 & macOS 14 多平台桌面画像、空白 `iframe` 防逃逸 + 15 项自检、同源视口 CDP 去重、可选单环境广告/追踪拦截 | [RELEASE-v2.2.12.md](docs/RELEASE-v2.2.12.md) |
 | **2.2.11** | 136 | 缩略图异步下采样、顶栏 5 秒低唤醒轮询、`onTrimMemory` 自适应保护、WebGPU/屏幕指针/外设隐身 + 14 项自检 | [RELEASE-v2.2.11.md](docs/RELEASE-v2.2.11.md) |
