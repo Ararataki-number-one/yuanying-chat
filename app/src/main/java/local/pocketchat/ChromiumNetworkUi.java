@@ -271,9 +271,6 @@ final class ChromiumNetworkUi {
     StringBuilder bottom=new StringBuilder("● ").append(status);
     if(admitted&&!latencyShort.isEmpty()){
       bottom.append(" · ").append(latencyShort);
-      if(!countdownShort.isEmpty()&&!"测速中".equals(latencyShort)){
-        bottom.append(" · ").append(countdownShort);
-      }
     }
     String bottomText=bottom.toString();
     if(renderedColor!=color||!TextUtils.equals(statusLine.getText(),bottomText)){
@@ -306,17 +303,17 @@ final class ChromiumNetworkUi {
         if(dialog!=null&&dialog.isShowing())dialog.resize();
       }
     }
-    needsFastTick=!countdownShort.isEmpty()||"连接中".equals(status)||"测速中".equals(latencyShort)
-        ||(dialog!=null&&dialog.isShowing())||(switcherDialog!=null&&switcherDialog.isShowing())
-        ||checking||measuringManual||rescanningManual;
+    boolean sheetOpen=(dialog!=null&&dialog.isShowing())||(switcherDialog!=null&&switcherDialog.isShowing());
+    needsFastTick="连接中".equals(status)||"测速中".equals(latencyShort)
+        ||sheetOpen||checking||measuringManual||rescanningManual;
     String fullSummary=(nodeLabel.isEmpty()?"":nodeLabel+" · ")+status+(latencyShort.isEmpty()?"":" · "+latencyShort);
     String description="当前环境网络："+fullSummary;
     if(!TextUtils.equals(row.getContentDescription(),description))row.setContentDescription(description);
   }
 
-  /** Uses 1s cadence while countdown/probing/sheet is active, relaxing to 3s while idle reading. */
+  /** Uses 1s cadence only while connecting/probing/sheet is open, relaxing to 5s during steady browsing to cut main-thread wakeups. */
   long suggestedTickDelayMs(){
-    return needsFastTick?1000L:3000L;
+    return needsFastTick?1000L:5000L;
   }
 
   String exitCountryCode(){return observedExitCountryCode;}

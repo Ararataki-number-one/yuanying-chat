@@ -49,4 +49,19 @@ final class TabHibernationPolicy {
     for (int i = 0; i < count; i++) victims.add(evictable.get(i).index);
     return victims;
   }
+
+  /**
+   * Adaptive hot-tab ceiling under Android ComponentCallbacks2 trim levels without importing Android SDK:
+   * RUNNING_LOW(10) / UI_HIDDEN(20) -> 2 hot tabs; RUNNING_CRITICAL(15) / BACKGROUND(40)+ -> 1 (active only).
+   */
+  static int maxHotTabsForTrimLevel(int trimLevel) {
+    if (trimLevel >= 40 || trimLevel == 15) return 1;
+    if (trimLevel >= 10) return Math.min(2, MAX_HOT_TABS);
+    return MAX_HOT_TABS;
+  }
+
+  /** Recycle non-selected tab thumbnail bitmaps only under severe memory pressure, not routine UI hide. */
+  static boolean shouldRecycleBackgroundThumbnails(int trimLevel) {
+    return trimLevel == 15 || trimLevel >= 40;
+  }
 }

@@ -53,7 +53,14 @@ public class BrowserActivity extends ThemedActivity {
   private Runnable untrackSession;
   private String lastSavedTabsSignature="";
   private String cachedEnvironmentName="";
+  private String lastAddressTooltip="",lastWindowsTooltip="";
   private int lastProgressValue=-1;
+  private final java.util.concurrent.ExecutorService thumbnailWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
+    Thread t=new Thread(r,"browser-thumbnail-io");
+    t.setDaemon(true);
+    t.setPriority(Math.max(Thread.MIN_PRIORITY,Thread.NORM_PRIORITY-2));
+    return t;
+  });
   private final Runnable reapRenderersTask=()->{
     if(!this.destroyed)CefriumEngine.reapIdleRenderers();
   };
@@ -569,24 +576,45 @@ public class BrowserActivity extends ThemedActivity {
     fingerprintMain.postDelayed(safetyReset,2500L);
     try{
       view.captureBitmap(raw->{
-        Bitmap scaled=null;
-        try{
-          scaled=downscaleTabThumbnail(raw);
-        }finally{
-          if(raw!=null&&raw!=scaled&&!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
+        if(destroyed||raw==null||raw.isRecycled()){
+          if(raw!=null&&!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
+          fingerprintMain.post(()->{
+            fingerprintMain.removeCallbacks(safetyReset);
+            tab.thumbnailCapturing=false;
+            if(onUpdated!=null&&!destroyed)onUpdated.run();
+          });
+          return;
         }
-        final Bitmap result=scaled;
-        fingerprintMain.post(()->{
-          fingerprintMain.removeCallbacks(safetyReset);
-          tab.thumbnailCapturing=false;
-          if(!destroyed&&tabs.contains(tab)&&tab.web==view&&tab.generation==navGen&&result!=null&&!result.isRecycled()){
-            tab.thumbnail=result;
-            tab.thumbnailCapturedAt=SystemClock.elapsedRealtime();
-          }else if(result!=null&&!result.isRecycled()){
-            try{result.recycle();}catch(RuntimeException ignored){}
-          }
-          if(onUpdated!=null&&!destroyed)onUpdated.run();
-        });
+        try{
+          thumbnailWorker.execute(()->{
+            Bitmap scaled=null;
+            try{
+              if(!destroyed)scaled=downscaleTabThumbnail(raw);
+            }finally{
+              if(raw!=scaled&&!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
+            }
+            final Bitmap result=scaled;
+            fingerprintMain.post(()->{
+              fingerprintMain.removeCallbacks(safetyReset);
+              tab.thumbnailCapturing=false;
+              if(!destroyed&&tabs.contains(tab)&&tab.web==view&&tab.generation==navGen&&result!=null&&!result.isRecycled()){
+                Bitmap old=tab.thumbnail;
+                tab.thumbnail=result;
+                tab.thumbnailCapturedAt=SystemClock.elapsedRealtime();
+                if(old!=null&&old!=result&&!old.isRecycled())try{old.recycle();}catch(RuntimeException ignored){}
+              }else if(result!=null&&!result.isRecycled()){
+                try{result.recycle();}catch(RuntimeException ignored){}
+              }
+              if(onUpdated!=null&&!destroyed)onUpdated.run();
+            });
+          });
+        }catch(java.util.concurrent.RejectedExecutionException closed){
+          if(!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
+          fingerprintMain.post(()->{
+            fingerprintMain.removeCallbacks(safetyReset);
+            tab.thumbnailCapturing=false;
+          });
+        }
       });
     }catch(RuntimeException ignored){
       fingerprintMain.removeCallbacks(safetyReset);
@@ -626,8 +654,9 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   /** Hibernates excess cold background tabs beyond the hot LRU window, preserving saved navigation & thumbnails. */
-  void enforceTabHotWindow(){
-    if(destroyed||tabs.size()<=TabHibernationPolicy.MAX_HOT_TABS)return;
+  void enforceTabHotWindow(){enforceTabHotWindow(TabHibernationPolicy.MAX_HOT_TABS);}
+  void enforceTabHotWindow(int maxHotTabs){
+    if(destroyed||tabs.size()<=maxHotTabs)return;
     List<TabHibernationPolicy.Entry> entries=new ArrayList<>(tabs.size());
     for(int i=0;i<tabs.size();i++){
       Tab t=tabs.get(i);
@@ -635,13 +664,31 @@ public class BrowserActivity extends ThemedActivity {
       boolean busy=live&&files!=null&&(files.isDownloadingFrom(t.web)||(files.pending!=null&&files.pending.owner==t.web));
       entries.add(new TabHibernationPolicy.Entry(i,t==selected,live,busy,t.lastUsedMono));
     }
-    List<Integer> victims=TabHibernationPolicy.selectForHibernation(entries,TabHibernationPolicy.MAX_HOT_TABS);
+    List<Integer> victims=TabHibernationPolicy.selectForHibernation(entries,maxHotTabs);
     if(victims.isEmpty())return;
     for(int idx:victims){
       if(idx>=0&&idx<tabs.size())retire(tabs.get(idx));
     }
     fingerprintMain.removeCallbacks(reapRenderersTask);
     fingerprintMain.postDelayed(reapRenderersTask,600L);
+  }
+
+  @Override public void onTrimMemory(int level){
+    super.onTrimMemory(level);
+    if(destroyed)return;
+    int budget=TabHibernationPolicy.maxHotTabsForTrimLevel(level);
+    if(budget<TabHibernationPolicy.MAX_HOT_TABS){
+      enforceTabHotWindow(budget);
+    }
+    if(TabHibernationPolicy.shouldRecycleBackgroundThumbnails(level)){
+      for(Tab tab:tabs){
+        if(tab!=selected&&tab.thumbnail!=null){
+          Bitmap bmp=tab.thumbnail;tab.thumbnail=null;tab.thumbnailCapturedAt=0;
+          if(!bmp.isRecycled())try{bmp.recycle();}catch(RuntimeException ignored){}
+        }
+      }
+      CefriumEngine.reapIdleRenderers();
+    }
   }
 
   void createSurface(Tab tab){
@@ -976,7 +1023,10 @@ public class BrowserActivity extends ThemedActivity {
     if(selected==null)return;
     showCurrentAddress();
     if(cachedEnvironmentName.isEmpty())refreshEnvironmentLabel();
-    address.setTooltipText(selected.url);windows.setTooltipText("网页窗口 · "+tabs.size()+" 个标签页");
+    String addrTip=selected.url==null?"":selected.url;
+    if(!addrTip.equals(lastAddressTooltip)){lastAddressTooltip=addrTip;address.setTooltipText(addrTip);}
+    String winTip="网页窗口 · "+tabs.size()+" 个标签页";
+    if(!winTip.equals(lastWindowsTooltip)){lastWindowsTooltip=winTip;windows.setTooltipText(winTip);}
     int progVis=fullscreenMode?View.GONE:(selected.loading?View.VISIBLE:View.GONE);
     if(progress.getVisibility()!=progVis)progress.setVisibility(progVis);
     CefriumBrowser current=web();
@@ -1311,6 +1361,7 @@ public class BrowserActivity extends ThemedActivity {
     if(permissions!=null)permissions.close();
     if(files!=null)files.destroy();
     if(viewport!=null)viewport.clearPending();
+    thumbnailWorker.shutdownNow();
     fingerprintMain.removeCallbacksAndMessages(null);
     super.onDestroy();
   }
