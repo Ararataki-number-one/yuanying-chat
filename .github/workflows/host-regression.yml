@@ -4,9 +4,11 @@ on:
   push:
     branches: [main, 'release/chromium-*']
     paths:
+      - 'app/src/main/java/local/pocketchat/AppLockPolicy.java'
       - 'app/src/main/java/local/pocketchat/AppUpdate*.java'
       - 'app/src/main/java/local/pocketchat/Sha256.java'
       - 'app/src/main/java/local/pocketchat/BrowserAddressPolicy.java'
+      - 'app/src/main/java/local/pocketchat/BrowserCookieCodec.java'
       - 'app/src/main/java/local/pocketchat/BrowserOrientationPolicy.java'
       - 'app/src/main/java/local/pocketchat/BrowserTrackerBlocker.java'
       - 'app/src/main/java/local/pocketchat/DeviceProfileCatalog.java'
@@ -23,9 +25,11 @@ on:
       - '.github/workflows/host-regression.yml'
   pull_request:
     paths:
+      - 'app/src/main/java/local/pocketchat/AppLockPolicy.java'
       - 'app/src/main/java/local/pocketchat/AppUpdate*.java'
       - 'app/src/main/java/local/pocketchat/Sha256.java'
       - 'app/src/main/java/local/pocketchat/BrowserAddressPolicy.java'
+      - 'app/src/main/java/local/pocketchat/BrowserCookieCodec.java'
       - 'app/src/main/java/local/pocketchat/BrowserOrientationPolicy.java'
       - 'app/src/main/java/local/pocketchat/BrowserTrackerBlocker.java'
       - 'app/src/main/java/local/pocketchat/DeviceProfileCatalog.java'
@@ -60,9 +64,11 @@ jobs:
           trap 'rm -rf "$OUT"' EXIT
           javac -encoding UTF-8 -d "$OUT" \
             app/src/main/java/local/pocketchat/Sha256.java \
+            app/src/main/java/local/pocketchat/AppLockPolicy.java \
             app/src/main/java/local/pocketchat/AppUpdatePolicy.java \
             app/src/main/java/local/pocketchat/AppUpdateTransfer.java \
             app/src/main/java/local/pocketchat/BrowserAddressPolicy.java \
+            app/src/main/java/local/pocketchat/BrowserCookieCodec.java \
             app/src/main/java/local/pocketchat/BrowserOrientationPolicy.java \
             app/src/main/java/local/pocketchat/BrowserTrackerBlocker.java \
             app/src/main/java/local/pocketchat/DeviceProfileCatalog.java \

@@ -1299,6 +1299,7 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   void showAdBlockSheet(){BrowserSheetsUi.showAdBlockSheet(this);}
+  void showCookieSheet(){BrowserCookieUi.show(this);}
 
   void applyAdBlockSettings(boolean enabled,Set<String> whitelist){
     Set<String> safe=whitelist==null||whitelist.isEmpty()

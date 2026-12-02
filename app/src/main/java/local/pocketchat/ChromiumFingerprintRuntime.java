@@ -143,10 +143,12 @@ final class ChromiumFingerprintRuntime {
         String major=version.split("\\.")[0];
         JSONArray brands=new JSONArray()
             .put(J.obj("brand","Chromium","version",major))
-            .put(J.obj("brand","Not;A=Brand","version","24"));
+            .put(J.obj("brand","Not;A=Brand","version","24"))
+            .put(J.obj("brand","Google Chrome","version",major));
         JSONArray fullBrands=new JSONArray()
             .put(J.obj("brand","Chromium","version",version))
-            .put(J.obj("brand","Not;A=Brand","version","24.0.0.0"));
+            .put(J.obj("brand","Not;A=Brand","version","24.0.0.0"))
+            .put(J.obj("brand","Google Chrome","version",version));
         JSONObject meta=J.obj(
             "brands",brands,
             "fullVersionList",fullBrands,
@@ -220,33 +222,40 @@ final class ChromiumFingerprintRuntime {
     applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,"","",resetZoom,forceReapply,onReady);
   }
 
-  private static JSONObject desktopMetrics(float surfaceDipWidth,float surfaceDipHeight,float displayDensity,String seed){
+  private static JSONObject desktopMetrics(float surfaceDipWidth,float surfaceDipHeight,float displayDensity,String seed,String deviceProfileId){
     float dipW=surfaceDipWidth>120f?surfaceDipWidth:390f;
     float dipH=surfaceDipHeight>120f?surfaceDipHeight:640f;
     int targetW=Math.max(BrowserDisplay.DESKTOP_VIEWPORT_WIDTH,Math.round(dipW));
     double scale=Math.min(1.0,dipW/(double)targetW);
     int targetH=Math.max(200,(int)Math.round(dipH/scale));
-    double dpr=FingerprintEnvironmentPolicy.desktopDeviceScaleFactor(seed,displayDensity);
+    DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(deviceProfileId,seed,true);
+    int sw=dp!=null&&dp.screenWidth>=1024?dp.screenWidth:1920;
+    int sh=dp!=null&&dp.screenHeight>=600?dp.screenHeight:1080;
+    double dpr=(dp!=null&&"macOS".equals(dp.platform))?2.0:1.0;
     return J.obj(
         "width",targetW,
         "height",targetH,
         "deviceScaleFactor",dpr,
         "mobile",false,
         "scale",scale,
-        "screenWidth",1920,
-        "screenHeight",1080);
+        "screenWidth",sw,
+        "screenHeight",sh);
   }
 
   /** Fast viewport-only resize (e.g. IME open/close) without clearing metrics or re-applying UA. */
   static void updateDesktopViewport(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,Runnable onReady){
-    updateDesktopViewport(browser,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,"",onReady);
+    updateDesktopViewport(browser,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,"","",onReady);
   }
 
   static void updateDesktopViewport(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,Runnable onReady){
+    updateDesktopViewport(browser,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,seed,"",onReady);
+  }
+
+  static void updateDesktopViewport(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String deviceProfileId,Runnable onReady){
     if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
     final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
     final JSONObject metrics;
-    try{metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed);}
+    try{metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed,deviceProfileId);}
     catch(RuntimeException ignored){if(onReady!=null)onReady.run();return;}
     try{
       browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->{
@@ -259,6 +268,10 @@ final class ChromiumFingerprintRuntime {
   }
 
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String acceptLanguage,boolean resetZoom,boolean forceReapply,Runnable onReady){
+    applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,seed,"",acceptLanguage,resetZoom,forceReapply,onReady);
+  }
+
+  static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String deviceProfileId,String acceptLanguage,boolean resetZoom,boolean forceReapply,Runnable onReady){
     if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
     final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
     if(!desktop){
@@ -275,7 +288,7 @@ final class ChromiumFingerprintRuntime {
     }
     final JSONObject metrics;
     try{
-      metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed);
+      metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed,deviceProfileId);
     }catch(RuntimeException ignored){
       if(onReady!=null)onReady.run();
       return;
@@ -340,7 +353,7 @@ final class ChromiumFingerprintRuntime {
   }
 
   static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,String acceptLanguages,int cores,int deviceMemory,DeviceProfileCatalog.Profile dp,String chromiumVersion,String userAgent){
-    if(asset==null||asset.length()>131072||asset.indexOf(TOKEN)<0||asset.indexOf(TOKEN)!=asset.lastIndexOf(TOKEN))
+    if(asset==null||asset.length()>262144||asset.indexOf(TOKEN)<0||asset.indexOf(TOKEN)!=asset.lastIndexOf(TOKEN))
       throw new IllegalArgumentException("Chromium 文档开始脚本缺失或无效");
     JSONArray langArr=new JSONArray();
     if(acceptLanguages!=null&&!acceptLanguages.isEmpty()){
@@ -390,6 +403,7 @@ final class ChromiumFingerprintRuntime {
     JSONArray brands=new JSONArray();
     brands.put(J.obj("brand","Chromium","majorVersion",major,"fullVersion",fullVersion));
     brands.put(J.obj("brand","Not;A=Brand","majorVersion","24","fullVersion","24.0.0.0"));
+    brands.put(J.obj("brand","Google Chrome","majorVersion",major,"fullVersion",fullVersion));
     return J.obj("brands",brands,"fullVersion",fullVersion,"platform",platform,"platformVersion",platformVersion,"architecture",arch,"model",model,"mobile",mobile,"bitness",bitness,"wow64",false);
   }
 

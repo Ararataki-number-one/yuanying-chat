@@ -23,7 +23,7 @@
     }
   } catch (_) {}
 
-  // Native Function.prototype.toString stealth masking so wrapped APIs appear indistinguishable from native code.
+  // Native Function.prototype.toString stealth masking using non-constructible ES6 concise methods (no .prototype, passes V8 & CreepJS/BrowserScan checks).
   const nativeNames = new WeakMap();
   const origFnToString = Function.prototype.toString;
   function maskNative(fn, name, length) {
@@ -32,14 +32,25 @@
     nativeNames.set(fn, name);
     return fn;
   }
+  function makeNativeMethod(name, length, impl) {
+    const fn = ({ [name]() { return apply(impl, this, arguments); } })[name];
+    return maskNative(fn, name, length);
+  }
+  function makeNativeGetter(prop, impl) {
+    const gName = 'get ' + prop;
+    const fn = ({ [gName]() { return apply(impl, this, arguments); } })[gName];
+    return maskNative(fn, gName, 0);
+  }
   let stealthToStringOk = false;
   try {
-    function stealthToString() {
-      if (typeof this === 'function' && nativeNames.has(this)) {
-        return 'function ' + nativeNames.get(this) + '() { [native code] }';
+    const stealthToString = ({
+      toString() {
+        if (typeof this === 'function' && nativeNames.has(this)) {
+          return 'function ' + nativeNames.get(this) + '() { [native code] }';
+        }
+        return apply(origFnToString, this, arguments);
       }
-      return apply(origFnToString, this, arguments);
-    }
+    }).toString;
     maskNative(stealthToString, 'toString', 0);
     const td = descriptor(Function.prototype, 'toString');
     if (td && td.configurable !== false) {
@@ -52,9 +63,9 @@
   function replace(target, name, fn) {
     const d = descriptor(target, name);
     if (!d || typeof d.value !== 'function') return false;
-    maskNative(fn, d.value.name || name, d.value.length);
-    define(target, name, Object.assign({}, d, {value: fn}));
-    return target[name] === fn;
+    const wrapped = makeNativeMethod(d.value.name || name, d.value.length, fn);
+    define(target, name, Object.assign({}, d, {value: wrapped}));
+    return target[name] === wrapped;
   }
   function failure(message) { return new DOMException(message, 'SecurityError'); }
 
@@ -93,14 +104,22 @@
     }
     try {
       if (registrationAvailable) {
-        function blockedRegistration() { return rejectPromise(failure('New Service Worker registration is restricted by this browser environment')); }
-        maskNative(blockedRegistration, 'register', 1);
+        const blockedRegistration = makeNativeMethod('register', 1, function () {
+          return rejectPromise(failure('New Service Worker registration is restricted by this browser environment'));
+        });
         if (!lock(registrationProto, 'register', blockedRegistration)) throw failure('Service Worker registration guard unavailable');
         registrationGuard = blockedRegistration;
         apply(promiseThen, apply(blockedRegistration, container, ['__restricted_worker_probe__']),
           [() => { workerFailed = true; }, error => { registrationDenied = !!error && error.name === 'SecurityError'; }]);
       }
     } catch (_) { workerFailed = true; }
+  } else if (registrationAvailable && (policy.desktop || (policy.deviceModel && policy.deviceModel !== 'K'))) {
+    // Prevent unhooked ServiceWorkerGlobalScope from leaking real Android UA (Cefrium/1.0) & hardware on spoofed profiles.
+    try {
+      replace(registrationProto, 'register', function () {
+        return rejectPromise(failure('Failed to register a ServiceWorker: storage is restricted in this isolated profile'));
+      });
+    } catch (_) {}
   }
   function workerObservation() {
     const result = {mode: workerMode, scope: 'page-frame-new-workers-only', state: 'not-requested',
@@ -137,6 +156,7 @@
   const canvasGetter = Context && descriptor(Context.prototype, 'canvas');
   const widthGetter = Canvas && descriptor(Canvas.prototype, 'width'), heightGetter = Canvas && descriptor(Canvas.prototype, 'height');
   const canvases = new WeakMap();
+  const richDrawCanvases = new WeakSet();
   let photoCanvases = null;
   function width(canvas) { return apply(widthGetter.get, canvas, []); }
   function height(canvas) { return apply(heightGetter.get, canvas, []); }
@@ -209,6 +229,7 @@
       'createRadialGradient', 'createConicGradient', 'createPattern', 'measureText', 'isPointInPath', 'isPointInStroke', 'getLineDash',
       'getContextAttributes', 'isContextLost', 'save', 'restore', 'scale', 'rotate', 'translate', 'transform', 'setTransform', 'resetTransform',
       'setLineDash', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'bezierCurveTo', 'quadraticCurveTo', 'arc', 'arcTo', 'ellipse', 'rect', 'roundRect']);
+    const richOps = new Set(['fillText', 'strokeText', 'fill', 'stroke']);
     for (const name of Object.getOwnPropertyNames(Context.prototype)) {
       const method = descriptor(Context.prototype, name)?.value;
       if (typeof method !== 'function' || harmless.has(name)) continue;
@@ -216,8 +237,9 @@
         const canvas = canvasOf(this), value = state(canvas);
         if (name === 'clip') value.clip = true;
         else if (name !== 'clearRect') value.kind = 'other';
+        if (richOps.has(name)) richDrawCanvases.add(canvas);
         const result = apply(method, this, arguments);
-        if (name === 'reset') { value.kind = 'blank'; value.clip = false; }
+        if (name === 'reset') { value.kind = 'blank'; value.clip = false; richDrawCanvases.delete(canvas); }
         return result;
       });
     }
@@ -231,26 +253,65 @@
     return {track: context => state(canvasOf(context)), imageOnly};
   }
 
+  function shouldPerturbCanvas(canvas) {
+    if (!canvas) return false;
+    try {
+      const w = width(canvas), h = height(canvas);
+      // Skip small anti-tampering solid-color / pixel-grid trap canvases (< 24px or fillRect-only).
+      if (w < 24 && h < 24) return false;
+      if (richDrawCanvases.has(canvas)) return true;
+      return (w * h) >= 4096;
+    } catch (_) { return false; }
+  }
   function perturbBuffer(data, w, hgt, imgW, imgH, x, y, domain) {
     if (!(data instanceof Uint8ClampedArray) && !(data instanceof Uint8Array)) return;
     if (!(w > 0 && hgt > 0 && imgW > 0 && imgH > 0)) return;
-    const h = hash(salt + ':' + domain + ':' + w + ':' + hgt), index = h % (w * hgt);
-    const px = index % w, py = Math.floor(index / w);
-    if (px < x || py < y || px >= x + imgW || py >= y + imgH) return;
-    const i = ((py - y) * imgW + px - x) * 4;
-    if (i + 3 >= data.length) return;
-    if (data[i + 3] === 0) data[i + 3] = 1;
-    else data[i + h % 3] ^= 1;
+    if (domain === 'canvas' && w < 24 && hgt < 24) return;
+    if (w <= 4 && hgt <= 4) return;
+    const total = w * hgt;
+    const h = hash(salt + ':' + domain + ':' + w + ':' + hgt);
+    const start = h % total;
+    const step = (total > 1 && total % 997 !== 0) ? 997 : 1;
+    const maxProbe = Math.min(total, 1024);
+    // For 2D canvas, avoid perturbing uniform single-color solid rects used by anti-tampering probes.
+    if (domain === 'canvas') {
+      const seenColors = new Set();
+      const sampleLimit = Math.min(total, 256);
+      for (let s = 0; s < sampleLimit && seenColors.size < 4; s++) {
+        const idx = (start + s * step) % total;
+        const px = idx % w, py = Math.floor(idx / w);
+        if (px < x || py < y || px >= x + imgW || py >= y + imgH) continue;
+        const o = ((py - y) * imgW + (px - x)) * 4;
+        if (o + 3 < data.length && data[o + 3] >= 16) {
+          seenColors.add((data[o] << 16) | (data[o + 1] << 8) | data[o + 2]);
+        }
+      }
+      if (seenColors.size < 3) return;
+    }
+    // Only perturb an already-painted pixel (alpha >= 16); never introduce fake alpha on blank transparent canvases.
+    for (let k = 0; k < maxProbe; k++) {
+      const index = (start + k * step) % total;
+      const px = index % w, py = Math.floor(index / w);
+      if (px < x || py < y || px >= x + imgW || py >= y + imgH) continue;
+      const i = ((py - y) * imgW + (px - x)) * 4;
+      if (i + 3 >= data.length) continue;
+      if (data[i + 3] >= 16) {
+        data[i + (h % 3)] ^= 1;
+        return true;
+      }
+    }
+    return false;
   }
   function perturb(image, canvas, x, y) {
     if (!(image.data instanceof Uint8ClampedArray)) throw failure('This canvas pixel format is not covered by the privacy guard');
-    perturbBuffer(image.data, width(canvas), height(canvas), image.width, image.height, x, y, 'canvas');
+    if (!shouldPerturbCanvas(canvas)) return false;
+    return !!perturbBuffer(image.data, width(canvas), height(canvas), image.width, image.height, x, y, 'canvas');
   }
   function cloneWithNoise(canvas) {
     const w = width(canvas), h = height(canvas);
     if (w * h > 4194304) throw failure('Canvas privacy export exceeds its memory budget');
     const image = apply(getImageData, canvases.get(canvas), [0, 0, w, h]);
-    perturb(image, canvas, 0, 0);
+    if (!perturb(image, canvas, 0, 0)) return canvas;
     const clone = createCanvas('canvas'); clone.width = w; clone.height = h;
     const context = apply(getContext, clone, ['2d']);
     if (!context) throw failure('Canvas privacy export unavailable');
@@ -278,45 +339,54 @@
           if (!tracked(this)) return apply(toDataURL, this, arguments);
           const args = exportArguments(arguments, 0);
           if (!width(this) || !height(this)) return apply(toDataURL, this, args);
-          if (photoCanvases?.imageOnly(this)) return apply(toDataURL, this, args);
+          if (photoCanvases?.imageOnly(this) || !shouldPerturbCanvas(this)) return apply(toDataURL, this, args);
           return apply(toDataURL, cloneWithNoise(this), args);
         }
         function guardedBlob(callback) {
           if (typeof callback !== 'function' || !tracked(this)) return apply(toBlob, this, arguments);
           const args = exportArguments(arguments, 1);
           if (!width(this) || !height(this)) return apply(toBlob, this, args);
-          if (photoCanvases?.imageOnly(this)) return apply(toBlob, this, args);
+          if (photoCanvases?.imageOnly(this) || !shouldPerturbCanvas(this)) return apply(toBlob, this, args);
           return apply(toBlob, cloneWithNoise(this), args);
         }
         const ok = replace(Canvas.prototype, 'getContext', guardedContext) && replace(Context.prototype, 'getImageData', guardedImageData) &&
           replace(Canvas.prototype, 'toDataURL', guardedURL) && replace(Canvas.prototype, 'toBlob', guardedBlob);
         if (ok) {
           photoCanvases = selectedPhotoCanvases();
-          // Deterministic sub-pixel micro-perturbation on CanvasRenderingContext2D.measureText to defeat font-metrics fingerprinting.
+          // Deterministic sub-pixel micro-perturbation on TextMetrics prototype getters (zero Proxy, passes native brand checks).
           try {
-            const origMeasure = Context.prototype.measureText;
-            if (typeof origMeasure === 'function') {
+            const TMProto = g.TextMetrics && g.TextMetrics.prototype;
+            if (TMProto) {
               const textNoise = (((hash(salt + ':measureText') % 7) - 3) || 1) * 0.00001;
-              function guardedMeasureText(text) {
-                const metrics = apply(origMeasure, this, arguments);
-                if (!metrics || typeof metrics.width !== 'number') return metrics;
-                try {
-                  return new Proxy(metrics, {
-                    get(target, prop, receiver) {
-                      const val = Reflect.get(target, prop, target);
-                      if (prop === 'width' || prop === 'actualBoundingBoxRight') return typeof val === 'number' ? val + textNoise : val;
-                      return typeof val === 'function' ? val.bind(target) : val;
-                    }
-                  });
-                } catch (_) { return metrics; }
+              const wDesc = descriptor(TMProto, 'width');
+              const rDesc = descriptor(TMProto, 'actualBoundingBoxRight');
+              if (wDesc && typeof wDesc.get === 'function' && wDesc.configurable !== false) {
+                const origW = wDesc.get;
+                const wrappedW = makeNativeGetter('width', function () {
+                  const val = apply(origW, this, []);
+                  return typeof val === 'number' ? val + textNoise : val;
+                });
+                define(TMProto, 'width', {get: wrappedW, enumerable: wDesc.enumerable, configurable: true});
+                installed.measureText = wrappedW;
               }
-              if (replace(Context.prototype, 'measureText', guardedMeasureText)) {
-                installed.measureText = guardedMeasureText;
+              if (rDesc && typeof rDesc.get === 'function' && rDesc.configurable !== false) {
+                const origR = rDesc.get;
+                const wrappedR = makeNativeGetter('actualBoundingBoxRight', function () {
+                  const val = apply(origR, this, []);
+                  return typeof val === 'number' ? val + textNoise : val;
+                });
+                define(TMProto, 'actualBoundingBoxRight', {get: wrappedR, enumerable: rDesc.enumerable, configurable: true});
               }
             }
           } catch (_) {}
         }
-        installed.canvas = {guardedImageData, guardedURL, guardedBlob, guardedContext}; statuses.canvas = ok ? 'installed' : 'failed';
+        installed.canvas = {
+          guardedImageData: Context.prototype.getImageData,
+          guardedURL: Canvas.prototype.toDataURL,
+          guardedBlob: Canvas.prototype.toBlob,
+          guardedContext: Canvas.prototype.getContext
+        };
+        statuses.canvas = ok ? 'installed' : 'failed';
       }
     } catch (_) { statuses.canvas = 'failed'; }
 
@@ -355,7 +425,11 @@
         const offOk = replace(Off.prototype, 'getContext', guardedOffCtx)
             && replace(OffCtx.prototype, 'getImageData', guardedOffImg)
             && replace(Off.prototype, 'convertToBlob', guardedOffBlob);
-        installed.offscreenCanvas = {guardedOffCtx, guardedOffImg, guardedOffBlob};
+        installed.offscreenCanvas = {
+          guardedOffCtx: Off.prototype.getContext,
+          guardedOffImg: OffCtx.prototype.getImageData,
+          guardedOffBlob: Off.prototype.convertToBlob
+        };
         statuses.offscreenCanvas = offOk ? 'installed' : 'failed';
       } else statuses.offscreenCanvas = 'unsupported';
     } catch (_) { statuses.offscreenCanvas = 'failed'; }
@@ -414,7 +488,14 @@
             && replace(p, 'getSupportedExtensions', guardedExtensions);
         if (ok && typeof readPixels === 'function') ok = replace(p, 'readPixels', guardedReadPixels);
         if (!ok) throw failure('WebGL guard unavailable');
-        installed.webgl.push({p, guardedExtension, guardedParameter, guardedExtensions, guardedReadPixels, realistic});
+        installed.webgl.push({
+          p,
+          guardedExtension: p.getExtension,
+          guardedParameter: p.getParameter,
+          guardedExtensions: p.getSupportedExtensions,
+          guardedReadPixels: p.readPixels,
+          realistic
+        });
         count++;
       }
       statuses.webgl = count ? 'installed' : 'unsupported';
@@ -520,7 +601,10 @@
             replace(Analyser.prototype, 'getByteTimeDomainData', guardedBTime);
           }
         }
-        installed.audio = {copiedAudio, guardedChannelData};
+        installed.audio = {
+          copiedAudio: Audio.prototype.copyFromChannel,
+          guardedChannelData: Audio.prototype.getChannelData
+        };
         statuses.audio = ok ? 'installed' : 'failed';
       }
     } catch (_) { statuses.audio = 'failed'; }
@@ -583,45 +667,141 @@
           }
           rangeOk = r1 && r2;
         }
-        installed.clientRects = {guardedBoundingRect, rangeOk};
+        installed.clientRects = {guardedBoundingRect: Elem.prototype.getBoundingClientRect, rangeOk};
         statuses.clientRects = ok ? 'installed' : 'failed';
       } else statuses.clientRects = 'unsupported';
     } catch (_) { statuses.clientRects = 'failed'; }
   } else statuses.clientRects = 'not-requested';
 
-  // Coherent navigator.deviceMemory matching the environment's selected device profile.
-  if (typeof policy.deviceMemory === 'number' && policy.deviceMemory > 0 && g.Navigator && g.Navigator.prototype) {
-    try {
-      const dmDesc = descriptor(g.Navigator.prototype, 'deviceMemory');
-      if (dmDesc && dmDesc.configurable !== false) {
-        const memVal = policy.deviceMemory;
-        const dmGetter = maskNative(function getDeviceMemory() { return memVal; }, 'get deviceMemory', 0);
-        define(g.Navigator.prototype, 'deviceMemory', {get: dmGetter, enumerable: dmDesc.enumerable, configurable: true});
-      }
-    } catch (_) {}
-  }
-
-  // Desktop mode suppresses Android hardware touch digitizer leakage (maxTouchPoints=0) with native-code stealth.
-  if (policy.desktop && g.Navigator && g.Navigator.prototype) {
-    try {
-      const tpDesc = descriptor(g.Navigator.prototype, 'maxTouchPoints');
-      if (tpDesc && tpDesc.configurable !== false) {
-        const tpGetter = maskNative(function getMaxTouchPoints() { return 0; }, 'get maxTouchPoints', 0);
-        define(g.Navigator.prototype, 'maxTouchPoints', {get: tpGetter, enumerable: tpDesc.enumerable, configurable: true});
-      }
-    } catch (_) {}
-  }
-
-  // Helper to cleanly override prototype getters with native-code toString stealth.
+  // Helper to cleanly override prototype getters with non-constructible native-code toString stealth.
   function overrideGetter(proto, prop, getterImpl) {
     if (!proto) return false;
     try {
       const d = descriptor(proto, prop);
       if (d && d.configurable === false) return false;
-      const fn = maskNative(getterImpl, 'get ' + prop, 0);
+      const fn = makeNativeGetter(prop, getterImpl);
       define(proto, prop, {get: fn, enumerable: d ? d.enumerable : true, configurable: true});
       return true;
     } catch (_) { return false; }
+  }
+
+  // Build genuine desktop Chrome built-in PDF Viewer PluginArray & MimeTypeArray (eliminates 0-plugin headless signature).
+  function installDesktopPlugins(targetWin) {
+    try {
+      const navProto = targetWin && targetWin.Navigator && targetWin.Navigator.prototype;
+      if (!navProto) return;
+      overrideGetter(navProto, 'pdfViewerEnabled', function () { return true; });
+      const curPlugins = targetWin.navigator && targetWin.navigator.plugins;
+      if (curPlugins && curPlugins.length > 0) return;
+      const PluginArrayProto = targetWin.PluginArray && targetWin.PluginArray.prototype;
+      const MimeTypeArrayProto = targetWin.MimeTypeArray && targetWin.MimeTypeArray.prototype;
+      const PluginProto = targetWin.Plugin && targetWin.Plugin.prototype;
+      const MimeTypeProto = targetWin.MimeType && targetWin.MimeType.prototype;
+      if (!PluginArrayProto || !MimeTypeArrayProto || !PluginProto || !MimeTypeProto) return;
+
+      const pdfSpecs = [
+        {name: 'PDF Viewer', description: 'Portable Document Format', filename: 'internal-pdf-viewer'},
+        {name: 'Chrome PDF Viewer', description: 'Portable Document Format', filename: 'internal-pdf-viewer'},
+        {name: 'Chromium PDF Viewer', description: 'Portable Document Format', filename: 'internal-pdf-viewer'},
+        {name: 'Microsoft Edge PDF Viewer', description: 'Portable Document Format', filename: 'internal-pdf-viewer'},
+        {name: 'WebKit built-in PDF', description: 'Portable Document Format', filename: 'internal-pdf-viewer'}
+      ];
+      const mimeSpecs = [
+        {type: 'application/pdf', suffixes: 'pdf', description: 'Portable Document Format'},
+        {type: 'text/pdf', suffixes: 'pdf', description: 'Portable Document Format'}
+      ];
+
+      const pluginArr = Object.create(PluginArrayProto);
+      const mimeArr = Object.create(MimeTypeArrayProto);
+      const pluginsList = [];
+      const mimesList = [];
+
+      function makeMime(spec, ownerPlugin) {
+        const m = Object.create(MimeTypeProto);
+        define(m, 'type', {value: spec.type, enumerable: true});
+        define(m, 'suffixes', {value: spec.suffixes, enumerable: true});
+        define(m, 'description', {value: spec.description, enumerable: true});
+        define(m, 'enabledPlugin', {value: ownerPlugin, enumerable: true});
+        return m;
+      }
+
+      for (let i = 0; i < pdfSpecs.length; i++) {
+        const spec = pdfSpecs[i];
+        const p = Object.create(PluginProto);
+        const pm0 = makeMime(mimeSpecs[0], p);
+        const pm1 = makeMime(mimeSpecs[1], p);
+        define(p, 'name', {value: spec.name, enumerable: true});
+        define(p, 'description', {value: spec.description, enumerable: true});
+        define(p, 'filename', {value: spec.filename, enumerable: true});
+        define(p, 'length', {value: 2, enumerable: true});
+        define(p, 0, {value: pm0, enumerable: true});
+        define(p, 1, {value: pm1, enumerable: true});
+        define(p, 'application/pdf', {value: pm0, enumerable: false});
+        define(p, 'text/pdf', {value: pm1, enumerable: false});
+        define(p, 'item', {value: makeNativeMethod('item', 1, function (idx) { return idx === 0 ? pm0 : idx === 1 ? pm1 : null; })});
+        define(p, 'namedItem', {value: makeNativeMethod('namedItem', 1, function (n) { return n === 'application/pdf' ? pm0 : n === 'text/pdf' ? pm1 : null; })});
+        define(p, Symbol.iterator, {value: function () { return [pm0, pm1][Symbol.iterator](); }});
+        pluginsList.push(p);
+        define(pluginArr, i, {value: p, enumerable: true});
+        define(pluginArr, spec.name, {value: p, enumerable: false});
+        if (i === 0) {
+          mimesList.push(pm0, pm1);
+          define(mimeArr, 0, {value: pm0, enumerable: true});
+          define(mimeArr, 1, {value: pm1, enumerable: true});
+          define(mimeArr, 'application/pdf', {value: pm0, enumerable: false});
+          define(mimeArr, 'text/pdf', {value: pm1, enumerable: false});
+        }
+      }
+      define(pluginArr, 'length', {value: pluginsList.length, enumerable: true});
+      define(pluginArr, 'item', {value: makeNativeMethod('item', 1, function (idx) { return pluginsList[idx >>> 0] || null; })});
+      define(pluginArr, 'namedItem', {value: makeNativeMethod('namedItem', 1, function (n) { return pluginsList.find(x => x.name === String(n)) || null; })});
+      define(pluginArr, 'refresh', {value: makeNativeMethod('refresh', 0, function () {})});
+      define(pluginArr, Symbol.iterator, {value: function () { return pluginsList[Symbol.iterator](); }});
+
+      define(mimeArr, 'length', {value: mimesList.length, enumerable: true});
+      define(mimeArr, 'item', {value: makeNativeMethod('item', 1, function (idx) { return mimesList[idx >>> 0] || null; })});
+      define(mimeArr, 'namedItem', {value: makeNativeMethod('namedItem', 1, function (n) { return mimesList.find(x => x.type === String(n)) || null; })});
+      define(mimeArr, Symbol.iterator, {value: function () { return mimesList[Symbol.iterator](); }});
+
+      overrideGetter(navProto, 'plugins', function () { return pluginArr; });
+      overrideGetter(navProto, 'mimeTypes', function () { return mimeArr; });
+    } catch (_) {}
+  }
+
+  // Suppress Android touch event handler presence ('ontouchstart' in window) in Desktop mode.
+  function suppressDesktopTouchHandlers(targetWin) {
+    try {
+      const touchProps = ['ontouchstart', 'ontouchmove', 'ontouchend', 'ontouchcancel'];
+      const targets = [
+        targetWin,
+        targetWin && targetWin.Window && targetWin.Window.prototype,
+        targetWin && targetWin.Document && targetWin.Document.prototype,
+        targetWin && targetWin.HTMLElement && targetWin.HTMLElement.prototype,
+        targetWin && targetWin.GlobalEventHandlers
+      ];
+      for (const t of targets) {
+        if (!t) continue;
+        for (const p of touchProps) {
+          try {
+            const d = descriptor(t, p);
+            if (d && d.configurable !== false) delete t[p];
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Coherent navigator.deviceMemory matching the environment's selected device profile.
+  if (typeof policy.deviceMemory === 'number' && policy.deviceMemory > 0 && g.Navigator && g.Navigator.prototype) {
+    const memVal = policy.deviceMemory;
+    overrideGetter(g.Navigator.prototype, 'deviceMemory', function () { return memVal; });
+  }
+
+  // Desktop mode suppresses Android hardware touch digitizer leakage (maxTouchPoints=0, ontouchstart) and restores Chrome PDF plugins.
+  if (policy.desktop && g.Navigator && g.Navigator.prototype) {
+    overrideGetter(g.Navigator.prototype, 'maxTouchPoints', function () { return 0; });
+    installDesktopPlugins(g);
+    suppressDesktopTouchHandlers(g);
   }
 
   // Ensure navigator.webdriver is strictly false and navigator.platform matches the active desktop/mobile profile.
@@ -688,14 +868,8 @@
           if (Object.prototype.hasOwnProperty.call(desktopQueryOverrides, norm)) {
             const forced = desktopQueryOverrides[norm];
             try {
-              return new Proxy(mql, {
-                get(target, prop) {
-                  if (prop === 'matches') return forced;
-                  const val = Reflect.get(target, prop, target);
-                  return typeof val === 'function' ? val.bind(target) : val;
-                }
-              });
-            } catch (_) { return mql; }
+              define(mql, 'matches', {get: makeNativeGetter('matches', () => forced), enumerable: true, configurable: true});
+            } catch (_) {}
           }
           return mql;
         }
@@ -715,9 +889,9 @@
           onchargingtimechange: null,
           ondischargingtimechange: null,
           onlevelchange: null,
-          addEventListener: maskNative(function addEventListener() {}, 'addEventListener', 2),
-          removeEventListener: maskNative(function removeEventListener() {}, 'removeEventListener', 2),
-          dispatchEvent: maskNative(function dispatchEvent() { return false; }, 'dispatchEvent', 1)
+          addEventListener: makeNativeMethod('addEventListener', 2, function () {}),
+          removeEventListener: makeNativeMethod('removeEventListener', 2, function () {}),
+          dispatchEvent: makeNativeMethod('dispatchEvent', 1, function () { return false; })
         });
         function guardedGetBattery() { return Promise.resolve(fakeBattery); }
         replace(g.Navigator.prototype, 'getBattery', guardedGetBattery);
@@ -764,7 +938,7 @@
             kind: kind,
             label: '',
             groupId: '',
-            toJSON: maskNative(function toJSON() { return {deviceId: '', kind: kind, label: '', groupId: ''}; }, 'toJSON', 0)
+            toJSON: makeNativeMethod('toJSON', 0, function () { return {deviceId: '', kind: kind, label: '', groupId: ''}; })
           });
           return policy.desktop
             ? [stub('audioinput'), stub('videoinput'), stub('audiooutput')]
@@ -853,17 +1027,19 @@
     } catch (_) { return; }
 
     try {
-      // Mask child Function.prototype.toString using shared nativeNames WeakMap.
+      // Mask child Function.prototype.toString using shared nativeNames WeakMap (non-constructible ES6 concise method).
       if (win.Function && win.Function.prototype) {
         const cOrigTs = win.Function.prototype.toString;
         const cDesc = descriptor(win.Function.prototype, 'toString');
         if (cDesc && cDesc.configurable !== false) {
-          function cStealthToString() {
-            if (typeof this === 'function' && nativeNames.has(this)) {
-              return 'function ' + nativeNames.get(this) + '() { [native code] }';
+          const cStealthToString = ({
+            toString() {
+              if (typeof this === 'function' && nativeNames.has(this)) {
+                return 'function ' + nativeNames.get(this) + '() { [native code] }';
+              }
+              return apply(cOrigTs, this, arguments);
             }
-            return apply(cOrigTs, this, arguments);
-          }
+          }).toString;
           maskNative(cStealthToString, 'toString', 0);
           define(win.Function.prototype, 'toString', Object.assign({}, cDesc, {value: cStealthToString}));
         }
@@ -872,24 +1048,26 @@
       // Navigator overrides in child realm
       const cNavProto = win.Navigator && win.Navigator.prototype;
       if (cNavProto) {
-        overrideGetter(cNavProto, 'webdriver', function getWebdriver() { return false; });
+        overrideGetter(cNavProto, 'webdriver', function () { return false; });
         if (policy.jsPlatform) {
           const jp = String(policy.jsPlatform);
-          overrideGetter(cNavProto, 'platform', function getPlatform() { return jp; });
+          overrideGetter(cNavProto, 'platform', function () { return jp; });
         }
         if (typeof policy.deviceMemory === 'number' && policy.deviceMemory > 0) {
           const dm = policy.deviceMemory;
-          overrideGetter(cNavProto, 'deviceMemory', function getDeviceMemory() { return dm; });
+          overrideGetter(cNavProto, 'deviceMemory', function () { return dm; });
         }
         if (policy.desktop) {
-          overrideGetter(cNavProto, 'maxTouchPoints', function getMaxTouchPoints() { return 0; });
+          overrideGetter(cNavProto, 'maxTouchPoints', function () { return 0; });
+          installDesktopPlugins(win);
+          suppressDesktopTouchHandlers(win);
           if (typeof cNavProto.getBattery === 'function') {
             const cFakeBattery = Object.freeze({
               charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1.0,
               onchargingchange: null, onchargingtimechange: null, ondischargingtimechange: null, onlevelchange: null,
-              addEventListener: maskNative(function addEventListener() {}, 'addEventListener', 2),
-              removeEventListener: maskNative(function removeEventListener() {}, 'removeEventListener', 2),
-              dispatchEvent: maskNative(function dispatchEvent() { return false; }, 'dispatchEvent', 1)
+              addEventListener: makeNativeMethod('addEventListener', 2, function () {}),
+              removeEventListener: makeNativeMethod('removeEventListener', 2, function () {}),
+              dispatchEvent: makeNativeMethod('dispatchEvent', 1, function () { return false; })
             });
             replace(cNavProto, 'getBattery', function getBattery() { return win.Promise ? win.Promise.resolve(cFakeBattery) : Promise.resolve(cFakeBattery); });
           }
@@ -931,14 +1109,8 @@
             if (Object.prototype.hasOwnProperty.call(overrides, norm)) {
               const forced = overrides[norm];
               try {
-                return new Proxy(mql, {
-                  get(target, prop) {
-                    if (prop === 'matches') return forced;
-                    const val = Reflect.get(target, prop, target);
-                    return typeof val === 'function' ? val.bind(target) : val;
-                  }
-                });
-              } catch (_) { return mql; }
+                define(mql, 'matches', {get: makeNativeGetter('matches', () => forced), enumerable: true, configurable: true});
+              } catch (_) {}
             }
             return mql;
           });
@@ -1000,7 +1172,7 @@
         }
       }
 
-      // Canvas 2D getImageData & measureText in child realm
+      // Canvas 2D getImageData, toDataURL, toBlob & TextMetrics in child realm (keeps cross-realm iframe.toDataURL.call(mainCanvas) 100% consistent)
       if (policy.canvas && win.CanvasRenderingContext2D && win.CanvasRenderingContext2D.prototype) {
         const cCtx = win.CanvasRenderingContext2D.prototype;
         if (typeof cCtx.getImageData === 'function') {
@@ -1009,27 +1181,53 @@
             const res = apply(cGetImg, this, arguments);
             if (res && res.data && arguments.length >= 4) {
               const c = this.canvas;
-              if (c) perturbBuffer(res.data, c.width, c.height, res.width, res.height, (+arguments[0]) | 0, (+arguments[1]) | 0, 'canvas');
+              if (c && (!canvases.has(c) || shouldPerturbCanvas(c))) {
+                perturbBuffer(res.data, c.width, c.height, res.width, res.height, (+arguments[0]) | 0, (+arguments[1]) | 0, 'canvas');
+              }
             }
             return res;
           });
         }
-        if (typeof cCtx.measureText === 'function') {
-          const cOrigM = cCtx.measureText;
+        const cCanvasProto = win.HTMLCanvasElement && win.HTMLCanvasElement.prototype;
+        if (cCanvasProto) {
+          if (typeof cCanvasProto.toDataURL === 'function') {
+            const cToUrl = cCanvasProto.toDataURL;
+            replace(cCanvasProto, 'toDataURL', function toDataURL() {
+              if (canvases.has(this) && !photoCanvases?.imageOnly(this) && shouldPerturbCanvas(this)) {
+                try { return apply(cToUrl, cloneWithNoise(this), arguments); } catch (_) {}
+              }
+              return apply(cToUrl, this, arguments);
+            });
+          }
+          if (typeof cCanvasProto.toBlob === 'function') {
+            const cToBlob = cCanvasProto.toBlob;
+            replace(cCanvasProto, 'toBlob', function toBlob(cb) {
+              if (typeof cb === 'function' && canvases.has(this) && !photoCanvases?.imageOnly(this) && shouldPerturbCanvas(this)) {
+                try { return apply(cToBlob, cloneWithNoise(this), arguments); } catch (_) {}
+              }
+              return apply(cToBlob, this, arguments);
+            });
+          }
+        }
+        const cTMProto = win.TextMetrics && win.TextMetrics.prototype;
+        if (cTMProto) {
           const textNoise = (((hash(salt + ':measureText') % 7) - 3) || 1) * 0.00001;
-          replace(cCtx, 'measureText', function measureText() {
-            const m = apply(cOrigM, this, arguments);
-            if (!m || typeof m.width !== 'number') return m;
-            try {
-              return new Proxy(m, {
-                get(t, p) {
-                  const v = Reflect.get(t, p, t);
-                  if (p === 'width' || p === 'actualBoundingBoxRight') return typeof v === 'number' ? v + textNoise : v;
-                  return typeof v === 'function' ? v.bind(t) : v;
-                }
-              });
-            } catch (_) { return m; }
-          });
+          const cwDesc = descriptor(cTMProto, 'width');
+          const crDesc = descriptor(cTMProto, 'actualBoundingBoxRight');
+          if (cwDesc && typeof cwDesc.get === 'function' && cwDesc.configurable !== false) {
+            const cOrigW = cwDesc.get;
+            define(cTMProto, 'width', {
+              get: makeNativeGetter('width', function () { const v = apply(cOrigW, this, []); return typeof v === 'number' ? v + textNoise : v; }),
+              enumerable: cwDesc.enumerable, configurable: true
+            });
+          }
+          if (crDesc && typeof crDesc.get === 'function' && crDesc.configurable !== false) {
+            const cOrigR = crDesc.get;
+            define(cTMProto, 'actualBoundingBoxRight', {
+              get: makeNativeGetter('actualBoundingBoxRight', function () { const v = apply(cOrigR, this, []); return typeof v === 'number' ? v + textNoise : v; }),
+              enumerable: crDesc.enumerable, configurable: true
+            });
+          }
         }
       }
 
@@ -1058,20 +1256,20 @@
       const cdDesc = descriptor(IFrame.prototype, 'contentDocument');
       if (cwDesc && typeof cwDesc.get === 'function' && cwDesc.configurable !== false) {
         const origCw = cwDesc.get;
-        const wrappedCw = maskNative(function getContentWindow() {
+        const wrappedCw = makeNativeGetter('contentWindow', function () {
           const cw = apply(origCw, this, []);
           if (cw) patchSubRealm(cw);
           return cw;
-        }, 'get contentWindow', 0);
+        });
         define(IFrame.prototype, 'contentWindow', {get: wrappedCw, enumerable: cwDesc.enumerable, configurable: true});
       }
       if (cdDesc && typeof cdDesc.get === 'function' && cdDesc.configurable !== false) {
         const origCd = cdDesc.get;
-        const wrappedCd = maskNative(function getContentDocument() {
+        const wrappedCd = makeNativeGetter('contentDocument', function () {
           const cd = apply(origCd, this, []);
           try { if (cd && cd.defaultView) patchSubRealm(cd.defaultView); } catch (_) {}
           return cd;
-        }, 'get contentDocument', 0);
+        });
         define(IFrame.prototype, 'contentDocument', {get: wrappedCd, enumerable: cdDesc.enumerable, configurable: true});
       }
       return true;
@@ -1126,11 +1324,22 @@
         nMap.set(fn, name);
         return fn;
       }
+      function wMethod(name, len, impl) {
+        const fn = ({ [name]() { return app(impl, this, arguments); } })[name];
+        return mn(fn, name, len);
+      }
+      function wGetter(prop, impl) {
+        const gn = 'get ' + prop;
+        const fn = ({ [gn]() { return app(impl, this, arguments); } })[gn];
+        return mn(fn, gn, 0);
+      }
       try {
-        function wStealthTs() {
-          if (typeof this === 'function' && nMap.has(this)) return 'function ' + nMap.get(this) + '() { [native code] }';
-          return app(origTs, this, arguments);
-        }
+        const wStealthTs = ({
+          toString() {
+            if (typeof this === 'function' && nMap.has(this)) return 'function ' + nMap.get(this) + '() { [native code] }';
+            return app(origTs, this, arguments);
+          }
+        }).toString;
         mn(wStealthTs, 'toString', 0);
         const td = desc(Function.prototype, 'toString');
         if (td && td.configurable !== false) def(Function.prototype, 'toString', Object.assign({}, td, {value: wStealthTs}));
@@ -1138,32 +1347,36 @@
       function rep(target, name, fn) {
         const d = desc(target, name);
         if (!d || typeof d.value !== 'function') return false;
-        mn(fn, d.value.name || name, d.value.length);
-        def(target, name, Object.assign({}, d, {value: fn}));
-        return target[name] === fn;
+        const wrapped = wMethod(d.value.name || name, d.value.length, fn);
+        def(target, name, Object.assign({}, d, {value: wrapped}));
+        return target[name] === wrapped;
       }
       function og(proto, prop, impl) {
         if (!proto) return false;
         try {
           const d = desc(proto, prop);
           if (d && d.configurable === false) return false;
-          def(proto, prop, {get: mn(impl, 'get ' + prop, 0), enumerable: d ? d.enumerable : true, configurable: true});
+          def(proto, prop, {get: wGetter(prop, impl), enumerable: d ? d.enumerable : true, configurable: true});
           return true;
         } catch (_) { return false; }
       }
       function wHash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; }
       const wSalt = wHash(cfg.seed + '|' + cfg.origin);
       function wPerturb(bytes, fullW, fullH, w0, h0, ox, oy, tag) {
-        const key = wHash(wSalt + ':' + tag + ':' + fullW + 'x' + fullH);
-        for (let i = 0; i < 6; i++) {
-          const idx = (key + Math.imul(i + 1, 2654435761)) >>> 0;
-          const px = idx % fullW, py = ((idx >>> 12) ^ i) % fullH;
+        if (!(fullW > 0 && fullH > 0 && w0 > 0 && h0 > 0) || (fullW <= 4 && fullH <= 4)) return;
+        const total = fullW * fullH;
+        const h = wHash(wSalt + ':' + tag + ':' + fullW + ':' + fullH);
+        const start = h % total;
+        const step = (total > 1 && total % 997 !== 0) ? 997 : 1;
+        const maxProbe = Math.min(total, 1024);
+        for (let k = 0; k < maxProbe; k++) {
+          const index = (start + k * step) % total;
+          const px = index % fullW, py = Math.floor(index / fullW);
           if (px < ox || px >= ox + w0 || py < oy || py >= oy + h0) continue;
-          const pos = ((py - oy) * w0 + (px - ox)) * 4 + (idx & 3);
-          if (pos >= 0 && pos < bytes.length && ((pos & 3) !== 3)) {
-            const delta = ((idx >>> 24) & 1) ? 1 : -1;
-            const cur = bytes[pos];
-            bytes[pos] = cur === 0 ? 1 : cur === 255 ? 254 : cur + delta;
+          const pos = ((py - oy) * w0 + (px - ox)) * 4;
+          if (pos + 3 < bytes.length && bytes[pos + 3] >= 16) {
+            bytes[pos + (h % 3)] ^= 1;
+            return;
           }
         }
       }
@@ -1183,8 +1396,16 @@
           const uadProto = w.NavigatorUAData && w.NavigatorUAData.prototype;
           if (uadProto && cfg.osPlatform) {
             const major = (cfg.chromiumVersion || '158').split('.')[0];
-            const brands = Object.freeze([Object.freeze({brand: 'Chromium', version: major}), Object.freeze({brand: 'Not;A=Brand', version: '24'})]);
-            const fullBrands = Object.freeze([Object.freeze({brand: 'Chromium', version: cfg.chromiumVersion || (major + '.0.0.0')}), Object.freeze({brand: 'Not;A=Brand', version: '24.0.0.0'})]);
+            const brands = Object.freeze([
+              Object.freeze({brand: 'Chromium', version: major}),
+              Object.freeze({brand: 'Not;A=Brand', version: '24'}),
+              Object.freeze({brand: 'Google Chrome', version: major})
+            ]);
+            const fullBrands = Object.freeze([
+              Object.freeze({brand: 'Chromium', version: cfg.chromiumVersion || (major + '.0.0.0')}),
+              Object.freeze({brand: 'Not;A=Brand', version: '24.0.0.0'}),
+              Object.freeze({brand: 'Google Chrome', version: cfg.chromiumVersion || (major + '.0.0.0')})
+            ]);
             og(uadProto, 'platform', function getPlatform() { return cfg.osPlatform; });
             og(uadProto, 'mobile', function getMobile() { return !cfg.desktop; });
             og(uadProto, 'brands', function getBrands() { return brands; });
@@ -1232,22 +1453,18 @@
             }
             return res;
           });
-          if (typeof OffCtx.prototype.measureText === 'function') {
-            const oMt = OffCtx.prototype.measureText;
+          const wTMProto = w.TextMetrics && w.TextMetrics.prototype;
+          if (wTMProto) {
             const tNoise = (((wHash(wSalt + ':measureText') % 7) - 3) || 1) * 0.00001;
-            rep(OffCtx.prototype, 'measureText', function measureText() {
-              const res = app(oMt, this, arguments);
-              if (!res || typeof res.width !== 'number') return res;
-              try {
-                return new Proxy(res, {
-                  get(t, p) {
-                    const v = Reflect.get(t, p, t);
-                    if (p === 'width' || p === 'actualBoundingBoxRight') return typeof v === 'number' ? v + tNoise : v;
-                    return typeof v === 'function' ? v.bind(t) : v;
-                  }
-                });
-              } catch (_) { return res; }
-            });
+            const wd = desc(wTMProto, 'width'), rd = desc(wTMProto, 'actualBoundingBoxRight');
+            if (wd && typeof wd.get === 'function' && wd.configurable !== false) {
+              const ow = wd.get;
+              def(wTMProto, 'width', {get: wGetter('width', function () { const v = app(ow, this, []); return typeof v === 'number' ? v + tNoise : v; }), enumerable: wd.enumerable, configurable: true});
+            }
+            if (rd && typeof rd.get === 'function' && rd.configurable !== false) {
+              const or = rd.get;
+              def(wTMProto, 'actualBoundingBoxRight', {get: wGetter('actualBoundingBoxRight', function () { const v = app(or, this, []); return typeof v === 'number' ? v + tNoise : v; }), enumerable: rd.enumerable, configurable: true});
+            }
           }
           if (typeof offConv === 'function') {
             rep(Off.prototype, 'convertToBlob', function convertToBlob() {
@@ -1511,10 +1728,12 @@
     } catch (_) {}
     if (statuses.canvas === 'installed') {
       try {
-        const methods = installed.canvas, canvas = createCanvas('canvas'); canvas.width = 8; canvas.height = 8;
-        const context = canvas.getContext('2d'); context.fillStyle = '#517399'; context.fillRect(0, 0, 8, 8);
-        const baseline = apply(getImageData, context, [0, 0, 8, 8]), observed = context.getImageData(0, 0, 8, 8);
-        const preserved = apply(getImageData, context, [0, 0, 8, 8]);
+        const methods = installed.canvas, canvas = createCanvas('canvas'); canvas.width = 48; canvas.height = 24;
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#517399'; context.fillRect(0, 0, 48, 24);
+        context.fillStyle = '#ffffff'; context.font = '14px sans-serif'; context.fillText('PC', 6, 17);
+        const baseline = apply(getImageData, context, [0, 0, 48, 24]), observed = context.getImageData(0, 0, 48, 24);
+        const preserved = apply(getImageData, context, [0, 0, 48, 24]);
         if (Context.prototype.getImageData === methods.guardedImageData && Canvas.prototype.toDataURL === methods.guardedURL && Canvas.prototype.toBlob === methods.guardedBlob && different(baseline.data, observed.data) && !different(baseline.data, preserved.data)) fields.canvas.state = 'page-observed';
       } catch (_) {}
     }
@@ -1651,7 +1870,8 @@
     const webgpuVendor = cachedWebGpuInfo ? cachedWebGpuInfo.vendor : '';
     const webgpuDescription = cachedWebGpuInfo ? cachedWebGpuInfo.description : '';
     const rangeClientRectsOk = !!(installed.clientRects && installed.clientRects.rangeOk);
-    const measureTextOk = !!(installed.measureText && Context && Context.prototype.measureText === installed.measureText);
+    const measureTextOk = !!(installed.measureText && g.TextMetrics && g.TextMetrics.prototype
+        && descriptor(g.TextMetrics.prototype, 'width')?.get === installed.measureText);
     // Live blank-iframe Realm escape self-test (verifies contentWindow cannot leak real Android touch/screen/GPU).
     let iframeGuardChecked = false, iframeGuardOk = false, iframeSample = '';
     if (iframeHookInstalled && g.document && typeof g.document.createElement === 'function') {

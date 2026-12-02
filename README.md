@@ -20,23 +20,54 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-34d38b)
 ![Engine](https://img.shields.io/badge/Engine-Chromium%20158%20(Cefrium%200.22.0)-111827)
 
-**元婴期院士（PocketChat / Yuanying Chat）** 是一款面向多账号隔离与隐私浏览场景的 Android 独立环境浏览器。应用自 `2.2.0` 起直接内置 **Chromium 158（Cefrium 0.22.0）** 渲染内核（不依赖手机系统 WebView），为每个环境提供独立的 `CefriumProfile` 数据目录、独立 Mihomo 网络路由与 16 项可现场验证的反指纹能力。
+**元婴期院士（PocketChat / Yuanying Chat）** 是一款面向多账号隔离与隐私浏览场景的 Android 独立环境浏览器。应用自 `2.2.0` 起直接内置 **Chromium 158（Cefrium 0.22.0）** 渲染内核（不依赖手机系统 WebView），为每个环境提供独立的 `CefriumProfile` 数据目录、独立 Mihomo 网络路由、单环境 Cookie 导入/导出、原生生物识别应用锁与 16 项可现场验证的反指纹能力。
+
+## 实机界面展示
+
+> 以下截图均来自 Android 15 真实 Release 包运行画面（无个人 IP 或账号隐私信息）。
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/01-onboarding.png" alt="15 秒首次启动引导" width="220" /><br />
+      <sub><b>15 秒开箱引导</b><br />一键直连体验或导入订阅</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/02-fingerprint-report.png" alt="16 项实时指纹自检" width="220" /><br />
+      <sub><b>16 项实时指纹自检</b><br />所见即所得 100/100 对齐</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/03-cookie-manager.png" alt="单环境 Cookie 导入导出" width="220" /><br />
+      <sub><b>单环境 Cookie 迁移</b><br />JSON / Netscape 双向直写</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="docs/screenshots/04-app-lock.png" alt="原生应用锁与隐私防窥" width="220" /><br />
+      <sub><b>应用锁与防截屏防窥</b><br />BiometricPrompt + FLAG_SECURE</sub>
+    </td>
+  </tr>
+</table>
 
 ## 核心特性
 
 | 维度 | 能力概览 |
 | --- | --- |
-| **独立内核与多环境隔离** | 内置 Chromium 158，默认 `1080px` 原生电脑版视口（支持手机版切换）；最多 8 个独立环境，各自隔离 Cookie、存储、历史、收藏、缩放、语言与加密网络配置；支持密码加密的环境配置备份与恢复。 |
+| **独立内核与多环境隔离** | 内置 Chromium 158，默认 `1080px` 原生电脑版视口（支持手机版切换）；最多 8 个独立环境，各自隔离 Cookie、存储、历史、收藏、缩放、语言与加密网络配置；首次安装提供 **15 秒开箱引导**（一键直连手机当前网络体验，或直接导入代理订阅）；支持密码加密的环境配置备份与恢复。 |
+| **单环境 Cookie 导入导出** | 通过独立 `CefriumProfile` 原生 Cookie 引擎直接读写全量 Cookie（含 `HttpOnly`、`Secure`、`SameSite` 与跨域名会话），兼容 **Chrome Cookie-Editor / EditThisCookie / AdsPower JSON** 与 **Netscape `.txt`** 格式，支持按环境/按当前站点复制、系统分享导出、剪贴板一键解析回导与单环境安全清空。 |
+| **原生应用锁与防截屏防窥** | 调用 Android 原生 `BiometricPrompt`（指纹/面容）与设备锁屏凭据，不采集或存储任何生物信息；支持 **切后台立即锁定 / 30 秒 / 5 分钟** 三档宽限策略；支持全局 `FLAG_SECURE` **防截屏与多任务预览隐私防窥**。 |
 | **单环境防泄漏路由** | 内置独立进程 Mihomo 网络服务，按环境绑定订阅入口、HTTP/HTTPS/SOCKS5 代理或系统直连/VPN；线路或指纹配置未确认前严格暂停请求（fail-closed）；支持批量延迟测速、一键切最快入口与慢节点自动提示。 |
-| **多平台指纹画像与 16 项实时自检** | 内置 **Windows 11（Direct3D11）/ macOS 14（Apple M3/M2 Metal）/ Linux / Android** 成套机型画像；原生 CDP 接管 UA、UA-CH、时区、多语言优先级（`Accept-Language`/`Intl`）与 CPU 核数；覆盖桌面屏幕形态与 `pointer`/`hover` 媒体查询、WebGL/WebGPU 拟真与上限对齐、Canvas/`measureText`、Audio/`AnalyserNode`、Element/Range `ClientRects`、空白 `iframe` 防逃逸、同源/Blob `Worker` 线程补注、桌面电源/外设隐身与 `Function.prototype.toString` 隐身。内置 **16 项所见即所得实时检测报告**。 |
+| **多平台指纹画像与 16 项实时自检** | 内置 **Windows 11（Direct3D11）/ macOS 14（Apple M3/M2 Metal）/ Linux / Android** 成套机型画像；原生 CDP 接管 UA、三品牌 UA-CH、时区、多语言优先级（`Accept-Language`/`Intl`）、桌面屏幕物理尺寸与 CPU 核数；覆盖桌面 5 个内置 PDF `PluginArray` 与去触摸事件（`ontouchstart`）、`pointer`/`hover` 媒体查询、WebGL/WebGPU 拟真与上限对齐、Canvas/`TextMetrics`（纯色陷阱豁免 + 跨 `iframe` 一致性）、Audio/`AnalyserNode`、Element/Range `ClientRects`、空白 `iframe` 防逃逸、同源/Blob `Worker` 线程补注、受控 `ServiceWorker` 隔离、桌面电源/外设隐身与非构造式 ES6 `Function.prototype.toString` 隐身。内置 **16 项所见即所得实时检测报告**。 |
 | **流畅浏览与旗舰交互** | 支持 **整条底栏左右滑动秒切标签（配悬浮玻璃 HUD）**、地址栏上滑 2 列缩略图窗口网格、长按粘贴直达、原生顶部下拉刷新、横屏 / 平板折叠屏自适应与视频全屏自动横屏、后台标签 LRU 自动休眠与 `onTrimMemory` 内存自适应释放、同源导航 CDP 去重及异步防抖缩略图下采样。 |
 | **可选轻量广告与追踪拦截** | 默认关闭且按环境独立配置，纯本地 `O(1)` 域名哈希过滤（内置 107 个常见第三方广告/埋点/录屏域名，零正则开销），绝不拦截主页面与第一方资源，支持当页拦截计数与当前站点一键放行白名单。 |
 | **94%+ 智能复用应用内更新** | 每天自动检查或手动更新，支持分片并发与断点续传；升级时自动复用本机已安装 APK 中未变更的大体积内核库（`>120 MB`，复用率 `>94%`），小版本升级通常仅需下载约 `7 MB` 并完成整包 SHA-256 与签名校验。 |
 
-## 指纹与安全边界（如实说明）
+## 指纹与外部实战检测边界（如实说明）
 
-- **已覆盖路径**：主文档、空白/同源 `iframe`、新建同源/Blob `Worker` 与 `SharedWorker`、原生 CDP 时区/语言/硬件并发/UA-CH、桌面屏幕与指针媒体查询、Canvas/OffscreenCanvas/WebGL/WebGPU/Audio/ClientRects 与 WebRTC 策略。
-- **原生边界**：TLS / HTTP2 直接复用内置原生 Chromium 158 协议栈；`Service Worker`、系统字体集合枚举与 `AudioWorklet` 仍以原生内核边界为准。
+- **真实外部检测站实战体检（Android 15 Release 真包）**：
+  - **CreepJS**：桌面 Windows 11 画像实测 `SharedWorkerGlobalScope` 与主线程完全对齐（`Google Chrome 158`、`Win32`、`cores/ram`、时区一致，彻底消除 `ServiceWorker` 原生 Android/Cefrium 泄露），`plugins (5)` / `mimeTypes (2)`、`touch: false`、`screen === CSS @media screen query` 全部对齐，`Canvas 2d` 无纯色 `rgba noise` 报警，`like headless` 从 `31%` 降至 `13%`。
+  - **BrowserScan**：综合真实度 **`90%`**，`Bot Detection: No`、`Proxy: No`，IP 时区/JS 时区/语言/Accept-Language/屏幕分辨率/5 个内置 PDF 插件/Unmasked GPU 全部绿灯一致（两项 `-5%` 如实说明：其一为 BrowserScan 浏览器特性库目前最高收录至 Chrome 157 而本内核为真实 Chromium 158；其二为主动开启 Canvas 像素微扰时的噪声检测，可在单环境指纹设置按需关闭）。
+  - **BrowserLeaks WebGL**：正确回报目标桌面画像的 `Unmasked Vendor / Renderer` 与 `WebGL 2`。
+- **已覆盖路径**：主文档、空白/同源 `iframe`、新建同源/Blob `Worker` 与 `SharedWorker`、原生 CDP 时区/语言/硬件并发/UA-CH/屏幕分辨率、桌面插件与指针媒体查询、Canvas/OffscreenCanvas/WebGL/WebGPU/Audio/ClientRects 与 WebRTC 策略；桌面/定制画像下隔离未受控 `ServiceWorker` 注册以防原生环境泄露。
+- **原生边界**：TLS / HTTP2 直接复用内置原生 Chromium 158 协议栈；系统字体集合枚举与 `AudioWorklet` 仍以原生内核边界为准。
 - **合规声明**：保护与自检仅覆盖上述已列路径，不能保证代理线路不被目标站识别或账号绝对安全。诊断导出（`设置 → 导出诊断报告`）会自动对代理凭据、Cookie、Token 与公网 IP 脱敏。
 
 ## 仓库目录结构
@@ -44,8 +75,8 @@
 ```text
 .
 ├── app/                   # Android 应用源码、资源、Chromium 指纹注入脚本与 Mihomo 校验清单
-├── docs/                  # 架构文档、构建指南与各版本正式发布说明 (RELEASE-v*.md)
-├── tests/                 # 纯 JVM 主机回归测试（199 项检查，无需 Android 模拟器即可秒级运行）
+├── docs/                  # 架构文档、实机截图 (screenshots/)、构建指南与正式发布说明 (RELEASE-v*.md)
+├── tests/                 # 纯 JVM 主机回归测试（215 项检查，无需 Android 模拟器即可秒级运行）
 ├── tools/                 # 一键核心冒烟脚本 (run-core-smoke.ps1) 与正式版发布流水线 (publish-chromium-release.ps1)
 ├── third-party/           # 第三方组件许可与声明
 └── .github/               # GitHub Actions CI 工作流与 Issue 模板
@@ -55,7 +86,7 @@
 
 ### 1. 运行纯 JVM 核心回归（无需 Android SDK）
 
-本地或 CI 可直接执行 [host-regression.yml](.github/workflows/host-regression.yml) 中的纯 JVM 回归测试（`AppUpdate 67 + PocketCoreFeaturesTest 132 = 199 项检查`），或使用一键冒烟脚本：
+本地或 CI 可直接执行 [host-regression.yml](.github/workflows/host-regression.yml) 中的纯 JVM 回归测试（`AppUpdate 67 + PocketCoreFeaturesTest 148 = 215 项检查`），或使用一键冒烟脚本：
 
 ```powershell
 # 全量回归 + Debug/Release (R8) 构建 + Lint + 发布契约 DryRun

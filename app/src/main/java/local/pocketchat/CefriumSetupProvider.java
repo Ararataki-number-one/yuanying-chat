@@ -29,6 +29,7 @@ public final class CefriumSetupProvider extends ContentProvider {
     Context context = getContext();
     if (!isMainProcess(context)) return true;
     try {
+      AppVersion.captureBeforeEngineInit(context);
       if (Process.myUid() == context.getApplicationInfo().uid) {
         Cefrium.setupProcess(context);
         ready = true;

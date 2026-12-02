@@ -1,30 +1,185 @@
 package local.pocketchat;
 
+import android.content.Context;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
-import android.widget.*;
+import android.view.View;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
-/** First-run introduction shares the same readable native surfaces as the workspaces. */
+/** 15-second flagship first-run onboarding: 1-tap direct-network start or proxy/subscription setup. */
 public class BrandLaunchActivity extends ThemedActivity {
-  void route(){AppUpdates.schedule(this);AppSettings.put(this,"brandSeen","true");int id=AppSettings.defaultSlot(this);if(AppSettings.bool(this,"startupDirect",true)&&id>=0&&ProfileCatalog.get(this).available(id)){ProfileCatalog.get(this).opened(id);startActivity(EnvironmentOverviewUi.opening(this,id).putExtra("forceWebMode",true));}else startActivity(new Intent(this,WindowHomeActivity.class));finish();}
-  @Override public void onCreate(Bundle state){
+  private boolean busy;
+
+  void route() {
+    AppUpdates.schedule(this);
+    AppSettings.put(this, "brandSeen", "true");
+    int id = AppSettings.defaultSlot(this);
+    if (AppSettings.bool(this, "startupDirect", true) && id >= 0 && ProfileCatalog.get(this).available(id)) {
+      ProfileCatalog.get(this).opened(id);
+      startActivity(EnvironmentOverviewUi.opening(this, id).putExtra("forceWebMode", true));
+    } else {
+      startActivity(new Intent(this, WindowHomeActivity.class));
+    }
+    finish();
+  }
+
+  private void startWithDirectNetwork(Button primaryBtn, Button secondaryBtn, TextView statusHint) {
+    if (busy) return;
+    int slot = Math.max(0, AppSettings.defaultSlot(this));
+    if (getIntent().getBooleanExtra("previewBrand", false)) {
+      finish();
+      return;
+    }
+    busy = true;
+    primaryBtn.setEnabled(false);
+    secondaryBtn.setEnabled(false);
+    primaryBtn.setText("正在初始化默认环境…");
+    statusHint.setText("正在为默认环境启用手机当前网络（稍后随时可切换代理或订阅）");
+    statusHint.setVisibility(View.VISIBLE);
+
+    EnvironmentSpec.Identity expected = null;
+    String baseline = "";
+    try {
+      expected = ProfileCatalog.get(this).identity(slot);
+      Context profile = Profiles.context(this, slot);
+      baseline = NetworkChanges.hash(profile);
+    } catch (Exception ignored) {}
+
+    NetworkBridge.run(this, slot, "external", J.obj("proxy", "", "requireExternalVpn", false),
+        baseline, expected, (ok, message, snapshot) -> {
+          if (isFinishing() || isDestroyed()) return;
+          busy = false;
+          ProfileChatPrefs.invalidate(slot);
+          route();
+        });
+  }
+
+  private void startWithNetworkSetup() {
+    if (busy) return;
+    if (getIntent().getBooleanExtra("previewBrand", false)) {
+      finish();
+      return;
+    }
+    AppUpdates.schedule(this);
+    AppSettings.put(this, "brandSeen", "true");
+    int slot = Math.max(0, AppSettings.defaultSlot(this));
+    startActivity(new Intent(this, Profiles.activity(slot))
+        .putExtra("openWindowAction", "network")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    finish();
+  }
+
+  @Override public void onCreate(Bundle state) {
     super.onCreate(state);
-    if(AppSettings.bool(this,"brandSeen",false)&&!getIntent().getBooleanExtra("previewBrand",false)){route();return;}
-    LinearLayout root=DesignUi.screen(this),content=DesignUi.column(this);
-    ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
-    content.setPadding(DesignUi.dp(this,24),DesignUi.dp(this,36),DesignUi.dp(this,24),DesignUi.dp(this,24));
-    ImageView logo=DesignUi.icon(this,"brand",DesignUi.BLUE,64);content.addView(logo);
-    TextView name=DesignUi.text(this,"元婴期院士",28,DesignUi.TEXT);name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));name.setPadding(0,DesignUi.dp(this,20),0,DesignUi.dp(this,8));content.addView(name);
-    DesignUi.note(content,"专注你的 ChatGPT 原网页。\n独立环境，清楚掌握每一条连接。");
-    DesignUi.section(content,"为日常使用而设计","");
-    LinearLayout features=DesignUi.group(this);content.addView(features);
-    DesignUi.groupedRow(features,DesignUi.setting(this,"chat","熟悉的原网页","沿用官方输入、模型选择和会话操作。","",null));
-    DesignUi.groupedRow(features,DesignUi.setting(this,"window","彼此独立的环境","分别保存登录、草稿和网络配置。","",null));
-    DesignUi.groupedRow(features,DesignUi.setting(this,"lock","固定出口","入口和出口独立管理，线路状态清楚可见。","",null));
-    DesignUi.action(content,"立即进入",true,this::route);
-    TextView version=DesignUi.text(this,"版本 "+AppVersion.name(this),12,DesignUi.MUTED);version.setGravity(Gravity.CENTER);version.setPadding(0,DesignUi.dp(this,18),0,0);content.addView(version);
-    scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+    boolean preview = getIntent().getBooleanExtra("previewBrand", false);
+    if (AppSettings.bool(this, "brandSeen", false) && !preview) {
+      route();
+      return;
+    }
+    int dp = DesignUi.dp(this, 1);
+    LinearLayout root = DesignUi.screen(this);
+    root.setBackgroundColor(ReferenceUi.CHAT_BG);
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    LinearLayout content = DesignUi.column(this);
+    content.setPadding(dp * 20, dp * 18, dp * 20, dp * 18);
+
+    // Hero badge + title
+    LinearLayout hero = DesignUi.column(this);
+    hero.setGravity(Gravity.CENTER_HORIZONTAL);
+    ImageView emblem = new ImageView(this);
+    emblem.setImageDrawable(new ReferenceUi.IconTileDrawable(this, "brand", 58, false, true));
+    hero.addView(emblem, new LinearLayout.LayoutParams(dp * 58, dp * 58));
+
+    TextView title = ReferenceUi.displayTitle(this, "元婴期院士", true);
+    title.setGravity(Gravity.CENTER);
+    title.setPadding(0, dp * 10, 0, dp * 4);
+    hero.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+    TextView subtitle = ReferenceUi.workspaceText(this,
+        "独立 Chromium 158 多环境隐私浏览器\n一环境一指纹一线路，开箱即用",
+        13, ReferenceUi.secondaryInk(), false);
+    subtitle.setGravity(Gravity.CENTER);
+    subtitle.setLineSpacing(dp * 2, 1f);
+    hero.addView(subtitle, new LinearLayout.LayoutParams(-1, -2));
+    content.addView(hero, new LinearLayout.LayoutParams(-1, -2));
+
+    // Spec strip card
+    LinearLayout specCard = ReferenceUi.modalGroup(this);
+    LinearLayout strip = ReferenceUi.specStrip(this, new String[][]{
+        {"独立内核", "Chromium 158"},
+        {"实时防穿帮", "16 项自检"},
+        {"环境隔离", "独立 Profile"}
+    });
+    LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-1, -2);
+    stp.setMargins(dp * 10, dp * 10, dp * 10, dp * 10);
+    specCard.addView(strip, stp);
+    LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-1, -2);
+    spLp.topMargin = dp * 14;
+    content.addView(specCard, spLp);
+
+    // Feature overview card
+    LinearLayout card = ReferenceUi.modalGroup(this);
+    String[][] items = {
+        {"browser", "多平台成套桌面指纹", "内置 Windows 11 / macOS 14 / Linux 画像，覆盖空白 iframe 与 Worker 线程一致性，支持 Cookie 一键迁移与横屏自适应。"},
+        {"globe", "单环境防泄漏网络", "各环境独立绑定代理订阅、HTTP/SOCKS5 或手机直连；支持批量测速、一键切最快入口与广告追踪可选拦截。"},
+        {"shield", "应用锁与隐私防窥", "支持系统指纹/面容应用锁、多任务防截屏模糊，以及 94%+ 内核复用增量更新。"}
+    };
+    for (String[] item : items) {
+      ReferenceUi.modalTopicItem(card, item[0], item[1], item[2]);
+    }
+    LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+    cardLp.topMargin = dp * 12;
+    content.addView(card, cardLp);
+
+    TextView statusHint = ReferenceUi.workspaceText(this, "", ReferenceUi.SECONDARY_SIZE, ReferenceUi.brandBlue(), false);
+    statusHint.setGravity(Gravity.CENTER);
+    statusHint.setPadding(dp * 6, dp * 10, dp * 6, 0);
+    statusHint.setVisibility(View.GONE);
+    content.addView(statusHint, new LinearLayout.LayoutParams(-1, -2));
+
+    // Two unmistakable 1-tap start paths
+    final Button[] primaryRef = {null};
+    final Button[] secondaryRef = {null};
+    Button primary = ReferenceUi.button(this, "立即体验 · 使用手机当前网络", true, () ->
+        startWithDirectNetwork(primaryRef[0], secondaryRef[0], statusHint));
+    ReferenceControls.stylePill(primary, true, false);
+    primaryRef[0] = primary;
+    LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(-1, -2);
+    p1.topMargin = dp * 14;
+    content.addView(primary, p1);
+
+    Button secondary = ReferenceUi.button(this, "导入代理订阅 / 配置专属线路", false, this::startWithNetworkSetup);
+    ReferenceControls.stylePill(secondary, false, false);
+    secondaryRef[0] = secondary;
+    LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(-1, -2);
+    p2.topMargin = dp * 8;
+    content.addView(secondary, p2);
+
+    Button skip = ReferenceUi.link(this, preview ? "返回设置" : "稍后配置（保持严控断网进入）", () -> {
+      if (preview) finish();
+      else route();
+    });
+    skip.setTextSize(ReferenceUi.SECONDARY_SIZE);
+    LinearLayout.LayoutParams skLp = new LinearLayout.LayoutParams(-2, -2);
+    skLp.gravity = Gravity.CENTER_HORIZONTAL;
+    skLp.topMargin = dp * 4;
+    content.addView(skip, skLp);
+
+    TextView version = ReferenceUi.workspaceText(this,
+        "版本 " + AppVersion.name(this) + " · 独立 Chromium " + CefriumEngine.chromiumVersion(),
+        12, ReferenceUi.secondaryInk(), false);
+    version.setGravity(Gravity.CENTER);
+    version.setPadding(0, dp * 4, 0, dp * 4);
+    content.addView(version, new LinearLayout.LayoutParams(-1, -2));
+
+    scroll.addView(content);
+    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    setContentView(root);
   }
 }

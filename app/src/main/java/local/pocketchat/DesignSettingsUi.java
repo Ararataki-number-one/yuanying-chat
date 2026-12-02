@@ -14,6 +14,7 @@ final class DesignSettingsUi {
     int defaultSlot=AppSettings.defaultSlot(a);
     group(a,appearance,"默认环境与启动入口","默认："+(defaultSlot<0?"暂不可用":Profiles.display(a,defaultSlot)),"window",()->defaultEntry(a,refresh));
     group(a,appearance,"白天与黑夜",AppAppearance.label()+" · 应用外观","appearance",()->appearance(a,refresh));
+    group(a,appearance,"应用锁与隐私防窥",AppLockManager.settingsSummary(a),"shield",()->AppLockManager.showSettingsSheet(a,refresh));
     SettingsWorkspaceStyle.section(box,"当前环境","仅当前环境");
     LinearLayout environment=SettingsWorkspaceStyle.group(a);box.addView(environment);
     EnvironmentSpec.Identity target=BrowserSettingsUi.workspaceIdentity(a);

@@ -138,7 +138,8 @@ final class BrowserViewportController {
       if(density<=0f)density=1f;
       if(tab.desktop){
         String seed=tab.fingerprintPolicy!=null?tab.fingerprintPolicy.seed:"";
-        ChromiumFingerprintRuntime.updateDesktopViewport(cur,pxW/density,pxH/density,density,pageZoom,seed,()->{
+        String profileId=activeDeviceProfileId();
+        ChromiumFingerprintRuntime.updateDesktopViewport(cur,pxW/density,pxH/density,density,pageZoom,seed,profileId,()->{
           if(scrollInput&&!imeAnimating&&!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)){
             scheduleInputScrollNudge(tab,cur,30);
           }
@@ -180,7 +181,8 @@ final class BrowserViewportController {
       float density=activity.getResources().getDisplayMetrics().density;
       if(density<=0f)density=1f;
       String seed=tab.fingerprintPolicy!=null?tab.fingerprintPolicy.seed:"";
-      ChromiumFingerprintRuntime.updateDesktopViewport(view,w/density,h/density,density,pageZoom,seed,null);
+      String profileId=activeDeviceProfileId();
+      ChromiumFingerprintRuntime.updateDesktopViewport(view,w/density,h/density,density,pageZoom,seed,profileId,null);
     }else if(zoomDirty){
       tab.lastAppliedZoom=pageZoom;
       ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
@@ -205,8 +207,18 @@ final class BrowserViewportController {
       }
     }
     String seed=activity.fp!=null&&activity.fp.state!=null?activity.fp.state.seed:"";
+    String profileId=activeDeviceProfileId();
     String acceptLang=activity.fp!=null?activity.fp.effectiveAcceptLanguages():"";
-    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,pageZoom,seed,acceptLang,resetZoom,forceReapply,onReady);
+    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,pageZoom,seed,profileId,acceptLang,resetZoom,forceReapply,onReady);
+  }
+
+  private String activeDeviceProfileId(){
+    try{
+      if(activity.fp!=null&&activity.fp.state!=null){
+        return activity.fp.state.spec().optString("deviceProfile","");
+      }
+    }catch(RuntimeException ignored){}
+    return "";
   }
 
   void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply,Runnable onReady){

@@ -25,6 +25,7 @@ public final class PocketCoreFeaturesTest {
     testTrimMemoryAndDeepFingerprintReport();
     testMultiOsDesktopIframeGuardAndTrackerBlocker();
     testWorkerConsistencyAndOrientationPolicy();
+    testCookieCodecAndAppLockPolicy();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -1015,5 +1016,122 @@ public final class PocketCoreFeaturesTest {
             && BrowserOrientationPolicy.isWideScreen(840)
             && BrowserOrientationPolicy.topBarHeightDp(840, 680) == 46
             && BrowserOrientationPolicy.envPillMaxWidthDp(840) == 240);
+  }
+
+  private static void testCookieCodecAndAppLockPolicy() {
+    // 1. BrowserCookieCodec JSON array (Chrome Cookie-Editor / AdsPower format)
+    String editorJson = "[\n"
+        + "  {\"name\":\"session_id\",\"value\":\"abc=123;xyz\",\"domain\":\".example.com\",\"path\":\"/app\","
+        + "\"secure\":false,\"httpOnly\":true,\"sameSite\":\"no_restriction\",\"expirationDate\":1893456000000},\n"
+        + "  {\"name\":\"theme\",\"value\":\"dark\",\"domain\":\"sub.example.com\",\"path\":\"/\","
+        + "\"secure\":true,\"httpOnly\":false,\"hostOnly\":true,\"session\":true,\"sameSite\":\"lax\"},\n"
+        + "  {\"name\":\"bad;name\",\"value\":\"x\",\"domain\":\"example.com\"},\n"
+        + "  {\"name\":\"ok\",\"value\":\"line\\nbreak\",\"domain\":\"example.com\"},\n"
+        + "  {\"name\":\"nodot\",\"value\":\"1\",\"domain\":\"localhost\"}\n"
+        + "]";
+    List<BrowserCookieCodec.Entry> parsed = BrowserCookieCodec.parseImport(editorJson);
+    check("JSON import parses 2 valid cookies and rejects malformed name/control/localhost", parsed.size() == 2);
+    BrowserCookieCodec.Entry c0 = parsed.get(0);
+    BrowserCookieCodec.Entry c1 = parsed.get(1);
+    check("SameSite=no_restriction normalizes to None and forces secure=true; ms expiry converts to seconds",
+        "session_id".equals(c0.name) && "abc=123;xyz".equals(c0.value) && ".example.com".equals(c0.domain)
+            && "/app".equals(c0.path) && "None".equals(c0.sameSite) && c0.secure && c0.httpOnly && !c0.hostOnly
+            && !c0.isSession() && Math.round(c0.expiresSec) == 1893456000L);
+    check("session hostOnly cookie preserves hostOnly, Lax, and session flag",
+        "theme".equals(c1.name) && c1.hostOnly && c1.isSession() && "Lax".equals(c1.sameSite) && c1.secure && !c1.httpOnly);
+
+    // 2. CDP wrapper {"result":{"cookies":[...]}} & {"cookies":[...]} parsing
+    String cdpWrapped = "{\"result\":{\"cookies\":[{\"name\":\"cf_clearance\",\"value\":\"tok_99\","
+        + "\"domain\":\".chatgpt.com\",\"path\":\"/\",\"secure\":true,\"httpOnly\":true,\"sameSite\":\"None\",\"expires\":1900000000}]}}";
+    List<BrowserCookieCodec.Entry> fromCdp = BrowserCookieCodec.parseCdpCookies(cdpWrapped);
+    check("CDP wrapped response parses cf_clearance cleanly",
+        fromCdp.size() == 1 && "cf_clearance".equals(fromCdp.get(0).name) && "chatgpt.com".equals(fromCdp.get(0).cleanDomain()));
+
+    // 3. Netscape .txt import (including comments, #HttpOnly_ prefix, hostOnly & subdomain)
+    String netscape = "# Netscape HTTP Cookie File\n"
+        + "# comment line\n\n"
+        + "#HttpOnly_.example.com\tTRUE\t/\tTRUE\t1893456000\tauth_tok\tval_secret\n"
+        + "api.example.com\tFALSE\t/v1\tFALSE\t0\tprefs\tcompact\n"
+        + "invalid_line_without_tabs\n";
+    List<BrowserCookieCodec.Entry> nsParsed = BrowserCookieCodec.parseImport(netscape);
+    check("Netscape parser handles #HttpOnly_, hostOnly, session=0, and skips comments/malformed lines",
+        nsParsed.size() == 2
+            && nsParsed.get(0).httpOnly && !nsParsed.get(0).hostOnly && "auth_tok".equals(nsParsed.get(0).name)
+            && Math.round(nsParsed.get(0).expiresSec) == 1893456000L
+            && !nsParsed.get(1).httpOnly && nsParsed.get(1).hostOnly && nsParsed.get(1).isSession()
+            && "/v1".equals(nsParsed.get(1).path));
+
+    // 4. Site filtering, distinctDomains, JSON/Netscape round-trip, and CDP setCookies payload
+    List<BrowserCookieCodec.Entry> combined = new ArrayList<>();
+    combined.addAll(parsed);
+    combined.addAll(fromCdp);
+    List<BrowserCookieCodec.Entry> exOnly = BrowserCookieCodec.filterBySite(combined, "https://sub.example.com/page");
+    check("filterBySite matches parent .example.com and exact sub.example.com, excluding chatgpt.com",
+        exOnly.size() == 2 && BrowserCookieCodec.distinctDomains(combined).size() == 3);
+
+    String exportedJson = BrowserCookieCodec.toJson(combined);
+    List<BrowserCookieCodec.Entry> roundTripJson = BrowserCookieCodec.parseImport(exportedJson);
+    check("JSON export -> import round-trips count, values, sameSite, and expiry",
+        roundTripJson.size() == 3
+            && "abc=123;xyz".equals(roundTripJson.get(0).value)
+            && "None".equals(roundTripJson.get(0).sameSite)
+            && roundTripJson.get(1).isSession()
+            && "cf_clearance".equals(roundTripJson.get(2).name));
+
+    String exportedNs = BrowserCookieCodec.toNetscape(combined);
+    List<BrowserCookieCodec.Entry> roundTripNs = BrowserCookieCodec.parseNetscape(exportedNs);
+    check("Netscape export -> import round-trips count, #HttpOnly_, and domain/path",
+        roundTripNs.size() == 3 && roundTripNs.get(0).httpOnly && roundTripNs.get(2).httpOnly);
+
+    String cdpParams = BrowserCookieCodec.toCdpSetCookiesParams(combined);
+    List<BrowserCookieCodec.Entry> cdpCheck = BrowserCookieCodec.parseImport(cdpParams);
+    check("toCdpSetCookiesParams emits valid JSON with https URL and omits domain on hostOnly cookie",
+        cdpParams.contains("\"url\":\"https://sub.example.com/\"")
+            && cdpCheck.size() == 3
+            && cdpParams.contains("\"sameSite\":\"None\""));
+
+    String setHdr = BrowserCookieCodec.toSetCookieHeader(c0);
+    String setHdrHostOnly = BrowserCookieCodec.toSetCookieHeader(c1);
+    check("toSetCookieHeader formats RFC-1123 Expires, Domain, Path, Secure, HttpOnly, SameSite for CefriumCookieManager",
+        "https://example.com/app".equals(BrowserCookieCodec.targetUrl(c0))
+            && setHdr.startsWith("session_id=abc=123;xyz")
+            && setHdr.contains("Domain=.example.com")
+            && setHdr.contains("Secure")
+            && setHdr.contains("HttpOnly")
+            && setHdr.contains("SameSite=None")
+            && setHdr.contains("Expires=")
+            && !setHdrHostOnly.contains("Domain=")
+            && !setHdrHostOnly.contains("Expires="));
+
+    // 5. AppLockPolicy timeout normalization, lock decisions, clock jump safety, and summary labels
+    check("AppLockPolicy normalizes timeout buckets to 0 / 30 / 300s",
+        AppLockPolicy.normalizeTimeoutSec(-10) == 0
+            && AppLockPolicy.normalizeTimeoutSec(0) == 0
+            && AppLockPolicy.normalizeTimeoutSec(15) == 30
+            && AppLockPolicy.normalizeTimeoutSec(30) == 30
+            && AppLockPolicy.normalizeTimeoutSec(180) == 300
+            && AppLockPolicy.normalizeTimeoutSec(999) == 300);
+
+    check("AppLockPolicy disabled never locks; cold launch always locks when enabled",
+        !AppLockPolicy.shouldLock(false, false, 0L, 100_000L, 0)
+            && AppLockPolicy.shouldLock(true, false, 0L, 100_000L, 300));
+
+    check("AppLockPolicy in-app activity transition (bg=0) does not re-lock once unlocked",
+        !AppLockPolicy.shouldLock(true, true, 0L, 100_000L, 0));
+
+    check("AppLockPolicy immediate locks on any background return; 30s grace allows 29s and locks at 30s",
+        AppLockPolicy.shouldLock(true, true, 100_000L, 100_001L, 0)
+            && !AppLockPolicy.shouldLock(true, true, 100_000L, 129_999L, 30)
+            && AppLockPolicy.shouldLock(true, true, 100_000L, 130_000L, 30));
+
+    check("AppLockPolicy fails closed on backward clock jump",
+        AppLockPolicy.shouldLock(true, true, 200_000L, 150_000L, 300));
+
+    check("AppLockPolicy settingsSummary formats all four states cleanly",
+        AppLockPolicy.settingsSummary(false, 30, false).contains("未开启")
+            && AppLockPolicy.settingsSummary(false, 30, true).contains("防截屏")
+            && AppLockPolicy.settingsSummary(true, 300, false).contains("5 分钟")
+            && AppLockPolicy.settingsSummary(true, 0, true).contains("立即")
+            && AppLockPolicy.settingsSummary(true, 0, true).contains("防截屏已开"));
   }
 }

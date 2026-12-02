@@ -15,10 +15,11 @@ public class ThemedActivity extends Activity {
   @Override public final void setRequestedOrientation(int orientation){
     super.setRequestedOrientation(supportsAdaptiveOrientation()?orientation:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
   }
-  @Override protected void onCreate(Bundle state){AppAppearance.attach(this);super.onCreate(state);AppAppearance.window(getWindow());}
+  @Override protected void onCreate(Bundle state){AppAppearance.attach(this);super.onCreate(state);AppAppearance.window(getWindow());AppLockManager.applyPrivacyWindowFlag(this);}
   @Override public void setContentView(View view){super.setContentView(view);AppAppearance.apply(view);}
   @Override public void setContentView(View view,ViewGroup.LayoutParams params){super.setContentView(view,params);AppAppearance.apply(view);}
-  @Override protected void onResume(){super.onResume();AppAppearance.refresh(this);}
+  @Override protected void onResume(){super.onResume();AppAppearance.refresh(this);AppLockManager.enforceOnResume(this);}
+  @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){if(AppLockManager.handleActivityResult(requestCode,resultCode))return;super.onActivityResult(requestCode,resultCode,data);}
   @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);AppAppearance.refresh(this);}
   @Override public boolean dispatchKeyEvent(KeyEvent event){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0&&event.isCtrlPressed()&&event.getKeyCode()==KeyEvent.KEYCODE_K){ActionSearchUi.show(this);return true;}return super.dispatchKeyEvent(event);}
   @Override protected void onDestroy(){AppAppearance.detach(this);super.onDestroy();}

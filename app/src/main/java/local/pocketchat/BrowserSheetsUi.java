@@ -328,6 +328,7 @@ final class BrowserSheetsUi {
     a.action(dialog,"网页缩放 · "+a.zoomPercent()+"%",a::showZoomSheet);
     a.action(dialog,"网页语言 · "+a.currentLanguageLabel(),a::showLanguageSheet);
     a.action(dialog,a.currentAdBlockMenuLabel(),a::showAdBlockSheet);
+    a.action(dialog,"此环境的 Cookie 导入导出",a::showCookieSheet);
     a.action(dialog,"Chromium 指纹配置与当前网页自测",a::showFingerprintSettings);
     a.action(dialog,"内核信息",a::engineInfo);
     ReferenceUi.modalSection(dialog.body,"浏览与工作区");
