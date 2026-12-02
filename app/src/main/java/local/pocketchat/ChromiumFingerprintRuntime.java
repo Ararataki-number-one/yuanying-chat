@@ -161,7 +161,7 @@ final class ChromiumFingerprintRuntime {
             "userAgent",dp.buildUserAgent(version),
             "platform",dp.desktop?"Linux x86_64":"Linux armv8l",
             "userAgentMetadata",meta);
-        if(!acceptLang.isEmpty())uaParams.put("acceptLanguage",acceptLang);
+        if(!acceptLang.isEmpty())uaParams.put("acceptLanguage",cdpAcceptLanguage(acceptLang));
         browser.executeDevToolsMethod("Emulation.setUserAgentOverride",uaParams.toString(),(ok,res)->{});
       }catch(RuntimeException|JSONException ignored){}
     }
@@ -176,6 +176,20 @@ final class ChromiumFingerprintRuntime {
       }catch(RuntimeException ignored){}
     }
     return acceptOk;
+  }
+
+  /** Strips HTTP ;q= weights so CDP Emulation.setUserAgentOverride populates clean BCP-47 tags in navigator.languages. */
+  static String cdpAcceptLanguage(String acceptLang){
+    if(acceptLang==null||acceptLang.isEmpty())return "";
+    StringBuilder out=new StringBuilder();
+    for(String part:acceptLang.split(",")){
+      int semi=part.indexOf(';');
+      String tag=(semi>=0?part.substring(0,semi):part).trim();
+      if(tag.isEmpty())continue;
+      if(out.length()>0)out.append(',');
+      out.append(tag);
+    }
+    return out.toString();
   }
 
   static String desktopUserAgent(String version){
@@ -294,7 +308,7 @@ final class ChromiumFingerprintRuntime {
             "platform","Linux x86_64",
             "userAgentMetadata",meta);
         if(acceptLanguage!=null&&!acceptLanguage.isEmpty()){
-          params.put("acceptLanguage",acceptLanguage);
+          params.put("acceptLanguage",cdpAcceptLanguage(acceptLanguage));
         }
         try{
           browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false,"maxTouchPoints",0).toString(),(ok,res)->{});

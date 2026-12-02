@@ -487,6 +487,17 @@
     } catch (_) {}
   }
 
+  // Desktop mode suppresses Android hardware touch digitizer leakage (maxTouchPoints=0) with native-code stealth.
+  if (policy.desktop && g.Navigator && g.Navigator.prototype) {
+    try {
+      const tpDesc = descriptor(g.Navigator.prototype, 'maxTouchPoints');
+      if (tpDesc && tpDesc.configurable !== false) {
+        const tpGetter = maskNative(function getMaxTouchPoints() { return 0; }, 'get maxTouchPoints', 0);
+        define(g.Navigator.prototype, 'maxTouchPoints', {get: tpGetter, enumerable: tpDesc.enumerable, configurable: true});
+      }
+    } catch (_) {}
+  }
+
   // WebRTC: 'block' disables RTCPeerConnection constructor; 'proxy' keeps media working under native DISABLE_NON_PROXIED_UDP.
   const webrtcMode = policy.webrtcMode || (policy.webrtc ? 'block' : 'proxy');
   if (webrtcMode === 'block') {
