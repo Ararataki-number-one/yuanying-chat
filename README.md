@@ -15,8 +15,11 @@
 
 ---
 
+**简体中文** | [English](README_EN.md)
+
 [![Latest Release](https://img.shields.io/github/v/release/Ararataki-number-one/yuanying-chat?label=%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88&color=0067d8)](https://github.com/Ararataki-number-one/yuanying-chat/releases/latest)
 [![Host Regression CI](https://github.com/Ararataki-number-one/yuanying-chat/actions/workflows/host-regression.yml/badge.svg?branch=main)](https://github.com/Ararataki-number-one/yuanying-chat/actions/workflows/host-regression.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-15804e)](LICENSE)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-34d38b)
 ![Engine](https://img.shields.io/badge/Engine-Chromium%20158%20(Cefrium%200.22.0)-111827)
 
@@ -54,7 +57,7 @@
 | **独立内核与多环境隔离** | 内置 Chromium 158，默认 `1080px` 原生电脑版视口（支持手机版切换）；最多 8 个独立环境，各自隔离 Cookie、存储、历史、收藏、缩放、语言与加密网络配置；首次安装提供 **15 秒开箱引导**（一键直连手机当前网络体验，或直接导入代理订阅）；支持密码加密的环境配置备份与恢复。 |
 | **单环境 Cookie 导入导出** | 通过独立 `CefriumProfile` 原生 Cookie 引擎直接读写全量 Cookie（含 `HttpOnly`、`Secure`、`SameSite` 与跨域名会话），兼容 **Chrome Cookie-Editor / EditThisCookie / AdsPower JSON** 与 **Netscape `.txt`** 格式，支持按环境/按当前站点复制、系统分享导出、剪贴板一键解析回导与单环境安全清空。 |
 | **原生应用锁与防截屏防窥** | 调用 Android 原生 `BiometricPrompt`（指纹/面容）与设备锁屏凭据，不采集或存储任何生物信息；支持 **切后台立即锁定 / 30 秒 / 5 分钟** 三档宽限策略；支持全局 `FLAG_SECURE` **防截屏与多任务预览隐私防窥**。 |
-| **单环境防泄漏路由** | 内置独立进程 Mihomo 网络服务，按环境绑定订阅入口、HTTP/HTTPS/SOCKS5 代理或系统直连/VPN；线路或指纹配置未确认前严格暂停请求（fail-closed）；支持批量延迟测速、一键切最快入口与慢节点自动提示。 |
+| **单环境防泄漏路由与 DNS 防护** | 内置独立进程 Mihomo 网络服务，按环境绑定订阅入口、HTTP/HTTPS/SOCKS5 代理或系统直连/VPN；线路或指纹配置未确认前严格暂停请求（fail-closed）；支持批量延迟测速、一键切最快入口与慢节点自动提示；内置 **出口 DNS 泄露实时检测**、**强制代理远端解析 DNS（`#FixedExit`）** 与 **按环境自定义加密 DoH**（自动国际 DoH / Cloudflare / Google / Quad9 / 自定义 HTTPS DoH）。 |
 | **多平台指纹画像与 16 项实时自检** | 内置 **Windows 11（Direct3D11）/ macOS 14（Apple M3/M2 Metal）/ Linux / Android** 成套机型画像；原生 CDP 接管 UA、三品牌 UA-CH、时区、多语言优先级（`Accept-Language`/`Intl`）、桌面屏幕物理尺寸与 CPU 核数；覆盖桌面 5 个内置 PDF `PluginArray` 与去触摸事件（`ontouchstart`）、`pointer`/`hover` 媒体查询、WebGL/WebGPU 拟真与上限对齐、Canvas/`TextMetrics`（纯色陷阱豁免 + 跨 `iframe` 一致性）、Audio/`AnalyserNode`、Element/Range `ClientRects`、空白 `iframe` 防逃逸、同源/Blob `Worker` 线程补注、受控 `ServiceWorker` 隔离、桌面电源/外设隐身与非构造式 ES6 `Function.prototype.toString` 隐身。内置 **16 项所见即所得实时检测报告**。 |
 | **流畅浏览与旗舰交互** | 支持 **整条底栏左右滑动秒切标签（配悬浮玻璃 HUD）**、地址栏上滑 2 列缩略图窗口网格、长按粘贴直达、原生顶部下拉刷新、横屏 / 平板折叠屏自适应与视频全屏自动横屏、后台标签 LRU 自动休眠与 `onTrimMemory` 内存自适应释放、同源导航 CDP 去重及异步防抖缩略图下采样。 |
 | **可选轻量广告与追踪拦截** | 默认关闭且按环境独立配置，纯本地 `O(1)` 域名哈希过滤（内置 107 个常见第三方广告/埋点/录屏域名，零正则开销），绝不拦截主页面与第一方资源，支持当页拦截计数与当前站点一键放行白名单。 |
@@ -76,7 +79,7 @@
 .
 ├── app/                   # Android 应用源码、资源、Chromium 指纹注入脚本与 Mihomo 校验清单
 ├── docs/                  # 架构文档、实机截图 (screenshots/)、构建指南与正式发布说明 (RELEASE-v*.md)
-├── tests/                 # 纯 JVM 主机回归测试（215 项检查，无需 Android 模拟器即可秒级运行）
+├── tests/                 # 纯 JVM 主机回归测试（226 项检查，无需 Android 模拟器即可秒级运行）
 ├── tools/                 # 一键核心冒烟脚本 (run-core-smoke.ps1) 与正式版发布流水线 (publish-chromium-release.ps1)
 ├── third-party/           # 第三方组件许可与声明
 └── .github/               # GitHub Actions CI 工作流与 Issue 模板
@@ -86,7 +89,7 @@
 
 ### 1. 运行纯 JVM 核心回归（无需 Android SDK）
 
-本地或 CI 可直接执行 [host-regression.yml](.github/workflows/host-regression.yml) 中的纯 JVM 回归测试（`AppUpdate 67 + PocketCoreFeaturesTest 148 = 215 项检查`），或使用一键冒烟脚本：
+本地或 CI 可直接执行 [host-regression.yml](.github/workflows/host-regression.yml) 中的纯 JVM 回归测试（`AppUpdate 67 + PocketCoreFeaturesTest 159 = 226 项检查`），或使用一键冒烟脚本：
 
 ```powershell
 # 全量回归 + Debug/Release (R8) 构建 + Lint + 发布契约 DryRun
@@ -121,8 +124,9 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 > 历史 GeckoView `1.5.x – 2.1.20` 源码已完整保留于对应 `v*` 标签及归档标签 `archive-main-1.5.23`。
 
-## 安全与许可
+## Obtainium 一键追踪更新与安全许可
 
-- 签名密钥、账号会话、个人代理凭据与个人预设均不存储在仓库中；自行构建的发布包默认未签名，使用不同密钥签名无法直接覆盖官方原签名安装包。
-- 安全问题反馈与披露方式见 [SECURITY.md](SECURITY.md)。
-- 第三方组件保留各自许可与署名，见 [third-party/README.md](third-party/README.md)。本项目自有源码暂未另行声明开源许可证。
+- **Obtainium 追踪更新**：支持使用 [Obtainium](https://github.com/ImranR98/Obtainium) 一键订阅本仓库正式版更新，可直接导入预置配置 [docs/obtainium-config.json](docs/obtainium-config.json)（已预配 `PocketChat-.*-chromium-arm64\.apk$` 过滤规则）；已安装用户更推荐直接使用应用内「检查更新」，享受 `94%+` 内核复用增量升级（通常仅需下载约 `7.4 MB`）。
+- **开源许可协议**：本项目采用 **GNU General Public License v3.0（GPL-3.0）** 开源发布，完整协议见 [LICENSE](LICENSE)。
+- **签名与安全**：签名密钥、账号会话、个人代理凭据与个人预设均不存储在仓库中；自行构建的发布包默认未签名，使用不同密钥签名无法直接覆盖官方原签名安装包。安全问题反馈与披露方式见 [SECURITY.md](SECURITY.md)。
+- **第三方组件**：保留各自许可与署名，见 [third-party/README.md](third-party/README.md)。

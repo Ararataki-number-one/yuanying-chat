@@ -582,9 +582,20 @@ class NativeNetwork {
     JSONObject provider=J.obj("type",download?"http":"file","path","./subscription.yaml","health-check",J.obj("enable",false),"override",J.obj("additional-prefix","Entry|","dialer-proxy",""));
     if(download)try{provider.put("url",settings.optString("subscriptionUrl"));provider.put("interval",0);provider.put("proxy","DIRECT");provider.put("size-limit",16*1024*1024);provider.put("header",J.obj("User-Agent",J.arr("mihomo")));}catch(Exception ignored){}
     JSONObject providers=J.obj("Subscription",provider);JSONArray proxies=new JSONArray(),groups=J.arr(group("EntryChoice",!bootstrap&&!settings.optString("entryMode").isEmpty()?EntrySelection.filter(names):null));configuredExit("FixedExit","EntryChoice","ExitSource",providers,proxies,groups);if(!bootstrap){groups.put(group("WebProbeEntry",EntrySelection.filter(names)));configuredExit("WebProbeExit","WebProbeEntry","WebExitSource",providers,proxies,groups);}if(!bootstrap)for(int i=0;i<names.size();i++){groups.put(group("ProbeEntry"+i,"^(?:"+literalRegex(names.get(i))+")$"));configuredExit("ProbeExit"+i,"ProbeEntry"+i,"ProbeExitSource"+i,providers,proxies,groups);}
+    NetworkDns.UserPolicy dnsPolicy=NetworkDns.loadPolicy(context,Profiles.slot(context));
+    long nowMs=System.currentTimeMillis();
+    JSONArray resolvedNameservers=new JSONArray();
+    if(bootstrap){
+      resolvedNameservers.put(NetworkDns.SERVERS[0]);
+      resolvedNameservers.put(NetworkDns.SERVERS[1]);
+    }else{
+      for(String ns:DnsProtectionPolicy.resolveMihomoNameservers(dnsPolicy.mode,dnsPolicy.customDoh,dnsPolicy.forceRemote,dns.primary(nowMs),dns.backup(nowMs))){
+        resolvedNameservers.put(ns);
+      }
+    }
     return J.obj("port",0,"socks-port",0,"mixed-port",0,"redir-port",0,"tproxy-port",0,"allow-lan",false,"bind-address","127.0.0.1","mode","rule","unified-delay",true,"tcp-concurrent",true,"log-level","silent","ipv6",false,"external-controller","127.0.0.1:"+controllerPort,"secret",token,
       "external-controller-cors",J.obj("allow-origins",new JSONArray(),"allow-private-network",false),"profile",J.obj("store-selected",false,"store-fake-ip",false),"tun",J.obj("enable",false),"sniffer",J.obj("enable",false),"geo-auto-update",false,
-      "dns",J.obj("enable",true,"listen","127.0.0.1:0","ipv6",false,"enhanced-mode","redir-host","cache-algorithm","arc","default-nameserver",J.arr("https://223.5.5.5/dns-query","https://223.6.6.6/dns-query"),"nameserver",bootstrap?J.arr(NetworkDns.SERVERS[0],NetworkDns.SERVERS[1]):J.arr(dns.primary(System.currentTimeMillis())+"#FixedExit",dns.backup(System.currentTimeMillis())+"#FixedExit"),"proxy-server-nameserver",J.arr("https://dns.alidns.com/dns-query","https://doh.pub/dns-query")),
+      "dns",J.obj("enable",true,"listen","127.0.0.1:0","ipv6",false,"enhanced-mode","redir-host","cache-algorithm","arc","default-nameserver",J.arr("https://223.5.5.5/dns-query","https://1.1.1.1/dns-query"),"nameserver",resolvedNameservers,"proxy-server-nameserver",J.arr("https://dns.alidns.com/dns-query","https://cloudflare-dns.com/dns-query")),
       "proxy-providers",providers,"proxies",proxies,"proxy-groups",groups,"rules",J.arr("MATCH,REJECT"),"listeners",bootstrap?new JSONArray():J.arr(J.obj("name","PocketOnly","type","mixed","listen","127.0.0.1","port",proxyPort,"udp",false,"proxy","FixedExit"),J.obj("name","WebsiteCheck","type","mixed","listen","127.0.0.1","port",webProbePort,"udp",false,"proxy","WebProbeExit")));
   }
   JSONObject api(String method,String path,JSONObject body,int timeout)throws Exception{

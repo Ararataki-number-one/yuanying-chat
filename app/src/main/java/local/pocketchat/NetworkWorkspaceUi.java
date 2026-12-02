@@ -322,6 +322,7 @@ final class NetworkWorkspaceUi {
     WindowNetworkState s=state(item);ReferenceUi.Modal d=new ReferenceUi.Modal(a,s.name).asSheet();
     List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
     labels.add("测速");actions.add(()->operate(s,"measure"));
+    labels.add("DNS 防泄漏与 DoH 检测");actions.add(()->DnsLeakUi.showForWindow(a,s));
     if(s.internal){
       labels.add("一键测速并切最快入口");actions.add(()->operate(s,"rescanAndSelectFastest"));
       labels.add("一键批量测速（仅测速）");actions.add(()->operate(s,"rescan"));

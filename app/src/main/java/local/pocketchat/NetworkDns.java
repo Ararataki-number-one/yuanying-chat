@@ -7,10 +7,96 @@ import java.net.*;
 import java.util.*;
 import java.nio.charset.StandardCharsets;
 
-/** Route-scoped DoH measurements; a new choice never reloads a healthy core. */
+/** Route-scoped DoH measurements and cross-process per-environment DNS protection preferences. */
 final class NetworkDns {
-  static final String[] SERVERS={"https://dns.alidns.com/dns-query","https://doh.pub/dns-query","https://cloudflare-dns.com/dns-query","https://dns.google/dns-query"};
+  static final String[] SERVERS={
+      DnsProtectionPolicy.DOH_CLOUDFLARE,
+      DnsProtectionPolicy.DOH_GOOGLE,
+      DnsProtectionPolicy.DOH_QUAD9,
+      "https://dns.alidns.com/dns-query"
+  };
   static final long TTL=86400000L;
+
+  static final class UserPolicy {
+    final String mode;
+    final String customDoh;
+    final boolean forceRemote;
+    UserPolicy(String mode,String customDoh,boolean forceRemote){
+      this.mode=DnsProtectionPolicy.normalizeMode(mode);
+      this.customDoh=DnsProtectionPolicy.sanitizeDohUrl(customDoh);
+      this.forceRemote=forceRemote;
+    }
+  }
+
+  private static File policyFile(Context c,int slot){
+    int safeSlot=Math.max(0,Math.min(Profiles.MAX-1,slot));
+    return new File(Profiles.global(c).getNoBackupFilesDir(),"env-dns-policy-"+safeSlot+".json");
+  }
+
+  static UserPolicy loadPolicy(Context c,int slot){
+    if(c==null)return new UserPolicy(DnsProtectionPolicy.MODE_AUTO,"",true);
+    try{
+      File f=policyFile(c,slot);
+      if(f.isFile()&&f.length()>0&&f.length()<8192){
+        byte[] raw;
+        try(FileInputStream in=new FileInputStream(f)){raw=J.read(in,8192);}
+        JSONObject o=J.parse(new String(raw,StandardCharsets.UTF_8));
+        return new UserPolicy(
+            o.optString("mode",DnsProtectionPolicy.MODE_AUTO),
+            o.optString("customDoh",""),
+            o.optBoolean("forceRemote",true));
+      }
+    }catch(Exception ignored){}
+    return new UserPolicy(DnsProtectionPolicy.MODE_AUTO,"",true);
+  }
+
+  static void savePolicy(Context c,int slot,String mode,String customDoh,boolean forceRemote){
+    if(c==null)return;
+    try{
+      File f=policyFile(c,slot);
+      File parent=f.getParentFile();
+      if(parent!=null)parent.mkdirs();
+      File tmp=new File(parent,f.getName()+".tmp");
+      JSONObject o=J.obj(
+          "mode",DnsProtectionPolicy.normalizeMode(mode),
+          "customDoh",DnsProtectionPolicy.sanitizeDohUrl(customDoh),
+          "forceRemote",forceRemote);
+      try(FileOutputStream out=new FileOutputStream(tmp)){
+        out.write(o.toString().getBytes(StandardCharsets.UTF_8));
+        out.getFD().sync();
+      }
+      if(!tmp.renameTo(f)){
+        try(FileOutputStream out=new FileOutputStream(f)){out.write(o.toString().getBytes(StandardCharsets.UTF_8));}
+        tmp.delete();
+      }
+    }catch(Exception ignored){}
+  }
+
+  /** Measures real RFC-8484 DoH round-trip latency in ms through an explicit Proxy (or DIRECT). */
+  static int measureDohUrl(String dohUrl,Proxy proxy){
+    String safe=DnsProtectionPolicy.sanitizeDohUrl(dohUrl);
+    if(safe.isEmpty())return -1;
+    HttpURLConnection c=null;
+    try{
+      String target=safe+"?dns="+Base64.getUrlEncoder().withoutPadding().encodeToString(query());
+      c=(HttpURLConnection)new URL(target).openConnection(proxy==null?Proxy.NO_PROXY:proxy);
+      c.setConnectTimeout(4000);
+      c.setReadTimeout(4000);
+      c.setUseCaches(false);
+      c.setInstanceFollowRedirects(false);
+      c.setRequestProperty("Accept","application/dns-message");
+      long began=android.os.SystemClock.elapsedRealtime();
+      if(c.getResponseCode()!=200)return -1;
+      byte[] answer;
+      try(InputStream in=c.getInputStream()){answer=J.read(in,4096);}
+      if(!valid(answer))return -1;
+      return (int)Math.max(1L,android.os.SystemClock.elapsedRealtime()-began);
+    }catch(Exception ignored){
+      return -1;
+    }finally{
+      if(c!=null)try{c.disconnect();}catch(RuntimeException ignored){}
+    }
+  }
   final SharedPreferences prefs;JSONObject samples;String scope,selected;
   NetworkDns(Context c){prefs=c.getSharedPreferences("network-dns",0);scope=prefs.getString("scope","");selected=prefs.getString("selected",SERVERS[0]);samples=J.parse(prefs.getString("samples","{}"));}
   synchronized void configure(String value){if(value.equals(scope))return;scope=value;selected=SERVERS[0];samples=new JSONObject();save();}

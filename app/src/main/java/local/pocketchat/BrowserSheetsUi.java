@@ -320,6 +320,7 @@ final class BrowserSheetsUi {
     envCaption.setPadding(0,0,0,a.dp(12));dialog.body.addView(envCaption,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(dialog.body,"当前环境");
     a.action(dialog,"此环境的网络设置",a::openNetworkSettings);
+    a.action(dialog,"DNS 防泄漏与 DoH 检测",a::showDnsLeakSheet);
     a.action(dialog,BrowserSettingsUi.TITLE,()->BrowserSettingsUi.show(a));
     if(a.selected!=null){
       a.action(dialog,a.selected.desktop?"当前为电脑版 · 切换手机版":"当前为手机版 · 切换电脑版",

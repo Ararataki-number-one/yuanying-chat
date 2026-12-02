@@ -70,6 +70,23 @@ final class ChromiumNetworkUi {
   private volatile String externalExitIp="",externalCountryCode="",externalRegion="",externalTimezone="";
   private String observedExitCountryCode="",observedExitTimezone="";
 
+  String currentExitCountryCode(){
+    if(!observedExitCountryCode.isEmpty())return observedExitCountryCode;
+    if(!externalCountryCode.isEmpty())return externalCountryCode;
+    RemoteSnapshot snap=remoteSnapshot;
+    return snap!=null&&snap.exitCountryCode!=null?snap.exitCountryCode:"";
+  }
+
+  String currentExitIp(){
+    ChromiumRuntime rt=activity.runtime;
+    if(rt!=null&&rt.network!=null&&rt.network.exitIp!=null&&!rt.network.exitIp.trim().isEmpty()){
+      return rt.network.exitIp.trim();
+    }
+    RemoteSnapshot snap=remoteSnapshot;
+    if(snap!=null&&snap.exitIp!=null&&!snap.exitIp.trim().isEmpty())return snap.exitIp.trim();
+    return externalExitIp==null?"":externalExitIp.trim();
+  }
+
   private static final class RemoteSnapshot {
     final String entry,exitNode,exitIp,exitRegion,exitCountryCode,delayKind;
     final int delay;

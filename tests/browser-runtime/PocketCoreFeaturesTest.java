@@ -26,6 +26,7 @@ public final class PocketCoreFeaturesTest {
     testMultiOsDesktopIframeGuardAndTrackerBlocker();
     testWorkerConsistencyAndOrientationPolicy();
     testCookieCodecAndAppLockPolicy();
+    testDnsProtectionAndLeakVerdict();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -1133,5 +1134,95 @@ public final class PocketCoreFeaturesTest {
             && AppLockPolicy.settingsSummary(true, 300, false).contains("5 分钟")
             && AppLockPolicy.settingsSummary(true, 0, true).contains("立即")
             && AppLockPolicy.settingsSummary(true, 0, true).contains("防截屏已开"));
+  }
+
+  private static void testDnsProtectionAndLeakVerdict() {
+    // 1. Mode normalization and strict DoH URL validation (SSRF / plaintext / credential guards)
+    check("DNS mode normalization handles presets and defaults unknown to auto",
+        DnsProtectionPolicy.MODE_AUTO.equals(DnsProtectionPolicy.normalizeMode(null))
+            && DnsProtectionPolicy.MODE_AUTO.equals(DnsProtectionPolicy.normalizeMode("bogus"))
+            && DnsProtectionPolicy.MODE_CLOUDFLARE.equals(DnsProtectionPolicy.normalizeMode("CloudFlare"))
+            && DnsProtectionPolicy.MODE_QUAD9.equals(DnsProtectionPolicy.normalizeMode("QUAD9"))
+            && DnsProtectionPolicy.MODE_CUSTOM.equals(DnsProtectionPolicy.normalizeMode("custom")));
+
+    check("sanitizeDohUrl accepts public HTTPS DoH and auto-appends /dns-query when path is empty",
+        "https://dns.quad9.net/dns-query".equals(DnsProtectionPolicy.sanitizeDohUrl("https://dns.quad9.net"))
+            && "https://dns.nextdns.io/abc123".equals(DnsProtectionPolicy.sanitizeDohUrl("https://dns.nextdns.io/abc123")));
+
+    check("sanitizeDohUrl rejects plaintext HTTP, credentials, loopback, private IPv4, and fragments",
+        !DnsProtectionPolicy.isValidCustomDohUrl("http://cloudflare-dns.com/dns-query")
+            && !DnsProtectionPolicy.isValidCustomDohUrl("https://user:pass@dns.example.com/dns-query")
+            && !DnsProtectionPolicy.isValidCustomDohUrl("https://127.0.0.1/dns-query")
+            && !DnsProtectionPolicy.isValidCustomDohUrl("https://10.0.0.1/dns-query")
+            && !DnsProtectionPolicy.isValidCustomDohUrl("https://192.168.1.1/dns-query")
+            && !DnsProtectionPolicy.isValidCustomDohUrl("https://172.16.0.5/dns-query")
+            && !DnsProtectionPolicy.isValidCustomDohUrl("https://localhost/dns-query")
+            && !DnsProtectionPolicy.isValidCustomDohUrl("https://dns.example.com/dns-query#FixedExit"));
+
+    // 2. Mihomo nameserver resolution with forceRemote (#FixedExit) vs non-forced
+    List<String> forcedQuad9 = DnsProtectionPolicy.resolveMihomoNameservers(
+        DnsProtectionPolicy.MODE_QUAD9, "", true, DnsProtectionPolicy.DOH_CLOUDFLARE, DnsProtectionPolicy.DOH_GOOGLE);
+    check("forced Quad9 attaches #FixedExit to primary and Cloudflare backup",
+        forcedQuad9.size() == 2
+            && "https://dns.quad9.net/dns-query#FixedExit".equals(forcedQuad9.get(0))
+            && "https://cloudflare-dns.com/dns-query#FixedExit".equals(forcedQuad9.get(1)));
+
+    List<String> customUnforced = DnsProtectionPolicy.resolveMihomoNameservers(
+        DnsProtectionPolicy.MODE_CUSTOM, "https://dns.adguard-dns.com/dns-query", false, "", "");
+    check("custom DoH without forceRemote omits #FixedExit and preserves custom URL",
+        customUnforced.size() == 2
+            && "https://dns.adguard-dns.com/dns-query".equals(customUnforced.get(0))
+            && !customUnforced.get(0).contains("#FixedExit"));
+
+    // 3. Live bash.ws & edns.ip-api.com JSON parsing
+    String bashSample = "["
+        + "{\"ip\":\"203.0.113.9\",\"country_code\":\"JP\",\"country_name\":\"Japan\",\"asn\":\"Example Exit\",\"type\":\"ip\"},"
+        + "{\"ip\":\"172.68.10.2\",\"country_code\":\"JP\",\"country_name\":\"Japan\",\"asn\":\"Cloudflare, Inc.\",\"type\":\"dns\"},"
+        + "{\"ip\":\"172.68.10.2\",\"country_code\":\"JP\",\"country_name\":\"Japan\",\"asn\":\"Cloudflare, Inc.\",\"type\":\"dns\"},"
+        + "{\"ip\":\"172.253.6.157\",\"country_code\":\"US\",\"country_name\":\"United States\",\"asn\":\"Google LLC\",\"type\":\"dns\"},"
+        + "{\"ip\":\"DNS may be leaking\",\"type\":\"conclusion\"}"
+        + "]";
+    List<DnsProtectionPolicy.Resolver> bashResolvers = DnsProtectionPolicy.parseBashWsJson(bashSample);
+    check("parseBashWsJson extracts 2 deduplicated DNS resolvers and ignores ip/conclusion rows",
+        bashResolvers.size() == 2
+            && "172.68.10.2".equals(bashResolvers.get(0).ip)
+            && "JP".equals(bashResolvers.get(0).countryCode)
+            && "Google LLC".equals(bashResolvers.get(1).asn));
+
+    List<DnsProtectionPolicy.Resolver> ednsResolvers = DnsProtectionPolicy.parseEdnsIpApiJson(
+        "{\"dns\":{\"ip\":\"172.253.8.4\",\"geo\":\"Japan - Google LLC\"}}");
+    check("parseEdnsIpApiJson parses IP, country JP, and Google LLC ASN",
+        ednsResolvers.size() == 1
+            && "172.253.8.4".equals(ednsResolvers.get(0).ip)
+            && "JP".equals(ednsResolvers.get(0).countryCode)
+            && "Google LLC".equals(ednsResolvers.get(0).asn));
+
+    // 4. Leak verdict engine & sanitized diagnostic text
+    DnsProtectionPolicy.LeakReport safeRep = DnsProtectionPolicy.evaluateLeak(
+        bashResolvers, "203.0.113.9", "JP", 42, DnsProtectionPolicy.DOH_CLOUDFLARE, true);
+    check("JP exit with JP Cloudflare + global Google Anycast scores VERDICT_SAFE",
+        DnsProtectionPolicy.VERDICT_SAFE.equals(safeRep.verdict) && safeRep.headline.contains("未检测到 DNS 泄露"));
+
+    List<DnsProtectionPolicy.Resolver> leaked = Arrays.asList(
+        new DnsProtectionPolicy.Resolver("223.5.5.5", "CN", "China", "Alibaba (US) Technology Co., Ltd."),
+        new DnsProtectionPolicy.Resolver("172.68.10.2", "JP", "Japan", "Cloudflare, Inc."));
+    DnsProtectionPolicy.LeakReport leakRep = DnsProtectionPolicy.evaluateLeak(
+        leaked, "203.0.113.9", "JP", 55, DnsProtectionPolicy.DOH_CLOUDFLARE, false);
+    check("JP exit with CN Alibaba DNS triggers VERDICT_LEAK",
+        DnsProtectionPolicy.VERDICT_LEAK.equals(leakRep.verdict) && leakRep.headline.contains("泄露"));
+
+    List<DnsProtectionPolicy.Resolver> crossNonDoh = Collections.singletonList(
+        new DnsProtectionPolicy.Resolver("198.51.100.7", "DE", "Germany", "Hetzner Online GmbH"));
+    DnsProtectionPolicy.LeakReport warnRep = DnsProtectionPolicy.evaluateLeak(
+        crossNonDoh, "203.0.113.9", "JP", -1, DnsProtectionPolicy.DOH_CLOUDFLARE, true);
+    check("JP exit with DE non-DoH resolver triggers VERDICT_WARN",
+        DnsProtectionPolicy.VERDICT_WARN.equals(warnRep.verdict));
+
+    DnsProtectionPolicy.LeakReport emptyRep = DnsProtectionPolicy.evaluateLeak(
+        Collections.emptyList(), "", "JP", 38, DnsProtectionPolicy.DOH_CLOUDFLARE, true);
+    check("empty resolver list returns VERDICT_EMPTY and sanitized report scrubs raw IPv4",
+        DnsProtectionPolicy.VERDICT_EMPTY.equals(emptyRep.verdict)
+            && !leakRep.toSanitizedText().contains("223.5.5.5")
+            && !leakRep.toSanitizedText().contains("203.0.113.9"));
   }
 }
