@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.2.11（136）
+## 最新正式版 2.2.12（137）
 
-浏览器流畅性深度优化（缩略图后台下采样、稳态 5 秒轮询与内存压力自适应裁剪）及深度反指纹升级（桌面屏幕/指针形态对齐、WebGPU 一致化、WebGL 上限对齐、Range/measureText/Analyser 与外设隐身，14 项实时自检 100/100）。
+新增 Windows 11 与 macOS 14 多平台桌面成套指纹画像、空白 iframe 同源防逃逸补注及 15 项指纹实时自检；优化同源导航视口 CDP 去重与 480ms 防抖缩略图；新增默认关闭的单环境轻量广告与追踪拦截及站点白名单。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.2.11 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.11-chromium/PocketChat-2.2.11-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.11-chromium)
-- [2.2.11 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.11-chromium)
+- [下载 2.2.12 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.12-chromium/PocketChat-2.2.12-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.12-chromium)
+- [2.2.12 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.12-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
