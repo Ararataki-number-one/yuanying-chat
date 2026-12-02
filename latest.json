@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.2.8",
-    "versionCode":  133,
+    "version":  "2.2.9",
+    "versionCode":  134,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133637159,
-    "sha256":  "79ae8c1f45fdd5877cb699d6cb843f86b9fca98824124719662a4345a6eb1fdb",
+    "bytes":  133641255,
+    "sha256":  "dd86fa325898296f47620542e5f9711051d30488c87431d4f7f6eb720dcc1fb4",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.8-chromium/PocketChat-2.2.8-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **标签页实时缩略图预览卡片**：\n  - 将「网页窗口」升级为双列可视化卡片网格：通过内置 Chromium 158 原生 `captureBitmap` 在页面加载完成、切出标签页与展开窗口面板时异步截取低内存 `RGB_565` 预览图缓存，多标签并行查阅资料或同时打开多个 AI 对话时一眼识别。\n  - 当前标签卡片配有蓝色高亮描边与「当前」徽章，未加载页提供精致域名占位卡片，奇数标签时自动补齐「+ 新建标签页」卡片，关闭标签或退出浏览时自动释放缩略图内存。\n- **指纹实时检测报告页（所见即所得）**：\n  - 升级「Chromium 指纹设置 → 自检当前页面（生成实时报告）」：不再仅记录一条状态提示，而是直接弹出结构化 **「指纹实时检测报告」**，逐项展示当前网页实时读到的 User-Agent、UA-CH（平台/版本/机型/架构）、时区与 UTC 偏移、`Intl` 区域与历法、`navigator.language`/`languages`、WebGL 显卡 Vendor/Renderer、CPU 核数、`deviceMemory`、`maxTouchPoints`、DPR、WebRTC 防泄漏、`Function.prototype.toString` 原生伪装样本及 Canvas/Audio/ClientRects 页内防护状态。\n  - 逐项与当前出口地区及目标设备画像自动对比并给出绿 / 琥珀 / 红三态判定与 `0–100` 实时评分；检测到出口偏差时支持「一键对齐出口并重新加载」，底部支持一键复制脱敏检测报告与重新检测，并在指纹设置页保留「查看上次实时检测报告」入口。\n- **实时自检发现的两项防关联细节修复**：\n  - **电脑版彻底关闭触控点暴露**：在电脑版模式下以原生 `toString` 隐身方式将 `navigator.maxTouchPoints` 严格归零（修复 Android 真机仍暴露 5 个触控点的穿帮项）。\n  - **纯净 `navigator.languages` 格式**：向 Chromium CDP `Emulation.setUserAgentOverride` 传递不含 HTTP `;q=` 权重的标准 BCP-47 语言标签，确保页面实测的 `navigator.languages` 与桌面原生浏览器完全一致。\n\n## 从 2.2.7 / 2.2.6 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、指纹设置、网页缩放与下载记录均会保留。若你当前已安装 2.2.7，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.9-chromium/PocketChat-2.2.9-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **浏览器流畅性专项优化**：\n  - **主线程零卡顿读写与资源热路径缓存**：重构书签与历史记录存储，启用同步内存热缓存、`O(1)` 收藏状态查询、5 秒内重复记录去重与专用后台单线程异步写盘；为 `shouldBlockRequest` 子资源拦截热路径新增 512 条有界已核验源站缓存，显著降低复杂现代网页加载时的主线程与 I/O 开销。\n  - **降低冷启动与电脑版首屏延迟**：在主进程首页进入空闲帧时自动预热内置 Chromium 158 内核；合并电脑版首次渲染的重复 CDP 覆写调用并消除多余 150ms 等待，切页与首次打开页面响应更干脆。\n  - **标签页按需创建与后台 LRU 自动休眠**：恢复会话时不再一次性预建全部后台标签内核，改为按需唤醒；活跃窗口内最多保留最近使用的 3 个热标签内核，其余后台标签自动休眠释放渲染进程内存，同时完整保留历史导航栈与可视化缩略图预览，切回即无缝恢复（下载中或文件选择中的标签绝不休眠）。\n- **每个环境独立的网页语言与多语言优先级自定义**：\n  - **一键快捷切换与 28 种语言库**：在「浏览器菜单 → 网页语言」新增快捷弹窗，支持一键切换跟随出口 IP（防关联推荐）、简体中文、繁體中文、en-US、ja-JP、跟随手机系统，以及 28 种国家/地区语言完整选择器。\n  - **自由拼装多语言优先级顺序与四层同步**：支持自定义 1–6 项 BCP-47 语言优先级列表（如 `zh-CN,en-US,ja-JP`），提供快捷标签一键追加与实时生效预览，同步驱动 `HTTP Accept-Language`（自动递减 `q` 权重）、`navigator.language`、`navigator.languages` 与 `Intl`。\n  - **实时指纹检测报告智能协同**：当用户主动指定自定义语言且实测生效时，「指纹实时检测报告」会以温和的「自定义语言」提示标识，不再误报红色「与出口冲突」。\n\n## 从 2.2.8 / 2.2.7 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、指纹设置、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.2.8，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "7952334457f8f01e9616ca93c2566e6241dab45a",
+    "sourceCommit":  "ac041d4cbe7bf3f05bc8b55c067706baa321f7dc",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.2.8-chromium",
-    "publishedAt":  "2026-12-02T03:59:37Z"
+    "releaseTag":  "v2.2.9-chromium",
+    "publishedAt":  "2026-12-02T04:49:06Z"
 }
