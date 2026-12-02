@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.2.11",
-    "versionCode":  136,
+    "version":  "2.2.12",
+    "versionCode":  137,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133653543,
-    "sha256":  "9bff602d94eda7d4b517b6983b1b52692dbcb65273abb721b6fd25ab4f26cc83",
+    "bytes":  133661735,
+    "sha256":  "f96b9dca051d662e738559feaeae25d3b407afd8930f82d6a2019b9526dc6001",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.11-chromium/PocketChat-2.2.11-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **浏览器流畅性深度优化**：\n  - **缩略图后台异步下采样**：将标签页预览图的缩放与原图回收从 UI 主线程移至低优先级后台线程，消除页面加载完成与切标签时的主线程掉帧。\n  - **消除顶栏每秒轮询与重排**：稳态浏览时顶栏精简展示连接状态与延迟，轮询周期由 1 秒放宽至 5 秒（精确 30 秒倒计时保留在「网络情况」详情面板内），显著降低阅读滑动期间的主线程唤醒与布局重排开销。\n  - **系统内存压力自适应保护**：接入 `onTrimMemory` 分级策略，在内存吃紧时自动收紧热标签窗口、回收后台缩略图与空闲渲染进程，预防前台页面被系统回收；同时对工具栏提示更新增加脏值去重。\n- **深度反指纹防穿帮能力与 14 项实时自检升级**：\n  - **桌面屏幕形态与 CSS 指针/悬停一致性**：电脑版按设备画像对齐 `Screen` 分辨率、`availHeight`、24-bit 色深、`outerWidth`/`outerHeight` 与横屏方向（`landscape-primary`），并精准拦截 `matchMedia` 指针/悬停媒体查询（`pointer: fine`、`hover: hover`），消除手机竖屏触控穿帮。\n  - **WebGPU 一致化与 WebGL 能力上限对齐**：为 `navigator.gpu.requestAdapter()` 与 `GPUAdapter.info` 增加 `toString` 隐身包装以匹配环境显卡画像；同时对齐桌面 WebGL/WebGL2 `MAX_TEXTURE_SIZE`（`16384`）等核心上限参数，避免与桌面 GPU 标识矛盾。\n  - **文本/音频深度微扰与外设电源隐身**：扩展 `ClientRects` 覆盖至 `Element.getClientRects`、`Range.getBoundingClientRect` 与 `Range.getClientRects`；补齐 `Canvas.measureText` 确定性微扰与 `AnalyserNode` 全部 4 个数据读取接口；电脑版同步隐身 `navigator.webdriver`、`getBattery()` 桌面交流电源态、`navigator.connection` 宽带特征、未授权前 `mediaDevices.enumerateDevices()` 及按目标语言过滤的 `speechSynthesis.getVoices()`。\n  - **14 项实时指纹检测报告**：「指纹实时检测报告」升级为 14 项所见即所得实时实测，新增屏幕形态/指针、WebGPU 适配器与外设深度微扰三张实时校验卡片。\n\n## 从 2.2.10 / 2.2.9 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、指纹设置、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.2.10，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.12-chromium/PocketChat-2.2.12-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **多平台桌面成套指纹画像与空白 `iframe` 防逃逸**：\n  - **新增 Windows 11 与 macOS 14 桌面画像**：内置 4 套 Windows 11 Direct3D11（RTX 4060 / Intel Iris Xe / AMD Radeon RX / Intel UHD 770）与 2 套 macOS 14 Apple Silicon Metal（M3 / M2）桌面设备画像，打破单一 Linux 桌面特征；自动成套联动 `UA`、`UA-CH`、`navigator.platform`（`Win32` / `MacIntel` / `Linux x86_64`）、WebGL/WebGPU 显卡标识与屏幕分辨率。\n  - **空白 `iframe` 同源防逃逸防护**：为动态创建的空白及同源 `iframe`（`contentWindow` / `contentDocument`）自动递归补注平台、触控点、屏幕尺寸、`matchMedia` 指针特征、WebGL/WebGL2、Canvas、WebRTC 与 `toString` 隐身，防止风控脚本通过新建子窗口探测真机。\n  - **15 项指纹实时自检报告**：「指纹实时检测报告」升级至 15 项所见即所得现场实测，新增第 15 项「空白 iframe 防逃逸 (contentWindow)」实时探针校验。\n- **浏览器流畅性优化与可选广告/追踪拦截**：\n  - **导航热路径 CDP 去重与缩略图延迟抓取**：同源导航且容器尺寸与缩放未变时跳过冗余的 `setDeviceMetricsOverride` / `setZoomLevel` 同步；页面加载完成后延迟 480ms 异步截取标签页缩略图，并在切签或回收时自动取消，减少首屏渲染抖动。\n  - **轻量级单环境广告与追踪拦截（默认关闭）**：浏览器菜单新增「广告与追踪拦截」面板，按环境独立开关、默认关闭以兼顾风控与第三方登录；开启后在内核网络层以纯本地 O(1) 域名哈希表静默阻断 107 个常见第三方广告、埋点与录屏脚本（绝不拦截主页面与第一方资源），支持展示当页拦截计数与当前站点一键放行白名单。\n\n## 从 2.2.11 / 2.2.10 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、指纹设置、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.2.11，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "fc40a2408593270a9f667ce8390d67bbdcc71f97",
+    "sourceCommit":  "3cfe0402f8bb66c1500ea923d563e761af2a9651",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.2.11-chromium",
-    "publishedAt":  "2026-12-02T09:05:43Z"
+    "releaseTag":  "v2.2.12-chromium",
+    "publishedAt":  "2026-12-02T11:22:53Z"
 }
