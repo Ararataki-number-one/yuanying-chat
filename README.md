@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.2.9（134）
+## 最新正式版 2.2.10（135）
 
-浏览器流畅性专项优化（异步书签历史缓存、源站热缓存、内核空闲预热与后台标签 LRU 休眠）与每个环境独立的网页语言/多语言优先级自定义（28 种语言库与四层同步）。
+左上角环境胶囊交互升级（点按回环境页、长按切换环境）、环境节点列表新增一键批量测速并切至最低延迟节点，并同步更新内核信息能力说明。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.2.9 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.9-chromium/PocketChat-2.2.9-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.9-chromium)
-- [2.2.9 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.9-chromium)
+- [下载 2.2.10 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.10-chromium/PocketChat-2.2.10-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.10-chromium)
+- [2.2.10 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.10-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
