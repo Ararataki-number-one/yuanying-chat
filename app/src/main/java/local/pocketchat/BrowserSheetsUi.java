@@ -6,7 +6,9 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -16,9 +18,11 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -50,60 +54,194 @@ final class BrowserSheetsUi {
     d.show();
   }
 
+  private static String tabHost(String url){
+    if(url==null||url.isEmpty())return "新标签页";
+    try{
+      String host=Uri.parse(url).getHost();
+      if(host!=null&&!host.isEmpty())return host.startsWith("www.")?host.substring(4):host;
+    }catch(RuntimeException ignored){}
+    String clean=url.replaceFirst("(?i)^https?://","");
+    int slash=clean.indexOf('/');
+    return slash>0?clean.substring(0,slash):clean;
+  }
+
   static void showTabs(BrowserActivity a){
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"网页窗口").asSheet();
     LinearLayout cap=ReferenceUi.capacityBar(a,Profiles.display(a,Profiles.slot(a))+" · 标签容量",a.tabs.size(),BrowserActivity.MAX_TABS);
     LinearLayout.LayoutParams capLp=new LinearLayout.LayoutParams(-1,-2);capLp.bottomMargin=a.dp(10);
     dialog.body.addView(cap,capLp);
-    LinearLayout group=ReferenceUi.modalGroup(a);
+
     List<BrowserActivity.Tab> currentTabs=new ArrayList<>(a.tabs);
-    for(int i=0;i<currentTabs.size();i++){
-      if(i>0)group.addView(ReferenceUi.modalDivider(a,56));
-      BrowserActivity.Tab tab=currentTabs.get(i);boolean active=tab==a.selected;
-      LinearLayout row=DesignUi.row(a);row.setGravity(Gravity.CENTER_VERTICAL);
-      row.setPadding(a.dp(14),a.dp(11),a.dp(8),a.dp(11));row.setMinimumHeight(a.dp(60));
-      row.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x2682b3ff)),new ColorDrawable(Color.TRANSPARENT),new ColorDrawable(Color.WHITE)));
-      ImageView icon=new ImageView(a);icon.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"browser",32,false,active));
-      icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-      LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(a.dp(32),a.dp(32));ip.setMarginEnd(a.dp(12));row.addView(icon,ip);
-      LinearLayout copy=DesignUi.column(a);
-      TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,tab.title.isEmpty()?tab.url:tab.title,15,active?ReferenceUi.brandBlue():ReferenceUi.inkPrimary(),active));
-      title.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
-      title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
-      copy.addView(title,new LinearLayout.LayoutParams(-1,-2));
-      LinearLayout subLine=DesignUi.row(a);subLine.setGravity(Gravity.CENTER_VERTICAL);subLine.setPadding(0,a.dp(3),0,0);
-      if(active){
-        LinearLayout badge=DesignUi.row(a);badge.setGravity(Gravity.CENTER_VERTICAL);
-        badge.setPadding(a.dp(6),a.dp(1),a.dp(6),a.dp(1));
-        badge.setBackground(new ReferenceUi.AdaptiveSurface(a,5,0x140067d8,0x246da4ff));
-        ImageView dot=new ImageView(a);dot.setImageDrawable(new ReferenceUi.HaloDotDrawable(a,ReferenceUi.brandAccent()));
-        dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(a.dp(7),a.dp(7));dlp.setMarginEnd(a.dp(4));
-        badge.addView(dot,dlp);
-        TextView bTxt=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"当前",ReferenceUi.STATUS_SIZE,ReferenceUi.brandBlue(),true));
-        bTxt.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-        badge.addView(bTxt,new LinearLayout.LayoutParams(-2,-2));
-        LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);bp.setMarginEnd(a.dp(6));
-        subLine.addView(badge,bp);
+    boolean showNewTile=currentTabs.size()<BrowserActivity.MAX_TABS&&(currentTabs.size()%2==1);
+    int totalCells=currentTabs.size()+(showNewTile?1:0);
+    int gap=a.dp(10);
+    final ImageView[] activeThumbRef={null};
+    final View[] activePlaceholderRef={null};
+
+    LinearLayout grid=DesignUi.column(a);
+    for(int i=0;i<totalCells;i+=2){
+      LinearLayout row=DesignUi.row(a);
+      row.setClipChildren(false);row.setClipToPadding(false);
+      LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);
+      if(i>0)rowLp.topMargin=gap;
+      for(int col=0;col<2;col++){
+        int idx=i+col;
+        LinearLayout.LayoutParams cellLp=new LinearLayout.LayoutParams(0,-2,1);
+        if(col==1)cellLp.setMarginStart(gap);
+        if(idx<currentTabs.size()){
+          BrowserActivity.Tab tab=currentTabs.get(idx);
+          boolean active=tab==a.selected;
+          View card=buildTabPreviewCard(a,dialog,tab,active,active?activeThumbRef:null,active?activePlaceholderRef:null);
+          row.addView(card,cellLp);
+        }else if(showNewTile&&idx==currentTabs.size()){
+          row.addView(buildNewTabTile(a,dialog),cellLp);
+        }else{
+          row.addView(new View(a),cellLp);
+        }
       }
-      TextView urlLine=ReferenceUi.tabular(ReferenceUi.workspaceText(a,tab.url,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
-      urlLine.setMaxLines(1);urlLine.setEllipsize(TextUtils.TruncateAt.END);
-      subLine.addView(urlLine,new LinearLayout.LayoutParams(0,-2,1));
-      copy.addView(subLine,new LinearLayout.LayoutParams(-1,-2));
-      row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-      Button closeTabBtn=ReferenceUi.iconButton(a,"close","关闭标签页 "+tab.url,()->{ReferenceUi.hapticTick(dialog.root);dialog.dismiss();a.closeTab(tab);});
-      int closeInset=a.dp(9);
-      closeTabBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x14111827,0x24ffffff)),
-          new InsetDrawable(new ReferenceUi.AdaptiveSurface(a,999,0x10111827,0x1affffff),closeInset,closeInset,closeInset,closeInset),
-          new InsetDrawable(new ReferenceUi.AdaptiveSurface(a,999,Color.WHITE,Color.WHITE),closeInset,closeInset,closeInset,closeInset)));
-      row.addView(closeTabBtn,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));
-      row.setClickable(true);row.setFocusable(true);row.setSelected(active);
-      row.setOnClickListener(v->{ReferenceUi.hapticClick(v);dialog.dismiss();if(a.tabs.contains(tab))a.select(tab);});
-      group.addView(row,new LinearLayout.LayoutParams(-1,-2));
+      grid.addView(row,rowLp);
     }
-    dialog.body.addView(group,new LinearLayout.LayoutParams(-1,-2));
+    dialog.body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
     dialog.buttons("返回",dialog::dismiss,"新标签页",()->{dialog.dismiss();a.newTab(BrowserPreferences.home(a));a.focusAddress();});
     dialog.show();
+
+    BrowserActivity.Tab current=a.selected;
+    if(current!=null&&activeThumbRef[0]!=null){
+      a.captureTabThumbnail(current,true,()->{
+        if(!dialog.isShowing()||a.destroyed)return;
+        Bitmap bm=current.thumbnail;
+        if(bm!=null&&!bm.isRecycled()){
+          activeThumbRef[0].setImageBitmap(bm);
+          activeThumbRef[0].setVisibility(View.VISIBLE);
+          if(activePlaceholderRef[0]!=null)activePlaceholderRef[0].setVisibility(View.GONE);
+        }
+      });
+    }
+  }
+
+  private static View buildTabPreviewCard(BrowserActivity a,ReferenceUi.Modal dialog,BrowserActivity.Tab tab,boolean active,
+      ImageView[] thumbOut,View[] placeholderOut){
+    String host=tabHost(tab.url);
+    String titleText=tab.title==null||tab.title.trim().isEmpty()?host:tab.title.trim();
+    LinearLayout card=DesignUi.column(a);
+    card.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));
+    ReferenceUi.AdaptiveSurface bg=active
+        ?new ReferenceUi.AdaptiveSurface(a,16,0xfff5f9ff,0xff182233,ReferenceUi.brandBlue(),ReferenceUi.brandBlue(),a.dp(2))
+        :new ReferenceUi.AdaptiveSurface(a,16,0xffffffff,0xff1f232c,0x1a111827,0x22ffffff,Math.max(1,a.dp(1)));
+    card.setBackground(new RippleDrawable(
+        ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x2682b3ff)),bg,
+        new ReferenceUi.AdaptiveSurface(a,16,Color.WHITE,Color.WHITE)));
+    GlassMotion.press(card,false);
+
+    LinearLayout head=DesignUi.row(a);
+    head.setGravity(Gravity.CENTER_VERTICAL);
+    head.setPadding(a.dp(2),0,0,a.dp(6));
+    if(active){
+      ImageView dot=new ImageView(a);
+      dot.setImageDrawable(new ReferenceUi.HaloDotDrawable(a,ReferenceUi.brandAccent()));
+      dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(a.dp(8),a.dp(8));dlp.setMarginEnd(a.dp(6));
+      head.addView(dot,dlp);
+    }else{
+      ImageView glyph=new ImageView(a);
+      glyph.setImageDrawable(new Ui.Icon("browser",ReferenceUi.secondaryInk()));
+      glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      LinearLayout.LayoutParams glp=new LinearLayout.LayoutParams(a.dp(14),a.dp(14));glp.setMarginEnd(a.dp(5));
+      head.addView(glyph,glp);
+    }
+    TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,titleText,13,active?ReferenceUi.brandBlue():ReferenceUi.inkPrimary(),true));
+    title.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
+    title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
+    head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+
+    Button closeBtn=ReferenceUi.iconButton(a,"close","关闭标签页 "+tab.url,()->{
+      ReferenceUi.hapticTick(dialog.root);dialog.dismiss();a.closeTab(tab);
+    });
+    int closeInset=a.dp(4);
+    closeBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x14111827,0x24ffffff)),
+        new InsetDrawable(new ReferenceUi.AdaptiveSurface(a,999,0x10111827,0x1affffff),closeInset,closeInset,closeInset,closeInset),
+        new InsetDrawable(new ReferenceUi.AdaptiveSurface(a,999,Color.WHITE,Color.WHITE),closeInset,closeInset,closeInset,closeInset)));
+    LinearLayout.LayoutParams cLp=new LinearLayout.LayoutParams(a.dp(32),a.dp(32));cLp.setMarginStart(a.dp(4));
+    head.addView(closeBtn,cLp);
+    card.addView(head,new LinearLayout.LayoutParams(-1,-2));
+
+    FrameLayout preview=new FrameLayout(a);
+    preview.setBackground(new ReferenceUi.AdaptiveSurface(a,10,0xfff2f4f8,0xff12151c,0x12111827,0x18ffffff,Math.max(1,a.dp(1))));
+    final float previewRadius=a.dp(10);
+    preview.setClipToOutline(true);
+    preview.setOutlineProvider(new ViewOutlineProvider(){
+      @Override public void getOutline(View v,Outline outline){outline.setRoundRect(0,0,v.getWidth(),v.getHeight(),previewRadius);}
+    });
+
+    Bitmap cached=tab.thumbnail;
+    boolean hasBitmap=cached!=null&&!cached.isRecycled();
+    ImageView thumb=new ImageView(a);
+    thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    if(hasBitmap){thumb.setImageBitmap(cached);thumb.setVisibility(View.VISIBLE);}
+    else thumb.setVisibility(View.GONE);
+    preview.addView(thumb,new FrameLayout.LayoutParams(-1,-1));
+
+    LinearLayout placeholder=DesignUi.column(a);
+    placeholder.setGravity(Gravity.CENTER);
+    placeholder.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));
+    ImageView phIcon=new ImageView(a);
+    phIcon.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"browser",34,false,active));
+    phIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    placeholder.addView(phIcon,new LinearLayout.LayoutParams(a.dp(34),a.dp(34)));
+    TextView phHost=ReferenceUi.tabular(ReferenceUi.workspaceText(a,host,11,ReferenceUi.secondaryInk(),false));
+    phHost.setMaxLines(1);phHost.setEllipsize(TextUtils.TruncateAt.END);
+    phHost.setPadding(0,a.dp(6),0,0);
+    placeholder.addView(phHost,new LinearLayout.LayoutParams(-2,-2));
+    placeholder.setVisibility(hasBitmap?View.GONE:View.VISIBLE);
+    preview.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
+
+    if(active){
+      TextView badge=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"当前",10,Color.WHITE,true));
+      badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+      badge.setPadding(a.dp(7),a.dp(2),a.dp(7),a.dp(2));
+      badge.setBackground(ReferenceUi.surface(a,ReferenceUi.brandBlue(),8,Color.TRANSPARENT));
+      FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START);
+      bp.setMargins(a.dp(6),a.dp(6),a.dp(6),a.dp(6));
+      preview.addView(badge,bp);
+    }
+    if(thumbOut!=null)thumbOut[0]=thumb;
+    if(placeholderOut!=null)placeholderOut[0]=placeholder;
+    card.addView(preview,new LinearLayout.LayoutParams(-1,a.dp(124)));
+
+    TextView hostLine=ReferenceUi.tabular(ReferenceUi.workspaceText(a,host,11,ReferenceUi.secondaryInk(),false));
+    hostLine.setMaxLines(1);hostLine.setEllipsize(TextUtils.TruncateAt.END);
+    hostLine.setPadding(a.dp(2),a.dp(6),a.dp(2),0);
+    card.addView(hostLine,new LinearLayout.LayoutParams(-1,-2));
+
+    card.setClickable(true);card.setFocusable(true);card.setSelected(active);
+    card.setContentDescription((active?"当前标签页：":"切换标签页：")+titleText+"，"+host);
+    card.setOnClickListener(v->{ReferenceUi.hapticClick(v);dialog.dismiss();if(a.tabs.contains(tab))a.select(tab);});
+    return card;
+  }
+
+  private static View buildNewTabTile(BrowserActivity a,ReferenceUi.Modal dialog){
+    LinearLayout tile=DesignUi.column(a);
+    tile.setGravity(Gravity.CENTER);
+    tile.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));
+    tile.setMinimumHeight(a.dp(186));
+    ReferenceUi.AdaptiveSurface bg=new ReferenceUi.AdaptiveSurface(a,16,0xfff7f9fc,0xff1a1e26,0x1f0067d8,0x2e6da4ff,Math.max(1,a.dp(1)));
+    tile.setBackground(new RippleDrawable(
+        ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x2682b3ff)),bg,
+        new ReferenceUi.AdaptiveSurface(a,16,Color.WHITE,Color.WHITE)));
+    GlassMotion.press(tile,false);
+    ImageView plus=new ImageView(a);
+    plus.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"plus",38,false,true));
+    plus.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    tile.addView(plus,new LinearLayout.LayoutParams(a.dp(38),a.dp(38)));
+    TextView lbl=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"新建标签页",13,ReferenceUi.brandBlue(),true));
+    lbl.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    lbl.setPadding(0,a.dp(8),0,0);
+    tile.addView(lbl,new LinearLayout.LayoutParams(-2,-2));
+    tile.setClickable(true);tile.setFocusable(true);
+    tile.setContentDescription("新建标签页");
+    tile.setOnClickListener(v->{ReferenceUi.hapticClick(v);dialog.dismiss();a.newTab(BrowserPreferences.home(a));a.focusAddress();});
+    return tile;
   }
 
   static ReferenceUi.Modal showZoomSheet(BrowserActivity a,ReferenceUi.Modal previous,Runnable onDismissed){

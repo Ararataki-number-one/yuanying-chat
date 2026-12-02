@@ -2,6 +2,10 @@ package local.pocketchat;
 
 import android.app.*;
 import android.content.*;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.*;
 import android.text.*;
@@ -72,6 +76,9 @@ public class BrowserActivity extends ThemedActivity {
     int lastDesktopW,lastDesktopH;
     Tab openerTab;
     boolean committedPage,closeAfterDownload,restoringNavigation;
+    volatile Bitmap thumbnail;
+    long thumbnailCapturedAt;
+    boolean thumbnailCapturing;
     volatile ChromiumFingerprintRuntime.Prepared fingerprint;
     volatile ChromiumFingerprintStore.State fingerprintPolicy;
     volatile ChromiumFingerprintStore.Binding fingerprintBinding;
@@ -415,6 +422,12 @@ public class BrowserActivity extends ThemedActivity {
       if(liveTitle!=null&&!liveTitle.trim().isEmpty())tab.title=BrowserLibrary.title(liveTitle,url);
       library.remember("history",url,tab.title,200);
       persistOpenTabs();
+      if(tab==selected&&foreground){
+        final long doneGen=tab.generation;
+        fingerprintMain.postDelayed(()->{
+          if(!destroyed&&foreground&&selected==tab&&tab.generation==doneGen&&!tab.loading)captureTabThumbnail(tab,true,null);
+        },320L);
+      }
     }
     if(tab==selected)updateChrome();
   }
@@ -492,18 +505,85 @@ public class BrowserActivity extends ThemedActivity {
     exitFullscreenMode();closeFind();invalidateFingerprintObservation();
     lastProgressValue=-1;
     if(selected!=null){
-      retireFingerprintBinding(selected);
-      if(selected.web!=null&&!selected.web.isClosed()){
-        files.cancelFor(selected.web);permissions.onNavigation(selected.web);
+      Tab leaving=selected;
+      if(leaving.committedPage&&!leaving.loading)captureTabThumbnail(leaving,false,null);
+      retireFingerprintBinding(leaving);
+      if(leaving.web!=null&&!leaving.web.isClosed()){
+        files.cancelFor(leaving.web);permissions.onNavigation(leaving.web);
         try{
-          selected.web.setPageVisible(false);
-          selected.web.onPause();
-          FrameLayout prevContainer=selected.web.getSurfaceContainer();
+          leaving.web.setPageVisible(false);
+          leaving.web.onPause();
+          FrameLayout prevContainer=leaving.web.getSurfaceContainer();
           if(prevContainer!=null&&prevContainer.getVisibility()!=View.GONE)prevContainer.setVisibility(View.GONE);
         }catch(RuntimeException ignored){}
       }
     }
     selected=tab;showSelected();updateChrome();persistOpenTabs();
+  }
+
+  private static final int TAB_THUMB_WIDTH=360,TAB_THUMB_HEIGHT=256;
+
+  /** Crops the upper viewport of a raw webpage bitmap and downscales into a compact RGB_565 thumbnail (~180 KB). */
+  static Bitmap downscaleTabThumbnail(Bitmap raw){
+    if(raw==null||raw.isRecycled())return null;
+    int sw=raw.getWidth(),sh=raw.getHeight();
+    if(sw<=2||sh<=2)return null;
+    try{
+      int targetW=Math.min(TAB_THUMB_WIDTH,sw);
+      int targetH=Math.max(1,(int)Math.round(targetW*(TAB_THUMB_HEIGHT/(double)TAB_THUMB_WIDTH)));
+      int cropH=Math.min(sh,Math.max(1,(int)Math.round(sw*(targetH/(double)targetW))));
+      Bitmap out=Bitmap.createBitmap(targetW,targetH,Bitmap.Config.RGB_565);
+      Canvas canvas=new Canvas(out);
+      Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
+      canvas.drawBitmap(raw,new Rect(0,0,sw,cropH),new Rect(0,0,targetW,targetH),paint);
+      return out;
+    }catch(RuntimeException|OutOfMemoryError ignored){
+      return null;
+    }
+  }
+
+  /** Asynchronously captures and caches a compact visual preview for a live Chromium tab. */
+  void captureTabThumbnail(Tab tab,boolean force,Runnable onUpdated){
+    if(destroyed||tab==null||!tabs.contains(tab)){if(onUpdated!=null)onUpdated.run();return;}
+    CefriumBrowser view=tab.web;
+    if(view==null||view.isClosed()){if(onUpdated!=null)onUpdated.run();return;}
+    long now=SystemClock.elapsedRealtime();
+    if(!force&&tab.thumbnail!=null&&!tab.thumbnail.isRecycled()&&now-tab.thumbnailCapturedAt<1800L){
+      if(onUpdated!=null)onUpdated.run();return;
+    }
+    if(tab.thumbnailCapturing){if(onUpdated!=null)onUpdated.run();return;}
+    tab.thumbnailCapturing=true;
+    final long navGen=tab.generation;
+    final Runnable safetyReset=()->{
+      if(tab.thumbnailCapturing)tab.thumbnailCapturing=false;
+    };
+    fingerprintMain.postDelayed(safetyReset,2500L);
+    try{
+      view.captureBitmap(raw->{
+        Bitmap scaled=null;
+        try{
+          scaled=downscaleTabThumbnail(raw);
+        }finally{
+          if(raw!=null&&raw!=scaled&&!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
+        }
+        final Bitmap result=scaled;
+        fingerprintMain.post(()->{
+          fingerprintMain.removeCallbacks(safetyReset);
+          tab.thumbnailCapturing=false;
+          if(!destroyed&&tabs.contains(tab)&&tab.web==view&&tab.generation==navGen&&result!=null&&!result.isRecycled()){
+            tab.thumbnail=result;
+            tab.thumbnailCapturedAt=SystemClock.elapsedRealtime();
+          }else if(result!=null&&!result.isRecycled()){
+            try{result.recycle();}catch(RuntimeException ignored){}
+          }
+          if(onUpdated!=null&&!destroyed)onUpdated.run();
+        });
+      });
+    }catch(RuntimeException ignored){
+      fingerprintMain.removeCallbacks(safetyReset);
+      tab.thumbnailCapturing=false;
+      if(onUpdated!=null)onUpdated.run();
+    }
   }
 
   void showSelected(){
@@ -908,6 +988,7 @@ public class BrowserActivity extends ThemedActivity {
   void closeTab(Tab tab){
     if(!tabs.contains(tab))return;
     int index=tabs.indexOf(tab);boolean active=tab==selected;Tab parent=tab.openerTab;
+    tab.thumbnail=null;
     retire(tab);tabs.remove(tab);
     if(active){
       selected=null;
@@ -1121,6 +1202,7 @@ public class BrowserActivity extends ThemedActivity {
     foreground=false;fingerprintMain.removeCallbacks(networkTick);invalidateFingerprintObservation();
     if(selected!=null)retireFingerprintBinding(selected);
     exitFullscreenMode();
+    if(selected!=null&&selected.committedPage&&!selected.loading)captureTabThumbnail(selected,false,null);
     boolean choosingFile=files!=null&&files.pending!=null;
     if(!choosingFile&&web()!=null&&!web().isClosed())try{web().setPageVisible(false);web().onPause();}catch(RuntimeException ignored){}
     saveCookies();
@@ -1188,7 +1270,7 @@ public class BrowserActivity extends ThemedActivity {
     exitFullscreenMode();
     saveCookies();
     if(runtime!=null)runtime.close();
-    for(Tab tab:tabs)retire(tab);
+    for(Tab tab:tabs){tab.thumbnail=null;retire(tab);}
     if(permissions!=null)permissions.close();
     if(files!=null)files.destroy();
     if(viewport!=null)viewport.clearPending();
