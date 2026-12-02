@@ -19,6 +19,7 @@ public final class PocketCoreFeaturesTest {
     testPdfExportFilename();
     testDeviceProfileCatalog();
     testEntryCongestionPolicy();
+    testFingerprintLiveReport();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -300,5 +301,159 @@ public final class PocketCoreFeaturesTest {
         !EntryCongestionPolicy.isSnoozed(10_000L, 195_000L, "Entry|HK1->Entry|JP1", "Entry|HK1->Entry|JP1"));
     check("different pair is not snoozed",
         !EntryCongestionPolicy.isSnoozed(10_000L, 20_000L, "Entry|HK1->Entry|JP1", "Entry|HK1->Entry|SG1"));
+  }
+
+  private static void testFingerprintLiveReport() {
+    // 1. UTC offset formatting
+    check("Tokyo -540 -> UTC+9", "UTC+9".equals(FingerprintLiveReport.formatUtcOffset(-540)));
+    check("New York +300 -> UTC-5", "UTC-5".equals(FingerprintLiveReport.formatUtcOffset(300)));
+    check("India -330 -> UTC+5:30", "UTC+5:30".equals(FingerprintLiveReport.formatUtcOffset(-330)));
+    check("unset offset -> empty", "".equals(FingerprintLiveReport.formatUtcOffset(Integer.MIN_VALUE)));
+
+    // 2. Fully aligned desktop JP snapshot -> 11/11 pass, score 100
+    FingerprintLiveReport.Snapshot alignedSnap = new FingerprintLiveReport.Snapshot();
+    alignedSnap.pageUrl = "https://example.com/";
+    alignedSnap.userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.18 Safari/537.36";
+    alignedSnap.uaChAvailable = true;
+    alignedSnap.uaChPlatform = "Linux";
+    alignedSnap.uaChPlatformVersion = "6.6.0";
+    alignedSnap.uaChArchitecture = "x86";
+    alignedSnap.uaChBitness = "64";
+    alignedSnap.uaChMobile = false;
+    alignedSnap.uaChBrands = "Chromium 158, Not;A=Brand 24";
+    alignedSnap.timezone = "Asia/Tokyo";
+    alignedSnap.tzOffsetMinutes = -540;
+    alignedSnap.intlLocale = "ja-JP";
+    alignedSnap.intlCalendar = "gregory";
+    alignedSnap.language = "ja-JP";
+    alignedSnap.languages = "ja-JP, ja, en-US";
+    alignedSnap.webglContextAvailable = true;
+    alignedSnap.webglVendor = "Google Inc. (Intel)";
+    alignedSnap.webglRenderer = "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)";
+    alignedSnap.hardwareConcurrency = 8;
+    alignedSnap.deviceMemory = 8.0;
+    alignedSnap.maxTouchPoints = 0;
+    alignedSnap.devicePixelRatio = 1.0;
+    alignedSnap.webrtcMode = "proxy";
+    alignedSnap.toStringStealthOk = true;
+    alignedSnap.toStringSample = "function toDataURL() { [native code] }";
+    alignedSnap.canvasState = "page-observed";
+    alignedSnap.offscreenCanvasState = "page-observed";
+    alignedSnap.audioState = "page-observed";
+    alignedSnap.clientRectsState = "page-observed";
+
+    FingerprintLiveReport.Expected jpDesk = new FingerprintLiveReport.Expected();
+    jpDesk.exitCountryCode = "JP";
+    jpDesk.exitGeoTimezone = "Asia/Tokyo";
+    jpDesk.desktop = true;
+    jpDesk.deviceProfileLabel = "Linux 桌面 · Intel Iris Xe";
+    jpDesk.expectedPlatform = "Linux";
+    jpDesk.expectedModel = "";
+    jpDesk.expectedTimezone = "Asia/Tokyo";
+    jpDesk.expectedLocale = "ja-JP";
+    jpDesk.expectedCores = 8;
+    jpDesk.expectedDeviceMemory = 8;
+    jpDesk.webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
+    jpDesk.expectedWebglVendor = "Google Inc. (Intel)";
+    jpDesk.expectedWebglRenderer = "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)";
+    jpDesk.webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_PROXY;
+
+    FingerprintLiveReport.Report good = FingerprintLiveReport.evaluate(alignedSnap, jpDesk);
+    check("aligned JP desktop scores 100 with 11/11 pass",
+        good.score == 100 && good.passCount == 11 && good.warnCount == 0 && good.failCount == 0 && !good.exitMismatch);
+    check("plain text report preserves version and contains UTC+9",
+        good.toPlainText().contains("Asia/Tokyo (UTC+9)") && good.toPlainText().contains("158.0.8127.18"));
+
+    // 3. Mismatched US exit + mobile GPU leak + touch leak + wrapper toString leak + webdriver=true
+    FingerprintLiveReport.Snapshot badSnap = new FingerprintLiveReport.Snapshot();
+    badSnap.pageUrl = "https://133.157.76.155/check";
+    badSnap.userAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/158.0.8127.18 Mobile Safari/537.36";
+    badSnap.uaChAvailable = true;
+    badSnap.uaChPlatform = "Android";
+    badSnap.uaChMobile = true;
+    badSnap.timezone = "Asia/Shanghai";
+    badSnap.tzOffsetMinutes = -480;
+    badSnap.intlLocale = "zh-CN";
+    badSnap.language = "zh-CN";
+    badSnap.webglContextAvailable = true;
+    badSnap.webglVendor = "Qualcomm";
+    badSnap.webglRenderer = "ANGLE (Qualcomm, Adreno (TM) 750, OpenGL ES 3.2)";
+    badSnap.hardwareConcurrency = 4;
+    badSnap.deviceMemory = 4.0;
+    badSnap.maxTouchPoints = 5;
+    badSnap.devicePixelRatio = 2.75;
+    badSnap.webrtcMode = "block";
+    badSnap.webrtcBlocked = false;
+    badSnap.toStringStealthOk = false;
+    badSnap.toStringSample = "function guardedURL() { return apply(...); }";
+    badSnap.webdriver = true;
+    badSnap.canvasState = "failed";
+    badSnap.audioState = "page-observed";
+    badSnap.clientRectsState = "page-observed";
+
+    FingerprintLiveReport.Expected usDesk = new FingerprintLiveReport.Expected();
+    usDesk.exitCountryCode = "US";
+    usDesk.exitGeoTimezone = "America/New_York";
+    usDesk.desktop = true;
+    usDesk.expectedPlatform = "Linux";
+    usDesk.expectedCores = 8;
+    usDesk.expectedDeviceMemory = 8;
+    usDesk.webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
+    usDesk.expectedWebglVendor = "Google Inc. (Intel)";
+    usDesk.expectedWebglRenderer = "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)";
+    usDesk.webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_BLOCK;
+
+    FingerprintLiveReport.Report bad = FingerprintLiveReport.evaluate(badSnap, usDesk);
+    check("mismatched snapshot flags exitMismatch and multiple failures",
+        bad.exitMismatch && bad.failCount >= 9 && bad.score <= 15);
+    check("plain text report scrubs raw URL/IPv4 via DiagnosticSanitizer",
+        !bad.toPlainText().contains("133.157.76.155")
+            && bad.toPlainText().contains("[URL已脱敏]"));
+
+    // 4. Mobile Pixel 9 + blocked WebRTC passes cleanly
+    FingerprintLiveReport.Snapshot mobSnap = new FingerprintLiveReport.Snapshot();
+    mobSnap.userAgent = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/158.0.8127.18 Mobile Safari/537.36";
+    mobSnap.uaChAvailable = true;
+    mobSnap.uaChPlatform = "Android";
+    mobSnap.uaChPlatformVersion = "15.0.0";
+    mobSnap.uaChModel = "Pixel 9";
+    mobSnap.uaChMobile = true;
+    mobSnap.timezone = "America/Los_Angeles";
+    mobSnap.tzOffsetMinutes = 480;
+    mobSnap.intlLocale = "en-US";
+    mobSnap.language = "en-US";
+    mobSnap.webglContextAvailable = true;
+    mobSnap.webglVendor = "Google Inc. (ARM)";
+    mobSnap.webglRenderer = "ANGLE (ARM, Mali-G715, OpenGL ES 3.2)";
+    mobSnap.hardwareConcurrency = 8;
+    mobSnap.deviceMemory = 8;
+    mobSnap.maxTouchPoints = 5;
+    mobSnap.devicePixelRatio = 2.625;
+    mobSnap.webrtcMode = "block";
+    mobSnap.webrtcBlocked = true;
+    mobSnap.toStringStealthOk = true;
+    mobSnap.toStringSample = "function toDataURL() { [native code] }";
+    mobSnap.canvasState = "page-observed";
+    mobSnap.offscreenCanvasState = "page-observed";
+    mobSnap.audioState = "page-observed";
+    mobSnap.clientRectsState = "page-observed";
+
+    FingerprintLiveReport.Expected usMob = new FingerprintLiveReport.Expected();
+    usMob.exitCountryCode = "US";
+    usMob.exitGeoTimezone = "America/Los_Angeles";
+    usMob.desktop = false;
+    usMob.deviceProfileLabel = "Google Pixel 9 · Android 15";
+    usMob.expectedPlatform = "Android";
+    usMob.expectedModel = "Pixel 9";
+    usMob.expectedCores = 8;
+    usMob.expectedDeviceMemory = 8;
+    usMob.webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
+    usMob.expectedWebglVendor = "Google Inc. (ARM)";
+    usMob.expectedWebglRenderer = "ANGLE (ARM, Mali-G715, OpenGL ES 3.2)";
+    usMob.webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_BLOCK;
+
+    FingerprintLiveReport.Report mobRep = FingerprintLiveReport.evaluate(mobSnap, usMob);
+    check("aligned Pixel 9 mobile with blocked WebRTC passes all 11 items",
+        mobRep.score == 100 && mobRep.failCount == 0 && mobRep.warnCount == 0 && !mobRep.exitMismatch);
   }
 }
