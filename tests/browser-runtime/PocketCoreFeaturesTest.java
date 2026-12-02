@@ -20,6 +20,8 @@ public final class PocketCoreFeaturesTest {
     testDeviceProfileCatalog();
     testEntryCongestionPolicy();
     testFingerprintLiveReport();
+    testFastOriginCacheAndTabHibernation();
+    testCustomMultiLanguagePolicy();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -455,5 +457,108 @@ public final class PocketCoreFeaturesTest {
     FingerprintLiveReport.Report mobRep = FingerprintLiveReport.evaluate(mobSnap, usMob);
     check("aligned Pixel 9 mobile with blocked WebRTC passes all 11 items",
         mobRep.score == 100 && mobRep.failCount == 0 && mobRep.warnCount == 0 && !mobRep.exitMismatch);
+  }
+
+  private static void testFastOriginCacheAndTabHibernation() {
+    // 1. Fast origin cache matches strict BrowserAddressPolicy semantics
+    check("fast resource check allows public https and populates cache",
+        BrowserAddressPolicy.allowedResourceFast("https://cdn.example.com/assets/app.js?v=1")
+            && BrowserAddressPolicy.allowedResourceFast("https://cdn.example.com/assets/style.css?q=100%25"));
+    check("fast resource check rejects malformed percent-escape even on cached origin",
+        !BrowserAddressPolicy.allowedResourceFast("https://cdn.example.com/bad%ZZpath"));
+    check("fast resource check rejects embedded credentials and loopback",
+        !BrowserAddressPolicy.allowedResourceFast("https://user:pass@cdn.example.com/a.js")
+            && !BrowserAddressPolicy.allowedResourceFast("http://127.0.0.1:8080/api")
+            && !BrowserAddressPolicy.allowedResourceFast("https://cdn.example.com/a\\b"));
+
+    // 2. Tab hibernation LRU selection
+    List<TabHibernationPolicy.Entry> withinLimit = Arrays.asList(
+        new TabHibernationPolicy.Entry(0, true, true, false, 300),
+        new TabHibernationPolicy.Entry(1, false, true, false, 200),
+        new TabHibernationPolicy.Entry(2, false, true, false, 100));
+    check("3 live tabs within hot window -> zero evictions",
+        TabHibernationPolicy.selectForHibernation(withinLimit, 3).isEmpty());
+
+    List<TabHibernationPolicy.Entry> fiveTabs = Arrays.asList(
+        new TabHibernationPolicy.Entry(0, false, true, false, 100), // oldest -> evict
+        new TabHibernationPolicy.Entry(1, false, true, true, 50),   // busy download -> NEVER evict
+        new TabHibernationPolicy.Entry(2, false, true, false, 200), // 2nd oldest evictable -> evict
+        new TabHibernationPolicy.Entry(3, false, true, false, 400), // warm -> keep
+        new TabHibernationPolicy.Entry(4, true, true, false, 500),  // active -> keep
+        new TabHibernationPolicy.Entry(5, false, false, false, 10)); // already hibernated -> ignore
+    List<Integer> victims = TabHibernationPolicy.selectForHibernation(fiveTabs, 3);
+    check("5 live tabs with 1 busy evicts 2 oldest non-busy background tabs [0, 2]",
+        Arrays.asList(0, 2).equals(victims));
+  }
+
+  private static void testCustomMultiLanguagePolicy() {
+    // 1. BCP-47 tag and priority list normalization
+    check("normalizes single BCP-47 case and underscore",
+        "zh-CN".equals(FingerprintEnvironmentPolicy.normalizeLocaleTag("zh_cn"))
+            && "zh-Hans-CN".equals(FingerprintEnvironmentPolicy.normalizeLocaleTag("zh-hans-cn"))
+            && "es-ES".equals(FingerprintEnvironmentPolicy.normalizeLocaleTag("ES-es;q=0.8")));
+    check("normalizes deduplicated multi-language priority list",
+        "zh-CN,en-US,ja-JP".equals(FingerprintEnvironmentPolicy.normalizeLocaleList("zh_cn, en-us，JA-jp, zh-CN")));
+    check("rejects malformed language list",
+        "".equals(FingerprintEnvironmentPolicy.normalizeLocaleList("zh-CN,not_valid_12345")));
+    check("primaryLocale extracts first tag",
+        "zh-CN".equals(FingerprintEnvironmentPolicy.primaryLocale("zh-CN,en-US,ja-JP")));
+
+    // 2. Weighted Accept-Language generation for multi-language custom list
+    check("multi-language list produces weighted HTTP Accept-Language",
+        "zh-CN,en-US;q=0.9,ja-JP;q=0.8".equals(FingerprintEnvironmentPolicy.acceptLanguagesForLocale("zh-CN,en-US,ja-JP")));
+    check("isValidLocaleMode accepts auto, system, single, and custom multi-list",
+        FingerprintEnvironmentPolicy.isValidLocaleMode("auto")
+            && FingerprintEnvironmentPolicy.isValidLocaleMode("system")
+            && FingerprintEnvironmentPolicy.isValidLocaleMode("vi-VN")
+            && FingerprintEnvironmentPolicy.isValidLocaleMode("zh-CN,en-US,ja-JP")
+            && FingerprintEnvironmentPolicy.LANGUAGE_PRESETS.size() >= 25);
+    check("formatLocaleModeLabel formats custom list cleanly",
+        "自定义 · zh-CN > en-US".equals(FingerprintEnvironmentPolicy.formatLocaleModeLabel("zh-CN,en-US", "JP")));
+
+    // 3. Live report distinguishes deliberate custom locale from accidental exit mismatch
+    FingerprintLiveReport.Snapshot customSnap = new FingerprintLiveReport.Snapshot();
+    customSnap.userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.8127.18 Safari/537.36";
+    customSnap.uaChAvailable = true;
+    customSnap.uaChPlatform = "Linux";
+    customSnap.uaChMobile = false;
+    customSnap.timezone = "Asia/Tokyo";
+    customSnap.tzOffsetMinutes = -540;
+    customSnap.intlLocale = "zh-CN";
+    customSnap.language = "zh-CN";
+    customSnap.languages = "zh-CN, en-US, ja-JP";
+    customSnap.webglContextAvailable = true;
+    customSnap.webglVendor = "Google Inc. (Intel)";
+    customSnap.webglRenderer = "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)";
+    customSnap.hardwareConcurrency = 8;
+    customSnap.deviceMemory = 8;
+    customSnap.maxTouchPoints = 0;
+    customSnap.devicePixelRatio = 1.0;
+    customSnap.webrtcMode = "proxy";
+    customSnap.toStringStealthOk = true;
+    customSnap.toStringSample = "function toDataURL() { [native code] }";
+    customSnap.canvasState = "page-observed";
+    customSnap.offscreenCanvasState = "page-observed";
+    customSnap.audioState = "page-observed";
+    customSnap.clientRectsState = "page-observed";
+
+    FingerprintLiveReport.Expected customExp = new FingerprintLiveReport.Expected();
+    customExp.exitCountryCode = "JP";
+    customExp.exitGeoTimezone = "Asia/Tokyo";
+    customExp.desktop = true;
+    customExp.expectedPlatform = "Linux";
+    customExp.expectedLocale = "zh-CN";
+    customExp.expectedLocaleList = "zh-CN,en-US,ja-JP";
+    customExp.customLocaleOverride = true;
+    customExp.expectedCores = 8;
+    customExp.expectedDeviceMemory = 8;
+    customExp.webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
+    customExp.expectedWebglVendor = "Google Inc. (Intel)";
+    customExp.expectedWebglRenderer = "ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2), OpenGL 4.6)";
+    customExp.webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_PROXY;
+
+    FingerprintLiveReport.Report customRep = FingerprintLiveReport.evaluate(customSnap, customExp);
+    check("deliberate custom zh-CN under JP exit yields WARN (not FAIL) and no exitMismatch",
+        customRep.failCount == 0 && customRep.warnCount == 2 && !customRep.exitMismatch && customRep.score == 90);
   }
 }
