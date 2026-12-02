@@ -83,6 +83,8 @@ final class ChromiumFingerprintSpec {
     String localeMode=string(value,"localeMode",enabled?FingerprintEnvironmentPolicy.MODE_AUTO:FingerprintEnvironmentPolicy.MODE_SYSTEM);
     if(!FingerprintEnvironmentPolicy.isValidLocaleMode(localeMode))
       throw new IllegalArgumentException("无效的语言策略");
+    if(FingerprintEnvironmentPolicy.isCustomLocaleMode(localeMode))
+      localeMode=FingerprintEnvironmentPolicy.normalizeLocaleList(localeMode);
     String hardwareMode=string(value,"hardwareMode",enabled?FingerprintEnvironmentPolicy.MODE_AUTO:FingerprintEnvironmentPolicy.MODE_SYSTEM);
     if(!FingerprintEnvironmentPolicy.isValidHardwareMode(hardwareMode))
       throw new IllegalArgumentException("无效的硬件并发策略");

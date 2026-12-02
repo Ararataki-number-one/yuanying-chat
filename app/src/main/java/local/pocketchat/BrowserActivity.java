@@ -388,6 +388,8 @@ public class BrowserActivity extends ThemedActivity {
   void invalidateFingerprintObservation(){if(fp!=null)fp.invalidateObservation();}
   void beforeFingerprintNavigation(Tab tab){if(fp!=null)fp.beforeNavigation(tab);}
   void showFingerprintSettings(){if(fp!=null)fp.showSettings();}
+  void showLanguageSheet(){if(fp!=null)fp.showLanguageSheet();}
+  String currentLanguageLabel(){return fp!=null?fp.currentLanguageLabel():"跟随出口 IP";}
   void requestFingerprintDesktop(boolean desktop){if(fp!=null)fp.requestDesktop(desktop);}
 
   boolean beginPageNavigation(Tab tab,CefriumBrowser view){

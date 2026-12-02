@@ -326,6 +326,7 @@ final class BrowserSheetsUi {
           ()->a.requestFingerprintDesktop(!a.selected.desktop));
     }
     a.action(dialog,"网页缩放 · "+a.zoomPercent()+"%",a::showZoomSheet);
+    a.action(dialog,"网页语言 · "+a.currentLanguageLabel(),a::showLanguageSheet);
     a.action(dialog,"Chromium 指纹配置与当前网页自测",a::showFingerprintSettings);
     a.action(dialog,"内核信息",a::engineInfo);
     ReferenceUi.modalSection(dialog.body,"浏览与工作区");

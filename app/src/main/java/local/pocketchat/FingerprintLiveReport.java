@@ -55,6 +55,8 @@ final class FingerprintLiveReport {
     String expectedModel = "";
     String expectedTimezone = "";
     String expectedLocale = "";
+    String expectedLocaleList = "";
+    boolean customLocaleOverride;
     int expectedCores;
     int expectedDeviceMemory;
     String webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
@@ -221,8 +223,27 @@ final class FingerprintLiveReport {
     String intlCal = safe(s.intlCalendar);
     String intlDisplay = (intlLoc.isEmpty() ? "未读取到" : intlLoc) + (intlCal.isEmpty() ? "" : " · 历法 " + intlCal);
     String navLang = safe(s.language);
+    String customPrimary = safe(e.expectedLocale);
+    String customDisplayList = safe(e.expectedLocaleList).isEmpty() ? customPrimary : safe(e.expectedLocaleList).replace(",", " > ");
     if (intlLoc.isEmpty()) {
       items.add(new Item("intl", "Intl 区域与历法", intlDisplay, WARN, "注意", "未能读取 Intl.DateTimeFormat 区域标识。"));
+    } else if (e.customLocaleOverride && !customPrimary.isEmpty()) {
+      boolean agreesWithCustom = baseLang(intlLoc).equalsIgnoreCase(baseLang(customPrimary));
+      boolean agreesWithNav = navLang.isEmpty() || baseLang(intlLoc).equalsIgnoreCase(baseLang(navLang));
+      boolean agreesWithExit = exitProfile == null
+          || FingerprintEnvironmentPolicy.localeMatchesCountry(intlLoc, exitProfile.countryCode, exitProfile.locale);
+      if (agreesWithCustom && agreesWithNav) {
+        if (agreesWithExit) {
+          items.add(new Item("intl", "Intl 区域与历法", intlDisplay, PASS, "已对齐",
+              "Intl 区域与自定义语言（" + customPrimary + "）及当前出口均保持一致。"));
+        } else {
+          items.add(new Item("intl", "Intl 区域与历法", intlDisplay, WARN, "自定义语言",
+              "已按你手动设定的自定义语言生效（" + customPrimary + "）；当前出口为 " + exitProfile.countryCode + "。"));
+        }
+      } else {
+        items.add(new Item("intl", "Intl 区域与历法", intlDisplay, FAIL, "未生效",
+            "自定义主语言设为 " + customPrimary + "，但实测 Intl 区域为 " + intlLoc + "。"));
+      }
     } else {
       boolean agreesWithNav = navLang.isEmpty() || baseLang(intlLoc).equalsIgnoreCase(baseLang(navLang));
       boolean agreesWithExit = exitProfile == null
@@ -248,6 +269,20 @@ final class FingerprintLiveReport {
         : (langs.isEmpty() || langs.equals(navLang) ? navLang : (navLang + "  [" + langs + "]"));
     if (navLang.isEmpty()) {
       items.add(new Item("language", "浏览器语言 (Language)", langDisplay, FAIL, "异常", "未能读取 navigator.language。"));
+    } else if (e.customLocaleOverride && !customPrimary.isEmpty()) {
+      boolean matchesCustom = navLang.equalsIgnoreCase(customPrimary) || baseLang(navLang).equalsIgnoreCase(baseLang(customPrimary));
+      boolean matchesExit = exitProfile == null
+          || FingerprintEnvironmentPolicy.localeMatchesCountry(navLang, exitProfile.countryCode, exitProfile.locale);
+      if (!matchesCustom) {
+        items.add(new Item("language", "浏览器语言 (Language)", langDisplay, FAIL, "未生效",
+            "你已自定义主语言为 " + customPrimary + "，但当前页面实测为 " + navLang + "。"));
+      } else if (matchesExit) {
+        items.add(new Item("language", "浏览器语言 (Language)", langDisplay, PASS, "已对齐",
+            "自定义语言（" + customDisplayList + "）已生效，且与当前出口保持一致。"));
+      } else {
+        items.add(new Item("language", "浏览器语言 (Language)", langDisplay, WARN, "自定义语言",
+            "已按你手动设定的自定义语言生效（" + customDisplayList + "）；当前出口为 " + exitProfile.countryCode + "，如遇严格地域风控站点可切回「跟随出口 IP」。"));
+      }
     } else if (exitProfile != null) {
       boolean matchesExit = FingerprintEnvironmentPolicy.localeMatchesCountry(navLang, exitProfile.countryCode, exitProfile.locale);
       if (matchesExit) {

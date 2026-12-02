@@ -16,6 +16,7 @@ final class ChromiumFingerprintUi {
     void save(JSONObject specification,boolean rotateSeed);
     void observe();
     default void viewLastReport(){observe();}
+    default void openLanguageSheet(){}
   }
   private ChromiumFingerprintUi() {}
 
@@ -153,10 +154,23 @@ final class ChromiumFingerprintUi {
     Spinner timezone=spinner(activity,form,"Chromium 时区策略",tzLabs.toArray(new String[0]),tzSel);
 
     DesignUi.note(form,"语言与 Accept-Language（原生请求头同步）");
-    List<String> locVals=new ArrayList<>(Arrays.asList(LOCALE_VALUES));
-    List<String> locLabs=new ArrayList<>(Arrays.asList(LOCALE_LABELS));
-    int locSel=indexOrAppend(locVals,locLabs,selected.localeMode,"自定义 · "+selected.localeMode);
+    List<String> locVals=new ArrayList<>();
+    List<String> locLabs=new ArrayList<>();
+    locVals.add(FingerprintEnvironmentPolicy.MODE_AUTO);
+    locLabs.add("自动跟随出口 IP（推荐）");
+    locVals.add(FingerprintEnvironmentPolicy.MODE_SYSTEM);
+    locLabs.add("跟随手机系统");
+    for(FingerprintEnvironmentPolicy.LanguagePreset p:FingerprintEnvironmentPolicy.LANGUAGE_PRESETS){
+      locVals.add(p.code);
+      locLabs.add(p.label);
+    }
+    int locSel=indexOrAppend(locVals,locLabs,selected.localeMode,"自定义 · "+selected.localeMode.replace(","," > "));
     Spinner locale=spinner(activity,form,"Chromium 语言策略",locLabs.toArray(new String[0]),locSel);
+    Button customLangLink=ReferenceUi.link(activity,"自定义多语言优先级列表…",()->{dialog.dismiss();callback.openLanguageSheet();});
+    customLangLink.setTextSize(ReferenceUi.ACTION_SIZE);
+    LinearLayout.LayoutParams clLp=new LinearLayout.LayoutParams(-2,-2);
+    clLp.gravity=Gravity.END;
+    form.addView(customLangLink,clLp);
 
     DesignUi.note(form,"硬件并发数（CPU 核数 · 原生 CDP）");
     Spinner hardware=spinner(activity,form,"Chromium 硬件并发数",HW_LABELS,indexOf(HW_VALUES,selected.hardwareMode,0));

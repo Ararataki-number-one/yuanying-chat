@@ -16,6 +16,47 @@ final class FingerprintEnvironmentPolicy {
   static final String WEBRTC_PROXY = "proxy";
   static final String WEBRTC_BLOCK = "block";
 
+  static final class LanguagePreset {
+    final String code;
+    final String label;
+
+    LanguagePreset(String code, String label) {
+      this.code = code;
+      this.label = label;
+    }
+  }
+
+  static final List<LanguagePreset> LANGUAGE_PRESETS = Collections.unmodifiableList(Arrays.asList(
+      new LanguagePreset("zh-CN", "简体中文 · zh-CN"),
+      new LanguagePreset("zh-TW", "繁體中文 (台湾) · zh-TW"),
+      new LanguagePreset("zh-HK", "繁體中文 (香港) · zh-HK"),
+      new LanguagePreset("en-US", "英语 (美国) · en-US"),
+      new LanguagePreset("en-GB", "英语 (英国) · en-GB"),
+      new LanguagePreset("en-CA", "英语 (加拿大) · en-CA"),
+      new LanguagePreset("en-AU", "英语 (澳大利亚) · en-AU"),
+      new LanguagePreset("en-SG", "英语 (新加坡) · en-SG"),
+      new LanguagePreset("ja-JP", "日语 · ja-JP"),
+      new LanguagePreset("ko-KR", "韩语 · ko-KR"),
+      new LanguagePreset("de-DE", "德语 · de-DE"),
+      new LanguagePreset("fr-FR", "法语 · fr-FR"),
+      new LanguagePreset("es-ES", "西班牙语 (西班牙) · es-ES"),
+      new LanguagePreset("es-MX", "西班牙语 (墨西哥) · es-MX"),
+      new LanguagePreset("pt-BR", "葡萄牙语 (巴西) · pt-BR"),
+      new LanguagePreset("pt-PT", "葡萄牙语 (葡萄牙) · pt-PT"),
+      new LanguagePreset("ru-RU", "俄语 · ru-RU"),
+      new LanguagePreset("it-IT", "意大利语 · it-IT"),
+      new LanguagePreset("nl-NL", "荷兰语 · nl-NL"),
+      new LanguagePreset("pl-PL", "波兰语 · pl-PL"),
+      new LanguagePreset("tr-TR", "土耳其语 · tr-TR"),
+      new LanguagePreset("vi-VN", "越南语 · vi-VN"),
+      new LanguagePreset("th-TH", "泰语 · th-TH"),
+      new LanguagePreset("id-ID", "印度尼西亚语 · id-ID"),
+      new LanguagePreset("ar-SA", "阿拉伯语 · ar-SA"),
+      new LanguagePreset("hi-IN", "印地语 · hi-IN"),
+      new LanguagePreset("uk-UA", "乌克兰语 · uk-UA"),
+      new LanguagePreset("sv-SE", "瑞典语 · sv-SE")
+  ));
+
   static final class LocaleProfile {
     final String countryCode;
     final String timezone;
@@ -160,10 +201,56 @@ final class FingerprintEnvironmentPolicy {
     return VALID_TIMEZONES.contains(s);
   }
 
+  static String normalizeLocaleTag(String raw) {
+    if (raw == null) return "";
+    String s = raw.trim().replace('_', '-');
+    int semi = s.indexOf(';');
+    if (semi >= 0) s = s.substring(0, semi).trim();
+    if (s.isEmpty() || s.length() > 15) return "";
+    String[] parts = s.split("-");
+    if (parts.length == 1) {
+      String lang = parts[0].toLowerCase(Locale.ROOT);
+      return lang.matches("[a-z]{2,3}") ? lang : "";
+    }
+    if (parts.length == 2) {
+      String lang = parts[0].toLowerCase(Locale.ROOT);
+      if (!lang.matches("[a-z]{2,3}")) return "";
+      if (parts[1].matches("[A-Za-z]{2}")) {
+        return lang + "-" + parts[1].toUpperCase(Locale.ROOT);
+      }
+      if (parts[1].matches("[A-Za-z]{4}")) {
+        String script = Character.toUpperCase(parts[1].charAt(0)) + parts[1].substring(1).toLowerCase(Locale.ROOT);
+        return lang + "-" + script;
+      }
+      return "";
+    }
+    if (parts.length == 3) {
+      String lang = parts[0].toLowerCase(Locale.ROOT);
+      if (!lang.matches("[a-z]{2,3}") || !parts[1].matches("[A-Za-z]{4}") || !parts[2].matches("[A-Za-z]{2}")) return "";
+      String script = Character.toUpperCase(parts[1].charAt(0)) + parts[1].substring(1).toLowerCase(Locale.ROOT);
+      return lang + "-" + script + "-" + parts[2].toUpperCase(Locale.ROOT);
+    }
+    return "";
+  }
+
+  /** Validates and normalizes a comma-separated BCP-47 language priority list (1–6 entries, deduplicated). */
+  static String normalizeLocaleList(String raw) {
+    if (raw == null) return "";
+    String cleaned = raw.trim();
+    if (cleaned.isEmpty() || cleaned.length() > 160) return "";
+    String[] tokens = cleaned.split("[,，\\s]+");
+    LinkedHashSet<String> seen = new LinkedHashSet<>();
+    for (String token : tokens) {
+      if (token == null || token.isEmpty()) continue;
+      String norm = normalizeLocaleTag(token);
+      if (norm.isEmpty()) return "";
+      if (seen.size() < 6) seen.add(norm);
+    }
+    return seen.isEmpty() ? "" : String.join(",", seen);
+  }
+
   static boolean isValidLocaleTag(String locale) {
-    if (locale == null) return false;
-    String s = locale.trim();
-    return s.matches("[a-z]{2,3}(?:-[A-Z]{2})?");
+    return !normalizeLocaleTag(locale).isEmpty();
   }
 
   static boolean isValidTimezoneMode(String mode) {
@@ -173,7 +260,37 @@ final class FingerprintEnvironmentPolicy {
 
   static boolean isValidLocaleMode(String mode) {
     if (mode == null) return false;
-    return MODE_AUTO.equals(mode) || MODE_SYSTEM.equals(mode) || isValidLocaleTag(mode);
+    return MODE_AUTO.equals(mode) || MODE_SYSTEM.equals(mode) || !normalizeLocaleList(mode).isEmpty();
+  }
+
+  static boolean isCustomLocaleMode(String mode) {
+    return mode != null && !mode.isEmpty() && !MODE_AUTO.equals(mode) && !MODE_SYSTEM.equals(mode);
+  }
+
+  /** Extracts the primary (first) BCP-47 tag from a single locale or comma-separated priority list. */
+  static String primaryLocale(String localeOrList) {
+    if (localeOrList == null) return "";
+    String s = localeOrList.trim();
+    if (s.isEmpty()) return "";
+    int comma = s.indexOf(',');
+    return comma >= 0 ? s.substring(0, comma).trim() : s;
+  }
+
+  static String formatLocaleModeLabel(String localeMode, String exitCountryCode) {
+    if (localeMode == null || MODE_AUTO.equals(localeMode)) {
+      String eff = resolveEffectiveLocale(MODE_AUTO, exitCountryCode);
+      return eff.isEmpty() ? "跟随出口 IP" : ("跟随出口 (" + eff + ")");
+    }
+    if (MODE_SYSTEM.equals(localeMode)) return "跟随手机系统";
+    String norm = normalizeLocaleList(localeMode);
+    if (norm.isEmpty()) return localeMode;
+    if (!norm.contains(",")) {
+      for (LanguagePreset p : LANGUAGE_PRESETS) {
+        if (p.code.equalsIgnoreCase(norm)) return p.label;
+      }
+      return "自定义 · " + norm;
+    }
+    return "自定义 · " + norm.replace(",", " > ");
   }
 
   static boolean isValidHardwareMode(String mode) {
@@ -208,20 +325,35 @@ final class FingerprintEnvironmentPolicy {
     return isValidIanaTimezone(timezoneMode) ? timezoneMode.trim() : "";
   }
 
-  /** Resolves effective BCP-47 locale override ("" means keep system default). */
+  /** Resolves effective BCP-47 locale or comma-separated priority list ("" means keep system default). */
   static String resolveEffectiveLocale(String localeMode, String exitCountryCode) {
     if (localeMode == null || MODE_SYSTEM.equals(localeMode)) return "";
     if (MODE_AUTO.equals(localeMode)) {
       LocaleProfile p = resolveForExit(exitCountryCode, null);
       return p == null ? "" : p.locale;
     }
-    return isValidLocaleTag(localeMode) ? localeMode.trim() : "";
+    return normalizeLocaleList(localeMode);
   }
 
-  /** Converts a BCP-47 locale tag into a natural Chromium Accept-Language header value. */
+  /** Converts a BCP-47 locale tag or explicit comma-separated priority list into a natural HTTP Accept-Language value. */
   static String acceptLanguagesForLocale(String locale) {
     if (locale == null || locale.trim().isEmpty()) return "";
     String clean = locale.trim();
+    if (clean.contains(",")) {
+      String norm = normalizeLocaleList(clean);
+      if (norm.isEmpty()) return "";
+      String[] parts = norm.split(",");
+      StringBuilder sb = new StringBuilder();
+      for (int i = 0; i < parts.length; i++) {
+        if (i > 0) sb.append(',');
+        sb.append(parts[i]);
+        if (i > 0) {
+          int qTenths = Math.max(1, 10 - i);
+          sb.append(";q=0.").append(qTenths);
+        }
+      }
+      return sb.toString();
+    }
     String preset = LOCALE_ACCEPT_HEADERS.get(clean);
     if (preset != null) return preset;
     int dash = clean.indexOf('-');

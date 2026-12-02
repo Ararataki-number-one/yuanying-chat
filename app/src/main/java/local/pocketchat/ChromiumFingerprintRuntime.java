@@ -25,8 +25,9 @@ final class ChromiumFingerprintRuntime {
     boolean protectionScript=spec.scriptsRequired();
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
     String effectiveTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(spec.timezoneMode,exitCountryCode,exitGeoTimezone);
-    String effectiveLocale=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
-    String acceptLang=effectiveLocale.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocale);
+    String effectiveLocaleList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
+    String effectiveLocale=FingerprintEnvironmentPolicy.primaryLocale(effectiveLocaleList);
+    String acceptLang=effectiveLocaleList.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocaleList);
     int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.hardwareMode)
         ?dp.hardwareConcurrency
         :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
@@ -116,8 +117,9 @@ final class ChromiumFingerprintRuntime {
     if(browser==null||browser.isClosed()||spec==null)return false;
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
     String effectiveTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(spec.timezoneMode,exitCountryCode,exitGeoTimezone);
-    String effectiveLocale=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
-    String acceptLang=effectiveLocale.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocale);
+    String effectiveLocaleList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
+    String effectiveLocale=FingerprintEnvironmentPolicy.primaryLocale(effectiveLocaleList);
+    String acceptLang=effectiveLocaleList.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocaleList);
     int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.hardwareMode)
         ?dp.hardwareConcurrency
         :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());

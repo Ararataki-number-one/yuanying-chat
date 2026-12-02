@@ -171,7 +171,8 @@ final class BrowserFingerprintController {
     String exitCc=currentExitCountryCode();
     String exitTz=currentExitTimezone();
     String effTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(activeSpec.timezoneMode,exitCc,exitTz);
-    String effLoc=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc);
+    String effLocList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc);
+    String effLoc=FingerprintEnvironmentPolicy.primaryLocale(effLocList);
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(activeSpec.deviceProfile,seed,activeSpec.desktop());
     int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(activeSpec.hardwareMode)
         ?dp.hardwareConcurrency
@@ -396,6 +397,26 @@ final class BrowserFingerprintController {
     return true;
   }
 
+  String currentLanguageLabel(){
+    ChromiumFingerprintSpec activeSpec=spec!=null?spec:ChromiumFingerprintSpec.defaults();
+    return FingerprintEnvironmentPolicy.formatLocaleModeLabel(activeSpec.localeMode,currentExitCountryCode());
+  }
+
+  void showLanguageSheet(){
+    if(state==null||!stateReady){loadState();a.message(error.isEmpty()?"正在读取此环境的网页语言配置…":error);return;}
+    ChromiumFingerprintStore.State currentState=state;
+    ChromiumFingerprintSpec activeSpec=spec!=null?spec:ChromiumFingerprintSpec.defaults();
+    String envName=Profiles.display(a,currentState.identity.slot);
+    BrowserLanguageUi.show(a,envName,activeSpec.localeMode,currentExitCountryCode(),nextLocaleMode->{
+      JSONObject updated=currentState.spec();
+      try{
+        updated.put("localeMode",nextLocaleMode);
+        ChromiumFingerprintSpec.from(updated);
+      }catch(Exception invalid){a.message("网页语言设置无效："+problem(invalid));return;}
+      save(currentState,updated,false);
+    });
+  }
+
   void showSettings(){
     if(state==null||!stateReady){openAfterLoad=true;loadState();a.message(error.isEmpty()?"正在读取此环境的 Chromium 指纹配置…":error);return;}
     ChromiumFingerprintStore.State currentState=state;JSONObject currentReceipt=receipt;
@@ -409,6 +430,7 @@ final class BrowserFingerprintController {
         if(r!=null)showLiveReportModal(r,state!=null?state:currentState);
         else observe();
       }
+      public void openLanguageSheet(){BrowserFingerprintController.this.showLanguageSheet();}
     });
   }
 
@@ -497,7 +519,10 @@ final class BrowserFingerprintController {
     exp.expectedPlatform=dp.platform;
     exp.expectedModel=dp.model;
     exp.expectedTimezone=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(activeSpec.timezoneMode,exitCc,exitTz);
-    exp.expectedLocale=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc);
+    String resolvedLocList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc);
+    exp.expectedLocale=FingerprintEnvironmentPolicy.primaryLocale(resolvedLocList);
+    exp.expectedLocaleList=resolvedLocList;
+    exp.customLocaleOverride=FingerprintEnvironmentPolicy.isCustomLocaleMode(activeSpec.localeMode);
     exp.expectedCores=expectedCores;
     exp.expectedDeviceMemory=dp.deviceMemory;
     exp.webglMode=activeSpec.webglMode;
