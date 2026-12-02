@@ -5,10 +5,13 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Address-bar policy for the universal browser. Never resolves a hostname. */
 final class BrowserAddressPolicy {
   private static final String HOME="https://chatgpt.com/";
+  private static final int ORIGIN_CACHE_LIMIT=512;
+  private static final ConcurrentHashMap<String,Boolean> ALLOWED_ORIGINS=new ConcurrentHashMap<>(64);
   private BrowserAddressPolicy() {}
   static String home(){return HOME;}
 
@@ -30,6 +33,56 @@ final class BrowserAddressPolicy {
 
   /** Applies equally to redirects and login pages; never limits an origin to ChatGPT. */
   static boolean allowed(String address){try{normalizeAddress(address);return true;}catch(IllegalArgumentException invalid){return false;}}
+
+  /**
+   * High-frequency IO-thread equivalent of {@link #allowed(String)} with a bounded verified-origin cache.
+   * Preserves identical length, control-char, whitespace, backslash, credential, and percent-escape checks.
+   */
+  static boolean allowedResourceFast(String address){
+    if(address==null||address.isEmpty()||address.length()>8192||hasControl(address)||hasSpace(address)||address.indexOf('\\')>=0)return false;
+    int sep=address.indexOf("://");
+    if(sep<=0)return false;
+    String rawScheme=address.substring(0,sep);
+    String scheme;
+    if(rawScheme.equalsIgnoreCase("https"))scheme="https";
+    else if(rawScheme.equalsIgnoreCase("http"))scheme="http";
+    else return false;
+    int restStart=sep+3,len=address.length(),authEnd=len;
+    for(int i=restStart;i<len;i++){
+      char c=address.charAt(i);
+      if(c=='/'||c=='?'||c=='#'){authEnd=i;break;}
+      if(c=='@'||c=='%')return false;
+    }
+    if(authEnd<=restStart)return false;
+    String originKey=scheme+"://"+address.substring(restStart,authEnd);
+    if(Boolean.TRUE.equals(ALLOWED_ORIGINS.get(originKey))){
+      if(validRestEscapes(address,authEnd))return true;
+    }
+    boolean ok=allowed(address);
+    if(ok){
+      if(ALLOWED_ORIGINS.size()>=ORIGIN_CACHE_LIMIT)ALLOWED_ORIGINS.clear();
+      ALLOWED_ORIGINS.put(originKey,Boolean.TRUE);
+    }
+    return ok;
+  }
+
+  private static boolean validRestEscapes(String value,int from){
+    int len=value.length();
+    for(int i=from;i<len;i++){
+      char c=value.charAt(i);
+      if(c=='%'){
+        if(i+2>=len||!isHex(value.charAt(i+1))||!isHex(value.charAt(i+2)))return false;
+        i+=2;
+      }else if(c=='#'&&i>from&&value.indexOf('#',i+1)>=0){
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean isHex(char c){
+    return (c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F');
+  }
 
   private static boolean domainWithPort(String value){
     int colon=value.indexOf(':');if(colon<=0)return false;String before=value.substring(0,colon);

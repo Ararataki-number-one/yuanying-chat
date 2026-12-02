@@ -93,6 +93,7 @@ public class MainActivity extends ThemedActivity {
     intent.removeExtra("openEnvironmentEditor");
     intent.removeExtra("openDownload");
     BrowserSettingsUi.showRequestedOwner(this,intent);
+    CefriumEngine.prewarmOnIdle(this);
   }
 
   void showNativeDownload(String id){

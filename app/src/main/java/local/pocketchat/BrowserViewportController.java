@@ -178,15 +178,24 @@ final class BrowserViewportController {
     }
   }
 
-  void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply,Runnable onReady){
+  void applyDesktopPresentation(BrowserActivity.Tab tab,CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply,Runnable onReady){
     float density=activity.getResources().getDisplayMetrics().density;
     if(density<=0f)density=1f;
     View container=view!=null&&!view.isClosed()?view.getSurfaceContainer():null;
     int pxW=container!=null&&container.getWidth()>0?container.getWidth():(activity.content!=null&&activity.content.getWidth()>0?activity.content.getWidth():activity.getResources().getDisplayMetrics().widthPixels);
     int pxH=container!=null&&container.getHeight()>0?container.getHeight():(activity.content!=null&&activity.content.getHeight()>0?activity.content.getHeight():(int)(activity.getResources().getDisplayMetrics().heightPixels*0.80f));
+    if(tab!=null&&desktop&&pxW>0&&pxH>0){
+      tab.lastDesktopW=pxW;
+      tab.lastDesktopH=pxH;
+      tab.desktopMetricsApplied=true;
+    }
     String seed=activity.fp!=null&&activity.fp.state!=null?activity.fp.state.seed:"";
     String acceptLang=activity.fp!=null?activity.fp.effectiveAcceptLanguages():"";
     ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,pageZoom,seed,acceptLang,resetZoom,forceReapply,onReady);
+  }
+
+  void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply,Runnable onReady){
+    applyDesktopPresentation(null,view,desktop,resetZoom,forceReapply,onReady);
   }
 
   int zoomPercent(){return Math.round(BrowserPreferences.clampZoom(pageZoom)*100f);}

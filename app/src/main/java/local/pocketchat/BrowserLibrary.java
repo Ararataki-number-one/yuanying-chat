@@ -2,29 +2,152 @@ package local.pocketchat;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.*;
+import java.util.concurrent.*;
 import org.json.*;
 
-/** Bounded, environment-local browser history; never stores page bodies or credentials. */
+/** Bounded, environment-local browser history & bookmarks with in-memory hot cache and async disk persistence. */
 final class BrowserLibrary {
+  private static final ExecutorService IO=Executors.newSingleThreadExecutor(task->{
+    Thread t=new Thread(task,"browser-library-io");
+    t.setDaemon(true);
+    t.setPriority(Thread.MIN_PRIORITY);
+    return t;
+  });
+
   final SharedPreferences prefs;
+  private final Object lock=new Object();
+  private List<JSONObject> historyCache;
+  private List<JSONObject> bookmarksCache;
+  private Set<String> bookmarkUrls;
+  private String lastHistoryUrl="",lastHistoryTitle="";
+  private long lastHistoryTimeMs;
+
   BrowserLibrary(Context context){prefs=context.getSharedPreferences("universal-browser",0);}
-  static int limit(String key){if("history".equals(key))return 200;if("bookmarks".equals(key))return 100;throw new IllegalArgumentException("Unknown browser collection");}
-  static String title(String value,String url){String text=value==null||value.isEmpty()?url:value;int end=Math.min(text.length(),300);if(end<text.length()&&end>0&&Character.isHighSurrogate(text.charAt(end-1)))end--;return text.substring(0,end);}
+
+  static int limit(String key){
+    if("history".equals(key))return 200;
+    if("bookmarks".equals(key))return 100;
+    throw new IllegalArgumentException("Unknown browser collection");
+  }
+
+  static String title(String value,String url){
+    String text=value==null||value.isEmpty()?url:value;
+    int end=Math.min(text.length(),300);
+    if(end<text.length()&&end>0&&Character.isHighSurrogate(text.charAt(end-1)))end--;
+    return text.substring(0,end);
+  }
+
+  private List<JSONObject> loadLocked(String key){
+    boolean isHistory="history".equals(key);
+    List<JSONObject> cached=isHistory?historyCache:bookmarksCache;
+    if(cached!=null)return cached;
+    int cap=limit(key);
+    List<JSONObject> loaded=new ArrayList<>();
+    try{
+      String raw=prefs.getString(key,"[]");
+      if(raw.length()<=2*1024*1024){
+        JSONArray stored=new JSONArray(raw);
+        HashSet<String> seen=new HashSet<>();
+        for(int i=0;i<stored.length()&&loaded.size()<cap;i++){
+          JSONObject row=stored.optJSONObject(i);
+          if(row==null)continue;
+          String url=row.optString("url");
+          if(BrowserAddressPolicy.allowedResourceFast(url)&&seen.add(url)){
+            loaded.add(J.obj("url",url,"title",title(row.optString("title"),url),"time",row.optLong("time")));
+          }
+        }
+      }
+    }catch(JSONException invalid){}
+    if(isHistory){
+      historyCache=loaded;
+    }else{
+      bookmarksCache=loaded;
+      bookmarkUrls=new HashSet<>(loaded.size()*2);
+      for(JSONObject row:loaded)bookmarkUrls.add(row.optString("url"));
+    }
+    return loaded;
+  }
+
+  private void persistAsync(String key,List<JSONObject> snapshot){
+    final List<JSONObject> copy=new ArrayList<>(snapshot);
+    IO.execute(()->{
+      try{
+        JSONArray arr=new JSONArray();
+        for(JSONObject row:copy)arr.put(row);
+        prefs.edit().putString(key,arr.toString()).apply();
+      }catch(RuntimeException ignored){}
+    });
+  }
+
   JSONArray list(String key){
-    JSONArray clean=new JSONArray();int cap=limit(key);
-    try{String raw=prefs.getString(key,"[]");if(raw.length()>2*1024*1024)return clean;JSONArray stored=new JSONArray(raw);
-      java.util.HashSet<String> seen=new java.util.HashSet<>();for(int i=0;i<stored.length()&&clean.length()<cap;i++){JSONObject row=stored.optJSONObject(i);if(row==null)continue;String url=row.optString("url");if(BrowserAddressPolicy.allowed(url)&&seen.add(url))clean.put(J.obj("url",url,"title",title(row.optString("title"),url),"time",row.optLong("time")));}
-    }catch(JSONException invalid){}return clean;
+    synchronized(lock){
+      List<JSONObject> items=loadLocked(key);
+      JSONArray out=new JSONArray();
+      for(JSONObject row:items)out.put(row);
+      return out;
+    }
   }
-  void remember(String key,String url,String title,int limit){
-    if(!BrowserAddressPolicy.allowed(url))return;
-    int cap=Math.max(1,Math.min(limit,limit(key)));JSONArray next=new JSONArray();next.put(J.obj("url",url,"title",title(title,url),"time",System.currentTimeMillis()));
-    JSONArray previous=list(key);for(int i=0;i<previous.length()&&next.length()<cap;i++){JSONObject entry=previous.optJSONObject(i);if(entry!=null&&!url.equals(entry.optString("url")))next.put(entry);}
-    prefs.edit().putString(key,next.toString()).apply();
+
+  void remember(String key,String url,String rawTitle,int maxEntries){
+    if(!BrowserAddressPolicy.allowedResourceFast(url))return;
+    int cap=Math.max(1,Math.min(maxEntries,limit(key)));
+    String cleanTitle=title(rawTitle,url);
+    long now=System.currentTimeMillis();
+    List<JSONObject> toPersist;
+    synchronized(lock){
+      if("history".equals(key)&&url.equals(lastHistoryUrl)&&cleanTitle.equals(lastHistoryTitle)&&now-lastHistoryTimeMs<5000L){
+        return;
+      }
+      List<JSONObject> items=loadLocked(key);
+      for(Iterator<JSONObject> it=items.iterator();it.hasNext();){
+        JSONObject row=it.next();
+        if(row!=null&&url.equals(row.optString("url"))){it.remove();break;}
+      }
+      items.add(0,J.obj("url",url,"title",cleanTitle,"time",now));
+      while(items.size()>cap)items.remove(items.size()-1);
+      if("history".equals(key)){
+        lastHistoryUrl=url;lastHistoryTitle=cleanTitle;lastHistoryTimeMs=now;
+      }else if(bookmarkUrls!=null){
+        bookmarkUrls.add(url);
+      }
+      toPersist=new ArrayList<>(items);
+    }
+    persistAsync(key,toPersist);
   }
-  void remove(String key,String url){JSONArray next=new JSONArray(),old=list(key);for(int i=0;i<old.length();i++){JSONObject row=old.optJSONObject(i);if(row!=null&&!url.equals(row.optString("url")))next.put(row);}prefs.edit().putString(key,next.toString()).apply();}
-  boolean bookmarked(String url){JSONArray rows=list("bookmarks");for(int i=0;i<rows.length();i++)if(url.equals(rows.optJSONObject(i)==null?"":rows.optJSONObject(i).optString("url")))return true;return false;}
-  void clearHistory(){prefs.edit().remove("history").apply();}
+
+  void remove(String key,String url){
+    List<JSONObject> toPersist;
+    synchronized(lock){
+      List<JSONObject> items=loadLocked(key);
+      boolean removed=false;
+      for(Iterator<JSONObject> it=items.iterator();it.hasNext();){
+        JSONObject row=it.next();
+        if(row!=null&&url.equals(row.optString("url"))){it.remove();removed=true;}
+      }
+      if(!removed)return;
+      if("bookmarks".equals(key)&&bookmarkUrls!=null)bookmarkUrls.remove(url);
+      if("history".equals(key)&&url.equals(lastHistoryUrl)){lastHistoryUrl="";lastHistoryTitle="";}
+      toPersist=new ArrayList<>(items);
+    }
+    persistAsync(key,toPersist);
+  }
+
+  boolean bookmarked(String url){
+    if(url==null||url.isEmpty())return false;
+    synchronized(lock){
+      loadLocked("bookmarks");
+      return bookmarkUrls!=null&&bookmarkUrls.contains(url);
+    }
+  }
+
+  void clearHistory(){
+    synchronized(lock){
+      historyCache=new ArrayList<>();
+      lastHistoryUrl="";lastHistoryTitle="";lastHistoryTimeMs=0L;
+    }
+    IO.execute(()->prefs.edit().remove("history").apply());
+  }
 
   static final class SavedTabs {
     final java.util.List<String> urls;
@@ -34,12 +157,17 @@ final class BrowserLibrary {
 
   void saveTabs(EnvironmentSpec.Identity identity,java.util.List<String> urls,int selected){
     if(identity==null)return;
-    SavedTabsCodec.Result prepared=SavedTabsCodec.prepare(identity.environmentId,identity.generation,urls,selected,BrowserActivity.MAX_TABS);
-    if(prepared==null){clearSavedTabs();return;}
-    JSONArray arr=new JSONArray();
-    for(String u:prepared.urls)arr.put(u);
-    JSONObject payload=J.obj("id",identity.environmentId,"gen",identity.generation,"selected",prepared.selected,"urls",arr);
-    prefs.edit().putString("savedTabs",payload.toString()).apply();
+    final java.util.List<String> snapshot=new ArrayList<>(urls);
+    IO.execute(()->{
+      try{
+        SavedTabsCodec.Result prepared=SavedTabsCodec.prepare(identity.environmentId,identity.generation,snapshot,selected,BrowserActivity.MAX_TABS);
+        if(prepared==null){prefs.edit().remove("savedTabs").apply();return;}
+        JSONArray arr=new JSONArray();
+        for(String u:prepared.urls)arr.put(u);
+        JSONObject payload=J.obj("id",identity.environmentId,"gen",identity.generation,"selected",prepared.selected,"urls",arr);
+        prefs.edit().putString("savedTabs",payload.toString()).apply();
+      }catch(RuntimeException ignored){}
+    });
   }
 
   SavedTabs restoreTabs(EnvironmentSpec.Identity identity){
@@ -58,5 +186,5 @@ final class BrowserLibrary {
     }catch(JSONException|RuntimeException ignored){return null;}
   }
 
-  void clearSavedTabs(){prefs.edit().remove("savedTabs").apply();}
+  void clearSavedTabs(){IO.execute(()->prefs.edit().remove("savedTabs").apply());}
 }

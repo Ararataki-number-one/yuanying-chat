@@ -26,8 +26,24 @@ import java.util.concurrent.atomic.AtomicReference;
 final class CefriumEngine {
   static final String PROVIDER_PACKAGE = "com.cefrium.embedded";
   private static final Map<EnvironmentSpec.Identity, Set<Runnable>> LIVE_SESSIONS = new HashMap<>();
+  private static boolean prewarmScheduled;
 
   private CefriumEngine() {}
+
+  /** Pre-warms Chromium 158 on an idle UI frame in the main process so opening a browser tab feels instant. */
+  static void prewarmOnIdle(Context context) {
+    if (context == null || Looper.myLooper() != Looper.getMainLooper()) return;
+    if (prewarmScheduled || Cefrium.isInitialized()) return;
+    final Context global = Profiles.global(context);
+    if (!CefriumSetupProvider.isMainProcess(global)) return;
+    prewarmScheduled = true;
+    Looper.myQueue().addIdleHandler(() -> {
+      try {
+        if (!Cefrium.isInitialized()) ensureInitialized(global);
+      } catch (Exception | LinkageError ignored) {}
+      return false;
+    });
+  }
 
   static String profileName(EnvironmentSpec.Identity identity) {
     if (identity == null || identity.environmentId == null || identity.environmentId.isEmpty() || identity.generation < 0) {

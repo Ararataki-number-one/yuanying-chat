@@ -75,9 +75,9 @@ public class BrowserActivity extends ThemedActivity {
     String url,title="",lastDesktopOrigin="";boolean loading,desktop,failed,canGoBack,canGoForward;long generation;
     int lastDesktopW,lastDesktopH;
     Tab openerTab;
-    boolean committedPage,closeAfterDownload,restoringNavigation;
+    boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied;
     volatile Bitmap thumbnail;
-    long thumbnailCapturedAt;
+    long thumbnailCapturedAt,lastUsedMono;
     boolean thumbnailCapturing;
     volatile ChromiumFingerprintRuntime.Prepared fingerprint;
     volatile ChromiumFingerprintStore.State fingerprintPolicy;
@@ -85,7 +85,7 @@ public class BrowserActivity extends ThemedActivity {
     volatile boolean fingerprintReady;
     boolean fingerprintValidating,fingerprintStarted,fingerprintBindingPending,fingerprintBindingReady;
     long surfaceGeneration;String fingerprintProviderPackage="",fingerprintProviderVersion="",fingerprintError="",fingerprintNavigation;
-    Tab(String url){this.url=url;}
+    Tab(String url){this.url=url;this.lastUsedMono=SystemClock.elapsedRealtime();}
   }
 
   int profileSlot(){return 0;}
@@ -335,11 +335,15 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply){
-    applyDesktopPresentation(view,desktop,resetZoom,forceReapply,null);
+    applyDesktopPresentation(null,view,desktop,resetZoom,forceReapply,null);
   }
 
   void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply,Runnable onReady){
-    viewport.applyDesktopPresentation(view,desktop,resetZoom,forceReapply,onReady);
+    applyDesktopPresentation(null,view,desktop,resetZoom,forceReapply,onReady);
+  }
+
+  void applyDesktopPresentation(Tab tab,CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply,Runnable onReady){
+    viewport.applyDesktopPresentation(tab,view,desktop,resetZoom,forceReapply,onReady);
   }
 
   int zoomPercent(){return viewport.zoomPercent();}
@@ -518,7 +522,9 @@ public class BrowserActivity extends ThemedActivity {
         }catch(RuntimeException ignored){}
       }
     }
-    selected=tab;showSelected();updateChrome();persistOpenTabs();
+    selected=tab;
+    if(selected!=null)selected.lastUsedMono=SystemClock.elapsedRealtime();
+    showSelected();updateChrome();persistOpenTabs();
   }
 
   private static final int TAB_THUMB_WIDTH=360,TAB_THUMB_HEIGHT=256;
@@ -590,7 +596,10 @@ public class BrowserActivity extends ThemedActivity {
     if(selected==null||runtime==null||!runtime.allowed())return;
     if(fp==null||!fp.readyForSurface()){message(fp==null?"正在确认此环境的独立 Chromium 配置…":fp.pendingReason());return;}
     if(!selected.fingerprintError.isEmpty()){message(selected.fingerprintError);return;}
-    Tab tab=selected;if(tab.web==null)createSurface(tab);
+    Tab tab=selected;
+    tab.lastUsedMono=SystemClock.elapsedRealtime();
+    boolean createdNow=tab.web==null;
+    if(createdNow)createSurface(tab);
     CefriumBrowser view=tab.web;if(view==null||view.isClosed())return;
     FrameLayout container=view.getSurfaceContainer();
     for(int i=0;i<content.getChildCount();i++){
@@ -610,6 +619,26 @@ public class BrowserActivity extends ThemedActivity {
     }catch(RuntimeException ignored){}
     if(tab.fingerprintReady){ensureFingerprintBinding(tab);startFingerprintSurface(tab,view);}
     else validateFingerprintSurface(tab,view);
+    if(createdNow||newlyAttached)enforceTabHotWindow();
+  }
+
+  /** Hibernates excess cold background tabs beyond the hot LRU window, preserving saved navigation & thumbnails. */
+  void enforceTabHotWindow(){
+    if(destroyed||tabs.size()<=TabHibernationPolicy.MAX_HOT_TABS)return;
+    List<TabHibernationPolicy.Entry> entries=new ArrayList<>(tabs.size());
+    for(int i=0;i<tabs.size();i++){
+      Tab t=tabs.get(i);
+      boolean live=t.web!=null&&!t.web.isClosed();
+      boolean busy=live&&files!=null&&(files.isDownloadingFrom(t.web)||(files.pending!=null&&files.pending.owner==t.web));
+      entries.add(new TabHibernationPolicy.Entry(i,t==selected,live,busy,t.lastUsedMono));
+    }
+    List<Integer> victims=TabHibernationPolicy.selectForHibernation(entries,TabHibernationPolicy.MAX_HOT_TABS);
+    if(victims.isEmpty())return;
+    for(int idx:victims){
+      if(idx>=0&&idx<tabs.size())retire(tabs.get(idx));
+    }
+    fingerprintMain.removeCallbacks(reapRenderersTask);
+    fingerprintMain.postDelayed(reapRenderersTask,600L);
   }
 
   void createSurface(Tab tab){
@@ -646,7 +675,7 @@ public class BrowserActivity extends ThemedActivity {
       view.setDialogActivity(this);
       files.bind(view);
       fp.prepareSurface(tab,view,adoptedPopup);
-      applyDesktopPresentation(view,tab.desktop,true,false);
+      applyDesktopPresentation(tab,view,tab.desktop,true,false,null);
     }catch(Exception failure){failFingerprintSurface(tab,view,failure);return false;}
 
     view.setResourceInterceptor(new CefriumResourceInterceptor(){
@@ -659,7 +688,7 @@ public class BrowserActivity extends ThemedActivity {
           if(target.startsWith("blob:"))return BrowserFiles.downloadAddress(request.documentUrl,target)==null;
           if(target.regionMatches(true,0,"wss://",0,6))target="https://"+target.substring(6);
           else if(target.regionMatches(true,0,"ws://",0,5))target="http://"+target.substring(5);
-          return !BrowserAddressPolicy.allowed(target);
+          return !BrowserAddressPolicy.allowedResourceFast(target);
         }catch(Throwable t){return true;}
       }
     });
@@ -964,7 +993,7 @@ public class BrowserActivity extends ThemedActivity {
     }
     try{
       boolean canSerialize=!tab.loading&&!tab.failed&&tab.committedPage&&(tab.canGoBack||tab.canGoForward)&&BrowserAddressPolicy.allowed(safeUrl(view));
-      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.generation++;
+      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.desktopMetricsApplied=false;tab.generation++;
       files.unbind(view);permissions.onNavigation(view);
       if(!view.isClosed()){
         if(canSerialize){

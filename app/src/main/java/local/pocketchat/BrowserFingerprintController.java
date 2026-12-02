@@ -221,7 +221,6 @@ final class BrowserFingerprintController {
         a.message(error);return;
       }
       stateReady=true;
-      if(rebuild&&a.runtime.allowed())for(BrowserActivity.Tab tab:new ArrayList<>(a.tabs))a.createSurface(tab);
       syncTraffic();a.showSelected();drainFileResult();a.updateChrome();
       if(openAfterLoad){openAfterLoad=false;showSettings();}
     },failure->{
@@ -322,11 +321,11 @@ final class BrowserFingerprintController {
           view.loadUrl(tab.url);
         }catch(RuntimeException failure){failSurface(tab,view,failure);}
       };
-      if(tab.desktop){
+      if(tab.desktop&&!tab.desktopMetricsApplied){
         final boolean[] launched={false};
         final Runnable launchOnce=()->{if(!launched[0]){launched[0]=true;startLoad.run();}};
-        a.applyDesktopPresentation(view,true,false,false,launchOnce);
-        a.fingerprintMain.postDelayed(launchOnce,150);
+        a.applyDesktopPresentation(tab,view,true,false,false,launchOnce);
+        a.fingerprintMain.postDelayed(launchOnce,80);
       }else{
         startLoad.run();
       }
@@ -539,8 +538,7 @@ final class BrowserFingerprintController {
         syncTraffic();a.message(error);return;
       }
       stateReady=true;
-      if(a.runtime.allowed())for(BrowserActivity.Tab tab:new ArrayList<>(a.tabs))a.createSurface(tab);
-      a.showSelected();a.updateChrome();a.message("此环境的独立 Chromium 配置已保存，正在按新配置重新加载全部标签页");
+      a.showSelected();a.updateChrome();a.message("此环境的独立 Chromium 配置已保存，正在按新配置重新加载当前页");
     },failure->{
       if(a.destroyed)return;
       saving=false;stateReady=false;

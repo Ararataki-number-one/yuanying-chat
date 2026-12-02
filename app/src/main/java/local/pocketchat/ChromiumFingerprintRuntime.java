@@ -278,58 +278,16 @@ final class ChromiumFingerprintRuntime {
       if(onReady!=null)onReady.run();
       return;
     }
-    final Runnable applyUaAndZoom=()->{
-      if(browser.isClosed()){if(onReady!=null)onReady.run();return;}
-      boolean dispatched=false;
-      try{
-        String version=CefriumEngine.chromiumVersion();
-        String major=version.split("\\.")[0];
-        JSONArray brands=new JSONArray();
-        brands.put(J.obj("brand","Chromium","version",major));
-        brands.put(J.obj("brand","Not;A=Brand","version","24"));
-        JSONArray fullBrands=new JSONArray();
-        fullBrands.put(J.obj("brand","Chromium","version",version));
-        fullBrands.put(J.obj("brand","Not;A=Brand","version","24.0.0.0"));
-        JSONArray formFactors=new JSONArray().put("Desktop");
-        JSONObject meta=J.obj(
-            "brands",brands,
-            "fullVersionList",fullBrands,
-            "fullVersion",version,
-            "platform","Linux",
-            "platformVersion","6.6.0",
-            "architecture","x86",
-            "model","",
-            "mobile",false,
-            "bitness","64",
-            "wow64",false,
-            "formFactors",formFactors);
-        JSONObject params=J.obj(
-            "userAgent",desktopUserAgent(version),
-            "platform","Linux x86_64",
-            "userAgentMetadata",meta);
-        if(acceptLanguage!=null&&!acceptLanguage.isEmpty()){
-          params.put("acceptLanguage",cdpAcceptLanguage(acceptLanguage));
-        }
-        try{
-          browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false,"maxTouchPoints",0).toString(),(ok,res)->{});
-        }catch(RuntimeException ignored){}
-        browser.executeDevToolsMethod("Emulation.setUserAgentOverride",params.toString(),(ok,res)->{
-          applyZoom(browser,effectiveZoom);
-          if(onReady!=null)onReady.run();
-        });
-        dispatched=true;
-      }catch(RuntimeException|JSONException ignored){}
-      if(!dispatched){
-        applyZoom(browser,effectiveZoom);
-        if(onReady!=null)onReady.run();
-      }
+    final Runnable applyZoomOnly=()->{
+      applyZoom(browser,effectiveZoom);
+      if(onReady!=null)onReady.run();
     };
     final Runnable applyMetrics=()->{
       if(browser.isClosed()){if(onReady!=null)onReady.run();return;}
       try{
-        browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->applyUaAndZoom.run());
+        browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->applyZoomOnly.run());
       }catch(RuntimeException ignored){
-        applyUaAndZoom.run();
+        applyZoomOnly.run();
       }
     };
     if(forceReapply){
