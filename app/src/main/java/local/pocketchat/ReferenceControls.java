@@ -104,7 +104,7 @@ final class ReferenceControls {
     if(label.contains("环境")||label.contains("窗口"))return "window";
     if(label.contains("刷新")||label.contains("重新连接"))return "refresh";
     if(label.contains("搜索")||label.contains("检索"))return "search";
-    if(label.contains("指纹")||label.contains("权限")||label.contains("隐私"))return "shield";
+    if(label.contains("指纹")||label.contains("权限")||label.contains("隐私")||label.contains("拦截"))return "shield";
     if(label.contains("收藏"))return "star";
     if(label.contains("设置"))return "settings";
     if(label.contains("备份"))return "backup";

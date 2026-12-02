@@ -161,7 +161,7 @@ final class ChromiumFingerprintRuntime {
             "formFactors",new JSONArray().put(dp.desktop?"Desktop":"Mobile"));
         JSONObject uaParams=J.obj(
             "userAgent",dp.buildUserAgent(version),
-            "platform",dp.desktop?"Linux x86_64":"Linux armv8l",
+            "platform",dp.jsPlatform(),
             "userAgentMetadata",meta);
         if(!acceptLang.isEmpty())uaParams.put("acceptLanguage",cdpAcceptLanguage(acceptLang));
         browser.executeDevToolsMethod("Emulation.setUserAgentOverride",uaParams.toString(),(ok,res)->{});
@@ -350,6 +350,8 @@ final class ChromiumFingerprintRuntime {
         "webgpuDescription",dp==null?"":dp.webgpuDescription(),
         "screenWidth",dp==null?1920:dp.screenWidth,
         "screenHeight",dp==null?1080:dp.screenHeight,
+        "jsPlatform",dp==null?(spec.desktop()?"Linux x86_64":"Linux armv8l"):dp.jsPlatform(),
+        "osPlatform",dp==null?(spec.desktop()?"Linux":"Android"):dp.platform,
         "audio",spec.audio,
         "webrtc",spec.webrtc,
         "webrtcMode",spec.webrtcMode,

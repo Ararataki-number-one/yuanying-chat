@@ -11,6 +11,8 @@ final class BrowserPreferences {
   static final String KEY_HOME="browserHomeUrl";
   static final String KEY_PAGE_ZOOM="browserPageZoom";
   static final String KEY_RESTORE_TABS="browserRestoreTabs";
+  static final String KEY_AD_BLOCK_ENABLED="browserAdBlockEnabled";
+  static final String KEY_AD_BLOCK_WHITELIST="browserAdBlockWhitelist";
   static final float ZOOM_MIN=0.50f,ZOOM_MAX=2.50f,ZOOM_DEFAULT=1.00f;
   private BrowserPreferences() {}
   private static SharedPreferences preferences(Context context){return context.getSharedPreferences("chat",Context.MODE_PRIVATE);}
@@ -29,6 +31,22 @@ final class BrowserPreferences {
   static boolean savePageZoom(Context context,float value){
     float clamped=clampZoom(value);
     try{return preferences(context).edit().putFloat(KEY_PAGE_ZOOM,clamped).commit();}
+    catch(RuntimeException unavailable){return false;}
+  }
+  static boolean adBlockEnabled(Context context){
+    try{return preferences(context).getBoolean(KEY_AD_BLOCK_ENABLED,false);}
+    catch(RuntimeException ignored){return false;}
+  }
+  static boolean saveAdBlockEnabled(Context context,boolean enabled){
+    try{return preferences(context).edit().putBoolean(KEY_AD_BLOCK_ENABLED,enabled).commit();}
+    catch(RuntimeException unavailable){return false;}
+  }
+  static java.util.Set<String> adBlockWhitelist(Context context){
+    try{return BrowserTrackerBlocker.parseWhitelist(preferences(context).getString(KEY_AD_BLOCK_WHITELIST,""));}
+    catch(RuntimeException ignored){return java.util.Collections.emptySet();}
+  }
+  static boolean saveAdBlockWhitelist(Context context,java.util.Set<String> hosts){
+    try{return preferences(context).edit().putString(KEY_AD_BLOCK_WHITELIST,BrowserTrackerBlocker.serializeWhitelist(hosts)).commit();}
     catch(RuntimeException unavailable){return false;}
   }
   static boolean restoreTabs(Context context){

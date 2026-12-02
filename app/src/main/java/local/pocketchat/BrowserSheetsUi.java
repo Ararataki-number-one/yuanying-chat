@@ -327,6 +327,7 @@ final class BrowserSheetsUi {
     }
     a.action(dialog,"网页缩放 · "+a.zoomPercent()+"%",a::showZoomSheet);
     a.action(dialog,"网页语言 · "+a.currentLanguageLabel(),a::showLanguageSheet);
+    a.action(dialog,a.currentAdBlockMenuLabel(),a::showAdBlockSheet);
     a.action(dialog,"Chromium 指纹配置与当前网页自测",a::showFingerprintSettings);
     a.action(dialog,"内核信息",a::engineInfo);
     ReferenceUi.modalSection(dialog.body,"浏览与工作区");
@@ -339,6 +340,117 @@ final class BrowserSheetsUi {
     a.action(dialog,"设置",()->a.openWorkspace("settings"));
     a.action(dialog,"设为系统默认浏览器",a::defaultBrowser);
     a.action(dialog,"关闭浏览器",a::confirmCloseBrowser);
+    dialog.show();
+  }
+
+  static void showAdBlockSheet(BrowserActivity a){
+    if(a.destroyed||a.isFinishing())return;
+    final boolean[] draftEnabled={a.adBlockEnabled};
+    final java.util.LinkedHashSet<String> draftWhitelist=new java.util.LinkedHashSet<>(a.adBlockWhitelist);
+    final String currentHost=a.selected==null?"":BrowserTrackerBlocker.normalizeSiteHost(a.selected.url);
+    final int blockedNow=a.selected==null?0:a.selected.blockedCount.get();
+
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"广告与追踪拦截").asSheet();
+    LinearLayout body=dialog.body;
+
+    LinearLayout summaryCard=ReferenceUi.modalGroup(a);
+    final LinearLayout stripHost=DesignUi.column(a);
+    summaryCard.addView(stripHost,new LinearLayout.LayoutParams(-1,-2));
+    body.addView(summaryCard,new LinearLayout.LayoutParams(-1,-2));
+
+    TextView envHint=ReferenceUi.workspaceText(a,
+        "当前环境："+Profiles.display(a,Profiles.slot(a))+" · 各环境独立配置，默认关闭以兼顾风控脚本与登录兼容",
+        ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
+    envHint.setPadding(a.dp(4),a.dp(8),a.dp(4),a.dp(2));
+    body.addView(envHint,new LinearLayout.LayoutParams(-1,-2));
+
+    ReferenceUi.modalSection(body,"拦截模式（仅当前环境）");
+    LinearLayout modeGroup=ReferenceUi.modalGroup(a);
+    body.addView(modeGroup,new LinearLayout.LayoutParams(-1,-2));
+
+    final LinearLayout siteSectionHost=DesignUi.column(a);
+    body.addView(siteSectionHost,new LinearLayout.LayoutParams(-1,-2));
+
+    final LinearLayout listSectionHost=DesignUi.column(a);
+    body.addView(listSectionHost,new LinearLayout.LayoutParams(-1,-2));
+
+    final Runnable[] renderRef={null};
+    Runnable render=()->{
+      boolean siteAllowed=!currentHost.isEmpty()&&BrowserTrackerBlocker.isWhitelisted(currentHost,draftWhitelist);
+      String statusVal=!draftEnabled[0]?"已关闭":(siteAllowed?"此站已放行":"已开启");
+
+      stripHost.removeAllViews();
+      LinearLayout strip=ReferenceUi.specStrip(a,new String[][]{
+          {"当前状态",statusVal},
+          {"本页已拦截",blockedNow+" 项"},
+          {"内置规则",BrowserTrackerBlocker.ruleCount()+" 域名"}
+      });
+      LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,-2);
+      stp.setMargins(a.dp(12),a.dp(12),a.dp(12),a.dp(12));
+      stripHost.addView(strip,stp);
+
+      modeGroup.removeAllViews();
+      ReferenceUi.modalChoice(modeGroup,"关闭拦截（默认 · 最高兼容）",
+          "保留所有脚本与请求，不改变网页风控与第三方登录行为",!draftEnabled[0],()->{
+            draftEnabled[0]=false;
+            if(renderRef[0]!=null)renderRef[0].run();
+          });
+      ReferenceUi.modalChoice(modeGroup,"开启轻量广告与追踪拦截",
+          "在网络层静默阻断常见第三方广告、埋点与录屏脚本，绝不拦截主页面与第一方资源",draftEnabled[0],()->{
+            draftEnabled[0]=true;
+            if(renderRef[0]!=null)renderRef[0].run();
+          });
+
+      siteSectionHost.removeAllViews();
+      if(!currentHost.isEmpty()){
+        ReferenceUi.modalSection(siteSectionHost,"当前网站放行白名单");
+        LinearLayout siteGroup=ReferenceUi.modalGroup(a);
+        boolean exactPresent=draftWhitelist.contains(currentHost);
+        boolean effectiveAllowed=BrowserTrackerBlocker.isWhitelisted(currentHost,draftWhitelist);
+        String detail=effectiveAllowed
+            ?"已放行，此站点及子域名不会拦截任何请求（再次点击可取消放行）"
+            :"如遇登录异常、验证码失败或资源缺失，可点此一键放行当前站点";
+        ReferenceUi.modalChoice(siteGroup,"放行当前站点 · "+currentHost,detail,effectiveAllowed,()->{
+          if(exactPresent){
+            draftWhitelist.remove(currentHost);
+          }else if(effectiveAllowed){
+            // Remove any matching parent suffix so the user can re-enable blocking cleanly.
+            java.util.Iterator<String> it=draftWhitelist.iterator();
+            while(it.hasNext()){
+              String entry=it.next();
+              if(currentHost.equals(entry)||currentHost.endsWith("."+entry))it.remove();
+            }
+          }else{
+            draftWhitelist.add(currentHost);
+          }
+          if(renderRef[0]!=null)renderRef[0].run();
+        });
+        siteSectionHost.addView(siteGroup,new LinearLayout.LayoutParams(-1,-2));
+      }
+
+      listSectionHost.removeAllViews();
+      if(!draftWhitelist.isEmpty()){
+        ReferenceUi.modalSection(listSectionHost,"已放行站点（"+draftWhitelist.size()+"）");
+        LinearLayout wlGroup=ReferenceUi.modalGroup(a);
+        for(String host:new ArrayList<>(draftWhitelist)){
+          final String targetHost=host;
+          ReferenceUi.modalChoice(wlGroup,targetHost,"点击从此环境白名单中移除",true,()->{
+            draftWhitelist.remove(targetHost);
+            if(renderRef[0]!=null)renderRef[0].run();
+          });
+        }
+        listSectionHost.addView(wlGroup,new LinearLayout.LayoutParams(-1,-2));
+      }
+      dialog.resize();
+    };
+    renderRef[0]=render;
+    render.run();
+
+    ReferenceUi.modalFooterNote(body,"采用纯本地 O(1) 域名哈希表过滤，无正则卡顿；保存后将刷新当前标签页使策略立即生效。");
+    dialog.buttons("取消",dialog::dismiss,"保存并刷新",()->{
+      dialog.dismiss();
+      a.applyAdBlockSettings(draftEnabled[0],draftWhitelist);
+    });
     dialog.show();
   }
 
@@ -426,9 +538,9 @@ final class BrowserSheetsUi {
     ReferenceUi.modalSection(d.body,"说明与边界");
     LinearLayout notes=ReferenceUi.modalGroup(a);
     String[][] sections={
-      {"browser","独立 Chromium 引擎","直接内置 Chromium "+CefriumEngine.chromiumVersion()+"（Cefrium "+CefriumEngine.sdkVersion()+"），不依赖手机系统 WebView。默认打开电脑版视口，支持原生双指缩放。"},
-      {"shield","指纹与自检边界","支持原生 CDP 接管桌面/移动 UA、Client Hints、时区、多语言优先级（含 Accept-Language / Intl）与 CPU 核数，配合桌面屏幕尺寸与 pointer/hover 媒体查询对齐、WebGL/WebGPU 拟真与能力上限一致化、Canvas/measureText、Audio/Analyser、Element/Range ClientRects 稳定微扰、桌面电源/外设隐身、WebRTC 防泄漏与 toString 伪装，并可在指纹设置中生成 14 项实时自检报告；TLS / HTTP2 复用内置原生 Chromium 协议栈，Worker 线程内深度脚本与 AudioWorklet 仍以原生边界为准。"},
-      {"globe","网络与隔离范围","每个环境对应独立 CefriumProfile 数据目录与 Cookie，独立绑定应用内线路、HTTP/HTTPS/SOCKS5 代理或系统网络；下载（含 Blob 文件）走内核原生网络栈，后台标签按需唤醒并自动 LRU 休眠释放内存。"},
+      {"browser","独立 Chromium 引擎","直接内置 Chromium "+CefriumEngine.chromiumVersion()+"（Cefrium "+CefriumEngine.sdkVersion()+"），不依赖手机系统 WebView。默认打开电脑版视口，支持原生双指缩放，并在同源切换时自动去重冗余视口同步。"},
+      {"shield","指纹与自检边界","支持 Windows 11 / macOS / Linux 多平台桌面成套画像与原生 CDP 接管 UA、Client Hints、时区、多语言优先级（含 Accept-Language / Intl）与 CPU 核数，配合桌面屏幕尺寸与 pointer/hover 媒体查询对齐、WebGL/WebGPU 拟真与能力上限一致化、Canvas/measureText、Audio/Analyser、Element/Range ClientRects 稳定微扰、空白 iframe 同源防逃逸补注、桌面电源/外设隐身、WebRTC 防泄漏与 toString 伪装，并可在指纹设置中生成 15 项实时自检报告；TLS / HTTP2 复用内置原生 Chromium 协议栈，Worker 线程内深度脚本与 AudioWorklet 仍以原生边界为准。"},
+      {"globe","网络与隔离范围","每个环境对应独立 CefriumProfile 数据目录与 Cookie，独立绑定应用内线路、HTTP/HTTPS/SOCKS5 代理或系统网络；支持按环境可选开启纯本地广告与追踪拦截及站点白名单；下载（含 Blob 文件）走内核原生网络栈，后台标签按需唤醒并自动 LRU 休眠释放内存。"},
       {"lock","权限与扩展限制","摄像头、麦克风和大致位置按网站逐次授权。Chrome 商店 .crx 扩展暂不支持。"}
     };
     for(String[] s:sections)ReferenceUi.modalTopicItem(notes,s[0],s[1],s[2]);

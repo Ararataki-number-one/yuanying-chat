@@ -52,13 +52,21 @@ final class DeviceProfileCatalog {
     String buildUserAgent(String chromiumVersion) {
       String ver = chromiumVersion == null || chromiumVersion.isEmpty() ? "158.0.8127.18" : chromiumVersion;
       if (desktop) {
-        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + ver + " Safari/537.36";
+        return "Mozilla/5.0 (" + uaPlatformToken + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + ver + " Safari/537.36";
       }
       return "Mozilla/5.0 (" + uaPlatformToken + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + ver + " Mobile Safari/537.36";
     }
 
+    String jsPlatform() {
+      if (!desktop) return "Linux armv8l";
+      if ("Windows".equalsIgnoreCase(platform)) return "Win32";
+      if ("macOS".equalsIgnoreCase(platform)) return "MacIntel";
+      return "Linux x86_64";
+    }
+
     String webgpuVendor() {
       String v = webglVendor == null ? "" : webglVendor.toLowerCase(Locale.ROOT);
+      if (v.contains("apple")) return "apple";
       if (v.contains("nvidia")) return "nvidia";
       if (v.contains("amd")) return "amd";
       if (v.contains("intel")) return "intel";
@@ -69,8 +77,10 @@ final class DeviceProfileCatalog {
 
     String webgpuArchitecture() {
       String r = webglRenderer == null ? "" : webglRenderer.toLowerCase(Locale.ROOT);
+      if (r.contains("apple m3")) return "metal-3";
+      if (r.contains("apple m2") || r.contains("apple m1")) return "metal-3";
       if (r.contains("rtx 40")) return "ada-lovelace";
-      if (r.contains("navi3")) return "rdna-3";
+      if (r.contains("navi3") || r.contains("radeon")) return "rdna-3";
       if (r.contains("iris") || r.contains("uhd 770")) return "gen-12lp";
       if (r.contains("adreno")) return "adreno-7xx";
       if (r.contains("mali")) return "valhall";
@@ -126,6 +136,30 @@ final class DeviceProfileCatalog {
   ));
 
   static final List<Profile> DESKTOP_PROFILES = Collections.unmodifiableList(Arrays.asList(
+      new Profile("win11-rtx-4060", "Windows 11 · NVIDIA RTX 4060", true,
+          "Windows", "15.0.0", "x86", "64", "", "Windows NT 10.0; Win64; x64",
+          16, 8, 2560, 1440, 1.0,
+          "Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+      new Profile("win11-intel-xe", "Windows 11 · Intel Iris Xe", true,
+          "Windows", "15.0.0", "x86", "64", "", "Windows NT 10.0; Win64; x64",
+          8, 8, 1920, 1080, 1.0,
+          "Google Inc. (Intel)", "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A6) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+      new Profile("win11-amd-rx", "Windows 11 · AMD Radeon RX", true,
+          "Windows", "15.0.0", "x86", "64", "", "Windows NT 10.0; Win64; x64",
+          12, 8, 1920, 1080, 1.0,
+          "Google Inc. (AMD)", "ANGLE (AMD, AMD Radeon(TM) Graphics (0x0000164E) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+      new Profile("win11-intel-uhd", "Windows 11 · Intel UHD 770", true,
+          "Windows", "15.0.0", "x86", "64", "", "Windows NT 10.0; Win64; x64",
+          8, 8, 1920, 1080, 1.0,
+          "Google Inc. (Intel)", "ANGLE (Intel, Intel(R) UHD Graphics 770 (0x00004680) Direct3D11 vs_5_0 ps_5_0, D3D11)"),
+      new Profile("macos-m3", "macOS 14 · Apple M3", true,
+          "macOS", "14.5.0", "arm", "64", "", "Macintosh; Intel Mac OS X 10_15_7",
+          8, 8, 1512, 982, 2.0,
+          "Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)"),
+      new Profile("macos-m2", "macOS 14 · Apple M2", true,
+          "macOS", "14.4.1", "arm", "64", "", "Macintosh; Intel Mac OS X 10_15_7",
+          8, 8, 1440, 900, 2.0,
+          "Google Inc. (Apple)", "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"),
       new Profile("linux-intel-xe", "Linux 桌面 · Intel Iris Xe", true,
           "Linux", "6.6.0", "x86", "64", "", "X11; Linux x86_64",
           8, 8, 1920, 1080, 1.0,

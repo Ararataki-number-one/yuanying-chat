@@ -623,9 +623,13 @@
     } catch (_) { return false; }
   }
 
-  // Ensure navigator.webdriver is strictly false with native-code stealth.
+  // Ensure navigator.webdriver is strictly false and navigator.platform matches the active desktop/mobile profile.
   if (g.Navigator && g.Navigator.prototype) {
     overrideGetter(g.Navigator.prototype, 'webdriver', function getWebdriver() { return false; });
+    if (policy.jsPlatform) {
+      const jp = String(policy.jsPlatform);
+      overrideGetter(g.Navigator.prototype, 'platform', function getPlatform() { return jp; });
+    }
   }
 
   // Coherent desktop screen geometry, landscape orientation, outer window dimensions, and pointer/hover media queries.
@@ -835,6 +839,242 @@
     }
   } catch (_) { cachedBatteryChecked = true; }
 
+  // Blank / srcdoc / same-origin iframe Realm escape guard: patches child window on first contentWindow/contentDocument access.
+  const subRealmsPatched = new WeakSet();
+  function patchSubRealm(win) {
+    if (!win || win === g || typeof win !== 'object') return;
+    try {
+      if (subRealmsPatched.has(win) || win[marker]) return;
+      subRealmsPatched.add(win);
+      define(win, marker, {value: true, configurable: false, enumerable: false});
+    } catch (_) { return; }
+
+    try {
+      // Mask child Function.prototype.toString using shared nativeNames WeakMap.
+      if (win.Function && win.Function.prototype) {
+        const cOrigTs = win.Function.prototype.toString;
+        const cDesc = descriptor(win.Function.prototype, 'toString');
+        if (cDesc && cDesc.configurable !== false) {
+          function cStealthToString() {
+            if (typeof this === 'function' && nativeNames.has(this)) {
+              return 'function ' + nativeNames.get(this) + '() { [native code] }';
+            }
+            return apply(cOrigTs, this, arguments);
+          }
+          maskNative(cStealthToString, 'toString', 0);
+          define(win.Function.prototype, 'toString', Object.assign({}, cDesc, {value: cStealthToString}));
+        }
+      }
+
+      // Navigator overrides in child realm
+      const cNavProto = win.Navigator && win.Navigator.prototype;
+      if (cNavProto) {
+        overrideGetter(cNavProto, 'webdriver', function getWebdriver() { return false; });
+        if (policy.jsPlatform) {
+          const jp = String(policy.jsPlatform);
+          overrideGetter(cNavProto, 'platform', function getPlatform() { return jp; });
+        }
+        if (typeof policy.deviceMemory === 'number' && policy.deviceMemory > 0) {
+          const dm = policy.deviceMemory;
+          overrideGetter(cNavProto, 'deviceMemory', function getDeviceMemory() { return dm; });
+        }
+        if (policy.desktop) {
+          overrideGetter(cNavProto, 'maxTouchPoints', function getMaxTouchPoints() { return 0; });
+          if (typeof cNavProto.getBattery === 'function') {
+            const cFakeBattery = Object.freeze({
+              charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1.0,
+              onchargingchange: null, onchargingtimechange: null, ondischargingtimechange: null, onlevelchange: null,
+              addEventListener: maskNative(function addEventListener() {}, 'addEventListener', 2),
+              removeEventListener: maskNative(function removeEventListener() {}, 'removeEventListener', 2),
+              dispatchEvent: maskNative(function dispatchEvent() { return false; }, 'dispatchEvent', 1)
+            });
+            replace(cNavProto, 'getBattery', function getBattery() { return win.Promise ? win.Promise.resolve(cFakeBattery) : Promise.resolve(cFakeBattery); });
+          }
+        }
+      }
+
+      // Desktop Screen, Orientation, outerWidth/Height, NetworkInformation, and matchMedia in child realm
+      if (policy.desktop) {
+        const sw = typeof policy.screenWidth === 'number' && policy.screenWidth >= 1024 ? policy.screenWidth : 1920;
+        const sh = typeof policy.screenHeight === 'number' && policy.screenHeight >= 600 ? policy.screenHeight : 1080;
+        const availH = Math.max(480, sh - 40);
+        if (win.Screen && win.Screen.prototype) {
+          overrideGetter(win.Screen.prototype, 'width', function getWidth() { return sw; });
+          overrideGetter(win.Screen.prototype, 'height', function getHeight() { return sh; });
+          overrideGetter(win.Screen.prototype, 'availWidth', function getAvailWidth() { return sw; });
+          overrideGetter(win.Screen.prototype, 'availHeight', function getAvailHeight() { return availH; });
+          overrideGetter(win.Screen.prototype, 'availLeft', function getAvailLeft() { return 0; });
+          overrideGetter(win.Screen.prototype, 'availTop', function getAvailTop() { return 0; });
+          overrideGetter(win.Screen.prototype, 'colorDepth', function getColorDepth() { return 24; });
+          overrideGetter(win.Screen.prototype, 'pixelDepth', function getPixelDepth() { return 24; });
+        }
+        if (win.ScreenOrientation && win.ScreenOrientation.prototype) {
+          overrideGetter(win.ScreenOrientation.prototype, 'type', function getType() { return 'landscape-primary'; });
+          overrideGetter(win.ScreenOrientation.prototype, 'angle', function getAngle() { return 0; });
+        }
+        if (typeof win.matchMedia === 'function') {
+          const cOrigMM = win.matchMedia;
+          const overrides = {
+            '(pointer:fine)': true, '(any-pointer:fine)': true,
+            '(pointer:coarse)': false, '(any-pointer:coarse)': false,
+            '(pointer:none)': false, '(any-pointer:none)': false,
+            '(hover:hover)': true, '(any-hover:hover)': true,
+            '(hover:none)': false, '(any-hover:none)': false
+          };
+          replace(win, 'matchMedia', function matchMedia(query) {
+            const mql = apply(cOrigMM, this, arguments);
+            if (!mql || typeof query !== 'string') return mql;
+            const norm = query.toLowerCase().replace(/\s+/g, '');
+            if (Object.prototype.hasOwnProperty.call(overrides, norm)) {
+              const forced = overrides[norm];
+              try {
+                return new Proxy(mql, {
+                  get(target, prop) {
+                    if (prop === 'matches') return forced;
+                    const val = Reflect.get(target, prop, target);
+                    return typeof val === 'function' ? val.bind(target) : val;
+                  }
+                });
+              } catch (_) { return mql; }
+            }
+            return mql;
+          });
+        }
+        if (win.NetworkInformation && win.NetworkInformation.prototype) {
+          overrideGetter(win.NetworkInformation.prototype, 'effectiveType', function getEffectiveType() { return '4g'; });
+          overrideGetter(win.NetworkInformation.prototype, 'rtt', function getRtt() { return 50; });
+          overrideGetter(win.NetworkInformation.prototype, 'downlink', function getDownlink() { return 10; });
+          overrideGetter(win.NetworkInformation.prototype, 'saveData', function getSaveData() { return false; });
+        }
+      }
+
+      // WebGL + WebGL2 realistic profile & desktop capability caps in child realm
+      if (webglMode !== 'off') {
+        const realistic = webglMode === 'realistic' && !!policy.webglVendor && !!policy.webglRenderer;
+        for (const CWebGL of [win.WebGLRenderingContext, win.WebGL2RenderingContext]) {
+          if (!CWebGL || !CWebGL.prototype) continue;
+          const cp = CWebGL.prototype, cExt = cp.getExtension, cParam = cp.getParameter, cSupp = cp.getSupportedExtensions, cRead = cp.readPixels;
+          if (typeof cExt === 'function') {
+            replace(cp, 'getExtension', function getExtension(name) {
+              const key = domString(name);
+              if (!realistic && key.toLowerCase() === 'webgl_debug_renderer_info') return null;
+              return apply(cExt, this, [key]);
+            });
+          }
+          if (typeof cParam === 'function') {
+            replace(cp, 'getParameter', function getParameter(name) {
+              const key = (+name) >>> 0;
+              const res = apply(cParam, this, [key]);
+              if (key === 37445) return realistic ? policy.webglVendor : null;
+              if (key === 37446) return realistic ? policy.webglRenderer : null;
+              if (realistic && policy.desktop) {
+                if ((key === 3379 || key === 34076 || key === 34024) && typeof res === 'number' && res < 16384) return 16384;
+                if (key === 34930 && typeof res === 'number' && res < 16) return 16;
+                if (key === 35661 && typeof res === 'number' && res < 32) return 32;
+                if (key === 34921 && typeof res === 'number' && res < 16) return 16;
+                if (key === 3386 && res && typeof res.length === 'number' && res.length >= 2 && (res[0] < 16384 || res[1] < 16384)) {
+                  return new win.Int32Array([16384, 16384]);
+                }
+              }
+              return res;
+            });
+          }
+          if (!realistic && typeof cSupp === 'function') {
+            replace(cp, 'getSupportedExtensions', function getSupportedExtensions() {
+              const res = apply(cSupp, this, arguments);
+              return res && res.filter(n => n.toLowerCase() !== 'webgl_debug_renderer_info');
+            });
+          }
+          if (typeof cRead === 'function') {
+            replace(cp, 'readPixels', function readPixels(x, y, w, h, format, type, pixels) {
+              const res = apply(cRead, this, arguments);
+              if (pixels && (pixels instanceof Uint8Array || pixels instanceof win.Uint8Array) && w > 0 && h > 0 && pixels.length >= 4) {
+                perturbBuffer(pixels, w, h, w, h, 0, 0, 'webgl');
+              }
+              return res;
+            });
+          }
+        }
+      }
+
+      // Canvas 2D getImageData & measureText in child realm
+      if (policy.canvas && win.CanvasRenderingContext2D && win.CanvasRenderingContext2D.prototype) {
+        const cCtx = win.CanvasRenderingContext2D.prototype;
+        if (typeof cCtx.getImageData === 'function') {
+          const cGetImg = cCtx.getImageData;
+          replace(cCtx, 'getImageData', function getImageData() {
+            const res = apply(cGetImg, this, arguments);
+            if (res && res.data && arguments.length >= 4) {
+              const c = this.canvas;
+              if (c) perturbBuffer(res.data, c.width, c.height, res.width, res.height, (+arguments[0]) | 0, (+arguments[1]) | 0, 'canvas');
+            }
+            return res;
+          });
+        }
+        if (typeof cCtx.measureText === 'function') {
+          const cOrigM = cCtx.measureText;
+          const textNoise = (((hash(salt + ':measureText') % 7) - 3) || 1) * 0.00001;
+          replace(cCtx, 'measureText', function measureText() {
+            const m = apply(cOrigM, this, arguments);
+            if (!m || typeof m.width !== 'number') return m;
+            try {
+              return new Proxy(m, {
+                get(t, p) {
+                  const v = Reflect.get(t, p, t);
+                  if (p === 'width' || p === 'actualBoundingBoxRight') return typeof v === 'number' ? v + textNoise : v;
+                  return typeof v === 'function' ? v.bind(t) : v;
+                }
+              });
+            } catch (_) { return m; }
+          });
+        }
+      }
+
+      // WebRTC block in child realm
+      if (webrtcMode === 'block') {
+        for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+          if (typeof win[name] !== 'function') continue;
+          const d = descriptor(win, name);
+          function cBlockedRtc() { throw new win.DOMException('Window WebRTC is disabled by this environment', 'NotAllowedError'); }
+          maskNative(cBlockedRtc, name, 0);
+          define(win, name, Object.assign({}, d, {value: cBlockedRtc}));
+        }
+      }
+
+      // Recursive iframe hook for nested blank iframes
+      installIframeHook(win);
+    } catch (_) {}
+  }
+
+  function installIframeHook(targetWin) {
+    try {
+      const IFrame = targetWin && targetWin.HTMLIFrameElement;
+      if (!IFrame || !IFrame.prototype) return false;
+      const cwDesc = descriptor(IFrame.prototype, 'contentWindow');
+      const cdDesc = descriptor(IFrame.prototype, 'contentDocument');
+      if (cwDesc && typeof cwDesc.get === 'function' && cwDesc.configurable !== false) {
+        const origCw = cwDesc.get;
+        const wrappedCw = maskNative(function getContentWindow() {
+          const cw = apply(origCw, this, []);
+          if (cw) patchSubRealm(cw);
+          return cw;
+        }, 'get contentWindow', 0);
+        define(IFrame.prototype, 'contentWindow', {get: wrappedCw, enumerable: cwDesc.enumerable, configurable: true});
+      }
+      if (cdDesc && typeof cdDesc.get === 'function' && cdDesc.configurable !== false) {
+        const origCd = cdDesc.get;
+        const wrappedCd = maskNative(function getContentDocument() {
+          const cd = apply(origCd, this, []);
+          try { if (cd && cd.defaultView) patchSubRealm(cd.defaultView); } catch (_) {}
+          return cd;
+        }, 'get contentDocument', 0);
+        define(IFrame.prototype, 'contentDocument', {get: wrappedCd, enumerable: cdDesc.enumerable, configurable: true});
+      }
+      return true;
+    } catch (_) { return false; }
+  }
+  const iframeHookInstalled = installIframeHook(g);
+
   // WebRTC: 'block' disables RTCPeerConnection constructor; 'proxy' keeps media working under native DISABLE_NON_PROXIED_UDP.
   const webrtcMode = policy.webrtcMode || (policy.webrtc ? 'block' : 'proxy');
   if (webrtcMode === 'block') {
@@ -1011,6 +1251,51 @@
     const webgpuDescription = cachedWebGpuInfo ? cachedWebGpuInfo.description : '';
     const rangeClientRectsOk = !!(installed.clientRects && installed.clientRects.rangeOk);
     const measureTextOk = !!(installed.measureText && Context && Context.prototype.measureText === installed.measureText);
+    // Live blank-iframe Realm escape self-test (verifies contentWindow cannot leak real Android touch/screen/GPU).
+    let iframeGuardChecked = false, iframeGuardOk = false, iframeSample = '';
+    if (iframeHookInstalled && g.document && typeof g.document.createElement === 'function') {
+      let probeFrame = null;
+      try {
+        const host = g.document.body || g.document.documentElement;
+        if (host) {
+          probeFrame = g.document.createElement('iframe');
+          probeFrame.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden;pointer-events:none;';
+          host.appendChild(probeFrame);
+          const cw = probeFrame.contentWindow;
+          if (cw) {
+            iframeGuardChecked = true;
+            const cTouch = cw.navigator ? (cw.navigator.maxTouchPoints || 0) : 0;
+            const cSw = cw.screen ? (cw.screen.width || 0) : 0;
+            const cSh = cw.screen ? (cw.screen.height || 0) : 0;
+            const cPlat = cw.navigator ? String(cw.navigator.platform || '') : '';
+            const cFine = typeof cw.matchMedia === 'function' ? !!cw.matchMedia('(pointer: fine)').matches : false;
+            let cGlOk = true;
+            if (webglMode === 'realistic' && policy.webglRenderer) {
+              let cGl = null;
+              try {
+                const cc = cw.document && cw.document.createElement('canvas');
+                if (cc) {
+                  cc.width = 1; cc.height = 1;
+                  cGl = cc.getContext('webgl') || cc.getContext('webgl2');
+                  if (cGl) cGlOk = cGl.getParameter(37446) === policy.webglRenderer;
+                }
+              } catch (_) {}
+              finally { if (cGl) try { const l = cGl.getExtension('WEBGL_lose_context'); if (l) l.loseContext(); } catch (_) {} }
+            }
+            const touchMatch = !policy.desktop || cTouch === 0;
+            const screenMatch = !policy.desktop || (cSw >= 1024 && cSw > cSh);
+            const fineMatch = !policy.desktop || cFine;
+            const platMatch = !policy.jsPlatform || cPlat === policy.jsPlatform;
+            iframeGuardOk = touchMatch && screenMatch && fineMatch && platMatch && cGlOk;
+            iframeSample = (cPlat ? (cPlat + ' · ') : '') + 'touch=' + cTouch + ' · ' + cSw + '×' + cSh
+                + (policy.desktop ? (cFine ? ' · fine' : ' · coarse(!)') : '') + (cGlOk ? ' · WebGL ✓' : ' · WebGL(!)');
+          }
+        }
+      } catch (_) {}
+      finally {
+        if (probeFrame && probeFrame.parentNode) try { probeFrame.parentNode.removeChild(probeFrame); } catch (_) {}
+      }
+    }
     const env = {
       userAgent: observedUa,
       platform: observedPlatform,
@@ -1052,6 +1337,9 @@
       batteryChecked: cachedBatteryChecked,
       rangeClientRectsOk: rangeClientRectsOk,
       measureTextOk: measureTextOk,
+      iframeGuardChecked: iframeGuardChecked,
+      iframeGuardOk: iframeGuardOk,
+      iframeSample: iframeSample,
       webglMode: webglMode,
       webrtcMode: webrtcMode,
       webrtcBlocked: webrtcBlocked,

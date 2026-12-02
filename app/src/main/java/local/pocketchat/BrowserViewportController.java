@@ -157,23 +157,32 @@ final class BrowserViewportController {
 
   void syncDesktopViewport(BrowserActivity.Tab tab,CefriumBrowser view){
     if(activity.destroyed||tab==null||view==null||view.isClosed())return;
+    boolean zoomDirty=Float.isNaN(tab.lastAppliedZoom)||Math.abs(tab.lastAppliedZoom-pageZoom)>0.001f;
     if(!tab.desktop){
-      if(Math.abs(pageZoom-1.0f)>0.001f)ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
+      if(zoomDirty&&(Math.abs(pageZoom-1.0f)>0.001f||!Float.isNaN(tab.lastAppliedZoom))){
+        tab.lastAppliedZoom=pageZoom;
+        ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
+      }
       return;
     }
     int w=activity.content!=null&&activity.content.getWidth()>0?activity.content.getWidth():activity.getResources().getDisplayMetrics().widthPixels;
     int h=activity.content!=null&&activity.content.getHeight()>0?activity.content.getHeight():(int)(activity.getResources().getDisplayMetrics().heightPixels*0.80f);
     String origin="";
     try{Uri u=tab.url==null?null:Uri.parse(tab.url);if(u!=null&&u.getHost()!=null)origin=u.getScheme()+"://"+u.getHost();}catch(RuntimeException ignored){}
+    boolean dimsChanged=w!=tab.lastDesktopW||h!=tab.lastDesktopH;
+    if(tab.desktopMetricsApplied&&!dimsChanged&&tab.lastDesktopOrigin.isEmpty()&&!origin.isEmpty()){
+      tab.lastDesktopOrigin=origin;
+    }
     boolean originChanged=!origin.isEmpty()&&!origin.equals(tab.lastDesktopOrigin);
-    if(w!=tab.lastDesktopW||h!=tab.lastDesktopH||originChanged){
-      tab.lastDesktopW=w;tab.lastDesktopH=h;
+    if(!tab.desktopMetricsApplied||dimsChanged||originChanged){
+      tab.lastDesktopW=w;tab.lastDesktopH=h;tab.desktopMetricsApplied=true;tab.lastAppliedZoom=pageZoom;
       if(!origin.isEmpty())tab.lastDesktopOrigin=origin;
       float density=activity.getResources().getDisplayMetrics().density;
       if(density<=0f)density=1f;
       String seed=tab.fingerprintPolicy!=null?tab.fingerprintPolicy.seed:"";
       ChromiumFingerprintRuntime.updateDesktopViewport(view,w/density,h/density,density,pageZoom,seed,null);
-    }else if(Math.abs(pageZoom-1.0f)>0.001f){
+    }else if(zoomDirty){
+      tab.lastAppliedZoom=pageZoom;
       ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
     }
   }
@@ -184,10 +193,16 @@ final class BrowserViewportController {
     View container=view!=null&&!view.isClosed()?view.getSurfaceContainer():null;
     int pxW=container!=null&&container.getWidth()>0?container.getWidth():(activity.content!=null&&activity.content.getWidth()>0?activity.content.getWidth():activity.getResources().getDisplayMetrics().widthPixels);
     int pxH=container!=null&&container.getHeight()>0?container.getHeight():(activity.content!=null&&activity.content.getHeight()>0?activity.content.getHeight():(int)(activity.getResources().getDisplayMetrics().heightPixels*0.80f));
-    if(tab!=null&&desktop&&pxW>0&&pxH>0){
-      tab.lastDesktopW=pxW;
-      tab.lastDesktopH=pxH;
-      tab.desktopMetricsApplied=true;
+    if(tab!=null){
+      tab.lastAppliedZoom=pageZoom;
+      if(desktop&&pxW>0&&pxH>0){
+        tab.lastDesktopW=pxW;
+        tab.lastDesktopH=pxH;
+        tab.desktopMetricsApplied=true;
+        if(tab.lastDesktopOrigin.isEmpty()&&tab.url!=null){
+          try{Uri u=Uri.parse(tab.url);if(u!=null&&u.getHost()!=null)tab.lastDesktopOrigin=u.getScheme()+"://"+u.getHost();}catch(RuntimeException ignored){}
+        }
+      }
     }
     String seed=activity.fp!=null&&activity.fp.state!=null?activity.fp.state.seed:"";
     String acceptLang=activity.fp!=null?activity.fp.effectiveAcceptLanguages():"";
@@ -205,6 +220,7 @@ final class BrowserViewportController {
     pageZoom=clamped;
     BrowserPreferences.savePageZoom(activity,clamped);
     for(BrowserActivity.Tab tab:new ArrayList<>(activity.tabs)){
+      tab.lastAppliedZoom=clamped;
       CefriumBrowser view=tab.web;
       if(view!=null&&!view.isClosed()){
         ChromiumFingerprintRuntime.applyZoom(view,clamped);

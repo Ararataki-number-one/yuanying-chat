@@ -76,13 +76,18 @@ public class BrowserActivity extends ThemedActivity {
   }};
   BrowserFingerprintController fp;
   Tab selected;volatile boolean foreground,destroyed;boolean createdSurface;
+  volatile boolean adBlockEnabled;
+  volatile java.util.Set<String> adBlockWhitelist=Collections.emptySet();
 
   static final class Tab {
     volatile CefriumBrowser web;ChromiumRouteLease.Handle routeLease;byte[] savedNavigation;
-    String url,title="",lastDesktopOrigin="";boolean loading,desktop,failed,canGoBack,canGoForward;long generation;
+    volatile String url;String title="",lastDesktopOrigin="";boolean loading,desktop,failed,canGoBack,canGoForward;long generation;
     int lastDesktopW,lastDesktopH;
     Tab openerTab;
     boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied;
+    float lastAppliedZoom=Float.NaN;
+    Runnable pendingThumbCapture;
+    final java.util.concurrent.atomic.AtomicInteger blockedCount=new java.util.concurrent.atomic.AtomicInteger();
     volatile Bitmap thumbnail;
     long thumbnailCapturedAt,lastUsedMono;
     boolean thumbnailCapturing;
@@ -143,6 +148,8 @@ public class BrowserActivity extends ThemedActivity {
     untrackSession=CefriumEngine.trackSession(openedEnvironment,this::closeForEnvironmentSwitch);
     fp=new BrowserFingerprintController(this);
     library=new BrowserLibrary(this);
+    adBlockEnabled=BrowserPreferences.adBlockEnabled(this);
+    adBlockWhitelist=BrowserPreferences.adBlockWhitelist(this);
     viewport=new BrowserViewportController(this,fingerprintMain);
     buildUi();
     runtime=new ChromiumRuntime(this,this::routeChanged);
@@ -437,10 +444,16 @@ public class BrowserActivity extends ThemedActivity {
       library.remember("history",url,tab.title,200);
       persistOpenTabs();
       if(tab==selected&&foreground){
+        if(tab.pendingThumbCapture!=null)fingerprintMain.removeCallbacks(tab.pendingThumbCapture);
         final long doneGen=tab.generation;
-        fingerprintMain.postDelayed(()->{
-          if(!destroyed&&foreground&&selected==tab&&tab.generation==doneGen&&!tab.loading)captureTabThumbnail(tab,true,null);
-        },320L);
+        Runnable task=()->{
+          tab.pendingThumbCapture=null;
+          if(!destroyed&&foreground&&selected==tab&&tab.generation==doneGen&&!tab.loading){
+            captureTabThumbnail(tab,true,null);
+          }
+        };
+        tab.pendingThumbCapture=task;
+        fingerprintMain.postDelayed(task,480L);
       }
     }
     if(tab==selected)updateChrome();
@@ -520,6 +533,7 @@ public class BrowserActivity extends ThemedActivity {
     lastProgressValue=-1;
     if(selected!=null){
       Tab leaving=selected;
+      if(leaving.pendingThumbCapture!=null){fingerprintMain.removeCallbacks(leaving.pendingThumbCapture);leaving.pendingThumbCapture=null;}
       if(leaving.committedPage&&!leaving.loading)captureTabThumbnail(leaving,false,null);
       retireFingerprintBinding(leaving);
       if(leaving.web!=null&&!leaving.web.isClosed()){
@@ -738,7 +752,16 @@ public class BrowserActivity extends ThemedActivity {
           if(target.startsWith("blob:"))return BrowserFiles.downloadAddress(request.documentUrl,target)==null;
           if(target.regionMatches(true,0,"wss://",0,6))target="https://"+target.substring(6);
           else if(target.regionMatches(true,0,"ws://",0,5))target="http://"+target.substring(5);
-          return !BrowserAddressPolicy.allowedResourceFast(target);
+          if(!BrowserAddressPolicy.allowedResourceFast(target))return true;
+          if(adBlockEnabled){
+            String pageUrl=(request.topLevelUrl!=null&&!request.topLevelUrl.isEmpty())?request.topLevelUrl
+                :(request.documentUrl!=null&&!request.documentUrl.isEmpty()?request.documentUrl:tab.url);
+            if(BrowserTrackerBlocker.shouldBlock(true,target,pageUrl,request.isMainFrame,adBlockWhitelist)){
+              tab.blockedCount.incrementAndGet();
+              return true;
+            }
+          }
+          return false;
         }catch(Throwable t){return true;}
       }
     });
@@ -771,7 +794,7 @@ public class BrowserActivity extends ThemedActivity {
       }
       @Override public void onLoadStart(CefriumBrowser source,String url){
         if(!beginPageNavigation(tab,source))return;
-        tab.loading=true;tab.failed=false;
+        tab.loading=true;tab.failed=false;tab.blockedCount.set(0);
         if(BrowserAddressPolicy.allowed(url)){
           if(!url.equals(tab.url))tab.title="";
           tab.url=url;
@@ -1036,6 +1059,7 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   void retire(Tab tab){
+    if(tab.pendingThumbCapture!=null){fingerprintMain.removeCallbacks(tab.pendingThumbCapture);tab.pendingThumbCapture=null;}
     if(fp!=null)fp.clearTabOnRetire(tab);
     ChromiumFingerprintRuntime.Prepared prepared=tab.fingerprint;tab.fingerprint=null;tab.fingerprintPolicy=null;
     CefriumBrowser view=tab.web;ChromiumRouteLease.Handle lease=tab.routeLease;tab.routeLease=null;
@@ -1116,6 +1140,39 @@ public class BrowserActivity extends ThemedActivity {
     final ReferenceUi.Modal[] created={null};
     created[0]=BrowserSheetsUi.showZoomSheet(this,zoomDialog,()->{if(zoomDialog==created[0])zoomDialog=null;});
     zoomDialog=created[0];
+  }
+
+  String currentAdBlockMenuLabel(){
+    if(!adBlockEnabled)return "广告与追踪拦截 · 已关闭";
+    String host=selected==null?"":BrowserTrackerBlocker.normalizeSiteHost(selected.url);
+    if(!host.isEmpty()&&BrowserTrackerBlocker.isWhitelisted(host,adBlockWhitelist)){
+      return "广告与追踪拦截 · 此站已放行";
+    }
+    int blocked=selected==null?0:selected.blockedCount.get();
+    return blocked>0?"广告与追踪拦截 · 已拦截 "+blocked+" 项":"广告与追踪拦截 · 已开启";
+  }
+
+  void showAdBlockSheet(){BrowserSheetsUi.showAdBlockSheet(this);}
+
+  void applyAdBlockSettings(boolean enabled,Set<String> whitelist){
+    Set<String> safe=whitelist==null||whitelist.isEmpty()
+        ?Collections.emptySet()
+        :Collections.unmodifiableSet(new LinkedHashSet<>(whitelist));
+    boolean changed=this.adBlockEnabled!=enabled||!this.adBlockWhitelist.equals(safe);
+    this.adBlockEnabled=enabled;
+    this.adBlockWhitelist=safe;
+    BrowserPreferences.saveAdBlockEnabled(this,enabled);
+    BrowserPreferences.saveAdBlockWhitelist(this,safe);
+    if(!changed){
+      message("拦截配置未发生变化");
+      return;
+    }
+    CefriumBrowser current=web();
+    if(selected!=null&&current!=null&&!current.isClosed()){
+      selected.blockedCount.set(0);
+      try{current.reload();}catch(RuntimeException ignored){}
+    }
+    message(enabled?"已更新当前环境的广告与追踪拦截并刷新网页":"已关闭当前环境的广告与追踪拦截并刷新网页");
   }
 
   void menu(){BrowserSheetsUi.showMenu(this);}

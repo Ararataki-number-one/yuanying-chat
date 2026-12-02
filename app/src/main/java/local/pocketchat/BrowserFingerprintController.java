@@ -507,6 +507,9 @@ final class BrowserFingerprintController {
     snap.batteryChecked=env.optBoolean("batteryChecked",false);
     snap.rangeClientRectsOk=env.optBoolean("rangeClientRectsOk",false);
     snap.measureTextOk=env.optBoolean("measureTextOk",false);
+    snap.iframeGuardChecked=env.optBoolean("iframeGuardChecked",false);
+    snap.iframeGuardOk=env.optBoolean("iframeGuardOk",false);
+    snap.iframeSample=env.optString("iframeSample","");
     snap.webrtcMode=env.optString("webrtcMode","");
     snap.webrtcBlocked=env.optBoolean("webrtcBlocked",false);
     snap.toStringStealthOk=env.optBoolean("toStringStealthOk",false);
@@ -692,6 +695,9 @@ final class BrowserFingerprintController {
       safeEnv.put("batteryChecked",env.optBoolean("batteryChecked",false));
       safeEnv.put("rangeClientRectsOk",env.optBoolean("rangeClientRectsOk",false));
       safeEnv.put("measureTextOk",env.optBoolean("measureTextOk",false));
+      safeEnv.put("iframeGuardChecked",env.optBoolean("iframeGuardChecked",false));
+      safeEnv.put("iframeGuardOk",env.optBoolean("iframeGuardOk",false));
+      safeEnv.put("iframeSample",trimStr(env,"iframeSample",160));
       safeEnv.put("webglMode",trimStr(env,"webglMode",24));
       safeEnv.put("webrtcMode",trimStr(env,"webrtcMode",24));
       safeEnv.put("webrtcBlocked",env.optBoolean("webrtcBlocked",false));

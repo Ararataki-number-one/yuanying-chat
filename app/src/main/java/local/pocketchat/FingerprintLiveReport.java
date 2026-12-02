@@ -52,6 +52,9 @@ final class FingerprintLiveReport {
     boolean batteryChecked;
     boolean rangeClientRectsOk;
     boolean measureTextOk;
+    boolean iframeGuardChecked;
+    boolean iframeGuardOk;
+    String iframeSample = "";
     String webrtcMode = "";
     boolean webrtcBlocked;
     boolean toStringStealthOk;
@@ -172,16 +175,25 @@ final class FingerprintLiveReport {
     // 1. User-Agent (UA)
     String ua = safe(s.userAgent);
     boolean uaHasMobile = ua.contains("Mobile") || ua.contains("Android");
-    boolean uaHasLinuxDesktop = ua.contains("X11; Linux x86_64") && !ua.contains("Mobile");
+    boolean uaHasWindowsDesktop = ua.contains("Windows NT") && !uaHasMobile;
+    boolean uaHasMacDesktop = ua.contains("Macintosh; Intel Mac OS X") && !uaHasMobile;
+    boolean uaHasLinuxDesktop = ua.contains("X11; Linux x86_64") && !uaHasMobile;
+    String expPlat = safe(e.expectedPlatform);
+    boolean uaMatchesDesktop = e.desktop && !uaHasMobile && (
+        "Windows".equalsIgnoreCase(expPlat) ? uaHasWindowsDesktop
+            : "macOS".equalsIgnoreCase(expPlat) ? uaHasMacDesktop
+            : "Linux".equalsIgnoreCase(expPlat) ? uaHasLinuxDesktop
+            : (uaHasWindowsDesktop || uaHasMacDesktop || uaHasLinuxDesktop));
     if (ua.isEmpty()) {
       items.add(new Item("ua", "User-Agent (UA)", "未读取到", FAIL, "异常", "页面未能读取 navigator.userAgent。"));
-    } else if (e.desktop && uaHasLinuxDesktop) {
-      items.add(new Item("ua", "User-Agent (UA)", ua, PASS, "已对齐", "桌面 Linux x86_64 标识完整，无 Mobile 残留。"));
+    } else if (uaMatchesDesktop) {
+      String deskLabel = uaHasWindowsDesktop ? "Windows 桌面" : (uaHasMacDesktop ? "macOS 桌面" : "Linux x86_64 桌面");
+      items.add(new Item("ua", "User-Agent (UA)", ua, PASS, "已对齐", deskLabel + " UA 标识完整，无 Mobile/Android 残留。"));
     } else if (!e.desktop && uaHasMobile) {
       items.add(new Item("ua", "User-Agent (UA)", ua, PASS, "已对齐", "移动端 Android Chromium 标准 UA 标识一致。"));
     } else {
       items.add(new Item("ua", "User-Agent (UA)", ua, FAIL, "不一致",
-          "当前设为" + (e.desktop ? "电脑版" : "手机版") + "，但实测 UA 平台特征不匹配。"));
+          "当前设为" + (e.desktop ? ("电脑版" + (expPlat.isEmpty() ? "" : " (" + expPlat + ")")) : "手机版") + "，但实测 UA 平台特征不匹配。"));
     }
 
     // 2. UA-CH (navigator.userAgentData)
@@ -518,6 +530,20 @@ final class FingerprintLiveReport {
       } else {
         items.add(new Item("peripherals", "外设隐身与深度微扰", pDisp, WARN, "部分注意",
             String.join("；", badParts) + "。"));
+      }
+    }
+
+    // 15. Blank iframe Realm escape protection (when probed)
+    if (s.iframeGuardChecked) {
+      String sampleText = safe(s.iframeSample);
+      if (s.iframeGuardOk) {
+        items.add(new Item("iframe", "空白 iframe 防逃逸 (contentWindow)",
+            sampleText.isEmpty() ? "子窗口 Realm 已同步对齐" : sampleText, PASS, "防逃逸生效",
+            "动态创建的空白/同源 iframe 子窗口已自动同步平台、触控点、屏幕尺寸、指针与 WebGL 画像，无法绕过主页面检测真机。"));
+      } else {
+        items.add(new Item("iframe", "空白 iframe 防逃逸 (contentWindow)",
+            sampleText.isEmpty() ? "子窗口存在属性穿帮" : sampleText, FAIL, "存在逃逸",
+            "动态空白 iframe 子窗口未能完全对齐主环境指纹，可能被风控脚本通过 contentWindow 识别真机。"));
       }
     }
 

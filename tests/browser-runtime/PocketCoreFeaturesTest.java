@@ -23,6 +23,7 @@ public final class PocketCoreFeaturesTest {
     testFastOriginCacheAndTabHibernation();
     testCustomMultiLanguagePolicy();
     testTrimMemoryAndDeepFingerprintReport();
+    testMultiOsDesktopIframeGuardAndTrackerBlocker();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -250,8 +251,12 @@ public final class PocketCoreFeaturesTest {
     DeviceProfileCatalog.Profile d1 = DeviceProfileCatalog.resolve("auto", seedA, true);
     check("auto mobile deterministic and Android ES",
         m1 == m2 && !m1.desktop && "Android".equals(m1.platform) && m1.webglRenderer.contains("OpenGL ES") && m1.deviceMemory >= 4);
-    check("auto desktop deterministic and Linux OpenGL 4.6",
-        d1.desktop && "Linux".equals(d1.platform) && d1.webglRenderer.contains("OpenGL 4.6") && d1.model.isEmpty());
+    check("auto desktop deterministic and coherent Windows/macOS/Linux profile",
+        d1 == DeviceProfileCatalog.resolve("auto", seedA, true)
+            && d1.desktop
+            && ("Windows".equals(d1.platform) || "macOS".equals(d1.platform) || "Linux".equals(d1.platform))
+            && (d1.webglRenderer.contains("Direct3D11") || d1.webglRenderer.contains("Metal") || d1.webglRenderer.contains("OpenGL 4.6"))
+            && d1.model.isEmpty());
 
     // 3. Explicit profile resolution and cross-mode fallback safety
     DeviceProfileCatalog.Profile pixel9 = DeviceProfileCatalog.resolve("pixel-9", seedB, false);
@@ -261,7 +266,9 @@ public final class PocketCoreFeaturesTest {
 
     DeviceProfileCatalog.Profile mismatchMode = DeviceProfileCatalog.resolve("pixel-9", seedB, true);
     check("mobile profile id under desktop mode falls back to coherent desktop profile",
-        mismatchMode.desktop && "Linux".equals(mismatchMode.platform) && mismatchMode.webglRenderer.contains("OpenGL 4.6"));
+        mismatchMode.desktop
+            && ("Windows".equals(mismatchMode.platform) || "macOS".equals(mismatchMode.platform) || "Linux".equals(mismatchMode.platform))
+            && !mismatchMode.webglRenderer.contains("OpenGL ES"));
 
     DeviceProfileCatalog.Profile rtx = DeviceProfileCatalog.resolve("linux-nvidia-4060", seedA, true);
     check("explicit desktop RTX 4060 builds desktop Chrome UA without Mobile",
@@ -687,5 +694,192 @@ public final class PocketCoreFeaturesTest {
         leaky.failCount == 2 && leaky.warnCount == 2 && leaky.score < 70);
     check("no-WebGPU environment passes with zero-leak verdict",
         fullOk.items.stream().anyMatch(i -> "webgpu".equals(i.id) && FingerprintLiveReport.PASS.equals(i.verdict)));
+  }
+
+  private static void testMultiOsDesktopIframeGuardAndTrackerBlocker() {
+    // 1. Multi-OS desktop profiles: Windows 11 + macOS + Linux diversity
+    DeviceProfileCatalog.Profile win11 = DeviceProfileCatalog.resolve("win11-rtx-4060", "b".repeat(64), true);
+    check("Windows 11 RTX 4060 builds Win64 UA, Win32 jsPlatform, Direct3D11, nvidia ada-lovelace",
+        "win11-rtx-4060".equals(win11.id)
+            && "Windows".equals(win11.platform)
+            && "Win32".equals(win11.jsPlatform())
+            && win11.buildUserAgent("158.0.8127.18").contains("Windows NT 10.0; Win64; x64")
+            && !win11.buildUserAgent("158.0.8127.18").contains("Mobile")
+            && win11.webglRenderer.contains("Direct3D11")
+            && "nvidia".equals(win11.webgpuVendor())
+            && "ada-lovelace".equals(win11.webgpuArchitecture()));
+
+    DeviceProfileCatalog.Profile macM3 = DeviceProfileCatalog.resolve("macos-m3", "c".repeat(64), true);
+    check("macOS M3 builds Mac OS X UA, MacIntel jsPlatform, Apple Metal, metal-3 WebGPU",
+        "macos-m3".equals(macM3.id)
+            && "macOS".equals(macM3.platform)
+            && "MacIntel".equals(macM3.jsPlatform())
+            && macM3.buildUserAgent("158.0.8127.18").contains("Macintosh; Intel Mac OS X 10_15_7")
+            && !macM3.buildUserAgent("158.0.8127.18").contains("Mobile")
+            && macM3.webglRenderer.contains("Apple M3")
+            && macM3.webglRenderer.contains("Metal")
+            && "apple".equals(macM3.webgpuVendor())
+            && "metal-3".equals(macM3.webgpuArchitecture()));
+
+    Set<String> autoPlatforms = new HashSet<>();
+    for (int i = 0; i < 32; i++) {
+      String hex = String.format(Locale.ROOT, "%02x", i * 7);
+      autoPlatforms.add(DeviceProfileCatalog.resolve("auto", hex.repeat(32), true).platform);
+    }
+    check("auto desktop pool spans Windows, macOS, and Linux instead of Linux-only cluster",
+        autoPlatforms.contains("Windows") && autoPlatforms.contains("macOS") && autoPlatforms.contains("Linux"));
+
+    // 2. 15-item live report with Windows 11 + macOS + blank iframe guard pass & escape detection
+    FingerprintLiveReport.Snapshot winSnap = new FingerprintLiveReport.Snapshot();
+    winSnap.pageUrl = "https://www.iana.org/help/example-domains";
+    winSnap.userAgent = win11.buildUserAgent("158.0.8127.18");
+    winSnap.uaChAvailable = true;
+    winSnap.uaChPlatform = "Windows";
+    winSnap.uaChPlatformVersion = win11.platformVersion;
+    winSnap.uaChArchitecture = "x86";
+    winSnap.uaChBitness = "64";
+    winSnap.uaChMobile = false;
+    winSnap.timezone = "America/New_York";
+    winSnap.tzOffsetMinutes = 300;
+    winSnap.intlLocale = "en-US";
+    winSnap.intlCalendar = "gregory";
+    winSnap.language = "en-US";
+    winSnap.languages = "en-US, en";
+    winSnap.webglContextAvailable = true;
+    winSnap.webglVendor = win11.webglVendor;
+    winSnap.webglRenderer = win11.webglRenderer;
+    winSnap.webglMaxTextureSize = 16384;
+    winSnap.hardwareConcurrency = win11.hardwareConcurrency;
+    winSnap.deviceMemory = win11.deviceMemory;
+    winSnap.maxTouchPoints = 0;
+    winSnap.devicePixelRatio = 1.0;
+    winSnap.pointerFine = true;
+    winSnap.hoverHover = true;
+    winSnap.pointerCoarse = false;
+    winSnap.screenWidth = win11.screenWidth;
+    winSnap.screenHeight = win11.screenHeight;
+    winSnap.availHeight = win11.screenHeight - 40;
+    winSnap.colorDepth = 24;
+    winSnap.screenOrientation = "landscape-primary";
+    winSnap.webgpuChecked = true;
+    winSnap.webgpuAvailable = true;
+    winSnap.webgpuVendor = "nvidia";
+    winSnap.webgpuDescription = win11.webgpuDescription();
+    winSnap.batteryChecked = true;
+    winSnap.batteryDesktopClean = true;
+    winSnap.rangeClientRectsOk = true;
+    winSnap.measureTextOk = true;
+    winSnap.webrtcMode = "proxy";
+    winSnap.toStringStealthOk = true;
+    winSnap.toStringSample = "function toDataURL() { [native code] }";
+    winSnap.canvasState = "page-observed";
+    winSnap.offscreenCanvasState = "page-observed";
+    winSnap.audioState = "page-observed";
+    winSnap.clientRectsState = "page-observed";
+    winSnap.iframeGuardChecked = true;
+    winSnap.iframeGuardOk = true;
+    winSnap.iframeSample = "touch=0 · 2560×1440 · fine · WebGL ✓";
+
+    FingerprintLiveReport.Expected winExp = new FingerprintLiveReport.Expected();
+    winExp.exitCountryCode = "US";
+    winExp.exitGeoTimezone = "America/New_York";
+    winExp.desktop = true;
+    winExp.deviceProfileLabel = win11.label;
+    winExp.expectedPlatform = "Windows";
+    winExp.expectedTimezone = "America/New_York";
+    winExp.expectedLocale = "en-US";
+    winExp.expectedCores = win11.hardwareConcurrency;
+    winExp.expectedDeviceMemory = win11.deviceMemory;
+    winExp.webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
+    winExp.expectedWebglVendor = win11.webglVendor;
+    winExp.expectedWebglRenderer = win11.webglRenderer;
+    winExp.expectedScreenWidth = win11.screenWidth;
+    winExp.expectedScreenHeight = win11.screenHeight;
+    winExp.expectedWebgpuVendor = "nvidia";
+    winExp.webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_PROXY;
+
+    FingerprintLiveReport.Report winRep = FingerprintLiveReport.evaluate(winSnap, winExp);
+    check("Windows 11 15-item live report passes 15/15 with score 100",
+        winRep.score == 100 && winRep.passCount == 15 && winRep.warnCount == 0 && winRep.failCount == 0);
+
+    winSnap.userAgent = macM3.buildUserAgent("158.0.8127.18");
+    winSnap.uaChPlatform = "macOS";
+    winSnap.uaChArchitecture = "arm";
+    winSnap.webglVendor = macM3.webglVendor;
+    winSnap.webglRenderer = macM3.webglRenderer;
+    winSnap.hardwareConcurrency = macM3.hardwareConcurrency;
+    winSnap.deviceMemory = macM3.deviceMemory;
+    winSnap.screenWidth = macM3.screenWidth;
+    winSnap.screenHeight = macM3.screenHeight;
+    winSnap.availHeight = macM3.screenHeight - 40;
+    winSnap.webgpuVendor = "apple";
+    winSnap.webgpuDescription = macM3.webgpuDescription();
+    winExp.expectedPlatform = "macOS";
+    winExp.expectedCores = macM3.hardwareConcurrency;
+    winExp.expectedDeviceMemory = macM3.deviceMemory;
+    winExp.expectedWebglVendor = macM3.webglVendor;
+    winExp.expectedWebglRenderer = macM3.webglRenderer;
+    winExp.expectedScreenWidth = macM3.screenWidth;
+    winExp.expectedScreenHeight = macM3.screenHeight;
+    winExp.expectedWebgpuVendor = "apple";
+    FingerprintLiveReport.Report macRep = FingerprintLiveReport.evaluate(winSnap, winExp);
+    check("macOS M3 15-item live report passes 15/15 with score 100",
+        macRep.score == 100 && macRep.passCount == 15 && macRep.warnCount == 0 && macRep.failCount == 0);
+
+    winSnap.iframeGuardOk = false;
+    winSnap.iframeSample = "touch=5 · 412×915 · coarse · WebGL ✗";
+    FingerprintLiveReport.Report escapedRep = FingerprintLiveReport.evaluate(winSnap, winExp);
+    check("blank iframe escape flags iframe item as FAIL",
+        escapedRep.failCount == 1
+            && escapedRep.items.stream().anyMatch(i -> "iframe".equals(i.id) && FingerprintLiveReport.FAIL.equals(i.verdict)));
+
+    // 3. Lightweight per-environment ad & tracker blocker (BrowserTrackerBlocker)
+    check("curated tracker rule list has >= 90 domains", BrowserTrackerBlocker.ruleCount() >= 90);
+    check("disabled blocker never blocks third-party ads",
+        !BrowserTrackerBlocker.shouldBlock(false, "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "https://news.example.com/article", false, Collections.emptySet()));
+    check("enabled blocker blocks third-party ad and analytics subdomains",
+        BrowserTrackerBlocker.shouldBlock(true, "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",
+            "https://news.example.com/article", false, Collections.emptySet())
+            && BrowserTrackerBlocker.shouldBlock(true, "https://www.google-analytics.com/g/collect",
+                "https://news.example.com/article", false, Collections.emptySet())
+            && BrowserTrackerBlocker.shouldBlock(true, "https://cdn.taboola.com/libtrc/loader.js",
+                "https://news.example.com/article", false, Collections.emptySet())
+            && BrowserTrackerBlocker.shouldBlock(true, "https://static.hotjar.com/c/hotjar.js",
+                "https://news.example.com/article", false, Collections.emptySet()));
+    check("blocker never blocks main-frame navigations",
+        !BrowserTrackerBlocker.shouldBlock(true, "https://doubleclick.net/",
+            "https://doubleclick.net/", true, Collections.emptySet()));
+    check("blocker never blocks first-party requests including .co.uk multi-label suffix",
+        BrowserTrackerBlocker.sameSite("ads.bbc.co.uk", "www.bbc.co.uk")
+            && !BrowserTrackerBlocker.sameSite("ads.other.co.uk", "www.bbc.co.uk")
+            && !BrowserTrackerBlocker.shouldBlock(true, "https://cdn.taboola.com/app.js",
+                "https://www.taboola.com/dashboard", false, Collections.emptySet()));
+    check("blocker allows normal CDNs, auth, captcha, and payment scripts",
+        !BrowserTrackerBlocker.shouldBlock(true, "https://cdn.jsdelivr.net/npm/vue.js",
+            "https://app.example.com/", false, Collections.emptySet())
+            && !BrowserTrackerBlocker.shouldBlock(true, "https://challenges.cloudflare.com/turnstile/v0/api.js",
+                "https://app.example.com/", false, Collections.emptySet())
+            && !BrowserTrackerBlocker.shouldBlock(true, "https://accounts.google.com/gsi/client",
+                "https://app.example.com/", false, Collections.emptySet())
+            && !BrowserTrackerBlocker.shouldBlock(true, "https://js.stripe.com/v3/",
+                "https://app.example.com/", false, Collections.emptySet()));
+
+    Set<String> wl = BrowserTrackerBlocker.parseWhitelist("https://www.Example.com/login\nshop.demo.org\nEXAMPLE.com");
+    check("whitelist normalizes www/scheme/case and deduplicates cleanly",
+        wl.size() == 2 && wl.contains("example.com") && wl.contains("shop.demo.org"));
+    check("whitelisted site and its subdomains bypass blocking while non-whitelisted sites remain blocked",
+        !BrowserTrackerBlocker.shouldBlock(true, "https://pagead2.googlesyndication.com/ad.js",
+            "https://news.example.com/post", false, wl)
+            && !BrowserTrackerBlocker.shouldBlock(true, "https://www.google-analytics.com/analytics.js",
+                "https://www.example.com/", false, wl)
+            && BrowserTrackerBlocker.shouldBlock(true, "https://pagead2.googlesyndication.com/ad.js",
+                "https://other.org/post", false, wl));
+    check("whitelist serialize and re-parse round-trips stably",
+        wl.equals(BrowserTrackerBlocker.parseWhitelist(BrowserTrackerBlocker.serializeWhitelist(wl))));
+    check("extractHost and normalizeSiteHost safely reject IPv6 and malformed hosts",
+        "".equals(BrowserTrackerBlocker.extractHost("https://[2001:db8::1]/a"))
+            && "".equals(BrowserTrackerBlocker.normalizeSiteHost("not a host"))
+            && "example.com".equals(BrowserTrackerBlocker.normalizeSiteHost("https://WWW.Example.com:8443/path?x=1")));
   }
 }
