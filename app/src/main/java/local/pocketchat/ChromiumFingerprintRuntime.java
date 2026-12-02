@@ -19,6 +19,10 @@ final class ChromiumFingerprintRuntime {
   }
 
   static Prepared prepare(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String asset,String exitCountryCode,String exitGeoTimezone){
+    return prepare(browser,profile,spec,seed,asset,exitCountryCode,exitGeoTimezone,Double.NaN,Double.NaN);
+  }
+
+  static Prepared prepare(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String asset,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon){
     if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Chromium 指纹设置必须在界面线程应用");
     if(browser==null||spec==null||seed==null||!seed.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Chromium 指纹身份无效");
     if(USED.containsKey(browser))throw new IllegalStateException("指纹配置改变后必须创建新的网页实例");
@@ -28,13 +32,14 @@ final class ChromiumFingerprintRuntime {
     String effectiveLocaleList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
     String effectiveLocale=FingerprintEnvironmentPolicy.primaryLocale(effectiveLocaleList);
     String acceptLang=effectiveLocaleList.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocaleList);
+    FingerprintEnvironmentPolicy.GeoPoint geoPt=FingerprintEnvironmentPolicy.resolveEffectiveGeolocation(spec.geolocationMode,exitCountryCode,exitLat,exitLon,seed);
     int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.hardwareMode)
         ?dp.hardwareConcurrency
         :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
     FingerprintEnvironmentPolicy.WebGlProfile webglProfile=new FingerprintEnvironmentPolicy.WebGlProfile(dp.webglVendor,dp.webglRenderer);
     String version=CefriumEngine.chromiumVersion();
     String ua=dp.buildUserAgent(version);
-    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cdpAcceptLanguage(acceptLang),cores,dp.deviceMemory,dp,version,ua):null;
+    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cdpAcceptLanguage(acceptLang),cores,dp.deviceMemory,dp,version,ua,geoPt):null;
     String major=version.split("\\.")[0];
     CefriumBrowser.ScriptHandler handler=null;
     USED.put(browser,Boolean.TRUE);
@@ -56,7 +61,7 @@ final class ChromiumFingerprintRuntime {
       browser.setJavaScriptEnabled(true);
       browser.setPinchToZoomEnabled(true);
       try{browser.setCookieFilterEnabled(spec.blockThirdPartyCookies);}catch(RuntimeException ignored){}
-      boolean acceptApplied=applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone);
+      boolean acceptApplied=applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone,exitLat,exitLon);
       if(script!=null)handler=browser.addDocumentStartJavaScript(script,Collections.singleton("*"));
       JSONObject limits=new JSONObject();
       for(String field:UNSUPPORTED)limits.put(field,"unsupported");
@@ -93,7 +98,9 @@ final class ChromiumFingerprintRuntime {
               "webglMode",spec.webglMode,
               "webglVendor",FingerprintEnvironmentPolicy.WEBGL_REALISTIC.equals(spec.webglMode)?webglProfile.vendor:"",
               "webglRenderer",FingerprintEnvironmentPolicy.WEBGL_REALISTIC.equals(spec.webglMode)?webglProfile.renderer:"",
-              "webrtcMode",spec.webrtcMode),
+              "webrtcMode",spec.webrtcMode,
+              "geolocationMode",spec.geolocationMode,
+              "geolocationCoords",geoPt.shortCoords()),
           "nativeUserAgent",ua,
           "nativeRequested",metaJson,
           "nativeReadback",metaJson,
@@ -112,14 +119,19 @@ final class ChromiumFingerprintRuntime {
     }
   }
 
-  /** Applies Chromium-native Accept-Language, CDP timezone, CDP locale, CDP hardwareConcurrency, UA-CH device profile, and desktop touch suppression. */
+  /** Applies Chromium-native Accept-Language, CDP timezone, CDP locale, CDP hardwareConcurrency, CDP geolocation, UA-CH device profile, and desktop touch suppression. */
   static boolean applyNativeEnvironmentOverrides(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String exitCountryCode,String exitGeoTimezone){
+    return applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone,Double.NaN,Double.NaN);
+  }
+
+  static boolean applyNativeEnvironmentOverrides(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon){
     if(browser==null||browser.isClosed()||spec==null)return false;
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
     String effectiveTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(spec.timezoneMode,exitCountryCode,exitGeoTimezone);
     String effectiveLocaleList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
     String effectiveLocale=FingerprintEnvironmentPolicy.primaryLocale(effectiveLocaleList);
     String acceptLang=effectiveLocaleList.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocaleList);
+    FingerprintEnvironmentPolicy.GeoPoint geoPt=FingerprintEnvironmentPolicy.resolveEffectiveGeolocation(spec.geolocationMode,exitCountryCode,exitLat,exitLon,seed);
     int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.hardwareMode)
         ?dp.hardwareConcurrency
         :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
@@ -179,6 +191,14 @@ final class ChromiumFingerprintRuntime {
         browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false,"maxTouchPoints",0).toString(),(ok,res)->{});
       }catch(RuntimeException ignored){}
     }
+    try{
+      if(geoPt!=null&&geoPt.hasCoords()){
+        browser.executeDevToolsMethod("Emulation.setGeolocationOverride",
+            J.obj("latitude",geoPt.latitude,"longitude",geoPt.longitude,"accuracy",geoPt.accuracyMeters).toString(),(ok,res)->{});
+      }else if(FingerprintEnvironmentPolicy.GEO_SYSTEM.equals(spec.geolocationMode)){
+        browser.executeDevToolsMethod("Emulation.clearGeolocationOverride","{}",(ok,res)->{});
+      }
+    }catch(RuntimeException ignored){}
     return acceptOk;
   }
 
@@ -353,6 +373,10 @@ final class ChromiumFingerprintRuntime {
   }
 
   static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,String acceptLanguages,int cores,int deviceMemory,DeviceProfileCatalog.Profile dp,String chromiumVersion,String userAgent){
+    return script(asset,spec,seed,gl,effectiveTz,effectiveLocale,acceptLanguages,cores,deviceMemory,dp,chromiumVersion,userAgent,null);
+  }
+
+  static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,String acceptLanguages,int cores,int deviceMemory,DeviceProfileCatalog.Profile dp,String chromiumVersion,String userAgent,FingerprintEnvironmentPolicy.GeoPoint geoPt){
     if(asset==null||asset.length()>262144||asset.indexOf(TOKEN)<0||asset.indexOf(TOKEN)!=asset.lastIndexOf(TOKEN))
       throw new IllegalArgumentException("Chromium 文档开始脚本缺失或无效");
     JSONArray langArr=new JSONArray();
@@ -395,7 +419,12 @@ final class ChromiumFingerprintRuntime {
         "locale",effectiveLocale==null?"":effectiveLocale,
         "languages",langArr,
         "hardwareConcurrency",cores,
-        "deviceMemory",deviceMemory);
+        "deviceMemory",deviceMemory,
+        "geolocationMode",spec.geolocationMode,
+        "geoHasCoords",geoPt!=null&&geoPt.hasCoords(),
+        "geoLat",geoPt!=null&&geoPt.hasCoords()?geoPt.latitude:0.0,
+        "geoLon",geoPt!=null&&geoPt.hasCoords()?geoPt.longitude:0.0,
+        "geoAccuracy",geoPt!=null&&geoPt.hasCoords()?geoPt.accuracyMeters:40.0);
     return asset.replace(TOKEN,cfg.toString());
   }
 

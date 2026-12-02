@@ -22,21 +22,25 @@
 
 <table>
   <tr>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/01-onboarding.png" alt="15-Second First-Run Onboarding" width="220" /><br />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/01-onboarding.png" alt="15-Second First-Run Onboarding" width="180" /><br />
       <sub><b>15s First-Run Onboarding</b><br />1-tap direct launch or proxy setup</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/02-fingerprint-report.png" alt="16-Item Live Fingerprint Self-Test" width="220" /><br />
-      <sub><b>16-Item Live Audit</b><br />WYSIWYG 100/100 exit alignment</sub>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/02-fingerprint-report.png" alt="17-Item Live Fingerprint Self-Test" width="180" /><br />
+      <sub><b>17-Item Live Audit</b><br />WebRTC ICE + Geolocation sync</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/03-cookie-manager.png" alt="Per-Environment Cookie Import/Export" width="220" /><br />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/03-cookie-manager.png" alt="Per-Environment Cookie Import/Export" width="180" /><br />
       <sub><b>Cookie JSON / Netscape I/O</b><br />Native profile store w/ HttpOnly</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/04-app-lock.png" alt="Biometric App Lock & FLAG_SECURE" width="220" /><br />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/04-app-lock.png" alt="Biometric App Lock & FLAG_SECURE" width="180" /><br />
       <sub><b>Biometric Lock & Privacy</b><br />BiometricPrompt + FLAG_SECURE</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/05-dns-leak-doh.png" alt="Live DNS Leak Test & Custom DoH" width="180" /><br />
+      <sub><b>DNS Leak Test & DoH</b><br />Live probes + Force Remote DNS</sub>
     </td>
   </tr>
 </table>
@@ -47,11 +51,12 @@
 
 | Area | Capabilities |
 | --- | --- |
-| **Standalone Chromium 158 & Isolation** | Embedded Chromium 158 (zero System WebView dependency) with native `1080px` desktop viewport (instant mobile toggle). Up to **8 isolated environments**, each with its own `CefriumProfile` storage, cookies, history, bookmarks, zoom, languages, and encrypted network profile. Includes a **15-second first-run onboarding** (1-tap direct start or proxy subscription import) and password-encrypted profile backup/restore. |
-| **Per-Environment Cookie Migration** | Direct native `CefriumProfile.getCookieManager()` read/write supporting `HttpOnly`, `Secure`, `SameSite`, and cross-domain sessions. Compatible with **Chrome Cookie-Editor / EditThisCookie / AdsPower JSON** and **Netscape `.txt`** format — export whole profile or current site, share via Android sheet, or paste & import with live validation. |
+| **Standalone Chromium 158 & Isolation** | Embedded Chromium 158 (zero System WebView dependency) with native `1080px` desktop viewport (instant mobile toggle). Up to **8 isolated environments**, each with its own `CefriumProfile` storage, cookies, history, bookmarks, zoom, languages, and encrypted network profile. Includes **15-second onboarding**, **1-tap environment cloning**, and **Android Pinned Home Screen Shortcuts**. |
+| **Per-Env Password Vault & 2FA (TOTP)** | Hardware-backed AndroidKeyStore `AES-256-GCM` credentials isolated per environment + built-in **RFC 6238 TOTP** (`otpauth://` & Base32) with live ticking countdown, **1-tap safe autofill** (React/Vue compatible), and BiometricPrompt gate — zero cross-account mix-ups. |
+| **`.pcenv` Encrypted Migration & Cookies** | Export/import full encrypted `.pcenv` bundles (`PBKDF2 210,000 + AES-256-GCM + GZIP`) with selectable fingerprints, DoH/proxy, cookies, bookmarks, tracker whitelist, and optional vault. Plus native `CefriumProfile` **Chrome Cookie-Editor / AdsPower JSON & Netscape `.txt`** bidirectional I/O. |
 | **Biometric App Lock & Privacy Shield** | Native Android `BiometricPrompt` (fingerprint/face) + device credential fallback (API 26–28 via `KeyguardManager`) with **Immediate / 30s / 5m** background timeout policies and clock-rollback safety. Global `FLAG_SECURE` toggle blocks screenshots and hides app content in Recents. |
-| **Fail-Closed Per-Env Routing & DNS Leak Protection** | Dedicated Mihomo network process binding each environment to proxy subscriptions, HTTP/SOCKS5 proxies, or system direct/VPN. Requests remain paused (fail-closed) until route & fingerprint policies are confirmed. Includes batch latency scanning, 1-tap fastest-entry switch, **live DNS Leak Test**, **Force Remote Proxy DNS (`#FixedExit`)**, and **per-env encrypted DoH** (Auto International / Cloudflare / Google / Quad9 / Custom HTTPS DoH). |
-| **Multi-OS Desktop Profiles & 16-Item Live Audit** | Coherent **Windows 11 (Direct3D11) / macOS 14 (Apple M3/M2 Metal) / Linux / Android** profiles with native CDP UA, 3-brand UA-CH (`Google Chrome` included), timezone, multi-language `Accept-Language`/`Intl`, physical screen metrics, and CPU cores. Includes desktop 5-plugin PDF `PluginArray`, `ontouchstart` suppression, `pointer`/`hover` media query parity, WebGL/WebGPU alignment, Canvas/`TextMetrics` anti-tampering protection + cross-`iframe` consistency, Audio/`AnalyserNode`, Element/Range `ClientRects`, blank `iframe` guard, same-origin/Blob `Worker` preamble injection, controlled `ServiceWorker` isolation, and non-constructible ES6 `Function.prototype.toString` stealth. |
+| **Fail-Closed Per-Env Routing & DNS Leak Protection** | Dedicated Mihomo network process binding each environment to proxy subscriptions, HTTP/SOCKS5 proxies, or system direct/VPN (fail-closed). Includes batch latency scanning, 1-tap fastest-entry switch, **live DNS Leak Test**, **Force Remote Proxy DNS (`#FixedExit`)**, and **per-env encrypted DoH** (Auto International / Cloudflare / Google / Quad9 / Custom HTTPS DoH). |
+| **Multi-OS Desktop Profiles & 17-Item Live Audit** | Coherent **Windows 11 / macOS 14 / Linux / Android** profiles with native CDP UA, 3-brand UA-CH, timezone, multi-language `Accept-Language`/`Intl`, **exit-city / custom fixed Geolocation CDP sync**, physical screen metrics, and CPU cores. Includes desktop 5-plugin PDF `PluginArray`, `ontouchstart` suppression, `pointer`/`hover` media query parity, WebGL/WebGPU alignment, **on-demand live WebRTC STUN/ICE leak probe**, Canvas/`TextMetrics` + cross-`iframe` consistency, Audio/`AnalyserNode`, Element/Range `ClientRects`, blank `iframe` guard, same-origin/Blob `Worker` parity, controlled `ServiceWorker` isolation, and non-constructible ES6 `toString` stealth. |
 | **Flagship Mobile UX & Performance** | Full-dock horizontal swipe tab switching with frosted glass HUD, pull-to-refresh, landscape/tablet/foldable & fullscreen video auto-rotation, LRU background tab hibernation, `onTrimMemory` adaptive shedding, optional per-env `O(1)` tracker blocker (107 curated third-party domains), and **94%+ ZIP-reuse in-app delta updates** (`~7.4 MB` typical upgrade download for a `127.5 MB` APK). |
 
 ---

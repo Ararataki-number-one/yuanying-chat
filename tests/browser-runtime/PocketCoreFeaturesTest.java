@@ -27,6 +27,9 @@ public final class PocketCoreFeaturesTest {
     testWorkerConsistencyAndOrientationPolicy();
     testCookieCodecAndAppLockPolicy();
     testDnsProtectionAndLeakVerdict();
+    testGeolocationAndWebRtcIceProbe();
+    testTotpAndVaultCodec();
+    testPcenvBundleCodec();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -1224,5 +1227,260 @@ public final class PocketCoreFeaturesTest {
         DnsProtectionPolicy.VERDICT_EMPTY.equals(emptyRep.verdict)
             && !leakRep.toSanitizedText().contains("223.5.5.5")
             && !leakRep.toSanitizedText().contains("203.0.113.9"));
+  }
+
+  private static void testGeolocationAndWebRtcIceProbe() {
+    // 1. Geolocation validation, custom coordinates, and deterministic per-seed micro-jitter
+    check("geolocation mode validation accepts auto/system/block/custom and rejects out-of-range coords",
+        FingerprintEnvironmentPolicy.isValidGeolocationMode("auto")
+            && FingerprintEnvironmentPolicy.isValidGeolocationMode("block")
+            && FingerprintEnvironmentPolicy.isValidGeolocationMode("system")
+            && FingerprintEnvironmentPolicy.isValidGeolocationMode("custom:35.6762,139.6503")
+            && !FingerprintEnvironmentPolicy.isValidGeolocationMode("custom:95.0,139.6")
+            && !FingerprintEnvironmentPolicy.isValidGeolocationMode("custom:35.0,185.0")
+            && !FingerprintEnvironmentPolicy.isValidGeolocationMode("custom:NaN,0"));
+
+    FingerprintEnvironmentPolicy.GeoPoint jpA = FingerprintEnvironmentPolicy.resolveEffectiveGeolocation(
+        "auto", "JP", Double.NaN, Double.NaN, "seed-env-alpha");
+    FingerprintEnvironmentPolicy.GeoPoint jpB = FingerprintEnvironmentPolicy.resolveEffectiveGeolocation(
+        "auto", "JP", Double.NaN, Double.NaN, "seed-env-beta");
+    check("auto geolocation resolves JP fallback coords near Tokyo with distinct per-env micro-jitter",
+        jpA.hasCoords() && jpB.hasCoords()
+            && Math.abs(jpA.latitude - 35.6762) < 0.01 && Math.abs(jpA.longitude - 139.6503) < 0.01
+            && (jpA.latitude != jpB.latitude || jpA.longitude != jpB.longitude));
+
+    FingerprintEnvironmentPolicy.GeoPoint customPt = FingerprintEnvironmentPolicy.resolveEffectiveGeolocation(
+        FingerprintEnvironmentPolicy.formatCustomGeolocation(37.7749, -122.4194), "JP", 35.68, 139.65, "seed-1");
+    check("custom fixed geolocation overrides exit coordinates accurately",
+        customPt.hasCoords() && Math.abs(customPt.latitude - 37.7749) < 0.0002
+            && Math.abs(customPt.longitude - (-122.4194)) < 0.0002);
+
+    // 2. WebRTC ICE address classification & leak parser
+    check("WebRTC ICE classifier distinguishes mDNS, LAN, and public IP candidates",
+        "mdns".equals(FingerprintEnvironmentPolicy.classifyWebRtcIceIp("a1b2c3d4.local"))
+            && "lan".equals(FingerprintEnvironmentPolicy.classifyWebRtcIceIp("192.168.1.42"))
+            && "lan".equals(FingerprintEnvironmentPolicy.classifyWebRtcIceIp("10.0.2.15"))
+            && "lan".equals(FingerprintEnvironmentPolicy.classifyWebRtcIceIp("172.16.0.9"))
+            && "public".equals(FingerprintEnvironmentPolicy.classifyWebRtcIceIp("203.0.113.55")));
+    List<String> parsedLeaks = FingerprintEnvironmentPolicy.parseLeakedWebRtcIps("a1b2.local, 192.168.1.5, 203.0.113.8");
+    check("parseLeakedWebRtcIps ignores mDNS and surfaces raw LAN/public IP leaks",
+        parsedLeaks.size() == 2 && parsedLeaks.contains("192.168.1.5") && parsedLeaks.contains("203.0.113.8"));
+
+    // 3. 17-item live report with WebRTC ICE probe & Geolocation alignment
+    DeviceProfileCatalog.Profile win11 = DeviceProfileCatalog.resolve("win11_rtx4060", "seed", true);
+    FingerprintLiveReport.Snapshot s = new FingerprintLiveReport.Snapshot();
+    s.pageUrl = "https://example.com";
+    s.userAgent = win11.buildUserAgent("158.0.8127.18");
+    s.platform = win11.jsPlatform();
+    s.uaChAvailable = true;
+    s.uaChPlatform = "Windows";
+    s.uaChPlatformVersion = win11.platformVersion;
+    s.uaChBrands = "Chromium 158, Not;A=Brand 24, Google Chrome 158";
+    s.timezone = "Asia/Tokyo";
+    s.tzOffsetMinutes = -540;
+    s.intlLocale = "ja-JP";
+    s.language = "ja-JP";
+    s.languages = "ja-JP, ja, en-US, en";
+    s.webglContextAvailable = true;
+    s.webglVendor = win11.webglVendor;
+    s.webglRenderer = win11.webglRenderer;
+    s.hardwareConcurrency = win11.hardwareConcurrency;
+    s.deviceMemory = win11.deviceMemory;
+    s.maxTouchPoints = 0;
+    s.devicePixelRatio = 1.0;
+    s.pointerFine = true;
+    s.hoverHover = true;
+    s.screenWidth = win11.screenWidth;
+    s.screenHeight = win11.screenHeight;
+    s.colorDepth = 24;
+    s.screenOrientation = "landscape-primary";
+    s.webgpuChecked = true;
+    s.webgpuAvailable = true;
+    s.webgpuVendor = "nvidia";
+    s.batteryChecked = true;
+    s.batteryDesktopClean = true;
+    s.rangeClientRectsOk = true;
+    s.measureTextOk = true;
+    s.iframeGuardChecked = true;
+    s.iframeGuardOk = true;
+    s.workerGuardChecked = true;
+    s.workerGuardOk = true;
+    s.workerGuardStatus = "aligned";
+    s.webrtcMode = "proxy";
+    s.webrtcIceProbed = true;
+    s.webrtcIceStatus = "mdns-only";
+    s.webrtcIceMdnsCount = 1;
+    s.geolocationChecked = true;
+    s.geolocationMode = "auto";
+    s.geolocationState = "coords";
+    s.geolocationLat = jpA.latitude;
+    s.geolocationLon = jpA.longitude;
+    s.toStringStealthOk = true;
+    s.toStringSample = "function toDataURL() { [native code] }";
+    s.canvasState = "page-observed";
+    s.offscreenCanvasState = "page-observed";
+    s.audioState = "page-observed";
+    s.clientRectsState = "page-observed";
+
+    FingerprintLiveReport.Expected e = new FingerprintLiveReport.Expected();
+    e.exitCountryCode = "JP";
+    e.exitGeoTimezone = "Asia/Tokyo";
+    e.desktop = true;
+    e.expectedPlatform = "Windows";
+    e.expectedTimezone = "Asia/Tokyo";
+    e.expectedLocale = "ja-JP";
+    e.expectedCores = win11.hardwareConcurrency;
+    e.expectedDeviceMemory = win11.deviceMemory;
+    e.expectedWebglVendor = win11.webglVendor;
+    e.expectedWebglRenderer = win11.webglRenderer;
+    e.expectedScreenWidth = win11.screenWidth;
+    e.expectedScreenHeight = win11.screenHeight;
+    e.expectedWebgpuVendor = "nvidia";
+    e.webrtcMode = "proxy";
+    e.geolocationMode = "auto";
+    e.expectedGeoLat = jpA.latitude;
+    e.expectedGeoLon = jpA.longitude;
+
+    FingerprintLiveReport.Report ok17 = FingerprintLiveReport.evaluate(s, e);
+    check("17-item live report passes 17/17 with score 100 including live WebRTC ICE & Geolocation",
+        ok17.score == 100 && ok17.passCount == 17 && ok17.failCount == 0
+            && ok17.items.stream().anyMatch(i -> "webrtc".equals(i.id) && "实测无泄露".equals(i.badgeText))
+            && ok17.items.stream().anyMatch(i -> "geolocation".equals(i.id) && "已对齐".equals(i.badgeText)));
+
+    s.webrtcIceIps = "192.168.1.50";
+    FingerprintLiveReport.Report leakedRtc = FingerprintLiveReport.evaluate(s, e);
+    check("raw LAN IP in WebRTC ICE candidate triggers FAIL verdict on webrtc item",
+        leakedRtc.failCount == 1
+            && leakedRtc.items.stream().anyMatch(i -> "webrtc".equals(i.id) && FingerprintLiveReport.FAIL.equals(i.verdict)));
+  }
+
+  private static void testTotpAndVaultCodec() {
+    // 1. Official RFC 6238 Appendix B SHA1 test vectors (secret = ASCII "12345678901234567890")
+    String rfcSecretB32 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    TotpGenerator.Result r59 = TotpGenerator.generate(
+        "otpauth://totp/Test:alice@example.com?secret=" + rfcSecretB32 + "&digits=8&period=30&algorithm=SHA1", 59_000L);
+    check("RFC 6238 SHA1 test vector at T=59s produces 94287082",
+        "94287082".equals(r59.code) && "9428 7082".equals(r59.formattedCode) && r59.remainingSec == 1);
+
+    TotpGenerator.Result r111 = TotpGenerator.generate(
+        "otpauth://totp/GitHub:dev%40pocket.io?secret=" + rfcSecretB32 + "&issuer=GitHub&digits=8&period=30", 1_111_111_109_000L);
+    check("RFC 6238 SHA1 test vector at T=1111111109s produces 07081804 and parses issuer/account",
+        "07081804".equals(r111.code) && "GitHub".equals(r111.issuer) && "dev@pocket.io".equals(r111.account));
+
+    TotpGenerator.Result r6 = TotpGenerator.generate(rfcSecretB32, 59_000L);
+    check("raw Base32 6-digit TOTP matches lower 6 digits of RFC vector (287082)",
+        "287082".equals(r6.code) && "287 082".equals(r6.formattedCode));
+
+    check("TotpGenerator rejects invalid Base32 characters and non-TOTP otpauth URIs",
+        !TotpGenerator.isValidSecretOrUri("NOT-VALID-0189!")
+            && !TotpGenerator.isValidSecretOrUri("otpauth://hotp/Test?secret=JBSWY3DPEHPK3PXP"));
+
+    // 2. EnvironmentVaultCodec serialization, host matching, sorting & safe autofill JS
+    EnvironmentVaultCodec.Entry gh = new EnvironmentVaultCodec.Entry(
+        "e1", "GitHub 主号", "https://www.GitHub.com/login", "alice@example.com", "P@ss\"word\\1", rfcSecretB32, "工作", 1000L);
+    EnvironmentVaultCodec.Entry cf = new EnvironmentVaultCodec.Entry(
+        "e2", "Cloudflare", "dash.cloudflare.com", "ops@example.com", "cf-secret", "", "", 2000L);
+    String serialized = EnvironmentVaultCodec.serialize(Arrays.asList(gh, cf));
+    List<EnvironmentVaultCodec.Entry> decoded = EnvironmentVaultCodec.parse(serialized);
+    check("Vault JSON round-trip preserves quotes, backslashes, normalized domain, and TOTP secret",
+        decoded.size() == 2
+            && "github.com".equals(decoded.get(0).domain)
+            && "P@ss\"word\\1".equals(decoded.get(0).password)
+            && decoded.get(0).hasTotp()
+            && !decoded.get(1).hasTotp());
+
+    check("Vault host matching isolates subdomains without false suffix spoofing",
+        EnvironmentVaultCodec.matchesHost("github.com", "gist.github.com")
+            && EnvironmentVaultCodec.matchesHost("dash.cloudflare.com", "cloudflare.com")
+            && !EnvironmentVaultCodec.matchesHost("github.com", "evilgithub.com"));
+
+    List<EnvironmentVaultCodec.Entry> sorted = EnvironmentVaultCodec.sortForHost(Arrays.asList(cf, gh), "github.com");
+    check("sortForHost pins matching site entry ahead of newer non-matching entries",
+        "e1".equals(sorted.get(0).id) && "e2".equals(sorted.get(1).id));
+
+    String js = EnvironmentVaultCodec.buildAutofillJs("alice\"test", "pw\\line\n2", "287 082");
+    check("buildAutofillJs escapes quotes/backslashes/newlines and strips spaces in OTP",
+        js.contains("alice\\\"test") && js.contains("pw\\\\line\\n2") && js.contains("287082"));
+  }
+
+  private static void testPcenvBundleCodec() {
+    try {
+      EnvironmentBundleCodec.Bundle src = new EnvironmentBundleCodec.Bundle();
+      src.envName = "海外主力工作号";
+      src.group = "Work";
+      src.notes = "Win11 + JP";
+      src.desktop = true;
+      src.pageZoom = 1.25f;
+      src.restoreTabs = true;
+      src.homeUrl = "https://github.com/";
+      src.exportedAtMs = 1764680000000L;
+      src.appVersion = "2.3.1";
+      src.includeFingerprint = true;
+      src.fingerprintSpecJson = "{\"schema\":1,\"display\":\"desktop\",\"geolocationMode\":\"custom:35.6762,139.6503\"}";
+      src.includeNetwork = true;
+      src.dnsMode = DnsProtectionPolicy.MODE_QUAD9;
+      src.dnsForceRemote = true;
+      src.networkMode = "external";
+      src.externalProxy = "socks5://127.0.0.1:7890";
+      src.includeAdBlock = true;
+      src.adBlockEnabled = true;
+      src.adBlockWhitelistCsv = "github.com,cloudflare.com";
+      src.includeCookies = true;
+      src.cookiesJson = "[{\"name\":\"sid\",\"value\":\"tok123\",\"domain\":\".github.com\",\"path\":\"/\",\"secure\":true,\"httpOnly\":true}]";
+      src.includeBookmarks = true;
+      src.bookmarksJson = "[{\"url\":\"https://github.com/\",\"title\":\"GitHub\"}]";
+      src.includeVault = true;
+      src.vaultJson = EnvironmentVaultCodec.serialize(Collections.singletonList(
+          new EnvironmentVaultCodec.Entry("v1", "GH", "github.com", "u", "p", "JBSWY3DPEHPK3PXP", "", 1L)));
+
+      char[] pw = "StrongPass2026!".toCharArray();
+      byte[] sealed = EnvironmentBundleCodec.encrypt(src, pw);
+      check(".pcenv ciphertext carries valid magic header and stays compact under GZIP",
+          EnvironmentBundleCodec.isPcenvFile(sealed) && sealed.length > 80 && sealed.length < 4096);
+
+      EnvironmentBundleCodec.Bundle restored = EnvironmentBundleCodec.decrypt(sealed, pw);
+      check(".pcenv round-trip restores metadata, DoH, cookies, bookmarks, and vault intact",
+          "海外主力工作号".equals(restored.envName)
+              && DnsProtectionPolicy.MODE_QUAD9.equals(restored.dnsMode)
+              && restored.dnsForceRemote
+              && restored.cookieCount() == 1
+              && restored.vaultCount() == 1
+              && restored.bookmarkCount() == 1
+              && restored.adBlockEnabled
+              && restored.fingerprintSpecJson.contains("35.6762")
+              && restored.previewSummary().contains("1 条 Cookie")
+              && restored.previewSummary().contains("1 条密码/2FA"));
+
+      // Wrong password must fail AES-GCM authentication
+      boolean wrongPwRejected = false;
+      try {
+        EnvironmentBundleCodec.decrypt(sealed, "WrongPass2026!".toCharArray());
+      } catch (java.io.IOException expected) {
+        wrongPwRejected = true;
+      }
+      check(".pcenv rejects wrong password cleanly", wrongPwRejected);
+
+      // Single-bit tamper in ciphertext or AAD header must fail AES-GCM authentication
+      byte[] tampered = sealed.clone();
+      tampered[tampered.length - 5] ^= 0x01;
+      boolean tamperRejected = false;
+      try {
+        EnvironmentBundleCodec.decrypt(tampered, pw);
+      } catch (java.io.IOException expected) {
+        tamperRejected = true;
+      }
+      check(".pcenv rejects tampered ciphertext via AES-GCM tag", tamperRejected);
+
+      // Selective exclusion guarantees vault/cookies are omitted when unchecked
+      src.includeVault = false;
+      src.includeCookies = false;
+      byte[] lightSealed = EnvironmentBundleCodec.encrypt(src, pw);
+      EnvironmentBundleCodec.Bundle lightRestored = EnvironmentBundleCodec.decrypt(lightSealed, pw);
+      check(".pcenv selective exclusion omits unchecked cookies and vault completely",
+          lightRestored.cookieCount() == 0 && lightRestored.vaultCount() == 0
+              && lightRestored.cookiesJson.isEmpty() && lightRestored.vaultJson.isEmpty());
+    } catch (Exception err) {
+      throw new AssertionError("Unexpected .pcenv codec error: " + err.getMessage(), err);
+    }
   }
 }

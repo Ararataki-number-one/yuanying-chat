@@ -31,21 +31,25 @@
 
 <table>
   <tr>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/01-onboarding.png" alt="15 秒首次启动引导" width="220" /><br />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/01-onboarding.png" alt="15 秒首次启动引导" width="180" /><br />
       <sub><b>15 秒开箱引导</b><br />一键直连体验或导入订阅</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/02-fingerprint-report.png" alt="16 项实时指纹自检" width="220" /><br />
-      <sub><b>16 项实时指纹自检</b><br />所见即所得 100/100 对齐</sub>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/02-fingerprint-report.png" alt="17 项实时指纹自检" width="180" /><br />
+      <sub><b>17 项实时指纹自检</b><br />WebRTC ICE + 定位对齐</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/03-cookie-manager.png" alt="单环境 Cookie 导入导出" width="220" /><br />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/03-cookie-manager.png" alt="单环境 Cookie 导入导出" width="180" /><br />
       <sub><b>单环境 Cookie 迁移</b><br />JSON / Netscape 双向直写</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="docs/screenshots/04-app-lock.png" alt="原生应用锁与隐私防窥" width="220" /><br />
+    <td align="center" width="20%">
+      <img src="docs/screenshots/04-app-lock.png" alt="原生应用锁与隐私防窥" width="180" /><br />
       <sub><b>应用锁与防截屏防窥</b><br />BiometricPrompt + FLAG_SECURE</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/screenshots/05-dns-leak-doh.png" alt="实时 DNS 防泄漏与自定义 DoH" width="180" /><br />
+      <sub><b>DNS 防泄漏与 DoH</b><br />实时探针 + 强制代理远端 DNS</sub>
     </td>
   </tr>
 </table>
@@ -54,11 +58,12 @@
 
 | 维度 | 能力概览 |
 | --- | --- |
-| **独立内核与多环境隔离** | 内置 Chromium 158，默认 `1080px` 原生电脑版视口（支持手机版切换）；最多 8 个独立环境，各自隔离 Cookie、存储、历史、收藏、缩放、语言与加密网络配置；首次安装提供 **15 秒开箱引导**（一键直连手机当前网络体验，或直接导入代理订阅）；支持密码加密的环境配置备份与恢复。 |
-| **单环境 Cookie 导入导出** | 通过独立 `CefriumProfile` 原生 Cookie 引擎直接读写全量 Cookie（含 `HttpOnly`、`Secure`、`SameSite` 与跨域名会话），兼容 **Chrome Cookie-Editor / EditThisCookie / AdsPower JSON** 与 **Netscape `.txt`** 格式，支持按环境/按当前站点复制、系统分享导出、剪贴板一键解析回导与单环境安全清空。 |
+| **独立内核与多环境隔离** | 内置 Chromium 158，默认 `1080px` 原生电脑版视口（支持手机版切换）；最多 8 个独立环境，各自隔离 Cookie、存储、历史、收藏、缩放、语言与加密网络配置；首次安装提供 **15 秒开箱引导**；支持 **一键克隆环境** 与 **Android 手机桌面独立快捷方式**。 |
+| **单环境密码本与内置 2FA（TOTP）** | 每个环境独立由 AndroidKeyStore `AES-256-GCM` 加密保存专属网站账号、密码与 **RFC 6238 动态 6 位/8 位 TOTP 验证码**（兼容 `otpauth://totp/...` 与 Base32 密钥），支持在浏览器菜单 **一键安全填入当前网页（兼容 React/Vue）**、复制实时动态码并联动生物识别解锁，杜绝多账号跨环境错填。 |
+| **`.pcenv` 全量搬家与 Cookie 迁移** | 支持以 **`PBKDF2 (210,000) + AES-256-GCM + GZIP`** 勾选导出整套环境迁移包（`.pcenv`，涵盖精细指纹、代理/DoH、Cookie、书签、追踪白名单与可选密码本/2FA），换机恢复自动创建隔离槽位并安全还原 Cookie；同时保留独立 `CefriumProfile` 原生 **Cookie JSON / Netscape 双向导入导出**。 |
 | **原生应用锁与防截屏防窥** | 调用 Android 原生 `BiometricPrompt`（指纹/面容）与设备锁屏凭据，不采集或存储任何生物信息；支持 **切后台立即锁定 / 30 秒 / 5 分钟** 三档宽限策略；支持全局 `FLAG_SECURE` **防截屏与多任务预览隐私防窥**。 |
-| **单环境防泄漏路由与 DNS 防护** | 内置独立进程 Mihomo 网络服务，按环境绑定订阅入口、HTTP/HTTPS/SOCKS5 代理或系统直连/VPN；线路或指纹配置未确认前严格暂停请求（fail-closed）；支持批量延迟测速、一键切最快入口与慢节点自动提示；内置 **出口 DNS 泄露实时检测**、**强制代理远端解析 DNS（`#FixedExit`）** 与 **按环境自定义加密 DoH**（自动国际 DoH / Cloudflare / Google / Quad9 / 自定义 HTTPS DoH）。 |
-| **多平台指纹画像与 16 项实时自检** | 内置 **Windows 11（Direct3D11）/ macOS 14（Apple M3/M2 Metal）/ Linux / Android** 成套机型画像；原生 CDP 接管 UA、三品牌 UA-CH、时区、多语言优先级（`Accept-Language`/`Intl`）、桌面屏幕物理尺寸与 CPU 核数；覆盖桌面 5 个内置 PDF `PluginArray` 与去触摸事件（`ontouchstart`）、`pointer`/`hover` 媒体查询、WebGL/WebGPU 拟真与上限对齐、Canvas/`TextMetrics`（纯色陷阱豁免 + 跨 `iframe` 一致性）、Audio/`AnalyserNode`、Element/Range `ClientRects`、空白 `iframe` 防逃逸、同源/Blob `Worker` 线程补注、受控 `ServiceWorker` 隔离、桌面电源/外设隐身与非构造式 ES6 `Function.prototype.toString` 隐身。内置 **16 项所见即所得实时检测报告**。 |
+| **单环境防泄漏路由与 DNS 防护** | 内置独立进程 Mihomo 网络服务，按环境绑定订阅入口、HTTP/HTTPS/SOCKS5 代理或系统直连/VPN（fail-closed）；内置 **出口 DNS 泄露实时检测**、**强制代理远端解析 DNS（`#FixedExit`）** 与 **按环境自定义加密 DoH**（自动国际 DoH / Cloudflare / Google / Quad9 / 自定义 HTTPS DoH）。 |
+| **多平台指纹画像与 17 项实时自检** | 内置 **Windows 11 / macOS 14 / Linux / Android** 成套机型画像；原生 CDP 接管 UA、三品牌 UA-CH、时区、多语言优先级（`Accept-Language`/`Intl`）、**出口城市自动联动 / 自定义固定 Geolocation 经纬度**、桌面屏幕物理尺寸与 CPU 核数；覆盖桌面 5 个内置 PDF `PluginArray` 与去触摸、`pointer`/`hover` 媒体查询、WebGL/WebGPU 对齐、Canvas/`TextMetrics`、Audio/`AnalyserNode`、Element/Range `ClientRects`、空白 `iframe` 防逃逸、同源/Blob `Worker` 补注、受控 `ServiceWorker` 隔离、**实时 WebRTC STUN/ICE 泄露探针** 与非构造式 ES6 `toString` 隐身。内置 **17 项所见即所得实时检测报告**。 |
 | **流畅浏览与旗舰交互** | 支持 **整条底栏左右滑动秒切标签（配悬浮玻璃 HUD）**、地址栏上滑 2 列缩略图窗口网格、长按粘贴直达、原生顶部下拉刷新、横屏 / 平板折叠屏自适应与视频全屏自动横屏、后台标签 LRU 自动休眠与 `onTrimMemory` 内存自适应释放、同源导航 CDP 去重及异步防抖缩略图下采样。 |
 | **可选轻量广告与追踪拦截** | 默认关闭且按环境独立配置，纯本地 `O(1)` 域名哈希过滤（内置 107 个常见第三方广告/埋点/录屏域名，零正则开销），绝不拦截主页面与第一方资源，支持当页拦截计数与当前站点一键放行白名单。 |
 | **94%+ 智能复用应用内更新** | 每天自动检查或手动更新，支持分片并发与断点续传；升级时自动复用本机已安装 APK 中未变更的大体积内核库（`>120 MB`，复用率 `>94%`），小版本升级通常仅需下载约 `7 MB` 并完成整包 SHA-256 与签名校验。 |
@@ -114,6 +119,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **2.3.1** | 140 | 单环境实时 DNS 防泄漏检测、自定义加密 DoH 与强制代理远端 DNS（`#FixedExit`）、GPL-3.0 协议、英文 README 与 Obtainium 配置、Android 15 七维度压测 0 崩溃 | [RELEASE-v2.3.1.md](docs/RELEASE-v2.3.1.md) |
 | **2.3.0** | 139 | 15 秒首次启动一键直连引导、单环境 Cookie JSON/Netscape 原生双向迁移、生物识别应用锁与 `FLAG_SECURE` 防截屏、CreepJS/BrowserScan 外部实战加固、Android 15 版本号修复 | [RELEASE-v2.3.0.md](docs/RELEASE-v2.3.0.md) |
 | **2.2.13** | 138 | Worker 线程指纹补注 + 16 项实时自检、底栏全局滑动切签 HUD、原生下拉刷新、横屏/视频全屏/宽屏自适应 | [RELEASE-v2.2.13.md](docs/RELEASE-v2.2.13.md) |
 | **2.2.12** | 137 | Windows 11 & macOS 14 多平台桌面画像、空白 `iframe` 防逃逸 + 15 项自检、同源视口 CDP 去重、可选单环境广告/追踪拦截 | [RELEASE-v2.2.12.md](docs/RELEASE-v2.2.12.md) |

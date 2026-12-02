@@ -105,6 +105,9 @@ final class ReferenceControls {
     if(label.contains("刷新")||label.contains("重新连接"))return "refresh";
     if(label.contains("搜索")||label.contains("检索"))return "search";
     if(label.contains("指纹")||label.contains("权限")||label.contains("隐私")||label.contains("拦截")||label.contains("应用锁")||label.contains("DNS"))return "shield";
+    if(label.contains("密码本")||label.contains("2FA"))return "lock";
+    if(label.contains("打包迁移")||label.contains(".pcenv"))return "backup";
+    if(label.contains("桌面快捷")||label.contains("固定到手机桌面"))return "window";
     if(label.contains("Cookie"))return "file";
     if(label.contains("收藏"))return "star";
     if(label.contains("设置"))return "settings";

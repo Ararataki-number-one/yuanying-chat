@@ -16,6 +16,37 @@ final class FingerprintEnvironmentPolicy {
   static final String WEBRTC_PROXY = "proxy";
   static final String WEBRTC_BLOCK = "block";
 
+  static final String GEO_AUTO = "auto";
+  static final String GEO_SYSTEM = "system";
+  static final String GEO_BLOCK = "block";
+  static final String GEO_CUSTOM_PREFIX = "custom:";
+
+  static final class GeoPoint {
+    final double latitude;
+    final double longitude;
+    final double accuracyMeters;
+    final String label;
+    final String sourceMode; // "auto", "custom", "block", "system"
+
+    GeoPoint(double latitude, double longitude, double accuracyMeters, String label, String sourceMode) {
+      this.latitude = latitude;
+      this.longitude = longitude;
+      this.accuracyMeters = accuracyMeters;
+      this.label = label == null ? "" : label;
+      this.sourceMode = sourceMode == null ? GEO_SYSTEM : sourceMode;
+    }
+
+    boolean hasCoords() {
+      return !Double.isNaN(latitude) && !Double.isNaN(longitude)
+          && Math.abs(latitude) <= 90.0 && Math.abs(longitude) <= 180.0;
+    }
+
+    String shortCoords() {
+      if (!hasCoords()) return "";
+      return String.format(Locale.US, "%.4f, %.4f", latitude, longitude);
+    }
+  }
+
   static final class LanguagePreset {
     final String code;
     final String label;
@@ -536,5 +567,179 @@ final class FingerprintEnvironmentPolicy {
       h *= 0x01000193;
     }
     return h;
+  }
+
+  private static final Map<String, double[]> COUNTRY_COORDS = buildCountryCoords();
+
+  private static Map<String, double[]> buildCountryCoords() {
+    Map<String, double[]> m = new HashMap<>();
+    m.put("US", new double[]{34.0522, -118.2437}); // Los Angeles (matches default America/Los_Angeles)
+    m.put("CA", new double[]{43.6532, -79.3832});  // Toronto
+    m.put("GB", new double[]{51.5074, -0.1278});   // London
+    m.put("IE", new double[]{53.3498, -6.2603});   // Dublin
+    m.put("AU", new double[]{-33.8688, 151.2093}); // Sydney
+    m.put("NZ", new double[]{-36.8485, 174.7633}); // Auckland
+    m.put("SG", new double[]{1.3521, 103.8198});   // Singapore
+    m.put("JP", new double[]{35.6762, 139.6503});  // Tokyo
+    m.put("KR", new double[]{37.5665, 126.9780});  // Seoul
+    m.put("TW", new double[]{25.0330, 121.5654});  // Taipei
+    m.put("HK", new double[]{22.3193, 114.1694});  // Hong Kong
+    m.put("MO", new double[]{22.1987, 113.5439});  // Macau
+    m.put("CN", new double[]{31.2304, 121.4737});  // Shanghai
+    m.put("DE", new double[]{52.5200, 13.4050});   // Berlin
+    m.put("AT", new double[]{48.2082, 16.3738});   // Vienna
+    m.put("CH", new double[]{47.3769, 8.5417});    // Zurich
+    m.put("FR", new double[]{48.8566, 2.3522});    // Paris
+    m.put("NL", new double[]{52.3676, 4.9041});    // Amsterdam
+    m.put("BE", new double[]{50.8503, 4.3517});    // Brussels
+    m.put("SE", new double[]{59.3293, 18.0686});   // Stockholm
+    m.put("NO", new double[]{59.9139, 10.7522});   // Oslo
+    m.put("FI", new double[]{60.1699, 24.9384});   // Helsinki
+    m.put("DK", new double[]{55.6761, 12.5683});   // Copenhagen
+    m.put("IT", new double[]{41.9028, 12.4964});   // Rome
+    m.put("ES", new double[]{40.4168, -3.7038});   // Madrid
+    m.put("PT", new double[]{38.7223, -9.1393});   // Lisbon
+    m.put("PL", new double[]{52.2297, 21.0122});   // Warsaw
+    m.put("TR", new double[]{41.0082, 28.9784});   // Istanbul
+    m.put("AE", new double[]{25.2048, 55.2708});   // Dubai
+    m.put("IN", new double[]{19.0760, 72.8777});   // Mumbai
+    m.put("MY", new double[]{3.1390, 101.6869});   // Kuala Lumpur
+    m.put("TH", new double[]{13.7563, 100.5018});  // Bangkok
+    m.put("VN", new double[]{10.8231, 106.6297});  // Ho Chi Minh City
+    m.put("ID", new double[]{-6.2088, 106.8456});  // Jakarta
+    m.put("PH", new double[]{14.5995, 120.9842});  // Manila
+    m.put("BR", new double[]{-23.5505, -46.6333}); // Sao Paulo
+    m.put("MX", new double[]{19.4326, -99.1332});  // Mexico City
+    m.put("AR", new double[]{-34.6037, -58.3816}); // Buenos Aires
+    m.put("ZA", new double[]{-26.2041, 28.0473});  // Johannesburg
+    return Collections.unmodifiableMap(m);
+  }
+
+  static boolean isCustomGeolocationMode(String mode) {
+    return parseCustomGeolocation(mode) != null;
+  }
+
+  static double[] parseCustomGeolocation(String mode) {
+    if (mode == null) return null;
+    String s = mode.trim();
+    if (!s.startsWith(GEO_CUSTOM_PREFIX)) return null;
+    String rest = s.substring(GEO_CUSTOM_PREFIX.length()).trim();
+    String[] parts = rest.split(",");
+    if (parts.length != 2) return null;
+    try {
+      double lat = Double.parseDouble(parts[0].trim());
+      double lon = Double.parseDouble(parts[1].trim());
+      if (Double.isNaN(lat) || Double.isInfinite(lat) || Double.isNaN(lon) || Double.isInfinite(lon)) return null;
+      if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return null;
+      return new double[]{lat, lon};
+    } catch (NumberFormatException ignored) {
+      return null;
+    }
+  }
+
+  static String formatCustomGeolocation(double lat, double lon) {
+    if (Double.isNaN(lat) || Double.isInfinite(lat) || Double.isNaN(lon) || Double.isInfinite(lon)
+        || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+      throw new IllegalArgumentException("经纬度超出有效范围（纬度 -90~90，经度 -180~180）");
+    }
+    return String.format(Locale.US, "%s%.4f,%.4f", GEO_CUSTOM_PREFIX, lat, lon);
+  }
+
+  static boolean isValidGeolocationMode(String mode) {
+    if (mode == null) return false;
+    String s = mode.trim();
+    return GEO_AUTO.equals(s) || GEO_SYSTEM.equals(s) || GEO_BLOCK.equals(s) || isCustomGeolocationMode(s);
+  }
+
+  static String normalizeGeolocationMode(String mode) {
+    if (mode == null) return GEO_AUTO;
+    String s = mode.trim();
+    if (GEO_AUTO.equals(s) || GEO_SYSTEM.equals(s) || GEO_BLOCK.equals(s)) return s;
+    double[] custom = parseCustomGeolocation(s);
+    if (custom != null) return formatCustomGeolocation(custom[0], custom[1]);
+    return GEO_AUTO;
+  }
+
+  static GeoPoint resolveEffectiveGeolocation(String geoMode, String exitCountryCode, double exitLat, double exitLon, String seed) {
+    String mode = normalizeGeolocationMode(geoMode);
+    if (GEO_BLOCK.equals(mode)) {
+      return new GeoPoint(Double.NaN, Double.NaN, 0, "已禁止网页读取位置", GEO_BLOCK);
+    }
+    if (GEO_SYSTEM.equals(mode)) {
+      return new GeoPoint(Double.NaN, Double.NaN, 0, "跟随系统授权", GEO_SYSTEM);
+    }
+    double[] custom = parseCustomGeolocation(mode);
+    if (custom != null) {
+      double acc = 28.0 + (Math.abs(stableHash(seed, "geo-acc")) % 35);
+      return new GeoPoint(round4(custom[0]), round4(custom[1]), acc, "自定义固定坐标", "custom");
+    }
+    // GEO_AUTO: prefer live exit IP coordinates, fall back to exit country's major city.
+    double baseLat = Double.NaN, baseLon = Double.NaN;
+    String label = "出口城市自动联动";
+    if (!Double.isNaN(exitLat) && !Double.isNaN(exitLon) && Math.abs(exitLat) <= 90.0 && Math.abs(exitLon) <= 180.0) {
+      baseLat = exitLat;
+      baseLon = exitLon;
+      String cc = exitCountryCode == null ? "" : exitCountryCode.trim().toUpperCase(Locale.ROOT);
+      label = cc.isEmpty() ? "出口 IP 实时城市" : ("出口 " + cc + " 实时坐标");
+    } else {
+      String cc = exitCountryCode == null ? "" : exitCountryCode.trim().toUpperCase(Locale.ROOT);
+      double[] fallback = COUNTRY_COORDS.get(cc);
+      if (fallback != null) {
+        baseLat = fallback[0];
+        baseLon = fallback[1];
+        label = "出口 " + cc + " 城市默认坐标";
+      }
+    }
+    if (Double.isNaN(baseLat) || Double.isNaN(baseLon)) {
+      return new GeoPoint(Double.NaN, Double.NaN, 0, "待核验出口地区后自动同步", GEO_AUTO);
+    }
+    // Deterministic per-environment micro-jitter (~±0.004 deg ≈ 400m) so distinct environments don't collide.
+    double jLat = ((stableHash(seed, "geo-lat") & 0xFFFF) / 65535.0 - 0.5) * 0.008;
+    double jLon = ((stableHash(seed, "geo-lon") & 0xFFFF) / 65535.0 - 0.5) * 0.008;
+    double lat = Math.max(-89.9, Math.min(89.9, baseLat + jLat));
+    double lon = Math.max(-179.9, Math.min(179.9, baseLon + jLon));
+    double acc = 35.0 + (Math.abs(stableHash(seed, "geo-acc")) % 45);
+    return new GeoPoint(round4(lat), round4(lon), acc, label, GEO_AUTO);
+  }
+
+  private static double round4(double v) {
+    return Math.round(v * 10000.0) / 10000.0;
+  }
+
+  /** Classifies a WebRTC ICE candidate IP address into "mdns", "lan", "public", or "empty". */
+  static String classifyWebRtcIceIp(String raw) {
+    if (raw == null) return "empty";
+    String s = raw.trim().toLowerCase(Locale.ROOT);
+    if (s.isEmpty()) return "empty";
+    if (s.endsWith(".local")) return "mdns";
+    if (s.equals("0.0.0.0") || s.equals("::") || s.equals("::1") || s.startsWith("127.")) return "lan";
+    if (s.startsWith("10.") || s.startsWith("192.168.") || s.startsWith("169.254.") || s.startsWith("100.64.")) return "lan";
+    if (s.startsWith("172.")) {
+      String[] parts = s.split("\\.");
+      if (parts.length == 4) {
+        try {
+          int second = Integer.parseInt(parts[1]);
+          if (second >= 16 && second <= 31) return "lan";
+        } catch (NumberFormatException ignored) {}
+      }
+    }
+    if (s.startsWith("fe80:") || s.startsWith("fc") || s.startsWith("fd")) return "lan";
+    if (s.matches("^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$") || s.contains(":")) return "public";
+    return "empty";
+  }
+
+  static List<String> parseLeakedWebRtcIps(String rawList) {
+    List<String> out = new ArrayList<>();
+    if (rawList == null || rawList.trim().isEmpty()) return out;
+    LinkedHashSet<String> seen = new LinkedHashSet<>();
+    for (String token : rawList.split("[,;\\s]+")) {
+      String clean = token.trim();
+      if (clean.isEmpty()) continue;
+      String kind = classifyWebRtcIceIp(clean);
+      if ("lan".equals(kind) || "public".equals(kind)) {
+        if (seen.add(clean)) out.add(clean);
+      }
+    }
+    return out;
   }
 }

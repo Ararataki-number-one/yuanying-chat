@@ -76,6 +76,19 @@ public class BrandLaunchActivity extends ThemedActivity {
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
+    int shortcutSlot = getIntent() == null ? -1 : getIntent().getIntExtra(EnvironmentShortcutHelper.EXTRA_SHORTCUT_SLOT, -1);
+    if (shortcutSlot >= 0 && shortcutSlot < Profiles.MAX) {
+      AppUpdates.schedule(this);
+      AppSettings.put(this, "brandSeen", "true");
+      if (ProfileCatalog.get(this).available(shortcutSlot)) {
+        ProfileCatalog.get(this).opened(shortcutSlot);
+        startActivity(EnvironmentOverviewUi.browserOpening(this, shortcutSlot));
+      } else {
+        startActivity(new Intent(this, WindowHomeActivity.class));
+      }
+      finish();
+      return;
+    }
     boolean preview = getIntent().getBooleanExtra("previewBrand", false);
     if (AppSettings.bool(this, "brandSeen", false) && !preview) {
       route();
@@ -113,7 +126,7 @@ public class BrandLaunchActivity extends ThemedActivity {
     LinearLayout specCard = ReferenceUi.modalGroup(this);
     LinearLayout strip = ReferenceUi.specStrip(this, new String[][]{
         {"独立内核", "Chromium 158"},
-        {"实时防穿帮", "16 项自检"},
+        {"实时防穿帮", "17 项自检"},
         {"环境隔离", "独立 Profile"}
     });
     LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-1, -2);

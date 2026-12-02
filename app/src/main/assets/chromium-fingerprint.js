@@ -1713,6 +1713,167 @@
     statuses.webrtc = 'proxy-safe';
   }
 
+  // Geolocation guard: syncs with exit-city / custom fixed coordinates, or cleanly denies in 'block' mode.
+  const geoMode = typeof policy.geolocationMode === 'string' && policy.geolocationMode ? policy.geolocationMode : 'auto';
+  const geoHasCoords = !!policy.geoHasCoords && typeof policy.geoLat === 'number' && typeof policy.geoLon === 'number'
+      && isFinite(policy.geoLat) && isFinite(policy.geoLon);
+  const geoLat = geoHasCoords ? policy.geoLat : NaN;
+  const geoLon = geoHasCoords ? policy.geoLon : NaN;
+  const geoAcc = typeof policy.geoAccuracy === 'number' && policy.geoAccuracy > 0 ? policy.geoAccuracy : 40;
+  let geoWatchSeq = 1;
+  if (geoMode === 'block' || geoHasCoords) {
+    try {
+      const geoProto = g.Geolocation && g.Geolocation.prototype;
+      const makePos = () => {
+        const coords = Object.freeze({
+          latitude: geoLat,
+          longitude: geoLon,
+          altitude: null,
+          accuracy: geoAcc,
+          altitudeAccuracy: null,
+          heading: null,
+          speed: null
+        });
+        return Object.freeze({coords, timestamp: Date.now()});
+      };
+      const makeErr = () => Object.freeze({
+        code: 1,
+        message: 'User denied Geolocation',
+        PERMISSION_DENIED: 1,
+        POSITION_UNAVAILABLE: 2,
+        TIMEOUT: 3
+      });
+      if (geoProto) {
+        const gGet = {
+          getCurrentPosition(success, error) {
+            if (geoMode === 'block') {
+              if (typeof error === 'function') g.setTimeout(() => { try { error(makeErr()); } catch (_) {} }, 12);
+              return;
+            }
+            if (typeof success === 'function') g.setTimeout(() => { try { success(makePos()); } catch (_) {} }, 15);
+          }
+        }.getCurrentPosition;
+        const gWatch = {
+          watchPosition(success, error) {
+            const id = geoWatchSeq++;
+            if (geoMode === 'block') {
+              if (typeof error === 'function') g.setTimeout(() => { try { error(makeErr()); } catch (_) {} }, 12);
+            } else if (typeof success === 'function') {
+              g.setTimeout(() => { try { success(makePos()); } catch (_) {} }, 15);
+            }
+            return id;
+          }
+        }.watchPosition;
+        const gClear = { clearWatch() {} }.clearWatch;
+        maskNative(gGet, 'getCurrentPosition', 1);
+        maskNative(gWatch, 'watchPosition', 1);
+        maskNative(gClear, 'clearWatch', 1);
+        const dGet = descriptor(geoProto, 'getCurrentPosition');
+        const dWatch = descriptor(geoProto, 'watchPosition');
+        const dClear = descriptor(geoProto, 'clearWatch');
+        if (!dGet || dGet.configurable !== false) define(geoProto, 'getCurrentPosition', Object.assign({}, dGet || {enumerable: true, configurable: true, writable: true}, {value: gGet}));
+        if (!dWatch || dWatch.configurable !== false) define(geoProto, 'watchPosition', Object.assign({}, dWatch || {enumerable: true, configurable: true, writable: true}, {value: gWatch}));
+        if (!dClear || dClear.configurable !== false) define(geoProto, 'clearWatch', Object.assign({}, dClear || {enumerable: true, configurable: true, writable: true}, {value: gClear}));
+      }
+    } catch (_) {}
+  }
+
+  // On-demand live probes (ONLY invoked when the user explicitly taps self-test, never during normal page loads).
+  let liveIceProbed = false, liveIceStatus = '', liveIceIps = '', liveIceMdnsCount = 0;
+  let liveGeoChecked = false, liveGeoState = '', liveGeoLat = null, liveGeoLon = null;
+
+  function startLiveProbes() {
+    liveIceProbed = false; liveIceStatus = ''; liveIceIps = ''; liveIceMdnsCount = 0;
+    liveGeoChecked = false; liveGeoState = ''; liveGeoLat = null; liveGeoLon = null;
+    let startedAsync = false;
+
+    // 1. Live WebRTC STUN/ICE candidate leak probe
+    if (webrtcMode === 'block') {
+      liveIceProbed = true;
+      liveIceStatus = 'blocked';
+    } else if (typeof g.RTCPeerConnection === 'function') {
+      startedAsync = true;
+      try {
+        const pc = new g.RTCPeerConnection({
+          iceServers: [{urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']}]
+        });
+        const ips = new Set();
+        const mdns = new Set();
+        let closed = false;
+        const done = () => {
+          if (closed) return;
+          closed = true;
+          liveIceProbed = true;
+          liveIceMdnsCount = mdns.size;
+          liveIceIps = Array.from(ips).slice(0, 8).join(', ');
+          liveIceStatus = ips.size > 0 ? 'leaked' : (mdns.size > 0 ? 'mdns-only' : 'clean');
+          try { pc.onicecandidate = null; pc.onicegatheringstatechange = null; pc.close(); } catch (_) {}
+        };
+        const parseAddr = (candStr) => {
+          if (!candStr || typeof candStr !== 'string') return;
+          const parts = candStr.trim().split(/\s+/);
+          // SDP candidate format: candidate:<foundation> <component> <protocol> <priority> <ip> <port> typ <type> ...
+          if (parts.length >= 8 && parts[0].indexOf('candidate:') === 0) {
+            const addr = String(parts[4] || '').trim().toLowerCase();
+            if (!addr || addr === '0.0.0.0' || addr === '::') return;
+            if (addr.endsWith('.local')) mdns.add(addr);
+            else if (/^[0-9.]+$/.test(addr) || addr.indexOf(':') >= 0) ips.add(addr);
+          }
+        };
+        pc.onicecandidate = (ev) => {
+          if (!ev || !ev.candidate) { done(); return; }
+          parseAddr(ev.candidate.candidate || '');
+        };
+        pc.onicegatheringstatechange = () => {
+          if (pc.iceGatheringState === 'complete') done();
+        };
+        pc.createDataChannel('pc-probe');
+        pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => done());
+        g.setTimeout(done, 1050);
+      } catch (_) {
+        liveIceProbed = true;
+        liveIceStatus = 'clean';
+      }
+    } else {
+      liveIceProbed = true;
+      liveIceStatus = 'unsupported';
+    }
+
+    // 2. Live Geolocation readback (never invokes Android system permission dialog in 'system' mode)
+    if (geoMode === 'system') {
+      liveGeoChecked = true;
+      liveGeoState = 'system';
+    } else if (geoMode === 'auto' && !geoHasCoords) {
+      liveGeoChecked = true;
+      liveGeoState = 'pending';
+    } else if (g.navigator && g.navigator.geolocation && typeof g.navigator.geolocation.getCurrentPosition === 'function') {
+      startedAsync = true;
+      try {
+        g.navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            liveGeoChecked = true;
+            if (pos && pos.coords && isFinite(pos.coords.latitude) && isFinite(pos.coords.longitude)) {
+              liveGeoState = 'coords';
+              liveGeoLat = pos.coords.latitude;
+              liveGeoLon = pos.coords.longitude;
+            } else {
+              liveGeoState = 'pending';
+            }
+          },
+          () => {
+            liveGeoChecked = true;
+            liveGeoState = 'denied';
+          },
+          {timeout: 800, maximumAge: 60000}
+        );
+      } catch (_) {
+        liveGeoChecked = true;
+        liveGeoState = geoMode === 'block' ? 'denied' : 'pending';
+      }
+    }
+    return startedAsync ? 'async' : 'sync';
+  }
+
   function observation() {
     const fields = {};
     for (const field of ['canvas', 'webgl', 'audio', 'webrtc', 'stealth', 'offscreenCanvas', 'clientRects']) {
@@ -1968,6 +2129,15 @@
       webglMode: webglMode,
       webrtcMode: webrtcMode,
       webrtcBlocked: webrtcBlocked,
+      webrtcIceProbed: liveIceProbed,
+      webrtcIceStatus: liveIceStatus,
+      webrtcIceIps: liveIceIps,
+      webrtcIceMdnsCount: liveIceMdnsCount,
+      geolocationChecked: liveGeoChecked || geoMode === 'block' || geoHasCoords || geoMode === 'system',
+      geolocationMode: geoMode,
+      geolocationState: liveGeoChecked ? liveGeoState : (geoMode === 'block' ? 'denied' : (geoHasCoords ? 'coords' : (geoMode === 'system' ? 'system' : 'pending'))),
+      geolocationLat: liveGeoLat !== null ? liveGeoLat : (geoHasCoords ? geoLat : null),
+      geolocationLon: liveGeoLon !== null ? liveGeoLon : (geoHasCoords ? geoLon : null),
       toStringStealthOk: toStringStealthOk,
       toStringSample: toStringSample,
       webdriver: observedWebdriver
@@ -1975,6 +2145,7 @@
     return {schema: 1, scope: 'document-start-frames', fingerprintProtectionVerified: false, fields, environment: env, workerCreation: workerObservation(),
       unsupported: workerProxyInstalled ? ['serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet'] : ['worker', 'serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet']};
   }
+  define(g, '__pocketchatStartLiveProbes', {value: startLiveProbes, configurable: false, enumerable: false});
   define(g, '__pocketchatChromiumFingerprintObserve', {value: observation, configurable: false, enumerable: false});
   define(g, marker, {value: true, configurable: false, enumerable: false});
 })();

@@ -109,7 +109,10 @@ final class BrowserFingerprintController {
     tab.fingerprintStarted=adoptedPopup;
     String exitCc=currentExitCountryCode();
     String exitTz=currentExitTimezone();
-    tab.fingerprint=ChromiumFingerprintRuntime.prepare(view,a.runtime==null?null:a.runtime.profile(),spec,policy.seed,script,exitCc,exitTz);
+    double[] exitCoords=currentExitCoordinates();
+    double exitLat=exitCoords!=null?exitCoords[0]:Double.NaN;
+    double exitLon=exitCoords!=null?exitCoords[1]:Double.NaN;
+    tab.fingerprint=ChromiumFingerprintRuntime.prepare(view,a.runtime==null?null:a.runtime.profile(),spec,policy.seed,script,exitCc,exitTz,exitLat,exitLon);
     JSONObject nativeReceipt=tab.fingerprint.receipt();
     tab.fingerprintProviderPackage=nativeReceipt.getString("providerPackage");
     tab.fingerprintProviderVersion=nativeReceipt.getString("providerVersion");
@@ -150,17 +153,33 @@ final class BrowserFingerprintController {
     return loc.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(loc);
   }
 
-  /** Dynamically updates native CDP timezone/locale and Accept-Language when exit IP geolocation resolves. */
+  double[] currentExitCoordinates(){
+    if(a.networkUi!=null){
+      double lat=a.networkUi.exitLatitude(),lon=a.networkUi.exitLongitude();
+      if(!Double.isNaN(lat)&&!Double.isNaN(lon))return new double[]{lat,lon};
+    }
+    if(a.runtime!=null&&a.runtime.route!=null&&a.runtime.route.receipt!=null&&a.runtime.network!=null){
+      return NetworkRegion.coordinates(a.runtime.context,a.runtime.network.exitIp);
+    }
+    return null;
+  }
+
+  /** Dynamically updates native CDP timezone/locale/geolocation and Accept-Language when exit IP geolocation resolves. */
   void onExitGeoUpdated(String countryCode,String geoTimezone){
+    onExitGeoUpdated(countryCode,geoTimezone,Double.NaN,Double.NaN);
+  }
+
+  void onExitGeoUpdated(String countryCode,String geoTimezone,double exitLat,double exitLon){
     if(a.destroyed||!stateReady||spec==null||state==null)return;
     boolean autoTz=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.timezoneMode);
     boolean autoLoc=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.localeMode);
-    if(!autoTz&&!autoLoc)return;
+    boolean autoGeo=FingerprintEnvironmentPolicy.GEO_AUTO.equals(spec.geolocationMode);
+    if(!autoTz&&!autoLoc&&!autoGeo)return;
     com.cefrium.CefriumProfile profile=a.runtime==null?null:a.runtime.profile();
     for(BrowserActivity.Tab tab:new ArrayList<>(a.tabs)){
       CefriumBrowser view=tab.web;
       if(view!=null&&!view.isClosed()){
-        ChromiumFingerprintRuntime.applyNativeEnvironmentOverrides(view,profile,spec,state.seed,countryCode,geoTimezone);
+        ChromiumFingerprintRuntime.applyNativeEnvironmentOverrides(view,profile,spec,state.seed,countryCode,geoTimezone,exitLat,exitLon);
       }
     }
   }
@@ -516,6 +535,15 @@ final class BrowserFingerprintController {
     snap.workerSample=env.optString("workerSample","");
     snap.webrtcMode=env.optString("webrtcMode","");
     snap.webrtcBlocked=env.optBoolean("webrtcBlocked",false);
+    snap.webrtcIceProbed=env.optBoolean("webrtcIceProbed",false);
+    snap.webrtcIceStatus=env.optString("webrtcIceStatus","");
+    snap.webrtcIceIps=env.optString("webrtcIceIps","");
+    snap.webrtcIceMdnsCount=env.optInt("webrtcIceMdnsCount",0);
+    snap.geolocationChecked=env.optBoolean("geolocationChecked",false);
+    snap.geolocationMode=env.optString("geolocationMode","");
+    snap.geolocationState=env.optString("geolocationState","");
+    snap.geolocationLat=env.has("geolocationLat")?env.optDouble("geolocationLat",Double.NaN):Double.NaN;
+    snap.geolocationLon=env.has("geolocationLon")?env.optDouble("geolocationLon",Double.NaN):Double.NaN;
     snap.toStringStealthOk=env.optBoolean("toStringStealthOk",false);
     snap.toStringSample=env.optString("toStringSample","");
     snap.webdriver=env.optBoolean("webdriver",false);
@@ -556,6 +584,13 @@ final class BrowserFingerprintController {
     exp.expectedScreenHeight=dp.screenHeight;
     exp.expectedWebgpuVendor=dp.webgpuVendor();
     exp.webrtcMode=activeSpec.webrtcMode;
+    exp.geolocationMode=activeSpec.geolocationMode;
+    double[] exitCoords=currentExitCoordinates();
+    exp.exitLat=exitCoords!=null?exitCoords[0]:Double.NaN;
+    exp.exitLon=exitCoords!=null?exitCoords[1]:Double.NaN;
+    FingerprintEnvironmentPolicy.GeoPoint expGeo=FingerprintEnvironmentPolicy.resolveEffectiveGeolocation(
+        activeSpec.geolocationMode,exitCc,exp.exitLat,exp.exitLon,seed);
+    if(expGeo.hasCoords()){exp.expectedGeoLat=expGeo.latitude;exp.expectedGeoLon=expGeo.longitude;}
     exp.blockThirdPartyCookies=activeSpec.blockThirdPartyCookies;
     exp.canvasEnabled=activeSpec.canvas;
     exp.audioEnabled=activeSpec.audio;
@@ -622,13 +657,23 @@ final class BrowserFingerprintController {
     }
     if(observing)return;String url=currentUrl;long operation=++observationGeneration;observing=true;
     observationTimeout=()->finishObservation(tab,view,currentState,b,url,operation,null,"当前网页自测未响应");
-    a.fingerprintMain.postDelayed(observationTimeout,8000);
-    String js="JSON.stringify((()=>{const f=globalThis.__pocketchatChromiumFingerprintObserve;if(typeof f!=='function')throw new Error('Document-start self-test unavailable');return f();})())";
+    a.fingerprintMain.postDelayed(observationTimeout,9500);
+    String kickoffJs="(()=>{const p=globalThis.__pocketchatStartLiveProbes;return typeof p==='function'?String(p()):'sync';})()";
+    String observeJs="JSON.stringify((()=>{const f=globalThis.__pocketchatChromiumFingerprintObserve;if(typeof f!=='function')throw new Error('Document-start self-test unavailable');return f();})())";
+    Runnable runObserve=()->{
+      if(operation!=observationGeneration||!observationCurrent(tab,view,currentState,b,url,operation))return;
+      try{
+        view.evaluateJavaScript(observeJs,raw->{
+          JSONObject result=null;String err=null;
+          try{result=parseObservation(raw);}catch(Exception invalid){err="当前网页未提供有效的文档自测确认";}
+          finishObservation(tab,view,currentState,b,url,operation,result,err);
+        });
+      }catch(RuntimeException unavailable){finishObservation(tab,view,currentState,b,url,operation,null,"当前网页已不可用");}
+    };
     try{
-      view.evaluateJavaScript(js,raw->{
-        JSONObject result=null;String err=null;
-        try{result=parseObservation(raw);}catch(Exception invalid){err="当前网页未提供有效的文档自测确认";}
-        finishObservation(tab,view,currentState,b,url,operation,result,err);
+      view.evaluateJavaScript(kickoffJs,started->{
+        boolean waitAsync=started!=null&&started.contains("async");
+        a.fingerprintMain.postDelayed(runObserve,waitAsync?1250L:120L);
       });
     }catch(RuntimeException unavailable){finishObservation(tab,view,currentState,b,url,operation,null,"当前网页已不可用");}
   }
@@ -709,6 +754,15 @@ final class BrowserFingerprintController {
       safeEnv.put("webglMode",trimStr(env,"webglMode",24));
       safeEnv.put("webrtcMode",trimStr(env,"webrtcMode",24));
       safeEnv.put("webrtcBlocked",env.optBoolean("webrtcBlocked",false));
+      safeEnv.put("webrtcIceProbed",env.optBoolean("webrtcIceProbed",false));
+      safeEnv.put("webrtcIceStatus",trimStr(env,"webrtcIceStatus",32));
+      safeEnv.put("webrtcIceIps",trimStr(env,"webrtcIceIps",200));
+      safeEnv.put("webrtcIceMdnsCount",env.optInt("webrtcIceMdnsCount",0));
+      safeEnv.put("geolocationChecked",env.optBoolean("geolocationChecked",false));
+      safeEnv.put("geolocationMode",trimStr(env,"geolocationMode",48));
+      safeEnv.put("geolocationState",trimStr(env,"geolocationState",32));
+      if(env.has("geolocationLat")&&!env.isNull("geolocationLat"))safeEnv.put("geolocationLat",env.optDouble("geolocationLat",Double.NaN));
+      if(env.has("geolocationLon")&&!env.isNull("geolocationLon"))safeEnv.put("geolocationLon",env.optDouble("geolocationLon",Double.NaN));
       safeEnv.put("toStringStealthOk",env.optBoolean("toStringStealthOk",false));
       safeEnv.put("toStringSample",trimStr(env,"toStringSample",120));
       safeEnv.put("webdriver",env.optBoolean("webdriver",false));

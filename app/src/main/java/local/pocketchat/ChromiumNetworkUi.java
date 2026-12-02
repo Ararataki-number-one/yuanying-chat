@@ -68,7 +68,9 @@ final class ChromiumNetworkUi {
   private volatile boolean externalGeoFetching;
   private volatile long externalGeoAttemptedMono=-60000L;
   private volatile String externalExitIp="",externalCountryCode="",externalRegion="",externalTimezone="";
+  private volatile double externalLat=Double.NaN,externalLon=Double.NaN;
   private String observedExitCountryCode="",observedExitTimezone="";
+  private double observedExitLat=Double.NaN,observedExitLon=Double.NaN;
 
   String currentExitCountryCode(){
     if(!observedExitCountryCode.isEmpty())return observedExitCountryCode;
@@ -242,10 +244,10 @@ final class ChromiumNetworkUi {
         externalAttemptedMono=-LatencyRefreshPolicy.INTERVAL;
       }
       if(externalGeoTicket!=route.ticket){
-        externalGeoTicket=route.ticket;externalExitIp="";externalCountryCode="";externalRegion="";externalTimezone="";externalGeoAttemptedMono=-60000L;
+        externalGeoTicket=route.ticket;externalExitIp="";externalCountryCode="";externalRegion="";externalTimezone="";externalLat=Double.NaN;externalLon=Double.NaN;externalGeoAttemptedMono=-60000L;
       }
       if(activity.foreground)scheduleExternalGeo(route);
-      if(!externalCountryCode.isEmpty())notifyExitGeoIfChanged(externalCountryCode,externalTimezone);
+      if(!externalCountryCode.isEmpty())notifyExitGeoIfChanged(externalCountryCode,externalTimezone,externalLat,externalLon);
       if(!externalExitIp.isEmpty())address=externalExitIp;
       exitCountryForDetail=formatCountryOnly(externalCountryCode,externalRegion);
       nodeLabel=formatExitAddress(externalCountryCode,externalRegion,externalExitIp,formatExternalNode(route));
@@ -335,15 +337,23 @@ final class ChromiumNetworkUi {
 
   String exitCountryCode(){return observedExitCountryCode;}
   String exitTimezone(){return observedExitTimezone;}
+  double exitLatitude(){return observedExitLat;}
+  double exitLongitude(){return observedExitLon;}
 
   private void notifyExitGeoIfChanged(String countryCode,String timezone){
+    notifyExitGeoIfChanged(countryCode,timezone,Double.NaN,Double.NaN);
+  }
+
+  private void notifyExitGeoIfChanged(String countryCode,String timezone,double lat,double lon){
     String cc=countryCode==null?"":countryCode.trim().toUpperCase(java.util.Locale.ROOT);
     String tz=timezone==null?"":timezone.trim();
-    if(cc.equals(observedExitCountryCode)&&tz.equals(observedExitTimezone))return;
+    boolean sameCoords=(Double.isNaN(lat)&&Double.isNaN(observedExitLat))||(!Double.isNaN(lat)&&!Double.isNaN(observedExitLat)&&Math.abs(lat-observedExitLat)<0.001&&Math.abs(lon-observedExitLon)<0.001);
+    if(cc.equals(observedExitCountryCode)&&tz.equals(observedExitTimezone)&&sameCoords)return;
     observedExitCountryCode=cc;
     observedExitTimezone=tz;
+    if(!Double.isNaN(lat)&&!Double.isNaN(lon)){observedExitLat=lat;observedExitLon=lon;}
     if(activity.fp!=null&&!activity.destroyed){
-      activity.fp.onExitGeoUpdated(cc,tz);
+      activity.fp.onExitGeoUpdated(cc,tz,observedExitLat,observedExitLon);
     }
   }
 
@@ -525,6 +535,8 @@ final class ChromiumNetworkUi {
           externalCountryCode=info.countryCode;
           externalRegion=info.region;
           externalTimezone=info.timezone;
+          externalLat=info.latitude;
+          externalLon=info.longitude;
           update();
         }
       });

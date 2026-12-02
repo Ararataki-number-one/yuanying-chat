@@ -9,19 +9,20 @@ final class ChromiumFingerprintSpec {
   static final Set<String> FIELDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
       "schema","engine","display","protection","canvas","webgl","audio","webrtc","workers",
       "timezoneMode","localeMode","hardwareMode","webglMode","webrtcMode","clientRects",
-      "deviceProfile","blockThirdPartyCookies")));
+      "deviceProfile","blockThirdPartyCookies","geolocationMode")));
   final String display,protection,workers;
-  final String timezoneMode,localeMode,hardwareMode,webglMode,webrtcMode,deviceProfile;
+  final String timezoneMode,localeMode,hardwareMode,webglMode,webrtcMode,deviceProfile,geolocationMode;
   final boolean canvas,webgl,audio,webrtc,clientRects,blockThirdPartyCookies;
 
   private ChromiumFingerprintSpec(
       String display,String protection,boolean canvas,boolean webgl,boolean audio,boolean webrtc,String workers,
       String timezoneMode,String localeMode,String hardwareMode,String webglMode,String webrtcMode,boolean clientRects,
-      String deviceProfile,boolean blockThirdPartyCookies){
+      String deviceProfile,boolean blockThirdPartyCookies,String geolocationMode){
     this.display=display;this.protection=protection;this.canvas=canvas;this.webgl=webgl;this.audio=audio;this.webrtc=webrtc;this.workers=workers;
     this.timezoneMode=timezoneMode;this.localeMode=localeMode;this.hardwareMode=hardwareMode;
     this.webglMode=webglMode;this.webrtcMode=webrtcMode;this.clientRects=clientRects;
     this.deviceProfile=deviceProfile;this.blockThirdPartyCookies=blockThirdPartyCookies;
+    this.geolocationMode=geolocationMode;
   }
 
   static ChromiumFingerprintSpec defaults(){return from(new JSONObject());}
@@ -91,11 +92,15 @@ final class ChromiumFingerprintSpec {
     String deviceProfile=string(value,"deviceProfile",DeviceProfileCatalog.PROFILE_AUTO);
     if(!DeviceProfileCatalog.isValidProfileId(deviceProfile))
       throw new IllegalArgumentException("无效的设备画像模板");
+    String geolocationMode=string(value,"geolocationMode",enabled?FingerprintEnvironmentPolicy.GEO_AUTO:FingerprintEnvironmentPolicy.GEO_SYSTEM);
+    if(!FingerprintEnvironmentPolicy.isValidGeolocationMode(geolocationMode))
+      throw new IllegalArgumentException("无效的地理位置策略");
+    geolocationMode=FingerprintEnvironmentPolicy.normalizeGeolocationMode(geolocationMode);
 
     return new ChromiumFingerprintSpec(
         display,protection,canvas,webgl,audio,webrtc,workers,
         timezoneMode,localeMode,hardwareMode,webglMode,webrtcMode,clientRects,
-        deviceProfile,blockThirdPartyCookies);
+        deviceProfile,blockThirdPartyCookies,geolocationMode);
   }
 
   static String string(JSONObject value,String name,String fallback){
@@ -136,6 +141,7 @@ final class ChromiumFingerprintSpec {
         "webrtcMode",webrtcMode,
         "clientRects",clientRects,
         "deviceProfile",deviceProfile,
-        "blockThirdPartyCookies",blockThirdPartyCookies);
+        "blockThirdPartyCookies",blockThirdPartyCookies,
+        "geolocationMode",geolocationMode);
   }
 }

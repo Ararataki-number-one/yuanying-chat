@@ -61,6 +61,16 @@ final class FingerprintLiveReport {
     String workerSample = "";
     String webrtcMode = "";
     boolean webrtcBlocked;
+    boolean webrtcIceProbed;
+    String webrtcIceStatus = ""; // "blocked", "clean", "mdns-only", "leaked", "unsupported"
+    String webrtcIceIps = "";
+    int webrtcIceMdnsCount;
+    boolean geolocationChecked;
+    String geolocationMode = "";
+    String geolocationState = ""; // "coords", "denied", "system", "pending"
+    double geolocationLat = Double.NaN;
+    double geolocationLon = Double.NaN;
+    String toStringStealthOkSample = "";
     boolean toStringStealthOk;
     String toStringSample = "";
     boolean webdriver;
@@ -73,6 +83,8 @@ final class FingerprintLiveReport {
   static final class Expected {
     String exitCountryCode = "";
     String exitGeoTimezone = "";
+    double exitLat = Double.NaN;
+    double exitLon = Double.NaN;
     boolean desktop;
     String deviceProfileLabel = "";
     String expectedPlatform = "";
@@ -90,6 +102,9 @@ final class FingerprintLiveReport {
     int expectedScreenHeight;
     String expectedWebgpuVendor = "";
     String webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_PROXY;
+    String geolocationMode = FingerprintEnvironmentPolicy.GEO_AUTO;
+    double expectedGeoLat = Double.NaN;
+    double expectedGeoLon = Double.NaN;
     boolean blockThirdPartyCookies;
     boolean canvasEnabled = true;
     boolean audioEnabled = true;
@@ -410,13 +425,28 @@ final class FingerprintLiveReport {
           String.join("；", errs) + "。"));
     }
 
-    // 9. WebRTC leak protection
+    // 9. WebRTC leak protection & live STUN/ICE candidate probe
     if (FingerprintEnvironmentPolicy.WEBRTC_BLOCK.equals(e.webrtcMode)) {
-      items.add(new Item("webrtc", "WebRTC 防泄漏",
+      items.add(new Item("webrtc", "WebRTC 防泄漏与 ICE 实测",
           s.webrtcBlocked ? "RTCPeerConnection 构造器已禁用（抛出 NotAllowedError）" : "RTCPeerConnection 仍可创建",
           s.webrtcBlocked ? PASS : FAIL,
           s.webrtcBlocked ? "已拦截" : "未生效",
-          s.webrtcBlocked ? "已彻底阻断页面侧 WebRTC 与本地 IP 探测。" : "已配置禁用 WebRTC，但页面探测未被阻断。"));
+          s.webrtcBlocked ? "已彻底阻断页面侧 WebRTC 与本地/公网 ICE 候选探测。" : "已配置禁用 WebRTC，但页面探测未被阻断。"));
+    } else if (s.webrtcIceProbed) {
+      List<String> leaked = FingerprintEnvironmentPolicy.parseLeakedWebRtcIps(s.webrtcIceIps);
+      if (!leaked.isEmpty()) {
+        items.add(new Item("webrtc", "WebRTC 防泄漏与 ICE 实测",
+            "STUN/ICE 暴露真实 IP：" + String.join(", ", leaked),
+            FAIL, "检测到泄露",
+            "实测发现非代理直连 IP 候选地址，建议将当前环境 WebRTC 切换为「完全禁用构造器」或核验代理通道。"));
+      } else {
+        String obsText = s.webrtcIceMdnsCount > 0
+            ? ("代理兼容 · STUN 实测 0 真实 IP 泄露（仅 " + s.webrtcIceMdnsCount + " 条 .local mDNS）")
+            : "代理兼容 · STUN/ICE 实测 0 真实公网与局域网 IP 泄露";
+        items.add(new Item("webrtc", "WebRTC 防泄漏与 ICE 实测",
+            obsText, PASS, "实测无泄露",
+            "已实际发起 RTCPeerConnection + STUN ICE 候选收集，Chromium 原生 DISABLE_NON_PROXIED_UDP 有效阻止了真实 IP 暴露。"));
+      }
     } else {
       items.add(new Item("webrtc", "WebRTC 防泄漏",
           "代理兼容模式（Chromium 原生 DISABLE_NON_PROXIED_UDP）",
@@ -571,6 +601,40 @@ final class FingerprintLiveReport {
         items.add(new Item("worker", "Worker 线程一致性 (DedicatedWorker)",
             wSample.isEmpty() ? "Worker 线程存在属性穿帮" : wSample, FAIL, "Worker 穿帮",
             "新建 Worker 线程读取到的平台、CPU 核数、语言或 WebGL 与主线程不一致，可能被高级风控脚本交叉比对识别。"));
+      }
+    }
+
+    // 17. Geolocation alignment (exit-city CDP sync / custom coordinates / blocked)
+    if (s.geolocationChecked) {
+      String gMode = FingerprintEnvironmentPolicy.normalizeGeolocationMode(e.geolocationMode);
+      String gState = safe(s.geolocationState);
+      if (FingerprintEnvironmentPolicy.GEO_BLOCK.equals(gMode)) {
+        boolean blocked = "denied".equals(gState);
+        items.add(new Item("geolocation", "地理位置保护 (Geolocation)",
+            blocked ? "已静默拒绝网页定位请求（PERMISSION_DENIED）" : "定位拒绝未生效（" + gState + "）",
+            blocked ? PASS : FAIL,
+            blocked ? "已屏蔽" : "未生效",
+            blocked ? "网页无法通过 navigator.geolocation 读取设备真实 GPS 坐标。" : "已配置禁止位置访问，但页面读取未返回拒绝。"));
+      } else if (FingerprintEnvironmentPolicy.GEO_SYSTEM.equals(gMode)) {
+        items.add(new Item("geolocation", "地理位置保护 (Geolocation)",
+            "按网站逐次弹窗授权（系统策略）", PASS, "按次授权",
+            "未启用模拟坐标；网站请求位置时须经用户逐次确认，建议切换为「跟随出口城市」或固定坐标以防关联。"));
+      } else if (!Double.isNaN(s.geolocationLat) && !Double.isNaN(s.geolocationLon)) {
+        String obsCoords = String.format(Locale.US, "%.4f, %.4f", s.geolocationLat, s.geolocationLon);
+        boolean matchesExp = Double.isNaN(e.expectedGeoLat) || Double.isNaN(e.expectedGeoLon)
+            || (Math.abs(s.geolocationLat - e.expectedGeoLat) < 0.05 && Math.abs(s.geolocationLon - e.expectedGeoLon) < 0.05);
+        boolean isCustom = FingerprintEnvironmentPolicy.isCustomGeolocationMode(gMode);
+        items.add(new Item("geolocation", "地理位置对齐 (Geolocation)",
+            obsCoords + (isCustom ? " · 自定义固定坐标" : (exitProfile != null ? (" · 出口 " + exitProfile.countryCode) : " · 自动联动")),
+            matchesExp ? PASS : WARN,
+            matchesExp ? "已对齐" : "坐标偏差",
+            matchesExp
+                ? "CDP 与页内 navigator.geolocation 均已同步至目标坐标，零真实 GPS 泄露。"
+                : "实测经纬度与目标出口/设定坐标存在偏差，建议重新加载当前页。"));
+      } else {
+        items.add(new Item("geolocation", "地理位置对齐 (Geolocation)",
+            "待核验出口地区后自动同步坐标", WARN, "待同步",
+            "出口 IP 地区确认后将自动通过 CDP 同步城市经纬度；也可在指纹设置中指定固定经纬度。"));
       }
     }
 

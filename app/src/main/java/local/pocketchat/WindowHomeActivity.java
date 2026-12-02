@@ -446,13 +446,22 @@ public class WindowHomeActivity extends ThemedActivity {
     JSONObject row=catalog.item(id);
     EnvironmentSpec.Identity shown=selectionIdentity(row);
     if(shown==null)return;
-    String[] labels={"编辑环境","分组与备注",row.optBoolean("favorite")?"取消收藏":"收藏环境",id==AppSettings.defaultSlot(this)?"当前默认环境":"设为默认启动环境","网络配置","选择此环境","复制环境配置","环境详情","重置登录数据","删除环境"};
+    String[] labels={"编辑环境","分组与备注",row.optBoolean("favorite")?"取消收藏":"收藏环境",id==AppSettings.defaultSlot(this)?"当前默认环境":"设为默认启动环境","网络配置","密码本与 2FA","打包迁移 (.pcenv)","固定到手机桌面","选择此环境","复制环境配置","环境详情","重置登录数据","删除环境"};
     ReferenceUi.Modal panel=new ReferenceUi.Modal(this,row.optString("name")).asSheet();
     for(int i=0;i<labels.length;i++){final int n=i;ReferenceUi.menuAction(panel,labels[i],()->{panel.dismiss();
       if(n==0)openWindow(id,"edit");if(n==1)metadata(row);
       if(n==2)saveMenuChoice(catalog,shown,()->catalog.favorite(shown.slot,!row.optBoolean("favorite")));
       if(n==3)saveMenuChoice(catalog,shown,()->AppSettings.defaultSlot(this,shown.slot));
-      if(n==4)openWindow(id,"network");if(n==5)toggleSelection(row);if(n==6)copyEnvironment(row);if(n==7)openExpected(row,"overview",true);if(n==8)resetEnvironment(row);if(n==9)deleteEnvironment(row);
+      if(n==4)openWindow(id,"network");
+      if(n==5)EnvironmentVaultUi.showForEnvironment(this,shown.slot);
+      if(n==6)startActivity(new Intent(this,EnvironmentConfigBackupActivity.class)
+          .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_SLOT,shown.slot)
+          .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_HAS_COOKIES,false));
+      if(n==7){
+        boolean ok=EnvironmentShortcutHelper.pinEnvironmentShortcut(this,shown.slot);
+        showProblem(ok?"已向系统桌面请求添加「"+row.optString("name")+"」快捷方式":"当前桌面暂不支持固定快捷方式");
+      }
+      if(n==8)toggleSelection(row);if(n==9)copyEnvironment(row);if(n==10)openExpected(row,"overview",true);if(n==11)resetEnvironment(row);if(n==12)deleteEnvironment(row);
     });}
     panel.buttons("取消",panel::dismiss,"",()->{});panel.show();
   }
@@ -534,7 +543,7 @@ public class WindowHomeActivity extends ThemedActivity {
     name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
     name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
     dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    ReferenceUi.modalFooterNote(dialog.body,"将复制网络线路、浏览器首页/缩放与 Chromium 指纹策略，并自动生成全新独立保护种子（不复制登录 Cookie、聊天记录与历史）。");
+    ReferenceUi.modalFooterNote(dialog.body,"将复制网络线路、DoH 策略、拦截白名单、书签收藏、浏览器首页/缩放与 Chromium 指纹策略，并自动生成全新独立保护种子（不复制登录 Cookie、密码本与浏览历史）。");
     TextView copyErr=ReferenceUi.modalErrorBanner(dialog.body);
     dialog.buttons("取消",dialog::dismiss,"创建副本",()->{
       String title=name.getText().toString().trim();

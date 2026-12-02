@@ -181,6 +181,43 @@ final class ChromiumFingerprintUi {
     DesignUi.note(form,"WebRTC 网络策略");
     Spinner webrtcMode=spinner(activity,form,"Chromium WebRTC 策略",WEBRTC_LABELS,indexOf(WEBRTC_VALUES,selected.webrtcMode,0));
 
+    DesignUi.note(form,"地理位置策略 (Geolocation · CDP + JS 同步)");
+    List<String> geoVals=new ArrayList<>(Arrays.asList(
+        FingerprintEnvironmentPolicy.GEO_AUTO,
+        FingerprintEnvironmentPolicy.GEO_BLOCK,
+        FingerprintEnvironmentPolicy.GEO_SYSTEM,
+        "custom:35.6762,139.6503",
+        "custom:37.7749,-122.4194",
+        "custom:40.7128,-74.0060",
+        "custom:51.5074,-0.1278",
+        "custom:1.3521,103.8198",
+        "custom:22.3193,114.1694"));
+    List<String> geoLabs=new ArrayList<>(Arrays.asList(
+        "自动跟随出口 IP 城市坐标（推荐）",
+        "静默拒绝网页读取位置（零 GPS 泄露）",
+        "跟随系统按次弹窗授权",
+        "固定 · 东京 (35.6762, 139.6503)",
+        "固定 · 旧金山 (37.7749, -122.4194)",
+        "固定 · 纽约 (40.7128, -74.0060)",
+        "固定 · 伦敦 (51.5074, -0.1278)",
+        "固定 · 新加坡 (1.3521, 103.8198)",
+        "固定 · 香港 (22.3193, 114.1694)"));
+    int geoSel=indexOrAppend(geoVals,geoLabs,selected.geolocationMode,"自定义 · "+selected.geolocationMode.replace("custom:",""));
+    Spinner geolocationMode=spinner(activity,form,"Chromium 地理位置策略",geoLabs.toArray(new String[0]),geoSel);
+    final String[] customGeoOverride={FingerprintEnvironmentPolicy.isCustomGeolocationMode(selected.geolocationMode)?selected.geolocationMode:""};
+    Button customGeoLink=ReferenceUi.link(activity,"输入自定义经纬度坐标…",()->showCustomGeoDialog(activity,customGeoOverride[0],picked->{
+      customGeoOverride[0]=picked;
+      int idx=indexOrAppend(geoVals,geoLabs,picked,"自定义 · "+picked.replace("custom:",""));
+      ArrayAdapter<String> adapter=new ArrayAdapter<>(activity,android.R.layout.simple_spinner_item,geoLabs);
+      adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+      geolocationMode.setAdapter(adapter);
+      geolocationMode.setSelection(idx);
+    }));
+    customGeoLink.setTextSize(ReferenceUi.ACTION_SIZE);
+    LinearLayout.LayoutParams cgLp=new LinearLayout.LayoutParams(-2,-2);
+    cgLp.gravity=Gravity.END;
+    form.addView(customGeoLink,cgLp);
+
     CheckBox canvas=option(activity,form,"Canvas + OffscreenCanvas 读出保护",selected.canvas);
     CheckBox audio=option(activity,form,"音频完整保护（copy + getChannelData + Analyser）",selected.audio);
     CheckBox clientRects=option(activity,form,"ClientRects 亚像素微扰保护",selected.clientRects);
@@ -227,6 +264,7 @@ final class ChromiumFingerprintUi {
           "timezoneMode",tzVals.get(timezone.getSelectedItemPosition()),
           "localeMode",locVals.get(locale.getSelectedItemPosition()),
           "hardwareMode",HW_VALUES[hardware.getSelectedItemPosition()],
+          "geolocationMode",geoVals.get(geolocationMode.getSelectedItemPosition()),
           "workers",workers.getSelectedItemPosition()==1?"restrict":"allow");
       try{ChromiumFingerprintSpec.from(specification);}
       catch(Exception invalid){DesignUi.message(activity,"配置无法保存","请选择有效的 Chromium 指纹配置。");return;}
@@ -388,9 +426,40 @@ final class ChromiumFingerprintUi {
     sb.append("时区 ").append(tz.isEmpty()?"系统默认":tz);
     sb.append(" · 语言 ").append(loc.isEmpty()?"系统默认":loc);
     if(cores>0)sb.append(" · CPU ").append(cores).append(" 核");
+    String geoCoords=eff==null?"":eff.optString("geolocationCoords","");
+    if(!geoCoords.isEmpty())sb.append(" · 定位 ").append(geoCoords);
     if(block3p)sb.append(" · 已屏蔽第三方 Cookie");
     if(!renderer.isEmpty())sb.append("\nWebGL 画像：").append(renderer);
     return sb.toString();
+  }
+
+  private static void showCustomGeoDialog(Activity activity,String currentMode,java.util.function.Consumer<String> onSelected){
+    if(activity==null||activity.isFinishing()||activity.isDestroyed())return;
+    double[] cur=FingerprintEnvironmentPolicy.parseCustomGeolocation(currentMode);
+    String latInit=cur!=null?String.format(Locale.US,"%.4f",cur[0]):"35.6762";
+    String lonInit=cur!=null?String.format(Locale.US,"%.4f",cur[1]):"139.6503";
+    ReferenceUi.Modal modal=new ReferenceUi.Modal(activity,"自定义地理位置坐标").asSheet();
+    modal.note("输入固定纬度（-90 至 90）与经度（-180 至 180），保存指纹后通过 Chromium CDP 与 JS 同步生效。");
+    LinearLayout card=ReferenceUi.modalGroup(activity);
+    EditText latInput=ReferenceUi.modalInput(card,"纬度 Latitude",latInit,"例如：35.6762",true);
+    latInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+    EditText lonInput=ReferenceUi.modalInput(card,"经度 Longitude",lonInit,"例如：139.6503");
+    lonInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+    modal.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
+    TextView err=ReferenceUi.modalErrorBanner(modal.body);
+    modal.buttons("取消",modal::dismiss,"确定",()->{
+      try{
+        double lat=Double.parseDouble(latInput.getText().toString().trim());
+        double lon=Double.parseDouble(lonInput.getText().toString().trim());
+        String formatted=FingerprintEnvironmentPolicy.formatCustomGeolocation(lat,lon);
+        modal.dismiss();
+        if(onSelected!=null)onSelected.accept(formatted);
+      }catch(Exception bad){
+        ReferenceUi.fieldError(latInput,err,"请输入有效经纬度（纬度 -90~90，经度 -180~180）。");
+        modal.resize();
+      }
+    });
+    modal.show();
   }
 
   static String workerSummary(JSONObject receipt){

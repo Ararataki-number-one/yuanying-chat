@@ -23,9 +23,17 @@ final class NetworkRegion {
   static final class RegionPaths {volatile File region,latency;boolean queued;final Object resolving=new Object();}
   static final class GeoInfo {
     final String ip,countryCode,region,city,timezone,source;
+    final double latitude,longitude;
     GeoInfo(String ip,String countryCode,String region,String city,String timezone,String source){
+      this(ip,countryCode,region,city,timezone,source,Double.NaN,Double.NaN);
+    }
+    GeoInfo(String ip,String countryCode,String region,String city,String timezone,String source,double latitude,double longitude){
       this.ip=ip;this.countryCode=countryCode;this.region=region;this.city=city;
       this.timezone=timezone==null?"":timezone;this.source=source;
+      this.latitude=latitude;this.longitude=longitude;
+    }
+    boolean hasCoordinates(){
+      return !Double.isNaN(latitude)&&!Double.isNaN(longitude)&&Math.abs(latitude)<=90.0&&Math.abs(longitude)<=180.0;
     }
   }
   static RegionPaths paths(Context c){Context root=Profiles.global(c);int slot=Profiles.slot(c);synchronized(paths){RegionPaths[] entries=paths.computeIfAbsent(root,key->new RegionPaths[Profiles.MAX]);if(entries[slot]==null)entries[slot]=new RegionPaths();return entries[slot];}}
@@ -50,6 +58,15 @@ final class NetworkRegion {
     if(!ip.equals(value.optString("ip"))||System.currentTimeMillis()-value.optLong("at")>=REGION_TTL)return "";
     String tz=value.optString("timezone","").trim();
     return FingerprintEnvironmentPolicy.isValidIanaTimezone(tz)?tz:"";
+  }
+  static double[] coordinates(Context c,String ip){
+    if(ip==null||ip.isEmpty())return null;
+    JSONObject value=read(c);
+    if(!ip.equals(value.optString("ip"))||System.currentTimeMillis()-value.optLong("at")>=REGION_TTL)return null;
+    if(!value.has("latitude")||!value.has("longitude"))return null;
+    double lat=value.optDouble("latitude",Double.NaN),lon=value.optDouble("longitude",Double.NaN);
+    if(Double.isNaN(lat)||Double.isNaN(lon)||Math.abs(lat)>90.0||Math.abs(lon)>180.0)return null;
+    return new double[]{lat,lon};
   }
   static String shortCountry(String code,String region){
     String iso=code==null?"":code.trim().toUpperCase(Locale.ROOT);
@@ -82,6 +99,7 @@ final class NetworkRegion {
         GeoInfo info=fetchGeo(null,proxy,expectedIp);
         if(info==null||info.countryCode.isEmpty())return;
         JSONObject record=J.obj("ip",info.ip,"countryCode",info.countryCode,"region",info.region,"city",info.city,"timezone",info.timezone,"regionSource",info.source,"at",System.currentTimeMillis());
+        if(info.hasCoordinates()){record.put("latitude",info.latitude);record.put("longitude",info.longitude);}
         new SecretStore(profile).put("exit-region",record.toString().getBytes(StandardCharsets.UTF_8));
         File file=path(profile,"exit-region");
         if(file!=null)cache.publish(file,record);
@@ -128,7 +146,10 @@ final class NetworkRegion {
         if(tz.isEmpty())tz=j.optString("timezone","").trim();
         if(!FingerprintEnvironmentPolicy.isValidIanaTimezone(tz))tz="";
         if(country.isEmpty())continue;
-        return new GeoInfo(ip,code,country,city,tz,ep[1]);
+        double lat=j.optDouble("latitude",Double.NaN);
+        double lon=j.optDouble("longitude",Double.NaN);
+        if(Double.isNaN(lat)||Double.isNaN(lon)||Math.abs(lat)>90.0||Math.abs(lon)>180.0){lat=Double.NaN;lon=Double.NaN;}
+        return new GeoInfo(ip,code,country,city,tz,ep[1],lat,lon);
       }catch(Exception ignored){}
       finally{if(conn!=null)conn.disconnect();}
     }

@@ -56,7 +56,7 @@ final class Profiles {
       return result;
     });
   }
-  static void clearConfiguration(SecretStore vault)throws Exception{for(String record:new String[]{"network","subscription","subscription-meta","subscription-ui","exit-subscription","exit-subscription-meta","exit-subscription-ui","exit-baseline","pending-network","network-application",EnvironmentSpecRepository.STORE,EnvironmentSpecRepository.RESET,ChromiumFingerprintStore.STORE})vault.remove(record);NetworkShareSelection.clear(vault.context);}
+  static void clearConfiguration(SecretStore vault)throws Exception{for(String record:new String[]{"network","subscription","subscription-meta","subscription-ui","exit-subscription","exit-subscription-meta","exit-subscription-ui","exit-baseline","pending-network","network-application",EnvironmentSpecRepository.STORE,EnvironmentSpecRepository.RESET,ChromiumFingerprintStore.STORE,EnvironmentVaultStore.SLOT_KEY,EnvironmentBundleManager.PENDING_COOKIES_SLOT})vault.remove(record);NetworkShareSelection.clear(vault.context);try{NetworkDns.savePolicy(vault.context,slot(vault.context),DnsProtectionPolicy.MODE_AUTO,"",true);}catch(Exception ignored){}}
   static final class NetworkCopy {
     final String mode,proxy,entry;final boolean requireVpn,configured;final java.util.Map<String,byte[]> records=new java.util.LinkedHashMap<>();
     NetworkCopy(ProfileChatPrefs prefs){mode=prefs.networkMode;proxy=prefs.proxy;entry=prefs.lastGoodEntry;requireVpn=prefs.requireExternalVpn;configured=prefs.networkConfigured;}
@@ -117,8 +117,26 @@ final class Profiles {
       EnvironmentEngine.stageNew(edit)
         .putString(BrowserPreferences.KEY_HOME,BrowserPreferences.home(source))
         .putFloat(BrowserPreferences.KEY_PAGE_ZOOM,copy.pageZoom)
-        .putBoolean(BrowserPreferences.KEY_RESTORE_TABS,copy.restoreTabs);
+        .putBoolean(BrowserPreferences.KEY_RESTORE_TABS,copy.restoreTabs)
+        .putBoolean(BrowserPreferences.KEY_AD_BLOCK_ENABLED,BrowserPreferences.adBlockEnabled(source))
+        .putString(BrowserPreferences.KEY_AD_BLOCK_WHITELIST,BrowserTrackerBlocker.serializeWhitelist(BrowserPreferences.adBlockWhitelist(source)));
       if(!edit.commit())throw new java.io.IOException("环境配置未能复制");
+      try{
+        NetworkDns.UserPolicy srcDns=NetworkDns.loadPolicy(source,slot(source));
+        NetworkDns.savePolicy(source,target,srcDns.mode,srcDns.customDoh,srcDns.forceRemote);
+      }catch(Exception ignored){}
+      try{
+        org.json.JSONArray srcBm=new BrowserLibrary(source).list("bookmarks");
+        if(srcBm!=null&&srcBm.length()>0){
+          BrowserLibrary dstLib=new BrowserLibrary(dest);
+          for(int bi=srcBm.length()-1;bi>=0;bi--){
+            org.json.JSONObject row=srcBm.optJSONObject(bi);
+            if(row!=null&&BrowserAddressPolicy.allowedResourceFast(row.optString("url"))){
+              dstLib.remember("bookmarks",row.optString("url"),row.optString("title"),BrowserLibrary.limit("bookmarks"));
+            }
+          }
+        }
+      }catch(Exception ignored){}
       EnvironmentSpec.Identity next=catalog.identity(target);
       new EnvironmentSpecRepository(dest).initializeCopy(next,BrowserIdentitySpec.legacy(copy.desktop,1).json());
       ChromiumFingerprintStore.initializeCopy(dest,next,copy.chromiumFingerprint);

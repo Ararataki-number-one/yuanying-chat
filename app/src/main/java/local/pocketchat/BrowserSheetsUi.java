@@ -329,7 +329,10 @@ final class BrowserSheetsUi {
     a.action(dialog,"网页缩放 · "+a.zoomPercent()+"%",a::showZoomSheet);
     a.action(dialog,"网页语言 · "+a.currentLanguageLabel(),a::showLanguageSheet);
     a.action(dialog,a.currentAdBlockMenuLabel(),a::showAdBlockSheet);
+    a.action(dialog,"此环境的密码本与 2FA",a::showVaultSheet);
     a.action(dialog,"此环境的 Cookie 导入导出",a::showCookieSheet);
+    a.action(dialog,"打包迁移此环境 (.pcenv)",a::showBundleExport);
+    a.action(dialog,"添加到手机桌面快捷方式",a::pinCurrentEnvironmentShortcut);
     a.action(dialog,"Chromium 指纹配置与当前网页自测",a::showFingerprintSettings);
     a.action(dialog,"内核信息",a::engineInfo);
     ReferenceUi.modalSection(dialog.body,"浏览与工作区");

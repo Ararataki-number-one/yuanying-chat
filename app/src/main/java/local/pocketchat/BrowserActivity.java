@@ -821,9 +821,15 @@ public class BrowserActivity extends ThemedActivity {
     }
   }
 
+  private boolean stagedCookiesChecked;
+
   void createSurface(Tab tab){
     CefriumProfile profile=runtime==null?null:runtime.profile();
     if(fp==null||!fp.readyForSurface()||profile==null)return;
+    if(!stagedCookiesChecked){
+      stagedCookiesChecked=true;
+      BrowserCookieUi.consumeStagedBundleCookies(this);
+    }
     ChromiumRouteLease.Handle lease=ChromiumRouteLease.acquireSurface(this,Profiles.slot(this));
     if(lease==null){runtime.surfaceDeferred();message("正在应用环境线路，完成后再打开网页");return;}
     CefriumBrowser view;
@@ -1300,7 +1306,48 @@ public class BrowserActivity extends ThemedActivity {
 
   void showAdBlockSheet(){BrowserSheetsUi.showAdBlockSheet(this);}
   void showCookieSheet(){BrowserCookieUi.show(this);}
+  void showVaultSheet(){EnvironmentVaultUi.showForBrowser(this);}
   void showDnsLeakSheet(){DnsLeakUi.showForBrowser(this);}
+  void showBundleExport(){
+    int slot=Profiles.slot(this);
+    CefriumBrowser view=web();
+    if(view==null||view.isClosed()){
+      startActivity(new Intent(this,EnvironmentConfigBackupActivity.class)
+          .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_SLOT,slot)
+          .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_HAS_COOKIES,false));
+      return;
+    }
+    showGestureHud("正在准备此环境 Cookie 与迁移包…");
+    BrowserCookieUi.fetchAllCookies(this,view,entries->{
+      if(destroyed)return;
+      new Thread(()->{
+        boolean hasCookies=false;
+        if(entries!=null&&!entries.isEmpty()){
+          try{
+            new SecretStore(this).put(EnvironmentConfigBackupActivity.EXPORT_COOKIES_SLOT,
+                BrowserCookieCodec.toJson(entries).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            hasCookies=true;
+          }catch(Exception ignored){}
+        }
+        final boolean staged=hasCookies;
+        fingerprintMain.post(()->{
+          if(destroyed)return;
+          startActivity(new Intent(this,EnvironmentConfigBackupActivity.class)
+              .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_SLOT,slot)
+              .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_HAS_COOKIES,staged));
+        });
+      },"pcenv-stage-cookies").start();
+    });
+  }
+  void pinCurrentEnvironmentShortcut(){
+    int slot=Profiles.slot(this);
+    if(!EnvironmentShortcutHelper.isPinSupported(this)){
+      message("当前系统桌面暂不支持固定快捷方式");
+      return;
+    }
+    boolean ok=EnvironmentShortcutHelper.pinEnvironmentShortcut(this,slot);
+    showGestureHud(ok?"已向系统桌面请求添加「"+Profiles.display(this,slot)+"」快捷方式":"请检查系统桌面快捷方式权限");
+  }
 
   void applyAdBlockSettings(boolean enabled,Set<String> whitelist){
     Set<String> safe=whitelist==null||whitelist.isEmpty()

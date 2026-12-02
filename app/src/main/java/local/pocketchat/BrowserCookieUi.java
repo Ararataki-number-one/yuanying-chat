@@ -162,7 +162,7 @@ final class BrowserCookieUi {
     return "";
   }
 
-  private static void fetchAllCookies(BrowserActivity a, CefriumBrowser view, java.util.function.Consumer<List<BrowserCookieCodec.Entry>> cb) {
+  static void fetchAllCookies(BrowserActivity a, CefriumBrowser view, java.util.function.Consumer<List<BrowserCookieCodec.Entry>> cb) {
     CefriumProfile profile = a.runtime != null ? a.runtime.profile() : null;
     if (profile != null) {
       try {
@@ -378,6 +378,51 @@ final class BrowserCookieUi {
       }
     });
     confirm.show();
+  }
+
+  /** Silently imports staged encrypted cookies from a freshly imported .pcenv bundle into this CefriumProfile once. */
+  static void consumeStagedBundleCookies(BrowserActivity a) {
+    if (a == null || a.destroyed || a.runtime == null) return;
+    CefriumProfile profile = a.runtime.profile();
+    if (profile == null) return;
+    CefriumCookieManager cm;
+    try { cm = profile.getCookieManager(); } catch (RuntimeException ignored) { return; }
+    if (cm == null) return;
+    new Thread(() -> {
+      List<BrowserCookieCodec.Entry> entries = EnvironmentBundleManager.consumeStagedCookies(a);
+      if (entries.isEmpty()) return;
+      a.fingerprintMain.post(() -> {
+        if (a.destroyed) return;
+        AtomicInteger remaining = new AtomicInteger(entries.size());
+        AtomicInteger succeeded = new AtomicInteger(0);
+        for (BrowserCookieCodec.Entry e : entries) {
+          String url = BrowserCookieCodec.targetUrl(e);
+          String header = BrowserCookieCodec.toSetCookieHeader(e);
+          if (url.isEmpty() || header.isEmpty()) {
+            if (remaining.decrementAndGet() == 0) {
+              cm.flush(() -> a.fingerprintMain.post(() -> {
+                if (!a.destroyed) a.showGestureHud("已自动还原 " + succeeded.get() + " 条迁移 Cookie");
+              }));
+            }
+            continue;
+          }
+          try {
+            cm.setCookie(url, header, ok -> {
+              if (Boolean.TRUE.equals(ok)) succeeded.incrementAndGet();
+              if (remaining.decrementAndGet() == 0) {
+                cm.flush(() -> a.fingerprintMain.post(() -> {
+                  if (!a.destroyed) a.showGestureHud("已自动还原 " + succeeded.get() + " 条迁移 Cookie");
+                }));
+              }
+            });
+          } catch (RuntimeException ignored) {
+            if (remaining.decrementAndGet() == 0) {
+              cm.flush(() -> {});
+            }
+          }
+        }
+      });
+    }, "pcenv-cookie-restore").start();
   }
 
   private static void copyText(Context c, String label, String text) {
