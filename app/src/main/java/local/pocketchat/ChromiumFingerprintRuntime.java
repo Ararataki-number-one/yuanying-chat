@@ -32,7 +32,7 @@ final class ChromiumFingerprintRuntime {
         ?dp.hardwareConcurrency
         :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
     FingerprintEnvironmentPolicy.WebGlProfile webglProfile=new FingerprintEnvironmentPolicy.WebGlProfile(dp.webglVendor,dp.webglRenderer);
-    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cores,dp.deviceMemory):null;
+    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cores,dp.deviceMemory,dp):null;
     String version=CefriumEngine.chromiumVersion();
     String major=version.split("\\.")[0];
     String ua=dp.buildUserAgent(version);
@@ -329,6 +329,11 @@ final class ChromiumFingerprintRuntime {
   }
 
   static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,int cores,int deviceMemory){
+    DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
+    return script(asset,spec,seed,gl,effectiveTz,effectiveLocale,cores,deviceMemory,dp);
+  }
+
+  static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,int cores,int deviceMemory,DeviceProfileCatalog.Profile dp){
     if(asset==null||asset.length()>131072||asset.indexOf(TOKEN)<0||asset.indexOf(TOKEN)!=asset.lastIndexOf(TOKEN))
       throw new IllegalArgumentException("Chromium 文档开始脚本缺失或无效");
     JSONObject cfg=J.obj(
@@ -340,6 +345,11 @@ final class ChromiumFingerprintRuntime {
         "webglMode",spec.webglMode,
         "webglVendor",gl==null?"":gl.vendor,
         "webglRenderer",gl==null?"":gl.renderer,
+        "webgpuVendor",dp==null?"":dp.webgpuVendor(),
+        "webgpuArchitecture",dp==null?"":dp.webgpuArchitecture(),
+        "webgpuDescription",dp==null?"":dp.webgpuDescription(),
+        "screenWidth",dp==null?1920:dp.screenWidth,
+        "screenHeight",dp==null?1080:dp.screenHeight,
         "audio",spec.audio,
         "webrtc",spec.webrtc,
         "webrtcMode",spec.webrtcMode,

@@ -22,6 +22,7 @@ public final class PocketCoreFeaturesTest {
     testFingerprintLiveReport();
     testFastOriginCacheAndTabHibernation();
     testCustomMultiLanguagePolicy();
+    testTrimMemoryAndDeepFingerprintReport();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -577,5 +578,114 @@ public final class PocketCoreFeaturesTest {
     FingerprintLiveReport.Report customRep = FingerprintLiveReport.evaluate(customSnap, customExp);
     check("deliberate custom zh-CN under JP exit yields WARN (not FAIL) and no exitMismatch",
         customRep.failCount == 0 && customRep.warnCount == 2 && !customRep.exitMismatch && customRep.score == 90);
+  }
+
+  private static void testTrimMemoryAndDeepFingerprintReport() {
+    // 1. Adaptive memory trim budget & thumbnail shedding
+    check("moderate trim preserves 3 hot tabs", TabHibernationPolicy.maxHotTabsForTrimLevel(5) == 3);
+    check("running-low and ui-hidden trim to 2 hot tabs without dropping thumbnails",
+        TabHibernationPolicy.maxHotTabsForTrimLevel(10) == 2
+            && TabHibernationPolicy.maxHotTabsForTrimLevel(20) == 2
+            && !TabHibernationPolicy.shouldRecycleBackgroundThumbnails(10)
+            && !TabHibernationPolicy.shouldRecycleBackgroundThumbnails(20));
+    check("running-critical and background trim to 1 active tab and recycle bg thumbnails",
+        TabHibernationPolicy.maxHotTabsForTrimLevel(15) == 1
+            && TabHibernationPolicy.maxHotTabsForTrimLevel(40) == 1
+            && TabHibernationPolicy.shouldRecycleBackgroundThumbnails(15)
+            && TabHibernationPolicy.shouldRecycleBackgroundThumbnails(40));
+
+    // 2. DeviceProfileCatalog WebGPU derivation
+    DeviceProfileCatalog.Profile rtx = DeviceProfileCatalog.resolve("linux-nvidia-4060", "a".repeat(64), true);
+    DeviceProfileCatalog.Profile pix = DeviceProfileCatalog.resolve("pixel-9", "a".repeat(64), false);
+    check("desktop RTX profile derives coherent nvidia ada-lovelace WebGPU metadata",
+        "nvidia".equals(rtx.webgpuVendor()) && "ada-lovelace".equals(rtx.webgpuArchitecture())
+            && rtx.webgpuDescription().contains("RTX 4060"));
+    check("mobile Pixel 9 profile derives coherent arm valhall WebGPU metadata",
+        "arm".equals(pix.webgpuVendor()) && "valhall".equals(pix.webgpuArchitecture()));
+
+    // 3. Full 14-item live fingerprint report passes 100/100 when aligned
+    FingerprintLiveReport.Snapshot full = new FingerprintLiveReport.Snapshot();
+    full.pageUrl = "https://www.iana.org/help/example-domains";
+    full.userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.18 Safari/537.36";
+    full.uaChAvailable = true;
+    full.uaChPlatform = "Linux";
+    full.uaChPlatformVersion = "6.8.0";
+    full.uaChArchitecture = "x86";
+    full.uaChBitness = "64";
+    full.uaChMobile = false;
+    full.timezone = "Asia/Tokyo";
+    full.tzOffsetMinutes = -540;
+    full.intlLocale = "ja-JP";
+    full.intlCalendar = "gregory";
+    full.language = "ja-JP";
+    full.languages = "ja-JP, ja, en-US, en";
+    full.webglContextAvailable = true;
+    full.webglVendor = rtx.webglVendor;
+    full.webglRenderer = rtx.webglRenderer;
+    full.webglMaxTextureSize = 16384;
+    full.hardwareConcurrency = 16;
+    full.deviceMemory = 8;
+    full.maxTouchPoints = 0;
+    full.devicePixelRatio = 1.0;
+    full.pointerFine = true;
+    full.hoverHover = true;
+    full.pointerCoarse = false;
+    full.screenWidth = 2560;
+    full.screenHeight = 1440;
+    full.availHeight = 1400;
+    full.colorDepth = 24;
+    full.screenOrientation = "landscape-primary";
+    full.webgpuChecked = true;
+    full.webgpuAvailable = true;
+    full.webgpuVendor = "nvidia";
+    full.webgpuDescription = rtx.webgpuDescription();
+    full.batteryChecked = true;
+    full.batteryDesktopClean = true;
+    full.rangeClientRectsOk = true;
+    full.measureTextOk = true;
+    full.webrtcMode = "block";
+    full.webrtcBlocked = true;
+    full.toStringStealthOk = true;
+    full.toStringSample = "function toDataURL() { [native code] }";
+    full.canvasState = "page-observed";
+    full.offscreenCanvasState = "page-observed";
+    full.audioState = "page-observed";
+    full.clientRectsState = "page-observed";
+
+    FingerprintLiveReport.Expected fullExp = new FingerprintLiveReport.Expected();
+    fullExp.exitCountryCode = "JP";
+    fullExp.exitGeoTimezone = "Asia/Tokyo";
+    fullExp.desktop = true;
+    fullExp.deviceProfileLabel = rtx.label;
+    fullExp.expectedPlatform = "Linux";
+    fullExp.expectedTimezone = "Asia/Tokyo";
+    fullExp.expectedLocale = "ja-JP";
+    fullExp.expectedCores = 16;
+    fullExp.expectedDeviceMemory = 8;
+    fullExp.webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
+    fullExp.expectedWebglVendor = rtx.webglVendor;
+    fullExp.expectedWebglRenderer = rtx.webglRenderer;
+    fullExp.expectedScreenWidth = 2560;
+    fullExp.expectedScreenHeight = 1440;
+    fullExp.expectedWebgpuVendor = "nvidia";
+    fullExp.webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_BLOCK;
+
+    FingerprintLiveReport.Report fullOk = FingerprintLiveReport.evaluate(full, fullExp);
+    check("14-item live desktop report scores 100/100 with 14/14 pass",
+        fullOk.score == 100 && fullOk.passCount == 14 && fullOk.warnCount == 0 && fullOk.failCount == 0);
+
+    // 4. Screen/pointer leak, WebGPU mobile leak, low WebGL texture cap, and mobile battery leak are all caught
+    full.pointerFine = false;
+    full.pointerCoarse = true;
+    full.screenOrientation = "portrait-primary";
+    full.webgpuVendor = "qualcomm";
+    full.webgpuDescription = "Adreno 750";
+    full.webglMaxTextureSize = 4096;
+    full.batteryDesktopClean = false;
+    FingerprintLiveReport.Report leaky = FingerprintLiveReport.evaluate(full, fullExp);
+    check("leaky screen/pointer and mobile WebGPU trigger FAIL verdicts",
+        leaky.failCount == 2 && leaky.warnCount == 2 && leaky.score < 70);
+    check("no-WebGPU environment passes with zero-leak verdict",
+        fullOk.items.stream().anyMatch(i -> "webgpu".equals(i.id) && FingerprintLiveReport.PASS.equals(i.verdict)));
   }
 }

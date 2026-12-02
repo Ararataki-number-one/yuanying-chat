@@ -30,11 +30,28 @@ final class FingerprintLiveReport {
     String languages = "";
     String webglVendor = "";
     String webglRenderer = "";
+    int webglMaxTextureSize;
     boolean webglContextAvailable;
     int hardwareConcurrency;
     double deviceMemory;
     int maxTouchPoints;
     double devicePixelRatio;
+    boolean pointerFine;
+    boolean hoverHover;
+    boolean pointerCoarse;
+    int screenWidth;
+    int screenHeight;
+    int availHeight;
+    int colorDepth;
+    String screenOrientation = "";
+    boolean webgpuAvailable;
+    boolean webgpuChecked;
+    String webgpuVendor = "";
+    String webgpuDescription = "";
+    boolean batteryDesktopClean;
+    boolean batteryChecked;
+    boolean rangeClientRectsOk;
+    boolean measureTextOk;
     String webrtcMode = "";
     boolean webrtcBlocked;
     boolean toStringStealthOk;
@@ -62,6 +79,9 @@ final class FingerprintLiveReport {
     String webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
     String expectedWebglVendor = "";
     String expectedWebglRenderer = "";
+    int expectedScreenWidth;
+    int expectedScreenHeight;
+    String expectedWebgpuVendor = "";
     String webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_PROXY;
     boolean blockThirdPartyCookies;
     boolean canvasEnabled = true;
@@ -304,16 +324,21 @@ final class FingerprintLiveReport {
       items.add(new Item("webgl", "WebGL 显卡 (Vendor / Renderer)", "当前页面未创建 WebGL 上下文", WARN, "不支持",
           "此页面或图形驱动未开放 WebGL，未检测到真实 GPU 泄露。"));
     } else if (FingerprintEnvironmentPolicy.WEBGL_REALISTIC.equals(e.webglMode)) {
-      String glDisplay = (v.isEmpty() ? "(null)" : v) + "\n" + (r.isEmpty() ? "(null)" : r);
+      String glDisplay = (v.isEmpty() ? "(null)" : v) + "\n" + (r.isEmpty() ? "(null)" : r)
+          + (s.webglMaxTextureSize > 0 ? ("\nMAX_TEXTURE_SIZE: " + s.webglMaxTextureSize) : "");
       boolean exact = !safe(e.expectedWebglVendor).isEmpty() && !safe(e.expectedWebglRenderer).isEmpty()
           && e.expectedWebglVendor.equals(v) && e.expectedWebglRenderer.equals(r);
       boolean mobileGpuLeak = e.desktop && (r.contains("Adreno") || r.contains("Mali") || r.contains("PowerVR") || r.contains("OpenGL ES"));
-      if (exact && !mobileGpuLeak) {
+      boolean desktopCapOk = !e.desktop || s.webglMaxTextureSize <= 0 || s.webglMaxTextureSize >= 16384;
+      if (exact && !mobileGpuLeak && desktopCapOk) {
         items.add(new Item("webgl", "WebGL 显卡 (Vendor / Renderer)", glDisplay, PASS, "拟真已生效",
-            "实测 GPU 与环境画像完全一致，且已启用 readPixels 微扰。"));
+            "实测 GPU 与环境画像完全一致，桌面纹理上限与 readPixels 微扰已对齐。"));
       } else if (mobileGpuLeak) {
         items.add(new Item("webgl", "WebGL 显卡 (Vendor / Renderer)", glDisplay, FAIL, "平台穿帮",
             "当前为电脑版，但 WebGL 仍暴露移动 GPU（" + r + "），容易被风控识别。"));
+      } else if (exact && !desktopCapOk) {
+        items.add(new Item("webgl", "WebGL 显卡 (Vendor / Renderer)", glDisplay, WARN, "上限偏低",
+            "桌面 GPU 字符串已对齐，但 MAX_TEXTURE_SIZE=" + s.webglMaxTextureSize + " 低于常见桌面标准（16384）。"));
       } else {
         items.add(new Item("webgl", "WebGL 显卡 (Vendor / Renderer)", glDisplay, FAIL, "不一致",
             "实测 GPU 与目标画像不匹配（预期：" + safe(e.expectedWebglRenderer) + "）。"));
@@ -415,6 +440,85 @@ final class FingerprintLiveReport {
     } else {
       items.add(new Item("guards", "页内防护与自动化标记", guardSummary, PASS, "全部生效",
           "Canvas / OffscreenCanvas / Audio / ClientRects 均已在当前页面实测生效，无 webdriver 痕迹。"));
+    }
+
+    // 12. Screen geometry, orientation & CSS pointer/hover form-factor coherence (when observed)
+    if (s.screenWidth > 0 && s.screenHeight > 0) {
+      String ori = safe(s.screenOrientation);
+      String screenDisp = s.screenWidth + "×" + s.screenHeight
+          + (s.colorDepth > 0 ? (" · " + s.colorDepth + "-bit") : "")
+          + (ori.isEmpty() ? "" : (" · " + ori))
+          + "\npointer: " + (s.pointerFine ? "fine" : (s.pointerCoarse ? "coarse" : "none"))
+          + " · hover: " + (s.hoverHover ? "hover" : "none");
+      if (e.desktop) {
+        boolean dimsOk = s.screenWidth >= 1024 && s.screenWidth > s.screenHeight;
+        boolean oriOk = ori.isEmpty() || ori.startsWith("landscape");
+        boolean mediaOk = s.pointerFine && s.hoverHover && !s.pointerCoarse;
+        boolean depthOk = s.colorDepth <= 0 || s.colorDepth >= 24;
+        if (dimsOk && oriOk && mediaOk && depthOk) {
+          items.add(new Item("screen", "屏幕形态与指针特性 (screen / matchMedia)", screenDisp, PASS, "已对齐",
+              "桌面分辨率、横屏方向与精准鼠标指针（pointer: fine / hover: hover）完全一致，无手机竖屏触控穿帮。"));
+        } else {
+          List<String> issues = new ArrayList<>();
+          if (!dimsOk) issues.add("桌面屏幕尺寸异常（" + s.screenWidth + "×" + s.screenHeight + "）");
+          if (!oriOk) issues.add("方向暴露为 " + ori);
+          if (!mediaOk) issues.add("CSS 媒体查询仍暴露触控形态（pointerFine=" + s.pointerFine + ", pointerCoarse=" + s.pointerCoarse + "）");
+          items.add(new Item("screen", "屏幕形态与指针特性 (screen / matchMedia)", screenDisp, FAIL, "形态穿帮",
+              String.join("；", issues) + "。"));
+        }
+      } else {
+        items.add(new Item("screen", "屏幕形态与指针特性 (screen / matchMedia)", screenDisp, PASS, "一致",
+            "移动端屏幕尺寸与触控指针特征一致。"));
+      }
+    }
+
+    // 13. WebGPU adapter leak protection (when checked)
+    if (s.webgpuChecked) {
+      if (!s.webgpuAvailable) {
+        items.add(new Item("webgpu", "WebGPU 适配器 (navigator.gpu)", "未暴露可用 WebGPU 适配器", PASS, "无泄露",
+            "当前运行环境未开放 WebGPU 适配器，不存在通过 navigator.gpu 泄露真机显卡的风险。"));
+      } else {
+        String wv = safe(s.webgpuVendor).toLowerCase(Locale.ROOT);
+        String wd = safe(s.webgpuDescription);
+        String wDisp = (wv.isEmpty() ? "(empty)" : wv) + (wd.isEmpty() ? "" : (" · " + wd));
+        boolean mobileLeak = e.desktop && (wv.contains("qualcomm") || wv.contains("arm") || wd.toLowerCase(Locale.ROOT).contains("adreno")
+            || wd.toLowerCase(Locale.ROOT).contains("mali") || wd.toLowerCase(Locale.ROOT).contains("swiftshader"));
+        boolean vendorMatch = safe(e.expectedWebgpuVendor).isEmpty() || wv.equalsIgnoreCase(safe(e.expectedWebgpuVendor));
+        if (!mobileLeak && vendorMatch) {
+          items.add(new Item("webgpu", "WebGPU 适配器 (navigator.gpu)", wDisp, PASS, "已对齐",
+              "WebGPU 适配器信息与环境 GPU 画像一致，未泄露手机真实显卡。"));
+        } else {
+          items.add(new Item("webgpu", "WebGPU 适配器 (navigator.gpu)", wDisp, FAIL, "显卡穿帮",
+              "WebGPU 适配器与环境画像（" + safe(e.expectedWebgpuVendor) + "）不一致或暴露移动显卡。"));
+        }
+      }
+    }
+
+    // 14. Peripheral stealth & deep micro-perturbation (Battery / Range.getClientRects / measureText)
+    if (s.batteryChecked || s.rangeClientRectsOk || s.measureTextOk) {
+      List<String> okParts = new ArrayList<>();
+      List<String> badParts = new ArrayList<>();
+      if (e.desktop && s.batteryChecked) {
+        if (s.batteryDesktopClean) okParts.add("桌面电源态 ✓");
+        else badParts.add("Battery 暴露移动电量");
+      }
+      if (e.clientRectsEnabled) {
+        if (s.rangeClientRectsOk) okParts.add("Range.getClientRects ✓");
+        else badParts.add("Range.getClientRects 未生效");
+      }
+      if (e.canvasEnabled) {
+        if (s.measureTextOk) okParts.add("Canvas.measureText ✓");
+        else badParts.add("measureText 未生效");
+      }
+      String pDisp = okParts.isEmpty() ? (badParts.isEmpty() ? "已检测" : String.join(" · ", badParts)) : String.join(" · ", okParts);
+      if (badParts.isEmpty()) {
+        items.add(new Item("peripherals", "外设隐身与深度微扰", pDisp, PASS, "已隐身",
+            (e.desktop ? "桌面电源/宽带网络/TTS 语音与外设枚举已隐身对齐，" : "")
+                + "Range 文本矩形与 Canvas.measureText 深度微扰均已实测生效。"));
+      } else {
+        items.add(new Item("peripherals", "外设隐身与深度微扰", pDisp, WARN, "部分注意",
+            String.join("；", badParts) + "。"));
+      }
     }
 
     int pass = 0, warn = 0, fail = 0;

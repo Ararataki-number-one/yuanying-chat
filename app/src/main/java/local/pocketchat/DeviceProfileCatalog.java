@@ -56,6 +56,34 @@ final class DeviceProfileCatalog {
       }
       return "Mozilla/5.0 (" + uaPlatformToken + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + ver + " Mobile Safari/537.36";
     }
+
+    String webgpuVendor() {
+      String v = webglVendor == null ? "" : webglVendor.toLowerCase(Locale.ROOT);
+      if (v.contains("nvidia")) return "nvidia";
+      if (v.contains("amd")) return "amd";
+      if (v.contains("intel")) return "intel";
+      if (v.contains("qualcomm")) return "qualcomm";
+      if (v.contains("arm")) return "arm";
+      return desktop ? "intel" : "qualcomm";
+    }
+
+    String webgpuArchitecture() {
+      String r = webglRenderer == null ? "" : webglRenderer.toLowerCase(Locale.ROOT);
+      if (r.contains("rtx 40")) return "ada-lovelace";
+      if (r.contains("navi3")) return "rdna-3";
+      if (r.contains("iris") || r.contains("uhd 770")) return "gen-12lp";
+      if (r.contains("adreno")) return "adreno-7xx";
+      if (r.contains("mali")) return "valhall";
+      return desktop ? "gen-12lp" : "adreno-7xx";
+    }
+
+    String webgpuDescription() {
+      if (webglRenderer == null || webglRenderer.isEmpty()) return "";
+      int open = webglRenderer.indexOf(',');
+      int close = webglRenderer.lastIndexOf(',');
+      if (open > 0 && close > open) return webglRenderer.substring(open + 1, close).trim();
+      return webglRenderer;
+    }
   }
 
   private static final Profile GENERIC_MOBILE = new Profile(

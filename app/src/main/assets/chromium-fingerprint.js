@@ -11,6 +11,8 @@
 
   // Non-blocking high-entropy UA-CH warm cache inside closure so synchronous live self-test can inspect model/platformVersion/arch/bitness.
   let cachedUaChHigh = null;
+  let cachedWebGpuInfo = null, cachedWebGpuChecked = false;
+  let cachedBatteryClean = false, cachedBatteryChecked = false;
   try {
     const uadInit = g.navigator && g.navigator.userAgentData;
     if (uadInit && typeof uadInit.getHighEntropyValues === 'function') {
@@ -287,7 +289,32 @@
         }
         const ok = replace(Canvas.prototype, 'getContext', guardedContext) && replace(Context.prototype, 'getImageData', guardedImageData) &&
           replace(Canvas.prototype, 'toDataURL', guardedURL) && replace(Canvas.prototype, 'toBlob', guardedBlob);
-        if (ok) photoCanvases = selectedPhotoCanvases();
+        if (ok) {
+          photoCanvases = selectedPhotoCanvases();
+          // Deterministic sub-pixel micro-perturbation on CanvasRenderingContext2D.measureText to defeat font-metrics fingerprinting.
+          try {
+            const origMeasure = Context.prototype.measureText;
+            if (typeof origMeasure === 'function') {
+              const textNoise = (((hash(salt + ':measureText') % 7) - 3) || 1) * 0.00001;
+              function guardedMeasureText(text) {
+                const metrics = apply(origMeasure, this, arguments);
+                if (!metrics || typeof metrics.width !== 'number') return metrics;
+                try {
+                  return new Proxy(metrics, {
+                    get(target, prop, receiver) {
+                      const val = Reflect.get(target, prop, target);
+                      if (prop === 'width' || prop === 'actualBoundingBoxRight') return typeof val === 'number' ? val + textNoise : val;
+                      return typeof val === 'function' ? val.bind(target) : val;
+                    }
+                  });
+                } catch (_) { return metrics; }
+              }
+              if (replace(Context.prototype, 'measureText', guardedMeasureText)) {
+                installed.measureText = guardedMeasureText;
+              }
+            }
+          } catch (_) {}
+        }
         installed.canvas = {guardedImageData, guardedURL, guardedBlob, guardedContext}; statuses.canvas = ok ? 'installed' : 'failed';
       }
     } catch (_) { statuses.canvas = 'failed'; }
@@ -358,6 +385,15 @@
           const result = apply(parameter, this, [key]);
           if (key === 37445) return realistic ? policy.webglVendor : null;
           if (key === 37446) return realistic ? policy.webglRenderer : null;
+          if (realistic && policy.desktop) {
+            if ((key === 3379 || key === 34076 || key === 34024) && typeof result === 'number' && result < 16384) return 16384;
+            if (key === 34930 && typeof result === 'number' && result < 16) return 16;
+            if (key === 35661 && typeof result === 'number' && result < 32) return 32;
+            if (key === 34921 && typeof result === 'number' && result < 16) return 16;
+            if (key === 3386 && result && typeof result.length === 'number' && result.length >= 2 && (result[0] < 16384 || result[1] < 16384)) {
+              return new Int32Array([16384, 16384]);
+            }
+          }
           return result;
         }
         function guardedExtensions() {
@@ -429,18 +465,59 @@
         let ok = replace(Audio.prototype, 'copyFromChannel', copiedAudio)
             && replace(Audio.prototype, 'getChannelData', guardedChannelData);
         const Analyser = g.AnalyserNode;
-        if (ok && Analyser && typeof Analyser.prototype.getFloatFrequencyData === 'function') {
-          const origFreq = Analyser.prototype.getFloatFrequencyData;
-          function guardedFreq(array) {
-            const res = apply(origFreq, this, arguments);
-            if (array instanceof Float32Array && array.length > 0) {
-              const h = hash(salt + ':analyser:' + array.length);
-              const idx = h % array.length;
-              if (Number.isFinite(array[idx])) array[idx] += (h & 1) ? 0.00001 : -0.00001;
+        if (ok && Analyser) {
+          if (typeof Analyser.prototype.getFloatFrequencyData === 'function') {
+            const origFreq = Analyser.prototype.getFloatFrequencyData;
+            function guardedFreq(array) {
+              const res = apply(origFreq, this, arguments);
+              if (array instanceof Float32Array && array.length > 0) {
+                const h = hash(salt + ':analyser:ff:' + array.length);
+                const idx = h % array.length;
+                if (Number.isFinite(array[idx])) array[idx] += (h & 1) ? 0.00001 : -0.00001;
+              }
+              return res;
             }
-            return res;
+            replace(Analyser.prototype, 'getFloatFrequencyData', guardedFreq);
           }
-          replace(Analyser.prototype, 'getFloatFrequencyData', guardedFreq);
+          if (typeof Analyser.prototype.getFloatTimeDomainData === 'function') {
+            const origTime = Analyser.prototype.getFloatTimeDomainData;
+            function guardedTime(array) {
+              const res = apply(origTime, this, arguments);
+              if (array instanceof Float32Array && array.length > 0) {
+                const h = hash(salt + ':analyser:ft:' + array.length);
+                const idx = h % array.length;
+                if (Number.isFinite(array[idx])) array[idx] += (h & 1) ? 0.000001 : -0.000001;
+              }
+              return res;
+            }
+            replace(Analyser.prototype, 'getFloatTimeDomainData', guardedTime);
+          }
+          if (typeof Analyser.prototype.getByteFrequencyData === 'function') {
+            const origBFreq = Analyser.prototype.getByteFrequencyData;
+            function guardedBFreq(array) {
+              const res = apply(origBFreq, this, arguments);
+              if (array instanceof Uint8Array && array.length > 0) {
+                const h = hash(salt + ':analyser:bf:' + array.length);
+                const idx = h % array.length;
+                if (array[idx] > 0) array[idx] ^= 1;
+              }
+              return res;
+            }
+            replace(Analyser.prototype, 'getByteFrequencyData', guardedBFreq);
+          }
+          if (typeof Analyser.prototype.getByteTimeDomainData === 'function') {
+            const origBTime = Analyser.prototype.getByteTimeDomainData;
+            function guardedBTime(array) {
+              const res = apply(origBTime, this, arguments);
+              if (array instanceof Uint8Array && array.length > 0) {
+                const h = hash(salt + ':analyser:bt:' + array.length);
+                const idx = h % array.length;
+                if (array[idx] > 0) array[idx] ^= 1;
+              }
+              return res;
+            }
+            replace(Analyser.prototype, 'getByteTimeDomainData', guardedBTime);
+          }
         }
         installed.audio = {copiedAudio, guardedChannelData};
         statuses.audio = ok ? 'installed' : 'failed';
@@ -448,7 +525,7 @@
     } catch (_) { statuses.audio = 'failed'; }
   } else statuses.audio = 'not-requested';
 
-  // ClientRects deterministic subpixel noise (invisible visually, defeats DOMRect font/layout fingerprinting).
+  // ClientRects deterministic subpixel noise across Element & Range (defeats DOMRect & font-layout fingerprinting).
   if (policy.clientRects) {
     try {
       const rectNoiseX = (((hash(salt + ':rect:x') % 7) - 3) || 1) * 0.00001;
@@ -461,15 +538,51 @@
         }
         return r;
       }
-      const Elem = g.Element;
+      function shiftRectList(list) {
+        if (!list || typeof list.length !== 'number') return list;
+        const shifted = [];
+        for (let i = 0; i < list.length; i++) shifted.push(shiftRect(list[i]));
+        try {
+          return new Proxy(list, {
+            get(target, prop) {
+              if (prop === 'length') return shifted.length;
+              if (prop === 'item') return maskNative(function item(idx) { return shifted[idx >>> 0] || null; }, 'item', 1);
+              if (prop === Symbol.iterator) return function () { return shifted[Symbol.iterator](); };
+              if (typeof prop === 'string' && /^\d+$/.test(prop)) return shifted[Number(prop)];
+              const v = Reflect.get(target, prop, target);
+              return typeof v === 'function' ? v.bind(target) : v;
+            }
+          });
+        } catch (_) { return list; }
+      }
+      const Elem = g.Element, RangeCtor = g.Range;
       if (Elem && typeof Elem.prototype.getBoundingClientRect === 'function') {
         const origRect = Elem.prototype.getBoundingClientRect;
         function guardedBoundingRect() {
-          const r = apply(origRect, this, arguments);
-          return shiftRect(r);
+          return shiftRect(apply(origRect, this, arguments));
         }
         const ok = replace(Elem.prototype, 'getBoundingClientRect', guardedBoundingRect);
-        installed.clientRects = {guardedBoundingRect};
+        if (ok && typeof Elem.prototype.getClientRects === 'function') {
+          const origRects = Elem.prototype.getClientRects;
+          function guardedClientRects() { return shiftRectList(apply(origRects, this, arguments)); }
+          replace(Elem.prototype, 'getClientRects', guardedClientRects);
+        }
+        let rangeOk = false;
+        if (ok && RangeCtor && RangeCtor.prototype) {
+          let r1 = false, r2 = false;
+          if (typeof RangeCtor.prototype.getBoundingClientRect === 'function') {
+            const origRangeRect = RangeCtor.prototype.getBoundingClientRect;
+            function guardedRangeBoundingRect() { return shiftRect(apply(origRangeRect, this, arguments)); }
+            r1 = replace(RangeCtor.prototype, 'getBoundingClientRect', guardedRangeBoundingRect);
+          }
+          if (typeof RangeCtor.prototype.getClientRects === 'function') {
+            const origRangeRects = RangeCtor.prototype.getClientRects;
+            function guardedRangeClientRects() { return shiftRectList(apply(origRangeRects, this, arguments)); }
+            r2 = replace(RangeCtor.prototype, 'getClientRects', guardedRangeClientRects);
+          }
+          rangeOk = r1 && r2;
+        }
+        installed.clientRects = {guardedBoundingRect, rangeOk};
         statuses.clientRects = ok ? 'installed' : 'failed';
       } else statuses.clientRects = 'unsupported';
     } catch (_) { statuses.clientRects = 'failed'; }
@@ -497,6 +610,230 @@
       }
     } catch (_) {}
   }
+
+  // Helper to cleanly override prototype getters with native-code toString stealth.
+  function overrideGetter(proto, prop, getterImpl) {
+    if (!proto) return false;
+    try {
+      const d = descriptor(proto, prop);
+      if (d && d.configurable === false) return false;
+      const fn = maskNative(getterImpl, 'get ' + prop, 0);
+      define(proto, prop, {get: fn, enumerable: d ? d.enumerable : true, configurable: true});
+      return true;
+    } catch (_) { return false; }
+  }
+
+  // Ensure navigator.webdriver is strictly false with native-code stealth.
+  if (g.Navigator && g.Navigator.prototype) {
+    overrideGetter(g.Navigator.prototype, 'webdriver', function getWebdriver() { return false; });
+  }
+
+  // Coherent desktop screen geometry, landscape orientation, outer window dimensions, and pointer/hover media queries.
+  if (policy.desktop) {
+    const sw = typeof policy.screenWidth === 'number' && policy.screenWidth >= 1024 ? policy.screenWidth : 1920;
+    const sh = typeof policy.screenHeight === 'number' && policy.screenHeight >= 600 ? policy.screenHeight : 1080;
+    const availH = Math.max(480, sh - 40);
+    if (g.Screen && g.Screen.prototype) {
+      overrideGetter(g.Screen.prototype, 'width', function getWidth() { return sw; });
+      overrideGetter(g.Screen.prototype, 'height', function getHeight() { return sh; });
+      overrideGetter(g.Screen.prototype, 'availWidth', function getAvailWidth() { return sw; });
+      overrideGetter(g.Screen.prototype, 'availHeight', function getAvailHeight() { return availH; });
+      overrideGetter(g.Screen.prototype, 'availLeft', function getAvailLeft() { return 0; });
+      overrideGetter(g.Screen.prototype, 'availTop', function getAvailTop() { return 0; });
+      overrideGetter(g.Screen.prototype, 'colorDepth', function getColorDepth() { return 24; });
+      overrideGetter(g.Screen.prototype, 'pixelDepth', function getPixelDepth() { return 24; });
+    }
+    if (g.ScreenOrientation && g.ScreenOrientation.prototype) {
+      overrideGetter(g.ScreenOrientation.prototype, 'type', function getType() { return 'landscape-primary'; });
+      overrideGetter(g.ScreenOrientation.prototype, 'angle', function getAngle() { return 0; });
+    }
+    try {
+      const origInnerW = descriptor(g, 'innerWidth')?.get;
+      const origInnerH = descriptor(g, 'innerHeight')?.get;
+      overrideGetter(g, 'outerWidth', function getOuterWidth() {
+        const iw = origInnerW ? apply(origInnerW, g, []) : 1280;
+        return Math.min(sw, Math.max(iw || 1280, (iw || 1280) + 16));
+      });
+      overrideGetter(g, 'outerHeight', function getOuterHeight() {
+        const ih = origInnerH ? apply(origInnerH, g, []) : 800;
+        return Math.min(availH, Math.max(ih || 800, (ih || 800) + 88));
+      });
+    } catch (_) {}
+
+    // Intercept exact pointer/hover CSS media queries so desktop profiles report fine mouse + hover instead of Android coarse touch.
+    if (typeof g.matchMedia === 'function') {
+      try {
+        const origMatchMedia = g.matchMedia;
+        const desktopQueryOverrides = {
+          '(pointer:fine)': true,
+          '(any-pointer:fine)': true,
+          '(pointer:coarse)': false,
+          '(any-pointer:coarse)': false,
+          '(pointer:none)': false,
+          '(any-pointer:none)': false,
+          '(hover:hover)': true,
+          '(any-hover:hover)': true,
+          '(hover:none)': false,
+          '(any-hover:none)': false
+        };
+        function guardedMatchMedia(query) {
+          const mql = apply(origMatchMedia, this, arguments);
+          if (!mql || typeof query !== 'string') return mql;
+          const norm = query.toLowerCase().replace(/\s+/g, '');
+          if (Object.prototype.hasOwnProperty.call(desktopQueryOverrides, norm)) {
+            const forced = desktopQueryOverrides[norm];
+            try {
+              return new Proxy(mql, {
+                get(target, prop) {
+                  if (prop === 'matches') return forced;
+                  const val = Reflect.get(target, prop, target);
+                  return typeof val === 'function' ? val.bind(target) : val;
+                }
+              });
+            } catch (_) { return mql; }
+          }
+          return mql;
+        }
+        replace(g, 'matchMedia', guardedMatchMedia);
+      } catch (_) {}
+    }
+
+    // Coherent desktop AC-power BatteryManager (prevents mobile battery level & discharging state leakage).
+    if (g.Navigator && g.Navigator.prototype && typeof g.Navigator.prototype.getBattery === 'function') {
+      try {
+        const fakeBattery = Object.freeze({
+          charging: true,
+          chargingTime: 0,
+          dischargingTime: Infinity,
+          level: 1.0,
+          onchargingchange: null,
+          onchargingtimechange: null,
+          ondischargingtimechange: null,
+          onlevelchange: null,
+          addEventListener: maskNative(function addEventListener() {}, 'addEventListener', 2),
+          removeEventListener: maskNative(function removeEventListener() {}, 'removeEventListener', 2),
+          dispatchEvent: maskNative(function dispatchEvent() { return false; }, 'dispatchEvent', 1)
+        });
+        function guardedGetBattery() { return Promise.resolve(fakeBattery); }
+        replace(g.Navigator.prototype, 'getBattery', guardedGetBattery);
+      } catch (_) {}
+    }
+
+    // Coherent desktop broadband NetworkInformation (hides Android cellular/metered connection hints).
+    if (g.NetworkInformation && g.NetworkInformation.prototype) {
+      overrideGetter(g.NetworkInformation.prototype, 'effectiveType', function getEffectiveType() { return '4g'; });
+      overrideGetter(g.NetworkInformation.prototype, 'rtt', function getRtt() { return 50; });
+      overrideGetter(g.NetworkInformation.prototype, 'downlink', function getDownlink() { return 10; });
+      overrideGetter(g.NetworkInformation.prototype, 'saveData', function getSaveData() { return false; });
+      if (descriptor(g.NetworkInformation.prototype, 'type')) {
+        overrideGetter(g.NetworkInformation.prototype, 'type', function getType() { return 'ethernet'; });
+      }
+    }
+
+    // Prevent Android Chinese/system TTS voice list from contradicting desktop OS & configured locale.
+    if (g.SpeechSynthesis && g.SpeechSynthesis.prototype && typeof g.SpeechSynthesis.prototype.getVoices === 'function') {
+      try {
+        const origVoices = g.SpeechSynthesis.prototype.getVoices;
+        const targetLangBase = String(policy.locale || '').toLowerCase().split('-')[0];
+        function guardedGetVoices() {
+          const list = apply(origVoices, this, arguments);
+          if (!Array.isArray(list) || !targetLangBase) return [];
+          return list.filter(v => v && typeof v.lang === 'string' && v.lang.toLowerCase().startsWith(targetLangBase)).slice(0, 4);
+        }
+        replace(g.SpeechSynthesis.prototype, 'getVoices', guardedGetVoices);
+      } catch (_) {}
+    }
+  }
+
+  // Pre-permission MediaDevices.enumerateDevices normalization (prevents Android multi-camera count leakage while keeping granted calls working).
+  if (g.MediaDevices && g.MediaDevices.prototype && typeof g.MediaDevices.prototype.enumerateDevices === 'function') {
+    try {
+      const origEnum = g.MediaDevices.prototype.enumerateDevices;
+      function guardedEnumerateDevices() {
+        return apply(origEnum, this, arguments).then(list => {
+          if (!Array.isArray(list)) return list;
+          // If the user explicitly granted media permissions on this origin (any label present), do not break real devices.
+          if (list.some(d => d && d.label && d.label.length > 0)) return list;
+          const stub = kind => Object.freeze({
+            deviceId: '',
+            kind: kind,
+            label: '',
+            groupId: '',
+            toJSON: maskNative(function toJSON() { return {deviceId: '', kind: kind, label: '', groupId: ''}; }, 'toJSON', 0)
+          });
+          return policy.desktop
+            ? [stub('audioinput'), stub('videoinput'), stub('audiooutput')]
+            : [stub('audioinput'), stub('videoinput'), stub('audiooutput')];
+        });
+      }
+      replace(g.MediaDevices.prototype, 'enumerateDevices', guardedEnumerateDevices);
+    } catch (_) {}
+  }
+
+  // WebGPU (navigator.gpu) coherent GPUAdapter.info spoofing so real Android Adreno/Mali/SwiftShader adapter is never leaked.
+  if (webglMode !== 'off' && g.GPU && g.GPU.prototype && typeof g.GPU.prototype.requestAdapter === 'function') {
+    try {
+      const origRequestAdapter = g.GPU.prototype.requestAdapter;
+      const gpuVendor = webglMode === 'realistic' ? String(policy.webgpuVendor || 'intel') : '';
+      const gpuArch = webglMode === 'realistic' ? String(policy.webgpuArchitecture || 'gen-12lp') : '';
+      const gpuDesc = webglMode === 'realistic' ? String(policy.webgpuDescription || policy.webglRenderer || '') : '';
+      const fakeInfo = Object.freeze({
+        vendor: gpuVendor,
+        architecture: gpuArch,
+        device: '',
+        description: gpuDesc,
+        isFallbackAdapter: false
+      });
+      function wrapAdapter(adapter) {
+        if (!adapter || typeof adapter !== 'object') return adapter;
+        try {
+          return new Proxy(adapter, {
+            get(target, prop) {
+              if (prop === 'info') return fakeInfo;
+              if (prop === 'isFallbackAdapter') return false;
+              if (prop === 'requestAdapterInfo') {
+                return maskNative(function requestAdapterInfo() { return Promise.resolve(fakeInfo); }, 'requestAdapterInfo', 0);
+              }
+              const val = Reflect.get(target, prop, target);
+              return typeof val === 'function' ? val.bind(target) : val;
+            }
+          });
+        } catch (_) { return adapter; }
+      }
+      function guardedRequestAdapter() {
+        return apply(origRequestAdapter, this, arguments).then(adapter => wrapAdapter(adapter));
+      }
+      replace(g.GPU.prototype, 'requestAdapter', guardedRequestAdapter);
+    } catch (_) {}
+  }
+
+  // Warm non-blocking live caches for WebGPU & Battery AFTER wrappers are installed so synchronous self-test reads the real wrapped outcome.
+  try {
+    if (g.navigator && g.navigator.gpu && typeof g.navigator.gpu.requestAdapter === 'function') {
+      g.navigator.gpu.requestAdapter().then(adapter => {
+        cachedWebGpuChecked = true;
+        if (adapter && adapter.info) {
+          cachedWebGpuInfo = {
+            vendor: String(adapter.info.vendor || ''),
+            architecture: String(adapter.info.architecture || ''),
+            description: String(adapter.info.description || '')
+          };
+        }
+      }).catch(() => { cachedWebGpuChecked = true; });
+    } else {
+      cachedWebGpuChecked = true;
+    }
+  } catch (_) { cachedWebGpuChecked = true; }
+  try {
+    if (g.navigator && typeof g.navigator.getBattery === 'function') {
+      g.navigator.getBattery().then(b => {
+        cachedBatteryChecked = true;
+        cachedBatteryClean = !!(b && b.charging === true && b.level === 1 && b.chargingTime === 0);
+      }).catch(() => { cachedBatteryChecked = true; });
+    } else {
+      cachedBatteryChecked = true;
+    }
+  } catch (_) { cachedBatteryChecked = true; }
 
   // WebRTC: 'block' disables RTCPeerConnection constructor; 'proxy' keeps media working under native DISABLE_NON_PROXIED_UDP.
   const webrtcMode = policy.webrtcMode || (policy.webrtc ? 'block' : 'proxy');
@@ -595,7 +932,7 @@
       for (const [name] of installed.webrtc) { try { new g[name](); blocked = false; } catch (error) { if (!error || error.name !== 'NotAllowedError') blocked = false; } }
       if (blocked) { fields.webrtc.state = 'page-observed'; webrtcBlocked = true; }
     }
-    let liveWebglVendor = '', liveWebglRenderer = '', webglContextAvailable = false;
+    let liveWebglVendor = '', liveWebglRenderer = '', webglContextAvailable = false, webglMaxTextureSize = 0;
     {
       let glCtx = null;
       try {
@@ -608,6 +945,8 @@
             const v = glCtx.getParameter(37445), r = glCtx.getParameter(37446);
             liveWebglVendor = v == null ? '' : String(v).slice(0, 160);
             liveWebglRenderer = r == null ? '' : String(r).slice(0, 220);
+            const mts = glCtx.getParameter(3379);
+            if (typeof mts === 'number' && mts > 0) webglMaxTextureSize = mts;
           }
         }
       } catch (_) {}
@@ -649,6 +988,29 @@
     let observedDeviceMemory = 0, observedWebdriver = false;
     try { observedDeviceMemory = typeof (g.navigator && g.navigator.deviceMemory) === 'number' ? g.navigator.deviceMemory : 0; } catch (_) {}
     try { observedWebdriver = !!(g.navigator && g.navigator.webdriver); } catch (_) {}
+    let pointerFine = false, hoverHover = false, pointerCoarse = false;
+    try {
+      if (typeof g.matchMedia === 'function') {
+        pointerFine = !!g.matchMedia('(pointer: fine)').matches;
+        hoverHover = !!g.matchMedia('(hover: hover)').matches;
+        pointerCoarse = !!g.matchMedia('(pointer: coarse)').matches;
+      }
+    } catch (_) {}
+    let screenWidth = 0, screenHeight = 0, availHeight = 0, colorDepth = 0, screenOrientation = '';
+    try {
+      if (g.screen) {
+        screenWidth = g.screen.width || 0;
+        screenHeight = g.screen.height || 0;
+        availHeight = g.screen.availHeight || 0;
+        colorDepth = g.screen.colorDepth || 0;
+        screenOrientation = String((g.screen.orientation && g.screen.orientation.type) || '');
+      }
+    } catch (_) {}
+    const webgpuAvailable = !!(g.navigator && g.navigator.gpu && cachedWebGpuInfo);
+    const webgpuVendor = cachedWebGpuInfo ? cachedWebGpuInfo.vendor : '';
+    const webgpuDescription = cachedWebGpuInfo ? cachedWebGpuInfo.description : '';
+    const rangeClientRectsOk = !!(installed.clientRects && installed.clientRects.rangeOk);
+    const measureTextOk = !!(installed.measureText && Context && Context.prototype.measureText === installed.measureText);
     const env = {
       userAgent: observedUa,
       platform: observedPlatform,
@@ -669,10 +1031,27 @@
       webglContextAvailable: webglContextAvailable,
       webglVendor: liveWebglVendor,
       webglRenderer: liveWebglRenderer,
+      webglMaxTextureSize: webglMaxTextureSize,
       hardwareConcurrency: g.navigator ? (g.navigator.hardwareConcurrency || 0) : 0,
       deviceMemory: observedDeviceMemory,
       maxTouchPoints: g.navigator ? (g.navigator.maxTouchPoints || 0) : 0,
       devicePixelRatio: g.devicePixelRatio || 0,
+      pointerFine: pointerFine,
+      hoverHover: hoverHover,
+      pointerCoarse: pointerCoarse,
+      screenWidth: screenWidth,
+      screenHeight: screenHeight,
+      availHeight: availHeight,
+      colorDepth: colorDepth,
+      screenOrientation: screenOrientation,
+      webgpuAvailable: webgpuAvailable,
+      webgpuChecked: cachedWebGpuChecked,
+      webgpuVendor: webgpuVendor,
+      webgpuDescription: webgpuDescription,
+      batteryDesktopClean: cachedBatteryClean,
+      batteryChecked: cachedBatteryChecked,
+      rangeClientRectsOk: rangeClientRectsOk,
+      measureTextOk: measureTextOk,
       webglMode: webglMode,
       webrtcMode: webrtcMode,
       webrtcBlocked: webrtcBlocked,
