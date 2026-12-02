@@ -1,194 +1,96 @@
 # 元婴期院士 · Yuanying Chat
 
-Android 独立环境浏览器，默认打开 ChatGPT 网页，也支持从地址栏访问其他公共网站。2.2.0 起直接内置独立 Chromium 158（Cefrium 0.22.0）内核，采用 1080px 原生电脑版视口与单活动环境运行策略，各环境分别保存独立 CefriumProfile 网页资料与网络配置。
+## 最新正式版 2.2.13（138）
 
-从 2.2.0 升级保留所有环境、网页登录会话、网络配置、缩放偏好和下载记录。当前版本更新说明见 [2.2.3 发布说明](docs/RELEASE-v2.2.3.md)（2.2.2 见 [2.2.2 发布说明](docs/RELEASE-v2.2.2.md)，2.2.1 见 [2.2.1 发布说明](docs/RELEASE-v2.2.1.md)，2.2.0 升级说明见 [2.2.0 发布说明](docs/RELEASE-v2.2.0.md)）；下面保留各历史版本的发布和验证记录。
+新增同源与 Blob Worker 线程指纹透明补注及 16 项实时指纹自检；支持底栏全局滑动秒切标签（配悬浮玻璃 HUD）、原生网页顶部下拉刷新，以及浏览器横屏、折叠屏/平板宽屏与视频全屏自动横屏自适应。
 
-本次浏览器界面改造基于正式 **v2.1.4-gecko（106）** 的源码，详见[浏览器界面改造与验证范围](docs/BROWSER-WORKSPACE.md)。
+沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-正式维护版本 **2.1.5（107）** 已于 2026-11-15 发布，[下载原签名 ARM64 安装包](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.1.5-gecko)。应用更新通道已同步；改动与完整验收记录见 [2.1.5 浏览器稳定性与维护说明](docs/RELEASE-v2.1.5.md)。
+- [下载 2.2.13 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.2.13-chromium/PocketChat-2.2.13-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.2.13-chromium)
+- [2.2.13 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.2.13-chromium)
+- [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
-开发版本 **2.1.6（108）** 修复照片上传后的 Canvas 变色问题，并将网址与常用浏览操作统一移到底部；顶部保留环境胶囊。具体改动和权限边界见 [2.1.6 说明](docs/RELEASE-v2.1.6.md)。正式发布状态继续以最新 Release 为准。
+安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
 
-**正式安装包以[最新 Release](https://github.com/Ararataki-number-one/yuanying-chat/releases/latest)为准。开发分支的版本号不代表已经发布。会话、环境、下载、网络和设置五页的统一界面更新见 [2.1.4 说明](docs/RELEASE-v2.1.4.md)；Gecko 网页可见 CPU 上限候选见 [2.1.3 说明](docs/RELEASE-v2.1.3.md)；Worker、默认跟随出口 IP 与原生网页时区见 [2.1.2 说明](docs/RELEASE-v2.1.2.md)；两核网址切换与独立指纹配置见 [2.1.1 版本说明](docs/RELEASE-v2.1.1.md)，前版见 [2.1.0 说明](docs/RELEASE-v2.1.0.md)。**
+---
 
-此前基于 2.0.47 候选2完成的[十轮流畅性优化](docs/PERFORMANCE-TEN-ROUNDS-v2.0.47-candidate2.md)已保留，涵盖主线程读取、列表重绑、重复搜索和刷新队列；当时的[体验改动](docs/UX-TEN-ROUNDS-v2.0.47-candidate2.md)也已集成。这些是历史维护记录，当前安装包以顶部正式 Release 为准。
+[![Latest Release](https://img.shields.io/github/v/release/Ararataki-number-one/yuanying-chat?label=%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88&color=0067d8)](https://github.com/Ararataki-number-one/yuanying-chat/releases/latest)
+[![Host Regression CI](https://github.com/Ararataki-number-one/yuanying-chat/actions/workflows/host-regression.yml/badge.svg?branch=main)](https://github.com/Ararataki-number-one/yuanying-chat/actions/workflows/host-regression.yml)
+![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-34d38b)
+![Engine](https://img.shields.io/badge/Engine-Chromium%20158%20(Cefrium%200.22.0)-111827)
 
-后续已完成[会话界面流畅性专项](docs/CHAT-FLUIDITY-v2.0.47-candidate2.md)：统一会话、下载和定时展示帧，复用当前网络数据与网页控件集合，减少加载提示的重复布局。
+**元婴期院士（PocketChat / Yuanying Chat）** 是一款面向多账号隔离与隐私浏览场景的 Android 独立环境浏览器。应用自 `2.2.0` 起直接内置 **Chromium 158（Cefrium 0.22.0）** 渲染内核（不依赖手机系统 WebView），为每个环境提供独立的 `CefriumProfile` 数据目录、独立 Mihomo 网络路由与 16 项可现场验证的反指纹能力。
 
-继续完成[长会话与历史保存优化](docs/CHAT-HISTORY-FLUIDITY-v2.0.47-candidate2.md)：复用消息的 DOM 顺序，取消重复的历史全文偏好写入，保留数据库历史与离线恢复。
+## 核心特性
 
-## 下载与安装
-
-- [下载最新正式版（ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/latest)
-- [全部历史版本](https://github.com/Ararataki-number-one/yuanying-chat/releases)
-
-已有原签名正式版可直接覆盖安装，无需卸载；环境与登录数据继续保留。此前临时签名预览包使用不同证书，不能直接覆盖。
-
-正式版 **2.0.45（98）** 已发布：收紧自检诊断复制内容，并收紧保存的电脑版缩放比例恢复；本机原始结果仍可查看。见[发布说明与验证记录](docs/RELEASE-v2.0.45.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.44（97）** 已发布：明确 Shared Worker 与 Service Worker 的检测边界；服务支持声明仅为自述，客户端继续标明尚未覆盖。见[发布说明与验证记录](docs/RELEASE-v2.0.44.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.43（96）** 已发布：在本机自检和指纹模板高级详情中，按需显示七项只读 SDK 运行配置；可空结果显示未知，不当作关闭。见[发布说明与验证记录](docs/RELEASE-v2.0.43.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.42（95）** 已发布：加强页面切换后的旧通信任务清理，拒绝过期端口的消息与新任务派发；保留新页面及其他会话的任务。见[发布说明与验证记录](docs/RELEASE-v2.0.42.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.41（94）** 已发布：增加环境配置的密码加密导入导出；备份仅含允许的配置，导入创建新环境并保留原有环境。见[发布说明与验证记录](docs/RELEASE-v2.0.41.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.40（93）** 已发布：页面导航或线路归属失效时，及时取消普通文档检查；独立身份检查和服务检查继续保留各自生命周期。见[发布说明与验证记录](docs/RELEASE-v2.0.40.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.39（92）** 已发布：网页后台反复退出且自动恢复额度耗尽时，返回前台补齐明确提示；保留既有手动重载与网络恢复规则。见[发布说明与验证记录](docs/RELEASE-v2.0.39.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.38（91）** 已发布：减少下载列表的重复查询与未变化行的更新；读取失败时保留最近列表和滚动位置，并显示行内重试。见[发布说明与验证记录](docs/RELEASE-v2.0.38.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.37（90）** 已发布：取消附件准备后减少无效复制，提前清理尚未交给网页的副本；存储详情按需进行有界只读采样。见[发布说明与验证记录](docs/RELEASE-v2.0.37.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.36（89）** 已发布：回复正文预热前检查文档与提问身份，跳过过期回复的无效全文读取与转换，保留既有阅读位置保护。见[发布说明与验证记录](docs/RELEASE-v2.0.36.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.35（88）** 已发布：完善可选本地草稿保存策略和有界 UTF-16 选区恢复；输入或组合输入已变化时，旧恢复任务失效。见[发布说明与验证记录](docs/RELEASE-v2.0.35.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.34（87）** 已发布：连接状态面板区分线路与恢复进度、当前网页状态和待确认发送；环境、会话或文档变化后旧面板操作失效。见[发布说明与验证记录](docs/RELEASE-v2.0.34.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-以下保留此前正式版的发布记录。
-
-正式版 **2.0.33（86）** 已发布：原生下载绑定发起环境和已验证线路；线路、出口核验或网络归属变化时暂停并保留部分文件，续传重新核验。见[发布说明与验证记录](docs/RELEASE-v2.0.33.md)。原签名、完整受控验收、公开 APK、更新入口与源码标签核对通过；真实手机、百度输入法与官网使用仍待现场验证。
-
-正式版 **2.0.32（85）** 已发布：可查看当前环境、当前站点的已有原生权限记录，并设置拒绝或恢复默认；再次请求时保留已确认拒绝。见[发布说明与验证记录](docs/RELEASE-v2.0.32.md)。原签名、公开完整 APK 与更新入口核对通过；真实手机及官网使用仍待现场验证。
-
-正式版 **2.0.31（84）** 已发布：删除确认与清理任务绑定环境身份，旧任务不能影响重新创建的环境；默认环境重置同时清理旧自检记录。见[发布说明与验证记录](docs/RELEASE-v2.0.31.md)。原签名可覆盖升级，受控验收、公开 APK、更新入口与源码标签核对通过；真实手机登录与输入法仍待现场验证。
-
-正式版 **2.0.30（83）** 已发布：新增原生保护能力与兼容记录的只读评估，分别说明配置、设置回读、API 观测和人工记录能支持的结论。见[发布说明与验证记录](docs/RELEASE-v2.0.30.md)。原签名可覆盖升级；完整受控验收、公开 APK、更新入口和源码标签核对通过。真实手机的保护效果、兼容性与实际流畅度仍待现场验证。
-
-正式版 **2.0.29（82）** 已发布：完善四类固定参照总览和比较条件的具体失配说明，保留独立参照与最近八条观测。见[发布说明与验证记录](docs/RELEASE-v2.0.29.md)。原签名可覆盖升级；完整受控验收、公开 APK、更新入口和源码标签核对通过，真实手机效果仍待现场验证。
-
-正式版 **2.0.28（81）** 已发布：完善本地双报告的人工检查进度与已有结果预选，减少打开菜单时的重复读取；修复首次发现当前聊天正在回复时的重载确认边界。见[发布说明与验证记录](docs/RELEASE-v2.0.28.md)。原签名可覆盖升级；受控 Android／Gecko、公开 APK、更新入口与标签验证通过，真实手机效果仍待现场验收。
-
-正式版 **2.0.27（80）** 已发布：按需对照当前网页、同源 iframe 与 Dedicated Worker 的 `platform`、`appVersion`，如实区分一致、差异与未覆盖；不覆盖网页属性、不增加后台采集。见[发布说明与验证记录](docs/RELEASE-v2.0.27.md)。原签名可覆盖升级；这些观测不等于 HTTP 请求身份一致或真机保护效果验收。
-
-正式版 **2.0.26（79）** 已发布：增加当前环境身份与配置状态总览，区分保存、等待应用、已确认与网页观测；线路核验撤销后不再误显示已获准。见[发布说明与验证记录](docs/RELEASE-v2.0.26.md)。本次逐版发布，仅包含 2.0.26；真实手机及官网使用仍需现场验收。
-
-上一正式版 **2.0.25（78）** 已发布：新增本地标准／强化双报告、按执行环境独立固定的深检参照，并整理自检入口。见[发布说明与验证记录](docs/RELEASE-v2.0.25.md)。原签名可覆盖升级；真实手机的标准／强化效果对照仍需在同一设备上完成，人工项目默认“未测试”。
-
-此前的 **2.0.24（77）** 增加强化保护确认、按需图形／音频与 Worker／iframe 检查、可固定的深检参照，以及受控真实请求身份对照。见[前版发布说明](docs/RELEASE-v2.0.24.md)与[受控检测服务说明](tools/fingerprint/README.md)。
-
-正式版 2.0.23 收紧受保护外部 VPN 的新请求准入，拒绝无法确认默认路由覆盖的配置。见[前版发布说明](docs/RELEASE-v2.0.23.md)与[网络专项记录](docs/NETWORK-PROTECTION-20261027.md)。受控验证不代表所有网络路径无泄漏，也不代表手机公网已达到 200 ms。
-
-1.5.20 曾移除旧系统内核与简洁模式入口。2.1.0 加入独立的 Chromium 通用浏览器；Gecko 登录目录继续沿用，两种内核的登录与 Cookie 分开保存。旧系统内核数据不自动迁移。旧简洁模式本机草稿仍可从会话更多菜单查看并复制。真实 Google 登录与 ARM 手机兼容性仍需设备验收。
-
-安卓 8.0 起可使用默认窗口；安卓 9.0 起支持最多 8 个独立窗口。内置网络组件支持 ARM64 和 x86_64。
-
-## 功能
-
-| 部分 | 已实现内容 |
+| 维度 | 能力概览 |
 | --- | --- |
-| 环境管理 | 首次品牌页进入后默认直达指定窗口原网页；创建、删除、分组、备注、搜索、收藏、筛选与排序；多选、批量分组与收藏；最多 8 个环境 |
-| 独立环境 | 分开的浏览器登录目录、Cookie、本机聊天与草稿、偏好和加密网络配置；Chromium 与 Gecko 各自保留当前环境的登录目录 |
-| 通用浏览 | 地址栏与搜索、前进后退、主页、文件选择和下载。应用可由系统设置为网页链接的默认打开方式 |
-| 网页显示 | 创建环境时选择手机版 / 电脑版；已有环境在浏览器设置中修改，按环境独立保存；电脑版缩放记忆、适应屏幕与输入安全区 |
-| 聊天 | 官方 ChatGPT 原网页；官方输入框、模型选择、消息、历史与附件入口 |
-| 会话与草稿 | 官方历史侧边栏；保留网页草稿与阅读位置，旧本机草稿可查看并复制；不会自动重发 |
-| 附件 | 官方网页添加、上传与移除附件；通过 Android 文件选择器选择图片或文件 |
-| 下载 | 自动保存、同名编号、暂停与续传、跨窗口文件列表、打开、分享、另存为 |
-| 应用更新 | 每天自动检查、可选 Wi-Fi 自动下载、后台下载与取消/重试、原签名覆盖安装确认 |
-| 下载提醒 | 可在设置开启离开应用后的下载完成提醒，显示需要 Android 通知权限 |
-| 网络管理 | 全部窗口网络、订阅与固定出口三栏；候选编辑后保存并应用；随机 / 手动 / 低延迟优先入口；完整线路与网站响应检测、出口核验；独立服务持有每环境内核、核验后接管；空闲小批次优选与探测缓存；回复期间保存候选，结束后应用 |
-| 隐私与自检 | Gecko 原生跟踪保护、关闭 WebRTC；强化设置确认前暂停新请求，支持失败重试与主动改标准；按需检查页面、Worker／iframe及有限图形／音频API；每环境最近八次加密观测与独立固定深检参照；受控HTTPS服务能力检查与真实请求头对照 |
-| 外观 | 默认跟随系统深浅色；可固定白天或黑夜，主题切换不重载网页 |
-| 偏好 | Gecko 网页草稿与滚动位置保留、可选下载提醒、更新下载设置、旧临时文件清理 |
+| **独立内核与多环境隔离** | 内置 Chromium 158，默认 `1080px` 原生电脑版视口（支持手机版切换）；最多 8 个独立环境，各自隔离 Cookie、存储、历史、收藏、缩放、语言与加密网络配置；支持密码加密的环境配置备份与恢复。 |
+| **单环境防泄漏路由** | 内置独立进程 Mihomo 网络服务，按环境绑定订阅入口、HTTP/HTTPS/SOCKS5 代理或系统直连/VPN；线路或指纹配置未确认前严格暂停请求（fail-closed）；支持批量延迟测速、一键切最快入口与慢节点自动提示。 |
+| **多平台指纹画像与 16 项实时自检** | 内置 **Windows 11（Direct3D11）/ macOS 14（Apple M3/M2 Metal）/ Linux / Android** 成套机型画像；原生 CDP 接管 UA、UA-CH、时区、多语言优先级（`Accept-Language`/`Intl`）与 CPU 核数；覆盖桌面屏幕形态与 `pointer`/`hover` 媒体查询、WebGL/WebGPU 拟真与上限对齐、Canvas/`measureText`、Audio/`AnalyserNode`、Element/Range `ClientRects`、空白 `iframe` 防逃逸、同源/Blob `Worker` 线程补注、桌面电源/外设隐身与 `Function.prototype.toString` 隐身。内置 **16 项所见即所得实时检测报告**。 |
+| **流畅浏览与旗舰交互** | 支持 **整条底栏左右滑动秒切标签（配悬浮玻璃 HUD）**、地址栏上滑 2 列缩略图窗口网格、长按粘贴直达、原生顶部下拉刷新、横屏 / 平板折叠屏自适应与视频全屏自动横屏、后台标签 LRU 自动休眠与 `onTrimMemory` 内存自适应释放、同源导航 CDP 去重及异步防抖缩略图下采样。 |
+| **可选轻量广告与追踪拦截** | 默认关闭且按环境独立配置，纯本地 `O(1)` 域名哈希过滤（内置 107 个常见第三方广告/埋点/录屏域名，零正则开销），绝不拦截主页面与第一方资源，支持当页拦截计数与当前站点一键放行白名单。 |
+| **94%+ 智能复用应用内更新** | 每天自动检查或手动更新，支持分片并发与断点续传；升级时自动复用本机已安装 APK 中未变更的大体积内核库（`>120 MB`，复用率 `>94%`），小版本升级通常仅需下载约 `7 MB` 并完成整包 SHA-256 与签名校验。 |
 
-默认网站是 ChatGPT；通用浏览器可访问其他公共 HTTP(S) 网站。模型和网页可用功能由当前登录账号及网页实际提供。软件通过内置网页登录。独立 Chromium 的网络与权限范围见 [2.1.13 发布说明](docs/RELEASE-v2.1.13.md)。
+## 指纹与安全边界（如实说明）
 
-会话历史直接使用 ChatGPT 网页侧边栏，应用不再重复提供自制模型、消息或历史管理界面。
+- **已覆盖路径**：主文档、空白/同源 `iframe`、新建同源/Blob `Worker` 与 `SharedWorker`、原生 CDP 时区/语言/硬件并发/UA-CH、桌面屏幕与指针媒体查询、Canvas/OffscreenCanvas/WebGL/WebGPU/Audio/ClientRects 与 WebRTC 策略。
+- **原生边界**：TLS / HTTP2 直接复用内置原生 Chromium 158 协议栈；`Service Worker`、系统字体集合枚举与 `AudioWorklet` 仍以原生内核边界为准。
+- **合规声明**：保护与自检仅覆盖上述已列路径，不能保证代理线路不被目标站识别或账号绝对安全。诊断导出（`设置 → 导出诊断报告`）会自动对代理凭据、Cookie、Token 与公网 IP 脱敏。
 
-安卓 10+ 默认下载目录为 `Download/元婴期院士/窗口_编号/`；安卓 8–9 保存到对应窗口的应用内文件目录，可打开、分享或另存为。
+## 仓库目录结构
 
-1.5.14 将内置代理数据面移入独立网络服务，按环境监督真实内核，控制进程重建后核验并接管原端口。新增可选的低延迟优先入口、网站首响应检测、空闲小批量维护和按环境保存的 DNS 选择。见 [底层架构](docs/NETWORK-ARCHITECTURE.md)、[性能方案](docs/NETWORK-PERFORMANCE-PLAN.md)、[逐文件修改](docs/CHANGELOG-v1.5.14.md) 与 [Android、原签名和公网证据](verification/network-performance-v1.5.14/README.md)。
+```text
+.
+├── app/                   # Android 应用源码、资源、Chromium 指纹注入脚本与 Mihomo 校验清单
+├── docs/                  # 架构文档、构建指南与各版本正式发布说明 (RELEASE-v*.md)
+├── tests/                 # 纯 JVM 主机回归测试（199 项检查，无需 Android 模拟器即可秒级运行）
+├── tools/                 # 一键核心冒烟脚本 (run-core-smoke.ps1) 与正式版发布流水线 (publish-chromium-release.ps1)
+├── third-party/           # 第三方组件许可与声明
+└── .github/               # GitHub Actions CI 工作流与 Issue 模板
+```
 
-1.5.13 使用 Oil UI 开源版校准原生视觉层级，统一颜色、卡片与导航；环境卡片的操作更安静，弹窗与环境编辑适配大字体。见 [逐文件修改说明](docs/CHANGELOG-v1.5.13.md) 与 [原生前后截图、评审和构建验证](verification/oil-ui-v1.5.13/README.md)。
+## 构建、验证与发布
 
-1.5.12 增加节点地区识别、环境删除与回复期间保存配置；压缩会话顶部，修正等待完成与网络管理状态，接入 Firefox 原生强化保护。见 [逐文件修改说明](docs/CHANGELOG-v1.5.12.md) 与 [构建、Android 和公网验证](verification/environment-management-v1.5.12/README.md)。
+### 1. 运行纯 JVM 核心回归（无需 Android SDK）
 
-1.5.11 新增每天自动检查、Wi-Fi 自动下载选项、后台下载、取消/重试和原签名覆盖安装入口。见 [更新使用说明](docs/APP-UPDATES.md) 与 [构建、Android 和公网验证](verification/app-updates-v1.5.11/README.md)。
+本地或 CI 可直接执行 [host-regression.yml](.github/workflows/host-regression.yml) 中的纯 JVM 回归测试（`AppUpdate 67 + PocketCoreFeaturesTest 132 = 199 项检查`），或使用一键冒烟脚本：
 
-1.5.10 修复 Firefox 文本附件读取、原生文件下载、页面遮挡、自检接入、编辑返回和版本显示。见 [逐文件修改说明](docs/CHANGELOG-v1.5.10.md) 与 [构建及 Android 验证](verification/browser-experience-v1.5.10/README.md)。手机版真机官网白屏仍需验收。
+```powershell
+# 全量回归 + Debug/Release (R8) 构建 + Lint + 发布契约 DryRun
+powershell -ExecutionPolicy Bypass -File tools/run-core-smoke.ps1
+```
 
-1.5.9 允许电脑版缩小到 60%，实际缩小与放大均不刷新网页；修复独立进程的前后台生命周期，按环境保存会话 Cookie 和 SDK 页面状态，网页关闭后有限次自动恢复，并保留手动重试。退出登录和清理会更新 Cookie 保存记录。见 [逐文件修改说明](docs/CHANGELOG-v1.5.9.md) 与 [编译、Android 回归及原签名验证](verification/browser-experience-v1.5.9/README.md)。
+### 2. 参数化正式发布
 
-1.5.8 保留电脑版浏览器身份，按手机宽度排版，取消整张桌面页面缩小的初始显示；网站自行响应屏幕，正文与输入框更易阅读。缩放在各环境分别保存，旧设置换算一次。另完善子窗口返回、会话关闭后重新加载、旧页面请求清理和故障状态。见 [修改说明](docs/CHANGELOG-v1.5.8.md) 与 [编译、Android 回归及原签名验证](verification/browser-experience-v1.5.8/README.md)。
+发布脚本 [publish-chromium-release.ps1](tools/publish-chromium-release.ps1) 会自动执行 16KB 页对齐、原正式版证书签名与指纹核对、GitHub Release 创建与公网匿名回下载校验，并原子更新 `app-updates/latest.json` 与本 README 顶部卡片：
 
-## 环境管理与功能设置
+```powershell
+# 演练检查（不签名、不改动 GitHub）
+powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -DryRun
 
-底部为会话、环境、下载、网络、设置。环境卡片突出名称、分组、网络状态和最近使用；支持多选、批量分组和收藏，全选只处理当前结果并提示筛选外的选择。环境编辑按基本信息、网络配置、浏览器和使用偏好组织。会话顶部紧凑显示当前环境及只读网络状态；网络页列出全部窗口，编辑网络使用居中弹窗，保存后才应用。应用设置继续控制全局入口与系统权限。
+# 正式推送分支并签名发布（密码仅在终端进程内存中读取，结束即销毁）
+powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -PushBranch -KeystorePath "path\to\keystore.jks"
+```
 
-管理界面参考 AdsPower 的环境列表与分组配置思路，采用适合手机的卡片布局。1.5.3 增加入口订阅库，各窗口从所选订阅选择入口；自定义指纹、自动化等扩展能力沿用既有支持范围。
+更多环境搭建细节见 [docs/BUILD.md](docs/BUILD.md) 与 [docs/APP-UPDATES.md](docs/APP-UPDATES.md)。
 
-1.5.4 将“网页显示方式”放在新建环境的基本信息中；已有环境通过“编辑环境 → 浏览器”修改。默认手机版，电脑版继续加载真实 ChatGPT 网页并允许双指缩放。环境列表只在使用电脑版时显示一处小字提示；会话顶部不增加按钮。自 1.5.20 起仅保留官方网页；手机版 / 电脑版只影响网页显示方式。
+## 近期正式版本演进（Chromium 158 主线）
 
-1.5.5 修复加载、连接或等待重连时无法修改网页显示方式的问题；保存前重新读取当前网页，旧页面的忙碌状态不会一直阻止保存。登录跳转不再记作网络失败。Google 拒绝应用内浏览器时提供登录帮助；这是提示和状态修复，不能保证解除 Google 对 WebView 的登录限制。系统浏览器的账号会话不会自动同步回应用。
+| 版本 | VersionCode | 核心变化 | 发布说明 |
+| --- | --- | --- | --- |
+| **2.2.13** | 138 | Worker 线程指纹补注 + 16 项实时自检、底栏全局滑动切签 HUD、原生下拉刷新、横屏/视频全屏/宽屏自适应 | [RELEASE-v2.2.13.md](docs/RELEASE-v2.2.13.md) |
+| **2.2.12** | 137 | Windows 11 & macOS 14 多平台桌面画像、空白 `iframe` 防逃逸 + 15 项自检、同源视口 CDP 去重、可选单环境广告/追踪拦截 | [RELEASE-v2.2.12.md](docs/RELEASE-v2.2.12.md) |
+| **2.2.11** | 136 | 缩略图异步下采样、顶栏 5 秒低唤醒轮询、`onTrimMemory` 自适应保护、WebGPU/屏幕指针/外设隐身 + 14 项自检 | [RELEASE-v2.2.11.md](docs/RELEASE-v2.2.11.md) |
+| **2.2.10** | 135 | 左上角环境胶囊点按回主页/长按快切、一键批量测速切最快入口 | [RELEASE-v2.2.10.md](docs/RELEASE-v2.2.10.md) |
+| **2.2.9** | 134 | 网页语言快捷设置与多语言优先级自定义、后台标签 LRU 自动休眠与快速恢复 | [RELEASE-v2.2.9.md](docs/RELEASE-v2.2.9.md) |
+| **2.2.0 – 2.2.8** | 125 – 133 | 内置独立 Chromium 158 引擎、94%+ 智能复用增量更新、11 项实时指纹自检与多标签预览网格 | [全部 Releases](https://github.com/Ararataki-number-one/yuanying-chat/releases) |
 
-1.5.6 增加电脑版各环境的缩放记忆及“更多 → 网页缩放”。横竖屏按可用宽度恢复，键盘弹出时原网页会话暂时收起底部导航，关闭后恢复。保留真实网页，不修改模型、输入或消息界面。Google WebView 登录限制仍未解除；已完成保留隔离和各环境网络的内核替换源码评估，新内核尚未接入。
+> 历史 GeckoView `1.5.x – 2.1.20` 源码已完整保留于对应 `v*` 标签及归档标签 `archive-main-1.5.23`。
 
-1.5.7 在正式应用内接入 Mozilla 官方 GeckoView，继续加载真实网页，沿用各环境网络配置和独立数据目录。新内核模式不初始化 Chromium；内核切换会重新打开当前环境。加载失败时可重试或选择系统内核。已验证受控网页存储和独立代理，但换内核不能保证解除 Google 的登录限制。
+## 安全与许可
 
-- [保留独立环境的浏览器内核迁移评估](docs/BROWSER-ENGINE-MIGRATION.md)
-- [环境管理与配置结构](docs/ENVIRONMENT-MANAGEMENT.md)
-- [下一轮 Android 电脑版 Chrome 扩展方案（尚未实现）](docs/ANDROID-DESKTOP-EXTENSIONS.md)
-- [UI 与实际功能](docs/UI-FUNCTIONS.md)
-- [统一交互规则与网络优化方向](docs/INTERACTION-AND-NETWORK.md)
-- [品牌素材与提示词](docs/ASSETS.md)
-- [历史 1.5.0 界面预览](docs/screenshots)
-
-## 历史界面资料
-
-下图为 1.5.0 旧版界面，使用独立测试数据。当前管理界面已重组，以环境管理说明为准：
-
-<img src="docs/brand.png" alt="品牌页" width="300"> <img src="docs/window-home.png" alt="窗口管理" width="300">
-
-## 构建和验证
-
-- [构建说明](docs/BUILD.md)
-- [1.5.7 正式应用内核：逐文件修改说明](docs/CHANGELOG-v1.5.7.md)
-- [1.5.7 原生浏览器验证及验收边界](verification/gecko-production/README.md)
-- [1.5.6 电脑版阅读：逐文件修改说明](docs/CHANGELOG-v1.5.6.md)
-- [1.5.5 浏览器设置与登录提示：逐文件修改说明](docs/CHANGELOG-v1.5.5.md)
-- [1.5.4 环境网页显示：逐文件修改说明](docs/CHANGELOG-v1.5.4.md)
-- [1.5.3 会话与网络界面：逐文件修改说明](docs/CHANGELOG-v1.5.3.md)
-- [1.5.2 交互优化说明](docs/CHANGELOG-v1.5.2.md)
-- [1.5.1 更新说明](docs/CHANGELOG-v1.5.1.md)
-- [历史 1.5.0 更新说明](docs/CHANGELOG-v1.5.0.md)
-- [界面与功能对应](docs/UI-FUNCTIONS.md)
-- [本轮电脑版阅读验证：主机与 Chromium 通过，真机待验证](verification/desktop-reading/README.md)
-- [上一轮浏览器设置与登录提示验证：76 项主机检查通过，真机待验证](verification/browser-settings-login/README.md)
-- [上一轮环境网页显示验证：43 项主机检查通过，真机待验证](verification/environment-browser-display/README.md)
-- [上一轮会话与网络验证](verification/chat-network-reference/README.md)
-- [上一轮交互验证](verification/interaction-round3/README.md)
-- [上一轮环境管理与覆盖更新验证](verification/environment-management-round2/README.md)
-- [第一轮环境管理验证：28 项原生检查通过；网页回归未完成](verification/environment-management/README.md)
-- [历史 1.5.0 验证摘要：578 项检查、8 次熄屏测试](verification/validation-summary.json)
-- [逐项结果](verification/test-results)
-- [工程实现记录](docs/ENGINEERING-HISTORY.md)
-
-验证使用独立测试包、本地拦截网页样本和安卓 15 测试实例，未登录真实账号。旧安卓保存后端在该实例中测试，未声称完成安卓 8–9 真机验证。
-
-保护与自检只覆盖列出的路径，不能保证 VPN 不被识别、所有网络路径无泄漏或账号不会被封。实际网络自检需要当次授权，不默认后台访问公开检测服务。
-
-## 仓库内容
-
-`app/` 为应用源码和资源，`libs/` 为构建依赖，`tests/` 为隔离测试，`third-party/` 保留第三方许可与对应源码，`verification/` 为验证材料。
-
-签名密钥、账号会话、个人网络凭据和个人预设不在仓库。自行构建发布包默认未签名；使用不同密钥签名后，无法覆盖已有原签名发布包。
-
-## 许可
-
-第三方组件保留各自许可与署名，见 [third-party](third-party/README.md)。本项目自有源码暂未另行声明开源许可证。
-
-
-## 历史版本规划记录
-
-以下为各版本开发初期的候选范围与当时的验收状态，不代表当前发布状态；当前正式下载及验证以本文顶部最新 Release 和对应版本发布记录为准。
-
-1.6.0 候选基于正式 v1.5.23-gecko，保留新版双订阅、安全延后应用、缩放与键盘行为；补充准确线路准入、健康交叉检查、目录格式保护及独立环境配置。尚未发布安装包。合并与验证见 [docs/MERGE-AND-ACCEPTANCE.md](docs/MERGE-AND-ACCEPTANCE.md)。
-
-1.7.0 候选在 1.6 和下载文件删除功能基础上接入模板请求、语言规范化区分及分上下文观测；保留手机自适应视口。实际 Android 模板与真机验收完成前不视为已发布。详见 docs/IMPLEMENTATION-v1.7.md。
-
-2.0.0 候选继续官方 GeckoView，集中补齐真实任务保护、低内存准入和来源可核验的设备诊断。深层原生指纹自定义仍不支持；没有真实 ARM 容量或登录验收声明。
+- 签名密钥、账号会话、个人代理凭据与个人预设均不存储在仓库中；自行构建的发布包默认未签名，使用不同密钥签名无法直接覆盖官方原签名安装包。
+- 安全问题反馈与披露方式见 [SECURITY.md](SECURITY.md)。
+- 第三方组件保留各自许可与署名，见 [third-party/README.md](third-party/README.md)。本项目自有源码暂未另行声明开源许可证。

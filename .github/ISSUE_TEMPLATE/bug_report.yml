@@ -1,0 +1,40 @@
+name: Bug 反馈
+description: 反馈闪退、网页显示异常、代理连接或指纹自检问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认**不要包含**真实订阅链接、代理账号密码、Cookie 或真实公网 IP。
+        推荐使用应用内 **「设置 → 导出诊断报告」**（内置自动脱敏）。
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本与系统环境
+      placeholder: "例如：2.2.13 (138) / Android 15 / 机型"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开环境并访问 ...
+        2. 点击 ...
+        3. 出现的问题 ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望表现与实际表现
+      placeholder: 描述你期望看到的行为以及实际发生了什么。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断信息 / 实时指纹报告（可选）
+      placeholder: 可粘贴已脱敏的诊断报告或指纹自检文本。
+      render: text
