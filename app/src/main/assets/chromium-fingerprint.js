@@ -9,6 +9,17 @@
   function hash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; }
   const salt = hash(policy.seed + '|' + origin);
 
+  // Non-blocking high-entropy UA-CH warm cache inside closure so synchronous live self-test can inspect model/platformVersion/arch/bitness.
+  let cachedUaChHigh = null;
+  try {
+    const uadInit = g.navigator && g.navigator.userAgentData;
+    if (uadInit && typeof uadInit.getHighEntropyValues === 'function') {
+      uadInit.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness', 'uaFullVersion'])
+        .then(vals => { if (vals && typeof vals === 'object') cachedUaChHigh = vals; })
+        .catch(() => {});
+    }
+  } catch (_) {}
+
   // Native Function.prototype.toString stealth masking so wrapped APIs appear indistinguishable from native code.
   const nativeNames = new WeakMap();
   const origFnToString = Function.prototype.toString;
@@ -501,13 +512,14 @@
     for (const field of ['canvas', 'webgl', 'audio', 'webrtc', 'stealth', 'offscreenCanvas', 'clientRects']) {
       fields[field] = {state: statuses[field] === 'installed' ? 'failed' : (statuses[field] === 'proxy-safe' ? 'page-observed' : statuses[field])};
     }
-    if (statuses.stealth === 'installed') {
-      try {
-        const s = Function.prototype.toString.call(Function.prototype.toString);
-        const cStr = Canvas && Canvas.prototype.toDataURL ? Function.prototype.toString.call(Canvas.prototype.toDataURL) : '[native code]';
-        if (s.indexOf('[native code]') >= 0 && cStr.indexOf('[native code]') >= 0) fields.stealth.state = 'page-observed';
-      } catch (_) {}
-    }
+    let toStringSample = '', toStringStealthOk = false;
+    try {
+      const s = Function.prototype.toString.call(Function.prototype.toString);
+      const cStr = Canvas && Canvas.prototype.toDataURL ? Function.prototype.toString.call(Canvas.prototype.toDataURL) : 'function toDataURL() { [native code] }';
+      toStringSample = String(cStr || '').slice(0, 120);
+      toStringStealthOk = s.indexOf('[native code]') >= 0 && toStringSample.indexOf('[native code]') >= 0;
+      if (statuses.stealth === 'installed' && toStringStealthOk) fields.stealth.state = 'page-observed';
+    } catch (_) {}
     if (statuses.canvas === 'installed') {
       try {
         const methods = installed.canvas, canvas = createCanvas('canvas'); canvas.width = 8; canvas.height = 8;
@@ -566,22 +578,96 @@
         }
       } catch (_) {}
     }
+    let webrtcBlocked = false;
     if (webrtcMode === 'block' && statuses.webrtc === 'installed') {
       let blocked = true;
       for (const [name] of installed.webrtc) { try { new g[name](); blocked = false; } catch (error) { if (!error || error.name !== 'NotAllowedError') blocked = false; } }
-      if (blocked) fields.webrtc.state = 'page-observed';
+      if (blocked) { fields.webrtc.state = 'page-observed'; webrtcBlocked = true; }
     }
-    let observedTz = '', observedLocale = '';
-    try { observedTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
-    try { observedLocale = (g.navigator && g.navigator.language) || ''; } catch (_) {}
+    let liveWebglVendor = '', liveWebglRenderer = '', webglContextAvailable = false;
+    {
+      let glCtx = null;
+      try {
+        const probeCanvas = createCanvas && createCanvas('canvas');
+        if (probeCanvas) {
+          probeCanvas.width = 1; probeCanvas.height = 1;
+          glCtx = probeCanvas.getContext('webgl') || probeCanvas.getContext('webgl2');
+          if (glCtx) {
+            webglContextAvailable = true;
+            const v = glCtx.getParameter(37445), r = glCtx.getParameter(37446);
+            liveWebglVendor = v == null ? '' : String(v).slice(0, 160);
+            liveWebglRenderer = r == null ? '' : String(r).slice(0, 220);
+          }
+        }
+      } catch (_) {}
+      finally {
+        if (glCtx) try { const lose = glCtx.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext(); } catch (_) {}
+      }
+    }
+    let observedTz = '', observedIntlLocale = '', observedIntlCalendar = '', tzOffsetMinutes = -99999;
+    try {
+      const opts = Intl.DateTimeFormat().resolvedOptions();
+      observedTz = String(opts.timeZone || '');
+      observedIntlLocale = String(opts.locale || '');
+      observedIntlCalendar = String(opts.calendar || '');
+    } catch (_) {}
+    try { tzOffsetMinutes = new Date().getTimezoneOffset(); } catch (_) {}
+    let observedLocale = '', observedLanguages = '', observedUa = '', observedPlatform = '';
+    try { observedLocale = String(g.navigator && g.navigator.language || ''); } catch (_) {}
+    try { observedLanguages = Array.isArray(g.navigator && g.navigator.languages) ? g.navigator.languages.slice(0, 6).join(', ') : ''; } catch (_) {}
+    try { observedUa = String(g.navigator && g.navigator.userAgent || '').slice(0, 320); } catch (_) {}
+    try { observedPlatform = String(g.navigator && g.navigator.platform || '').slice(0, 80); } catch (_) {}
+    let uaChAvailable = false, uaChPlatform = '', uaChPlatformVersion = '', uaChModel = '', uaChArch = '', uaChBitness = '', uaChBrands = '', uaChMobile = false;
+    try {
+      const uad = g.navigator && g.navigator.userAgentData;
+      if (uad) {
+        uaChAvailable = true;
+        uaChPlatform = String(uad.platform || '');
+        uaChMobile = !!uad.mobile;
+        if (Array.isArray(uad.brands)) {
+          uaChBrands = uad.brands.slice(0, 5).map(b => (b && b.brand ? b.brand : '') + (b && b.version ? ' ' + b.version : '')).filter(Boolean).join(', ').slice(0, 160);
+        }
+        if (cachedUaChHigh) {
+          uaChPlatformVersion = String(cachedUaChHigh.platformVersion || '');
+          uaChModel = String(cachedUaChHigh.model || '');
+          uaChArch = String(cachedUaChHigh.architecture || '');
+          uaChBitness = String(cachedUaChHigh.bitness || '');
+        }
+      }
+    } catch (_) {}
+    let observedDeviceMemory = 0, observedWebdriver = false;
+    try { observedDeviceMemory = typeof (g.navigator && g.navigator.deviceMemory) === 'number' ? g.navigator.deviceMemory : 0; } catch (_) {}
+    try { observedWebdriver = !!(g.navigator && g.navigator.webdriver); } catch (_) {}
     const env = {
+      userAgent: observedUa,
+      platform: observedPlatform,
+      uaChAvailable: uaChAvailable,
+      uaChPlatform: uaChPlatform,
+      uaChPlatformVersion: uaChPlatformVersion,
+      uaChModel: uaChModel,
+      uaChArchitecture: uaChArch,
+      uaChBitness: uaChBitness,
+      uaChBrands: uaChBrands,
+      uaChMobile: uaChMobile,
       timezone: observedTz,
+      tzOffsetMinutes: tzOffsetMinutes,
+      intlLocale: observedIntlLocale,
+      intlCalendar: observedIntlCalendar,
       locale: observedLocale,
+      languages: observedLanguages,
+      webglContextAvailable: webglContextAvailable,
+      webglVendor: liveWebglVendor,
+      webglRenderer: liveWebglRenderer,
       hardwareConcurrency: g.navigator ? (g.navigator.hardwareConcurrency || 0) : 0,
+      deviceMemory: observedDeviceMemory,
       maxTouchPoints: g.navigator ? (g.navigator.maxTouchPoints || 0) : 0,
       devicePixelRatio: g.devicePixelRatio || 0,
       webglMode: webglMode,
-      webrtcMode: webrtcMode
+      webrtcMode: webrtcMode,
+      webrtcBlocked: webrtcBlocked,
+      toStringStealthOk: toStringStealthOk,
+      toStringSample: toStringSample,
+      webdriver: observedWebdriver
     };
     return {schema: 1, scope: 'document-start-frames', fingerprintProtectionVerified: false, fields, environment: env, workerCreation: workerObservation(),
       unsupported: ['worker', 'serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet']};

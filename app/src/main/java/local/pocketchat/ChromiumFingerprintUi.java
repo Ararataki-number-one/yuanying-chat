@@ -1,15 +1,21 @@
 package local.pocketchat;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Color;
+import android.view.Gravity;
 import android.widget.*;
 import java.util.*;
 import org.json.*;
 
-/** Edits one captured Chromium policy with cross-signal exit-IP consistency audit and native CDP controls. */
+/** Edits one captured Chromium policy with cross-signal exit-IP consistency audit, WYSIWYG live report, and native CDP controls. */
 final class ChromiumFingerprintUi {
   interface Callback {
     void save(JSONObject specification,boolean rotateSeed);
     void observe();
+    default void viewLastReport(){observe();}
   }
   private ChromiumFingerprintUi() {}
 
@@ -68,11 +74,16 @@ final class ChromiumFingerprintUi {
   };
 
   static void show(Activity activity,ChromiumFingerprintStore.State current,JSONObject receipt,boolean observing,Callback callback){
-    show(activity,current,receipt,observing,null,callback);
+    show(activity,current,receipt,observing,null,false,callback);
   }
 
   static void show(Activity activity,ChromiumFingerprintStore.State current,JSONObject receipt,boolean observing,
       FingerprintEnvironmentPolicy.AuditReport audit,Callback callback){
+    show(activity,current,receipt,observing,audit,false,callback);
+  }
+
+  static void show(Activity activity,ChromiumFingerprintStore.State current,JSONObject receipt,boolean observing,
+      FingerprintEnvironmentPolicy.AuditReport audit,boolean hasLiveReport,Callback callback){
     if(activity.isFinishing()||activity.isDestroyed())return;
     final ChromiumFingerprintSpec selected;
     try{selected=ChromiumFingerprintSpec.from(current.spec());}
@@ -172,10 +183,13 @@ final class ChromiumFingerprintUi {
     dialog.note("所有注入函数均自动启用原生 Function.prototype.toString 隐身伪装；同一环境、同一网站保持稳定种子，不同环境彻底隔离。");
     dialog.note("说明：TLS / HTTP2 直接复用内置原生 Chromium 158 协议栈；Worker 线程内深度 JS 注入、AudioWorklet 与系统字体枚举仍以原生边界为准。");
 
-    android.view.View observe=DesignUi.button(activity,observing?"当前页面正在自检…":"自检当前页面",false,()->{
+    android.view.View observe=DesignUi.button(activity,observing?"当前页面正在自检…":"自检当前页面（生成实时报告）",false,()->{
       if(observing)return;
       dialog.dismiss();callback.observe();
     });observe.setEnabled(!observing);form.addView(observe);
+    if(hasLiveReport){
+      DesignUi.action(form,"查看上次实时检测报告",false,()->{dialog.dismiss();callback.viewLastReport();});
+    }
     DesignUi.action(form,"保护范围与确认状态",false,()->DesignUi.message(activity,"Chromium 保护范围",details(receipt)));
     DesignUi.action(form,"更换此环境的保护种子…",false,()->confirm(activity,dialog,
         "更换保护种子？","此环境所有 Chromium 标签页将重新加载，未提交的网页内容可能丢失。新的种子会改变后续网页的 Canvas/WebGL/Audio/硬件画像；登录数据会保留。",()->callback.save(current.spec(),true)));
@@ -205,6 +219,92 @@ final class ChromiumFingerprintUi {
       confirm(activity,dialog,"应用指纹设置？","此环境所有 Chromium 标签页将重新加载，未提交的网页内容可能丢失。",()->callback.save(specification,false));
     });
     dialog.show();
+  }
+
+  /** Renders the WYSIWYG structured live fingerprint diagnostic report modal with green/amber/red verdicts vs exit IP. */
+  static void showLiveReport(Activity activity,String envName,FingerprintLiveReport.Report report,Runnable retest,Runnable alignExit){
+    if(activity==null||activity.isFinishing()||activity.isDestroyed()||report==null)return;
+    ReferenceUi.Modal modal=new ReferenceUi.Modal(activity,"指纹实时检测报告");
+    LinearLayout body=modal.body;
+    int dp=DesignUi.dp(activity,1);
+
+    String caption=(envName==null||envName.isEmpty()?"当前环境":envName)
+        +(report.pageUrl.isEmpty()?"":" · "+report.pageUrl);
+    modal.note(caption);
+
+    boolean allGood=report.failCount==0&&report.score>=85;
+    String bannerTitle="实时评分 "+report.score+"/100 · "+report.headline;
+    String bannerBody=report.exitSummary+"\n通过 "+report.passCount+" 项 · 注意 "+report.warnCount+" 项 · 不一致 "+report.failCount+" 项";
+    body.addView(ReferenceUi.modalBanner(activity,allGood?"check":"shield",bannerTitle,bannerBody,allGood),
+        new LinearLayout.LayoutParams(-1,-2));
+
+    if(report.exitMismatch&&alignExit!=null){
+      android.view.View alignBtn=DesignUi.button(activity,"一键对齐出口并重新加载",true,()->{
+        modal.dismiss();alignExit.run();
+      });
+      LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);
+      ap.topMargin=dp*10;
+      body.addView(alignBtn,ap);
+    }
+
+    LinearLayout card=ReferenceUi.modalGroup(activity);
+    LinearLayout.LayoutParams cardLp=new LinearLayout.LayoutParams(-1,-2);
+    cardLp.topMargin=dp*12;
+    for(int i=0;i<report.items.size();i++){
+      if(i>0)card.addView(ReferenceUi.modalDivider(activity,14));
+      FingerprintLiveReport.Item item=report.items.get(i);
+      LinearLayout row=DesignUi.column(activity);
+      row.setPadding(dp*14,dp*11,dp*14,dp*11);
+
+      LinearLayout head=DesignUi.row(activity);
+      head.setGravity(Gravity.CENTER_VERTICAL);
+      TextView lbl=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,item.label,13,ReferenceUi.inkPrimary(),true));
+      lbl.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+      head.addView(lbl,new LinearLayout.LayoutParams(0,-2,1));
+
+      boolean isPass=FingerprintLiveReport.PASS.equals(item.verdict);
+      boolean isWarn=FingerprintLiveReport.WARN.equals(item.verdict);
+      int badgeInk=isPass?ReferenceUi.tone(0xff047857,0xff34d399)
+          :isWarn?ReferenceUi.tone(0xffb45309,0xfffbbf24)
+          :ReferenceUi.tone(0xffb91c1c,0xfff87171);
+      int badgeBg=isPass?ReferenceUi.tone(0x1810b981,0x2810b981)
+          :isWarn?ReferenceUi.tone(0x1af59e0b,0x2af59e0b)
+          :ReferenceUi.tone(0x1aef4444,0x2aef4444);
+      TextView badge=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,item.badgeText,11,badgeInk,true));
+      badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+      badge.setPadding(dp*8,dp*2,dp*8,dp*2);
+      badge.setBackground(ReferenceUi.surface(activity,badgeBg,999,Color.TRANSPARENT));
+      LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);bp.setMarginStart(dp*8);
+      head.addView(badge,bp);
+      row.addView(head,new LinearLayout.LayoutParams(-1,-2));
+
+      TextView obs=ReferenceUi.tabular(ReferenceUi.workspaceText(activity,item.observed,12,ReferenceUi.inkPrimary(),false));
+      obs.setTextIsSelectable(true);
+      obs.setPadding(0,dp*5,0,0);
+      row.addView(obs,new LinearLayout.LayoutParams(-1,-2));
+
+      int noteColor=isPass?ReferenceUi.secondaryInk():badgeInk;
+      TextView note=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,item.note,11,noteColor,false));
+      note.setPadding(0,dp*3,0,0);
+      row.addView(note,new LinearLayout.LayoutParams(-1,-2));
+
+      card.addView(row,new LinearLayout.LayoutParams(-1,-2));
+    }
+    body.addView(card,cardLp);
+    ReferenceUi.modalFooterNote(body,"以上全部数值均直接读取自当前网页实时 JS / WebGL / Intl 运行环境（所见即所得），非静态配置回显。");
+
+    modal.buttons("复制报告",()->{
+      ClipboardManager cm=(ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);
+      if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("Chromium 指纹实时检测报告",report.toPlainText()));
+      ReferenceUi.hapticConfirm(modal.root);
+      if(activity instanceof BrowserActivity)((BrowserActivity)activity).message("已复制指纹实时检测报告（已自动脱敏）");
+      else Toast.makeText(activity,"已复制指纹实时检测报告",Toast.LENGTH_SHORT).show();
+    },"重新检测",()->{
+      ReferenceUi.hapticClick(modal.root);
+      modal.dismiss();
+      if(retest!=null)retest.run();
+    });
+    modal.show();
   }
 
   private static Spinner spinner(Activity activity,LinearLayout form,String desc,String[] items,int selected){

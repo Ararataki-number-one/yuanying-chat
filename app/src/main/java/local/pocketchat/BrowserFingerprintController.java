@@ -401,10 +401,116 @@ final class BrowserFingerprintController {
     if(state==null||!stateReady){openAfterLoad=true;loadState();a.message(error.isEmpty()?"正在读取此环境的 Chromium 指纹配置…":error);return;}
     ChromiumFingerprintStore.State currentState=state;JSONObject currentReceipt=receipt;
     FingerprintEnvironmentPolicy.AuditReport audit=auditCurrentEnvironment();
-    ChromiumFingerprintUi.show(a,currentState,currentReceipt,observing,audit,new ChromiumFingerprintUi.Callback(){
+    boolean hasReport=buildLiveReport(currentReceipt,BrowserActivity.safeUrl(a.web()))!=null;
+    ChromiumFingerprintUi.show(a,currentState,currentReceipt,observing,audit,hasReport,new ChromiumFingerprintUi.Callback(){
       public void save(JSONObject desired,boolean rotateSeed){BrowserFingerprintController.this.save(currentState,desired,rotateSeed);}
       public void observe(){BrowserFingerprintController.this.observe();}
+      public void viewLastReport(){
+        FingerprintLiveReport.Report r=buildLiveReport(receipt,BrowserActivity.safeUrl(a.web()));
+        if(r!=null)showLiveReportModal(r,state!=null?state:currentState);
+        else observe();
+      }
     });
+  }
+
+  private void alignExitAndReload(ChromiumFingerprintStore.State currentState){
+    if(currentState==null)return;
+    JSONObject aligned=currentState.spec();
+    try{
+      aligned.put("timezoneMode",FingerprintEnvironmentPolicy.MODE_AUTO);
+      aligned.put("localeMode",FingerprintEnvironmentPolicy.MODE_AUTO);
+      aligned.put("hardwareMode",FingerprintEnvironmentPolicy.MODE_AUTO);
+      ChromiumFingerprintSpec.from(aligned);
+    }catch(Exception invalid){return;}
+    save(currentState,aligned,false);
+  }
+
+  private void showLiveReportModal(FingerprintLiveReport.Report report,ChromiumFingerprintStore.State currentState){
+    if(a.destroyed||a.isFinishing()||a.isDestroyed()||report==null)return;
+    String envLabel=currentState!=null?Profiles.display(a,currentState.identity.slot):Profiles.display(a,Profiles.slot(a));
+    ChromiumFingerprintUi.showLiveReport(a,envLabel,report,this::observe,()->alignExitAndReload(state!=null?state:currentState));
+  }
+
+  FingerprintLiveReport.Report buildLiveReport(JSONObject targetReceipt,String pageUrl){
+    if(targetReceipt==null)return null;
+    JSONObject fields=targetReceipt.optJSONObject("fields");
+    if(fields==null)fields=targetReceipt;
+    JSONObject selfTest=fields.optJSONObject("pageSelfTest");
+    JSONObject selfVal=selfTest==null?null:selfTest.optJSONObject("value");
+    if(selfVal==null)return null;
+    JSONObject env=selfVal.optJSONObject("environment");
+    if(env==null)return null;
+    if(env.optString("userAgent","").isEmpty()&&env.optString("timezone","").isEmpty())return null;
+    JSONObject obsFields=selfVal.optJSONObject("fields");
+
+    FingerprintLiveReport.Snapshot snap=new FingerprintLiveReport.Snapshot();
+    snap.pageUrl=pageUrl==null?"":pageUrl;
+    snap.userAgent=env.optString("userAgent","");
+    snap.platform=env.optString("platform","");
+    snap.uaChAvailable=env.optBoolean("uaChAvailable",false);
+    snap.uaChPlatform=env.optString("uaChPlatform","");
+    snap.uaChPlatformVersion=env.optString("uaChPlatformVersion","");
+    snap.uaChModel=env.optString("uaChModel","");
+    snap.uaChArchitecture=env.optString("uaChArchitecture","");
+    snap.uaChBitness=env.optString("uaChBitness","");
+    snap.uaChBrands=env.optString("uaChBrands","");
+    snap.uaChMobile=env.optBoolean("uaChMobile",false);
+    snap.timezone=env.optString("timezone","");
+    int rawOffset=env.optInt("tzOffsetMinutes",-99999);
+    snap.tzOffsetMinutes=(rawOffset>-900&&rawOffset<900)?rawOffset:Integer.MIN_VALUE;
+    snap.intlLocale=env.optString("intlLocale","");
+    snap.intlCalendar=env.optString("intlCalendar","");
+    snap.language=env.optString("locale","");
+    snap.languages=env.optString("languages","");
+    snap.webglContextAvailable=env.optBoolean("webglContextAvailable",false);
+    snap.webglVendor=env.optString("webglVendor","");
+    snap.webglRenderer=env.optString("webglRenderer","");
+    snap.hardwareConcurrency=env.optInt("hardwareConcurrency",0);
+    snap.deviceMemory=env.optDouble("deviceMemory",0);
+    snap.maxTouchPoints=env.optInt("maxTouchPoints",0);
+    snap.devicePixelRatio=env.optDouble("devicePixelRatio",0);
+    snap.webrtcMode=env.optString("webrtcMode","");
+    snap.webrtcBlocked=env.optBoolean("webrtcBlocked",false);
+    snap.toStringStealthOk=env.optBoolean("toStringStealthOk",false);
+    snap.toStringSample=env.optString("toStringSample","");
+    snap.webdriver=env.optBoolean("webdriver",false);
+    if(obsFields!=null){
+      JSONObject c=obsFields.optJSONObject("canvas");if(c!=null)snap.canvasState=c.optString("state","");
+      JSONObject oc=obsFields.optJSONObject("offscreenCanvas");if(oc!=null)snap.offscreenCanvasState=oc.optString("state","");
+      JSONObject au=obsFields.optJSONObject("audio");if(au!=null)snap.audioState=au.optString("state","");
+      JSONObject cr=obsFields.optJSONObject("clientRects");if(cr!=null)snap.clientRectsState=cr.optString("state","");
+    }
+
+    ChromiumFingerprintSpec activeSpec=spec!=null?spec:ChromiumFingerprintSpec.defaults();
+    String seed=state!=null?state.seed:"";
+    String exitCc=currentExitCountryCode();
+    String exitTz=currentExitTimezone();
+    DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(activeSpec.deviceProfile,seed,activeSpec.desktop());
+    int expectedCores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(activeSpec.hardwareMode)
+        ?dp.hardwareConcurrency
+        :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(activeSpec.hardwareMode,seed,activeSpec.desktop());
+
+    FingerprintLiveReport.Expected exp=new FingerprintLiveReport.Expected();
+    exp.exitCountryCode=exitCc;
+    exp.exitGeoTimezone=exitTz;
+    exp.desktop=activeSpec.desktop();
+    exp.deviceProfileLabel=dp.label;
+    exp.expectedPlatform=dp.platform;
+    exp.expectedModel=dp.model;
+    exp.expectedTimezone=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(activeSpec.timezoneMode,exitCc,exitTz);
+    exp.expectedLocale=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc);
+    exp.expectedCores=expectedCores;
+    exp.expectedDeviceMemory=dp.deviceMemory;
+    exp.webglMode=activeSpec.webglMode;
+    exp.expectedWebglVendor=dp.webglVendor;
+    exp.expectedWebglRenderer=dp.webglRenderer;
+    exp.webrtcMode=activeSpec.webrtcMode;
+    exp.blockThirdPartyCookies=activeSpec.blockThirdPartyCookies;
+    exp.canvasEnabled=activeSpec.canvas;
+    exp.audioEnabled=activeSpec.audio;
+    exp.clientRectsEnabled=activeSpec.clientRects;
+
+    return FingerprintLiveReport.evaluate(snap,exp);
   }
 
   void save(ChromiumFingerprintStore.State expected,JSONObject desired,boolean rotateSeed){
@@ -502,14 +608,37 @@ final class BrowserFingerprintController {
     JSONObject observed=J.obj("schema",1,"scope","document-start-frames","fingerprintProtectionVerified",false,"fields",safe);
     JSONObject env=value.optJSONObject("environment");
     if(env!=null){
-      observed.put("environment",J.obj(
-          "timezone",env.optString("timezone",""),
-          "locale",env.optString("locale",""),
-          "hardwareConcurrency",env.optInt("hardwareConcurrency",0),
-          "maxTouchPoints",env.optInt("maxTouchPoints",0),
-          "devicePixelRatio",env.optDouble("devicePixelRatio",0),
-          "webglMode",env.optString("webglMode",""),
-          "webrtcMode",env.optString("webrtcMode","")));
+      JSONObject safeEnv=new JSONObject();
+      safeEnv.put("userAgent",trimStr(env,"userAgent",320));
+      safeEnv.put("platform",trimStr(env,"platform",80));
+      safeEnv.put("uaChAvailable",env.optBoolean("uaChAvailable",false));
+      safeEnv.put("uaChPlatform",trimStr(env,"uaChPlatform",64));
+      safeEnv.put("uaChPlatformVersion",trimStr(env,"uaChPlatformVersion",48));
+      safeEnv.put("uaChModel",trimStr(env,"uaChModel",64));
+      safeEnv.put("uaChArchitecture",trimStr(env,"uaChArchitecture",32));
+      safeEnv.put("uaChBitness",trimStr(env,"uaChBitness",16));
+      safeEnv.put("uaChBrands",trimStr(env,"uaChBrands",160));
+      safeEnv.put("uaChMobile",env.optBoolean("uaChMobile",false));
+      safeEnv.put("timezone",trimStr(env,"timezone",80));
+      safeEnv.put("tzOffsetMinutes",env.optInt("tzOffsetMinutes",-99999));
+      safeEnv.put("intlLocale",trimStr(env,"intlLocale",48));
+      safeEnv.put("intlCalendar",trimStr(env,"intlCalendar",48));
+      safeEnv.put("locale",trimStr(env,"locale",48));
+      safeEnv.put("languages",trimStr(env,"languages",160));
+      safeEnv.put("webglContextAvailable",env.optBoolean("webglContextAvailable",false));
+      safeEnv.put("webglVendor",trimStr(env,"webglVendor",160));
+      safeEnv.put("webglRenderer",trimStr(env,"webglRenderer",220));
+      safeEnv.put("hardwareConcurrency",env.optInt("hardwareConcurrency",0));
+      safeEnv.put("deviceMemory",env.optDouble("deviceMemory",0));
+      safeEnv.put("maxTouchPoints",env.optInt("maxTouchPoints",0));
+      safeEnv.put("devicePixelRatio",env.optDouble("devicePixelRatio",0));
+      safeEnv.put("webglMode",trimStr(env,"webglMode",24));
+      safeEnv.put("webrtcMode",trimStr(env,"webrtcMode",24));
+      safeEnv.put("webrtcBlocked",env.optBoolean("webrtcBlocked",false));
+      safeEnv.put("toStringStealthOk",env.optBoolean("toStringStealthOk",false));
+      safeEnv.put("toStringSample",trimStr(env,"toStringSample",120));
+      safeEnv.put("webdriver",env.optBoolean("webdriver",false));
+      observed.put("environment",safeEnv);
     }
     if(value.has("workerCreation")){
       JSONObject worker=value.getJSONObject("workerCreation");
@@ -536,6 +665,12 @@ final class BrowserFingerprintController {
     return observed;
   }
 
+  private static String trimStr(JSONObject obj,String key,int max){
+    String val=obj.optString(key,"");
+    if(val==null)return "";
+    return val.length()>max?val.substring(0,max):val;
+  }
+
   void finishObservation(BrowserActivity.Tab tab,CefriumBrowser view,ChromiumFingerprintStore.State expectedState,ChromiumFingerprintStore.Binding b,String url,long operation,JSONObject result,String err){
     if(operation!=observationGeneration||!current(tab,view,expectedState,b)||tab.loading||!Objects.equals(url,BrowserActivity.safeUrl(view)))return;
     invalidateObservation();long completedGeneration=observationGeneration;
@@ -559,8 +694,12 @@ final class BrowserFingerprintController {
       if(!observationCurrent(tab,view,expectedState,b,url,completedGeneration))return;
       receipt=savedReceipt;
       a.message(pause?tab.fingerprintError:err==null
-          ?"当前网页自测已记录；原生确认与页内观测分开显示，不代表完整指纹保护"
+          ?"当前网页自测已完成，可查看实时指纹检测报告"
           :"网页自测失败："+err);
+      if(!pause&&err==null&&a.foreground&&!a.destroyed){
+        FingerprintLiveReport.Report report=buildLiveReport(savedReceipt,url);
+        if(report!=null)showLiveReportModal(report,expectedState);
+      }
     },failure->{
       if(!observationCurrent(tab,view,expectedState,b,url,completedGeneration))return;
       a.message((pause?tab.fingerprintError+"\n":"")+"自测结果未保存："+problem(failure));
