@@ -17,6 +17,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import com.cefrium.CefriumBrowser;
 import java.util.*;
@@ -74,21 +75,33 @@ final class EnvironmentVaultUi {
     body.addView(listHost, new LinearLayout.LayoutParams(-1, -2));
 
     final Handler ticker = new Handler(Looper.getMainLooper());
-    final List<TextView[]> liveTotpViews = new ArrayList<>(); // [codeView, timerView, secretHolder(tag)]
+    final List<TotpSlot> liveTotpViews = new ArrayList<>();
     final boolean[] alive = {true};
 
     final Runnable tickTask = new Runnable() {
       @Override public void run() {
         if (!alive[0] || !dialog.isShowing() || a.isFinishing() || a.isDestroyed()) return;
         long now = System.currentTimeMillis();
-        for (TextView[] pair : liveTotpViews) {
-          Object tag = pair[0].getTag();
-          if (!(tag instanceof String)) continue;
+        for (TotpSlot item : liveTotpViews) {
           try {
-            TotpGenerator.Result res = TotpGenerator.generate((String) tag, now);
-            pair[0].setText(res.formattedCode);
-            pair[1].setText(res.remainingSec + "s");
-            pair[1].setTextColor(res.remainingSec <= 5 ? ReferenceUi.redInk() : ReferenceUi.brandBlue());
+            TotpGenerator.Result res = TotpGenerator.generate(item.secret, now);
+            boolean rolled = !res.formattedCode.equals(item.lastCode);
+            item.lastCode = res.formattedCode;
+            item.codeView.setText(res.formattedCode);
+            if (rolled && ReferenceUi.animationsEnabled()) {
+              item.codeView.animate().cancel();
+              item.codeView.setAlpha(0.55f);
+              item.codeView.setScaleX(1.045f);item.codeView.setScaleY(1.045f);
+              item.codeView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(ReferenceUi.DAMPED).start();
+            }
+            int tone = totpToneColor(res.remainingSec);
+            item.timerView.setText(res.remainingSec + "s");
+            item.timerView.setTextColor(tone);
+            if (item.lastTone != tone) {
+              item.lastTone = tone;
+              ReferenceUi.styleProgressBar(item.countdownBar, tone);
+            }
+            item.countdownBar.setProgress(Math.max(0, Math.min(30, res.remainingSec)));
           } catch (Exception ignored) {}
         }
         ticker.postDelayed(this, 1000L);
@@ -159,12 +172,31 @@ final class EnvironmentVaultUi {
           if (renderRef[0] != null) renderRef[0].run();
         }));
     dialog.show();
+    ReferenceUi.staggerReveal(listHost, 28, 160);
+  }
+
+  private static int totpToneColor(int remainingSec) {
+    if (remainingSec <= 5) return ReferenceUi.redInk();
+    if (remainingSec <= 10) return ReferenceUi.amberAccent();
+    return ReferenceUi.brandAccent();
+  }
+
+  private static final class TotpSlot {
+    final TextView codeView, timerView;
+    final ProgressBar countdownBar;
+    final String secret;
+    String lastCode;
+    int lastTone;
+    TotpSlot(TextView codeView, TextView timerView, ProgressBar countdownBar, String secret, String initialCode, int initialTone) {
+      this.codeView = codeView; this.timerView = timerView; this.countdownBar = countdownBar;
+      this.secret = secret; this.lastCode = initialCode; this.lastTone = initialTone;
+    }
   }
 
   private static View buildEntryCard(
       Activity a, int slot, EnvironmentVaultCodec.Entry entry, boolean matched,
       BrowserActivity browserActivity, ReferenceUi.Modal parentDialog, long nowMs,
-      List<TextView[]> liveTotpViews, Runnable onMutated) {
+      List<TotpSlot> liveTotpViews, Runnable onMutated) {
     int dp = DesignUi.dp(a, 1);
     LinearLayout card = ReferenceUi.modalGroup(a);
     card.setPadding(dp * 14, dp * 12, dp * 14, dp * 12);
@@ -199,29 +231,44 @@ final class EnvironmentVaultUi {
       TotpGenerator.Result live = null;
       try { live = TotpGenerator.generate(entry.totpSecret, nowMs); } catch (Exception ignored) {}
       if (live != null) {
-        LinearLayout otpWell = DesignUi.row(a);
-        otpWell.setGravity(Gravity.CENTER_VERTICAL);
+        int tone = totpToneColor(live.remainingSec);
+        LinearLayout otpWell = DesignUi.column(a);
         otpWell.setBackground(new ReferenceUi.RecessedBoxDrawable(a, 12f));
-        otpWell.setPadding(dp * 12, dp * 8, dp * 12, dp * 8);
+        otpWell.setPadding(dp * 12, dp * 9, dp * 12, dp * 8);
         LinearLayout.LayoutParams owLp = new LinearLayout.LayoutParams(-1, -2);
         owLp.topMargin = dp * 8;
 
-        TextView otpLabel = ReferenceUi.workspaceText(a, "2FA", 11, ReferenceUi.secondaryInk(), true);
+        LinearLayout otpRow = DesignUi.row(a);
+        otpRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView otpLabel = ReferenceUi.crisp(ReferenceUi.workspaceText(a, "2FA", 11, ReferenceUi.secondaryInk(), true));
+        otpLabel.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
         LinearLayout.LayoutParams olLp = new LinearLayout.LayoutParams(-2, -2);
         olLp.setMarginEnd(dp * 10);
-        otpWell.addView(otpLabel, olLp);
+        otpRow.addView(otpLabel, olLp);
 
-        TextView codeTv = ReferenceUi.mono(ReferenceUi.workspaceText(a, live.formattedCode, 20, ReferenceUi.inkPrimary(), true));
+        TextView codeTv = ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(a, live.formattedCode, 20, ReferenceUi.inkPrimary(), true)));
         codeTv.setLetterSpacing(0.08f);
-        codeTv.setTag(entry.totpSecret);
-        otpWell.addView(codeTv, new LinearLayout.LayoutParams(0, -2, 1));
+        otpRow.addView(codeTv, new LinearLayout.LayoutParams(0, -2, 1));
 
-        TextView timerTv = ReferenceUi.tabular(ReferenceUi.workspaceText(a, live.remainingSec + "s", 12,
-            live.remainingSec <= 5 ? ReferenceUi.redInk() : ReferenceUi.brandBlue(), true));
-        otpWell.addView(timerTv, new LinearLayout.LayoutParams(-2, -2));
+        TextView timerTv = ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(a, live.remainingSec + "s", 12, tone, true)));
+        timerTv.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+        otpRow.addView(timerTv, new LinearLayout.LayoutParams(-2, -2));
+        otpWell.addView(otpRow, new LinearLayout.LayoutParams(-1, -2));
 
-        liveTotpViews.add(new TextView[]{codeTv, timerTv});
+        ProgressBar bar = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(30);
+        bar.setProgress(Math.max(0, Math.min(30, live.remainingSec)));
+        ReferenceUi.styleProgressBar(bar, tone);
+        bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, Math.max(dp * 2, Math.round(ReferenceUi.dpF(a, 2.5f))));
+        barLp.topMargin = dp * 7;
+        otpWell.addView(bar, barLp);
+
+        liveTotpViews.add(new TotpSlot(codeTv, timerTv, bar, entry.totpSecret, live.formattedCode, tone));
         otpWell.setClickable(true);
+        otpWell.setFocusable(true);
+        otpWell.setContentDescription("点击复制 2FA 动态验证码");
+        ReferenceUi.attachPressScale(otpWell, 0.975f);
         otpWell.setOnClickListener(v -> {
           try {
             TotpGenerator.Result fresh = TotpGenerator.generate(entry.totpSecret, System.currentTimeMillis());
@@ -263,10 +310,11 @@ final class EnvironmentVaultUi {
           browserActivity.message("网页暂不支持自动填充");
         }
       });
+      ReferenceUi.stylePill(fillBtn, true, false);
       fillBtn.setTextSize(12.5f);
       fillBtn.setMinHeight(dp * 36);
       fillBtn.setMinimumHeight(dp * 36);
-      fillBtn.setPadding(dp * 12, dp * 4, dp * 12, dp * 4);
+      fillBtn.setPadding(dp * 13, dp * 4, dp * 13, dp * 4);
       LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, dp * 36);
       flp.setMarginEnd(dp * 6);
       actions.addView(fillBtn, flp);
@@ -307,6 +355,7 @@ final class EnvironmentVaultUi {
   private static Button smallActionBtn(Activity a, String label, Runnable onClick) {
     int dp = DesignUi.dp(a, 1);
     Button b = DesignUi.button(a, label, false, onClick);
+    ReferenceUi.stylePill(b, false, false);
     b.setTextSize(12f);
     b.setMinHeight(dp * 36);
     b.setMinimumHeight(dp * 36);

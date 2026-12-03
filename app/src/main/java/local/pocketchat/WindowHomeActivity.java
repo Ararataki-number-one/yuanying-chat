@@ -39,6 +39,7 @@ public class WindowHomeActivity extends ThemedActivity {
   void renderCached(){if(workspaceVisible&&snapshot!=null)renderSnapshot(snapshot);}
 
 
+  boolean keyboardVisible;
   int dp(int n){return DesignUi.dp(this,n);}
   void showProblem(String message){snapshotReadIssue=SNAPSHOT_READ_PROBLEM.equals(message);problem.setText(message);problem.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);}
 
@@ -50,14 +51,13 @@ public class WindowHomeActivity extends ThemedActivity {
     boolean largeText=getResources().getConfiguration().fontScale>=1.4f;
     LinearLayout heading=DesignUi.row(this);heading.setClipChildren(false);heading.setClipToPadding(false);heading.setPadding(dp(22),dp(14),dp(18),dp(14));
     LinearLayout headingCopy=DesignUi.column(this);
-    TextView title=workspaceText("环境",ReferenceUi.PAGE_TITLE_SIZE,DesignUi.TEXT,true);title.setContentDescription("环境管理");
-    if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
+    TextView title=ReferenceUi.displayTitle(this,"环境",false);title.setContentDescription("环境管理");
     headingCopy.addView(title);
-    count=workspaceText("",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);count.setPadding(0,dp(3),dp(6),0);headingCopy.addView(count);
+    count=ReferenceUi.tabular(workspaceText("",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));count.setPadding(0,dp(4),dp(6),0);headingCopy.addView(count);
     heading.addView(headingCopy,new LinearLayout.LayoutParams(0,-2,1));
-    selectionButton=ReferenceUi.link(this,"多选",()->setSelecting(!selecting));selectionButton.setTextSize(ReferenceUi.ACTION_SIZE);ReferenceUi.readable(selectionButton);
+    selectionButton=ReferenceUi.link(this,"多选",()->{ReferenceUi.hapticTick(selectionButton);setSelecting(!selecting);});selectionButton.setTextSize(ReferenceUi.ACTION_SIZE);ReferenceUi.readable(selectionButton);
     LinearLayout.LayoutParams selectionAction=new LinearLayout.LayoutParams(DesignUi.actionWidth(selectionButton,54),dp(50));selectionAction.rightMargin=dp(7);heading.addView(selectionButton,selectionAction);
-    createButton=ReferenceUi.iconButton(this,"plus","新建环境",this::createWindow);
+    createButton=ReferenceUi.iconButton(this,"plus","新建环境",()->{ReferenceUi.hapticClick(createButton);createWindow();});
     createButton.setBackground(DesignUi.glass(this,25));GlassMotion.press(createButton,true);
     heading.addView(createButton,new LinearLayout.LayoutParams(dp(50),dp(50)));
     root.addView(heading,new LinearLayout.LayoutParams(-1,-2));
@@ -84,27 +84,35 @@ public class WindowHomeActivity extends ThemedActivity {
     workspaceFooter=DesignUi.column(this);workspaceFooter.setClipChildren(false);workspaceFooter.setClipToPadding(false);workspaceFooter.setClickable(true);
     workspace.addView(workspaceFooter,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
     selectionBar=DesignUi.column(this);
-    selectionBar.setPadding(dp(14),dp(8),dp(14),dp(10));
-    selectionBar.setBackground(EnvironmentWorkspaceStyle.card(this,false,false));
+    selectionBar.setPadding(dp(14),dp(10),dp(14),dp(12));
+    selectionBar.setBackground(new ReferenceUi.CardSurfaceDrawable(this,20f));
     LinearLayout selectionTools=DesignUi.row(this);
-    selectionCount=workspaceText("",ReferenceUi.SECONDARY_SIZE,DesignUi.TEXT,false);
+    selectionTools.setGravity(Gravity.CENTER_VERTICAL);
+    selectionCount=ReferenceUi.tabular(ReferenceUi.crisp(workspaceText("",13,ReferenceUi.inkPrimary(),true)));
+    selectionCount.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
     selectionTools.addView(selectionCount,new LinearLayout.LayoutParams(0,-2,1));
-    visibleSelectionButton=DesignUi.button(this,"全选",false,()->selectVisible());
-    visibleSelectionButton.setTextSize(ReferenceUi.ACTION_SIZE);ReferenceUi.readable(visibleSelectionButton);
+    visibleSelectionButton=DesignUi.button(this,"全选",false,()->{ReferenceUi.hapticTick(visibleSelectionButton);selectVisible();});
+    ReferenceUi.stylePill(visibleSelectionButton,false,false);
+    visibleSelectionButton.setTextSize(12.5f);visibleSelectionButton.setMinHeight(dp(36));visibleSelectionButton.setMinimumHeight(dp(36));
+    visibleSelectionButton.setPadding(dp(12),dp(6),dp(12),dp(6));
     visibleSelectionButton.setMaxWidth(dp(Math.max(150,(int)((getResources().getConfiguration().screenWidthDp-28)*.64f))));
     LinearLayout.LayoutParams visibleParams=new LinearLayout.LayoutParams(-2,-2);visibleParams.leftMargin=dp(8);
     selectionTools.addView(visibleSelectionButton,visibleParams);
     selectionBar.addView(selectionTools);
     LinearLayout batchActions=DesignUi.row(this);
-    batchActions.setPadding(0,dp(8),0,0);
-    batchGroupButton=DesignUi.button(this,"批量分组",true,()->batchGroup());
-    favoriteSelectedButton=DesignUi.button(this,"收藏",false,()->batchFavorite(true));
-    unfavoriteSelectedButton=DesignUi.button(this,"取消收藏",false,()->batchFavorite(false));
+    batchActions.setPadding(0,dp(10),0,0);
+    batchGroupButton=DesignUi.button(this,"批量分组",true,()->{ReferenceUi.hapticClick(batchGroupButton);batchGroup();});
+    favoriteSelectedButton=DesignUi.button(this,"收藏",false,()->{ReferenceUi.hapticClick(favoriteSelectedButton);batchFavorite(true);});
+    unfavoriteSelectedButton=DesignUi.button(this,"取消收藏",false,()->{ReferenceUi.hapticClick(unfavoriteSelectedButton);batchFavorite(false);});
+    ReferenceUi.stylePill(batchGroupButton,true,false);
+    ReferenceUi.stylePill(favoriteSelectedButton,false,false);
+    ReferenceUi.stylePill(unfavoriteSelectedButton,false,false);
     Button[] actions={batchGroupButton,favoriteSelectedButton,unfavoriteSelectedButton};
     for(int i=0;i<actions.length;i++){
-      actions[i].setTextSize(ReferenceUi.ACTION_SIZE);ReferenceUi.readable(actions[i]);
+      actions[i].setTextSize(13f);actions[i].setMinHeight(dp(40));actions[i].setMinimumHeight(dp(40));
+      actions[i].setPadding(dp(10),dp(6),dp(10),dp(6));
       LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(largeText?DesignUi.actionWidth(actions[i],64):0,-2,largeText?0:1);
-      if(i>0)params.leftMargin=dp(6);
+      if(i>0)params.leftMargin=dp(8);
       batchActions.addView(actions[i],params);
     }
     if(largeText){HorizontalScrollView batchScroll=new HorizontalScrollView(this);batchScroll.setHorizontalScrollBarEnabled(false);batchScroll.addView(batchActions);selectionBar.addView(batchScroll,new LinearLayout.LayoutParams(-1,-2));}
@@ -119,7 +127,7 @@ public class WindowHomeActivity extends ThemedActivity {
     workspaceFooter.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)updateWorkspaceInsets();});
     setContentView(root);
     if(Build.VERSION.SDK_INT>=30)root.setFitsSystemWindows(false);
-    ReferenceUi.insets(this,root,keyboard->{navigationBar.setVisibility(keyboard?View.GONE:View.VISIBLE);updateWorkspaceInsets();});
+    ReferenceUi.insets(this,root,keyboard->{keyboardVisible=keyboard;if(navigationBar!=null)navigationBar.setVisibility(keyboard||selecting?View.GONE:View.VISIBLE);updateWorkspaceInsets();});
     Context workspaceContext=Profiles.global(this);
     snapshotQueue=new EnvironmentRefreshQueue<>(snapshotWorker,task->handler.post(task),()->EnvironmentHomeSnapshot.read(workspaceContext),this::acceptSnapshot,error->{if(workspaceVisible)showProblem(SNAPSHOT_READ_PROBLEM);});
 
@@ -185,6 +193,20 @@ public class WindowHomeActivity extends ThemedActivity {
   @Override protected void onPause(){workspaceVisible=false;if(backdrop!=null)backdrop.setGlassActive(false);handler.removeCallbacks(update);if(snapshotQueue!=null)snapshotQueue.visible(false);super.onPause();}
   @Override protected void onDestroy(){workspaceVisible=false;handler.removeCallbacksAndMessages(null);if(snapshotQueue!=null)snapshotQueue.close();snapshotWorker.shutdown();super.onDestroy();}
   @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);refresh();}
+  @Override public void onConfigurationChanged(android.content.res.Configuration config){
+    super.onConfigurationChanged(config);
+    if(batchGroupButton!=null){
+      ReferenceUi.stylePill(batchGroupButton,true,false);
+      ReferenceUi.stylePill(favoriteSelectedButton,false,false);
+      ReferenceUi.stylePill(unfavoriteSelectedButton,false,false);
+      ReferenceUi.stylePill(visibleSelectionButton,false,false);
+      visibleSelectionButton.setTextSize(12.5f);visibleSelectionButton.setMinHeight(dp(36));visibleSelectionButton.setMinimumHeight(dp(36));
+      visibleSelectionButton.setPadding(dp(12),dp(6),dp(12),dp(6));
+      for(Button b:new Button[]{batchGroupButton,favoriteSelectedButton,unfavoriteSelectedButton}){
+        b.setTextSize(13f);b.setMinHeight(dp(40));b.setMinimumHeight(dp(40));b.setPadding(dp(10),dp(6),dp(10),dp(6));
+      }
+    }
+  }
   @Override public void onBackPressed(){if(selecting){setSelecting(false);return;}super.onBackPressed();}
   Set<Integer> live(){return snapshot==null?Collections.emptySet():snapshot.running;}
   int lastWindow(){return AppSettings.recentSlot(this);}
@@ -262,16 +284,31 @@ public class WindowHomeActivity extends ThemedActivity {
   }
   final class EnvironmentRow {
     final LinearLayout root=DesignUi.column(WindowHomeActivity.this),card=DesignUi.card(WindowHomeActivity.this),head=DesignUi.row(WindowHomeActivity.this),details=DesignUi.row(WindowHomeActivity.this);
-    final View separator=new View(WindowHomeActivity.this);final CheckBox check=new CheckBox(WindowHomeActivity.this);
+    final View separator=new View(WindowHomeActivity.this);
+    final FrameLayout checkHost=new FrameLayout(WindowHomeActivity.this);
+    final View checkRing=new View(WindowHomeActivity.this);
+    final ImageView checkMark=new ImageView(WindowHomeActivity.this);
     final EnvironmentWorkspaceStyle.Emblem emblem=new EnvironmentWorkspaceStyle.Emblem(WindowHomeActivity.this,false);
     final TextView name=workspaceText("",ReferenceUi.CARD_TITLE_SIZE,DesignUi.TEXT,true),sub=workspaceText("",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false),badge=workspaceText("",ReferenceUi.STATUS_SIZE,DesignUi.MUTED,false),network=workspaceText("",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);
-    JSONObject value;boolean syncing;
-    final Button more=ReferenceUi.more(WindowHomeActivity.this,()->{if(value!=null)menu(value.optInt("slot"));});
+    JSONObject value;boolean wasChecked;
+    final Button more=ReferenceUi.more(WindowHomeActivity.this,()->{ReferenceUi.hapticTick(card);if(value!=null)menu(value.optInt("slot"));});
     final EnvironmentPresentation.Binding binding=new EnvironmentPresentation.Binding();
     EnvironmentRow(){
       root.addView(separator,new LinearLayout.LayoutParams(-1,dp(10)));root.addView(card);card.setPadding(dp(16),dp(13),dp(12),dp(13));
-      card.setClickable(true);card.setFocusable(true);card.setOnClickListener(v->{if(value!=null){if(selecting)toggleSelection(value);else openExpected(value,"chat",true);}});card.setOnLongClickListener(v->{if(value!=null)toggleSelection(value);return true;});
-      check.setOnCheckedChangeListener((button,selected)->{if(!syncing&&value!=null)toggleSelection(value);});head.addView(check,new LinearLayout.LayoutParams(dp(48),dp(48)));head.addView(emblem,new LinearLayout.LayoutParams(dp(40),dp(40)));
+      card.setClickable(true);card.setFocusable(true);
+      ReferenceUi.attachPressScale(card,0.985f);
+      card.setOnClickListener(v->{ReferenceUi.hapticTick(v);if(value!=null){if(selecting)toggleSelection(value);else openExpected(value,"chat",true);}});
+      card.setOnLongClickListener(v->{ReferenceUi.hapticClick(v);if(value!=null)toggleSelection(value);return true;});
+      checkHost.setClickable(true);checkHost.setFocusable(true);
+      checkHost.setOnClickListener(v->{ReferenceUi.hapticTick(v);if(value!=null)toggleSelection(value);});
+      FrameLayout checkCircle=new FrameLayout(WindowHomeActivity.this);
+      checkCircle.addView(checkRing,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
+      checkMark.setImageDrawable(new Ui.Icon("check",android.graphics.Color.WHITE));
+      checkMark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      checkCircle.addView(checkMark,new FrameLayout.LayoutParams(dp(13),dp(13),Gravity.CENTER));
+      checkHost.addView(checkCircle,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER_VERTICAL|Gravity.START));
+      head.setGravity(Gravity.CENTER_VERTICAL);
+      head.addView(checkHost,new LinearLayout.LayoutParams(dp(30),dp(44)));head.addView(emblem,new LinearLayout.LayoutParams(dp(40),dp(40)));
       LinearLayout titles=DesignUi.column(WindowHomeActivity.this);titles.setPadding(dp(12),0,dp(4),0);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);sub.setMaxLines(1);sub.setEllipsize(TextUtils.TruncateAt.END);sub.setPadding(0,dp(4),0,0);sub.setCompoundDrawablePadding(dp(4));titles.addView(name);titles.addView(sub);head.addView(titles,new LinearLayout.LayoutParams(0,-2,1));head.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));card.addView(head);
       details.setPadding(0,dp(8),0,0);
       network.setMaxLines(1);network.setEllipsize(TextUtils.TruncateAt.END);network.setPadding(0,0,dp(8),0);Ui.Icon globe=new Ui.Icon("globe",DesignUi.MUTED);globe.setBounds(0,0,dp(12),dp(12));network.setCompoundDrawables(globe,null,null,null);network.setCompoundDrawablePadding(dp(5));details.addView(network,new LinearLayout.LayoutParams(0,-2,1));
@@ -280,9 +317,18 @@ public class WindowHomeActivity extends ThemedActivity {
     void bind(JSONObject row,Set<Integer> running,long now,int defaultSlot){
       if(!binding.changed(EnvironmentPresentation.stamp(row,running,now,defaultSlot,selecting,selectedIds.contains(row.optInt("slot")))))return;
       int id=row.optInt("slot");boolean active=EnvironmentPresentation.active(row,running),fresh=EnvironmentPresentation.fresh(row,now),problem=!row.optString("problem").isEmpty();
-      card.setBackground(EnvironmentWorkspaceStyle.card(WindowHomeActivity.this,id==defaultSlot,selecting&&selectedIds.contains(id)));
-      syncing=true;check.setChecked(selectedIds.contains(id));syncing=false;check.setVisibility(selecting?View.VISIBLE:View.GONE);emblem.setVisibility(selecting?View.GONE:View.VISIBLE);emblem.bind(id);
-      check.setContentDescription("选择环境 "+String.format(Locale.ROOT,"%02d",id+1)+" "+row.optString("name"));
+      boolean isChecked=selectedIds.contains(id);
+      card.setBackground(EnvironmentWorkspaceStyle.card(WindowHomeActivity.this,id==defaultSlot,selecting&&isChecked));
+      checkHost.setVisibility(selecting?View.VISIBLE:View.GONE);
+      emblem.setVisibility(selecting?View.GONE:View.VISIBLE);emblem.bind(id);
+      checkRing.setBackground(isChecked
+          ?new ReferenceUi.AdaptiveSurface(WindowHomeActivity.this,999,0xff0067d8,0xff2474e5)
+          :new ReferenceUi.AdaptiveSurface(WindowHomeActivity.this,999,0x00000000,0x00000000,0x44111827,0x48ffffff,Math.max(1,Math.round(ReferenceUi.dpF(WindowHomeActivity.this,1.5f)))));
+      checkMark.setVisibility(isChecked?View.VISIBLE:View.GONE);
+      if(selecting&&isChecked&&!wasChecked)ReferenceUi.popCheck(checkMark);
+      wasChecked=selecting&&isChecked;
+      checkHost.setSelected(isChecked);
+      checkHost.setContentDescription((isChecked?"已选择环境 ":"选择环境 ")+String.format(Locale.ROOT,"%02d",id+1)+" "+row.optString("name"));
       setText(name,row.optString("name"));String group=row.optString("group");
       Ui.Icon favorite=row.optBoolean("favorite")?new Ui.Icon("star",ReferenceUi.ORANGE):null;
       if(favorite!=null)favorite.setBounds(0,0,dp(11),dp(11));
@@ -328,7 +374,9 @@ public class WindowHomeActivity extends ThemedActivity {
   }
   void updateSelectionBar(JSONArray rows){
     setText(selectionButton,selecting?"完成":"多选");selectionButton.setSelected(selecting);
-    selectionBar.setVisibility(selecting?View.VISIBLE:View.GONE);
+    if(createButton!=null)createButton.setVisibility(selecting?View.GONE:View.VISIBLE);
+    if(navigationBar!=null)navigationBar.setVisibility(selecting||keyboardVisible?View.GONE:View.VISIBLE);
+    ReferenceUi.animateSlideVisibility(selectionBar,selecting,14f);
     boolean hasFavorite=false,hasUnfavorite=false;
     for(int i=0;i<rows.length();i++){
       JSONObject row=rows.optJSONObject(i);
@@ -446,24 +494,57 @@ public class WindowHomeActivity extends ThemedActivity {
     JSONObject row=catalog.item(id);
     EnvironmentSpec.Identity shown=selectionIdentity(row);
     if(shown==null)return;
-    String[] labels={"编辑环境","分组与备注",row.optBoolean("favorite")?"取消收藏":"收藏环境",id==AppSettings.defaultSlot(this)?"当前默认环境":"设为默认启动环境","网络配置","密码本与 2FA","打包迁移 (.pcenv)","固定到手机桌面","选择此环境","复制环境配置","环境详情","重置登录数据","删除环境"};
+    boolean isFav=row.optBoolean("favorite");
+    boolean isDef=id==AppSettings.defaultSlot(this);
+    String group=row.optString("group");
     ReferenceUi.Modal panel=new ReferenceUi.Modal(this,row.optString("name")).asSheet();
-    for(int i=0;i<labels.length;i++){final int n=i;ReferenceUi.menuAction(panel,labels[i],()->{panel.dismiss();
-      if(n==0)openWindow(id,"edit");if(n==1)metadata(row);
-      if(n==2)saveMenuChoice(catalog,shown,()->catalog.favorite(shown.slot,!row.optBoolean("favorite")));
-      if(n==3)saveMenuChoice(catalog,shown,()->AppSettings.defaultSlot(this,shown.slot));
-      if(n==4)openWindow(id,"network");
-      if(n==5)EnvironmentVaultUi.showForEnvironment(this,shown.slot);
-      if(n==6)startActivity(new Intent(this,EnvironmentConfigBackupActivity.class)
+
+    // Compact environment metadata strip
+    String meta="环境 "+String.format(Locale.ROOT,"%02d",id+1)+(group.isEmpty()?"":" · "+group)+(isDef?" · 默认启动":"");
+    TextView cap=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(this,meta,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false)));
+    cap.setPadding(dp(2),0,dp(2),dp(6));
+    panel.body.addView(cap,new LinearLayout.LayoutParams(-1,-2));
+
+    // Group 1: Environment Management
+    ReferenceUi.modalSection(panel.body,"环境管理");
+    LinearLayout manageGroup=ReferenceUi.modalGroup(this);
+    ReferenceUi.modalRowAction(manageGroup,"new","编辑环境",false,()->{panel.dismiss();openWindow(id,"edit");});
+    ReferenceUi.modalRowAction(manageGroup,"tag","分组与备注",false,()->{panel.dismiss();metadata(row);});
+    ReferenceUi.modalRowAction(manageGroup,"star",isFav?"取消收藏":"收藏环境",false,()->{panel.dismiss();saveMenuChoice(catalog,shown,()->catalog.favorite(shown.slot,!isFav));});
+    if(!isDef){
+      ReferenceUi.modalRowAction(manageGroup,"window","设为默认启动环境",false,()->{panel.dismiss();saveMenuChoice(catalog,shown,()->AppSettings.defaultSlot(this,shown.slot));});
+    }
+    ReferenceUi.modalRowAction(manageGroup,"grid","选择此环境",false,()->{panel.dismiss();toggleSelection(row);});
+    ReferenceUi.modalRowAction(manageGroup,"info","环境详情",false,()->{panel.dismiss();openExpected(row,"overview",true);});
+    panel.body.addView(manageGroup,new LinearLayout.LayoutParams(-1,-2));
+
+    // Group 2: Network, Vault & Migration
+    ReferenceUi.modalSection(panel.body,"网络、凭据与迁移");
+    LinearLayout opsGroup=ReferenceUi.modalGroup(this);
+    ReferenceUi.modalRowAction(opsGroup,"globe","网络配置",false,()->{panel.dismiss();openWindow(id,"network");});
+    ReferenceUi.modalRowAction(opsGroup,"lock","密码本与 2FA",false,()->{panel.dismiss();EnvironmentVaultUi.showForEnvironment(this,shown.slot);});
+    ReferenceUi.modalRowAction(opsGroup,"backup","打包迁移 (.pcenv)",false,()->{
+      panel.dismiss();
+      startActivity(new Intent(this,EnvironmentConfigBackupActivity.class)
           .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_SLOT,shown.slot)
           .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_HAS_COOKIES,false));
-      if(n==7){
-        boolean ok=EnvironmentShortcutHelper.pinEnvironmentShortcut(this,shown.slot);
-        showProblem(ok?"已向系统桌面请求添加「"+row.optString("name")+"」快捷方式":"当前桌面暂不支持固定快捷方式");
-      }
-      if(n==8)toggleSelection(row);if(n==9)copyEnvironment(row);if(n==10)openExpected(row,"overview",true);if(n==11)resetEnvironment(row);if(n==12)deleteEnvironment(row);
-    });}
-    panel.buttons("取消",panel::dismiss,"",()->{});panel.show();
+    });
+    ReferenceUi.modalRowAction(opsGroup,"clipboard","复制环境配置",false,()->{panel.dismiss();copyEnvironment(row);});
+    ReferenceUi.modalRowAction(opsGroup,"window","固定到手机桌面",false,()->{
+      panel.dismiss();
+      boolean ok=EnvironmentShortcutHelper.pinEnvironmentShortcut(this,shown.slot);
+      showProblem(ok?"已向系统桌面请求添加「"+row.optString("name")+"」快捷方式":"当前桌面暂不支持固定快捷方式");
+    });
+    panel.body.addView(opsGroup,new LinearLayout.LayoutParams(-1,-2));
+
+    // Group 3: Maintenance & Danger Zone (clearly isolated)
+    ReferenceUi.modalSection(panel.body,"维护与危险操作");
+    LinearLayout dangerGroup=ReferenceUi.modalGroup(this);
+    ReferenceUi.modalRowAction(dangerGroup,"refresh","重置登录数据",true,()->{panel.dismiss();resetEnvironment(row);});
+    ReferenceUi.modalRowAction(dangerGroup,"trash","删除环境",true,()->{panel.dismiss();deleteEnvironment(row);});
+    panel.body.addView(dangerGroup,new LinearLayout.LayoutParams(-1,-2));
+
+    panel.show();
   }
   void saveMenuChoice(ProfileCatalog catalog,EnvironmentSpec.Identity shown,ProfileCatalog.IdentityAction<Boolean> change){
     try{

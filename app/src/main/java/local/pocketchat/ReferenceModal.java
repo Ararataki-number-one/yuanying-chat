@@ -14,7 +14,10 @@ import android.widget.*;
 class ReferenceModal extends ThemedDialog {
   final Activity a;
   final LinearLayout root,body,footer,head;
+  final TextView heading;
   final ScrollView scroll;
+  final FrameLayout scrollFrame;
+  final View headSeam,topScrim,bottomScrim;
   final ColorDrawable footerBoundaryColor;
   final Drawable footerBoundary;
   final Button close;
@@ -28,7 +31,7 @@ class ReferenceModal extends ThemedDialog {
     root.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(a,24f,0xfff2f3f6,0xff121318));
     head=DesignUi.row(a);head.setClipChildren(false);head.setClipToPadding(false);
     head.setPadding(0,0,0,ReferenceUi.dp(a,4));
-    TextView heading=ReferenceUi.heroTitle(a,title);heading.setMaxLines(3);heading.setGravity(Gravity.CENTER_VERTICAL);heading.setMinimumHeight(ReferenceUi.dp(a,48));heading.setContentDescription(title);
+    heading=ReferenceUi.heroTitle(a,title);heading.setMaxLines(3);heading.setGravity(Gravity.CENTER_VERTICAL);heading.setMinimumHeight(ReferenceUi.dp(a,48));heading.setContentDescription(title);
     if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
     head.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
     close=ReferenceUi.iconButton(a,"close","关闭"+title,()->{ReferenceUi.hapticTick(root);cancel.run();});
@@ -37,15 +40,33 @@ class ReferenceModal extends ThemedDialog {
     close.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x14111827,0x24ffffff)),
         new InsetDrawable(disc,closeInset,closeInset,closeInset,closeInset),
         new InsetDrawable(new ReferenceSurfaces.AdaptiveSurface(a,999,Color.WHITE,Color.WHITE),closeInset,closeInset,closeInset,closeInset)));
+    ReferenceUi.attachPressScale(close,0.92f);
     head.addView(close,new LinearLayout.LayoutParams(ReferenceUi.dp(a,48),ReferenceUi.dp(a,48)));
     root.addView(head);
-    body=DesignUi.column(a);scroll=new ScrollView(a);scroll.setFillViewport(false);
+    headSeam=new View(a);
+    headSeam.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,0,0x1a111827,0x1effffff));
+    headSeam.setAlpha(0f);
+    headSeam.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    root.addView(headSeam,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(a,0.5f)))));
+    body=DesignUi.column(a);
+    body.setPadding(0,ReferenceUi.dp(a,4),0,ReferenceUi.dp(a,8));
+    scroll=new ScrollView(a);scroll.setFillViewport(false);
+    scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
     // The panel permits decorative overflow, but a scrolled row must stay between the header and footer.
     scroll.addOnLayoutChangeListener((v,l,t,r,b,oldL,oldT,oldR,oldB)->{
       if(r-l!=oldR-oldL||b-t!=oldB-oldT)v.setClipBounds(new Rect(0,0,r-l,b-t));
     });
     scroll.addView(body);
-    root.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+    scrollFrame=new FrameLayout(a);
+    scrollFrame.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    topScrim=new View(a);topScrim.setBackground(new SheetFadeScrim(true));topScrim.setAlpha(0f);
+    topScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    scrollFrame.addView(topScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,22),Gravity.TOP));
+    bottomScrim=new View(a);bottomScrim.setBackground(new SheetFadeScrim(false));bottomScrim.setAlpha(0f);
+    bottomScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    scrollFrame.addView(bottomScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,26),Gravity.BOTTOM));
+    scroll.setOnScrollChangeListener((v,sx,sy,osx,osy)->updateScrollScrims());
+    root.addView(scrollFrame,new LinearLayout.LayoutParams(-1,-2));
     footer=DesignUi.row(a);footer.setPadding(0,ReferenceUi.dp(a,14),0,0);footer.setVisibility(View.GONE);
     footerBoundaryColor=new ColorDrawable(ReferenceUi.dividerColor());
     LayerDrawable edge=new LayerDrawable(new Drawable[]{footerBoundaryColor});edge.setLayerSize(0,-1,Math.max(1,ReferenceUi.dp(a,1)/2));edge.setLayerGravity(0,Gravity.TOP);footerBoundary=edge;
@@ -69,12 +90,78 @@ class ReferenceModal extends ThemedDialog {
 
   ReferenceModal asSheet(){
     if(sheet)return this;sheet=true;
-    root.setPadding(ReferenceUi.dp(a,18),ReferenceUi.dp(a,8),ReferenceUi.dp(a,18),ReferenceUi.dp(a,18));
-    FrameLayout grip=new FrameLayout(a);View mark=new View(a);mark.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,999,0x22111827,0x2effffff));
-    FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(ReferenceUi.dp(a,36),ReferenceUi.dp(a,4),Gravity.TOP|Gravity.CENTER_HORIZONTAL);p.topMargin=ReferenceUi.dp(a,2);grip.addView(mark,p);
-    grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);root.addView(grip,0,new LinearLayout.LayoutParams(-1,ReferenceUi.dp(a,12)));
+    root.setPadding(ReferenceUi.dp(a,18),ReferenceUi.dp(a,6),ReferenceUi.dp(a,18),ReferenceUi.dp(a,18));
+    FrameLayout grip=new FrameLayout(a);View mark=new View(a);mark.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,999,0x26111827,0x34ffffff));
+    FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(ReferenceUi.dp(a,38),ReferenceUi.dp(a,4),Gravity.CENTER);grip.addView(mark,p);
+    grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);root.addView(grip,0,new LinearLayout.LayoutParams(-1,ReferenceUi.dp(a,16)));
+    bindSheetSwipeToDismiss(grip,mark);
+    bindSheetSwipeToDismiss(heading,mark);
     getWindow().setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);WindowManager.LayoutParams attrs=getWindow().getAttributes();attrs.y=ReferenceUi.dp(a,12);getWindow().setAttributes(attrs);
     getWindow().setWindowAnimations(R.style.FloatingPanelAnimation);return this;
+  }
+
+  private void bindSheetSwipeToDismiss(View handle,View pill){
+    if(handle==null)return;
+    final float dismissDist=ReferenceUi.dpF(a,72f);
+    final float slop=ViewConfiguration.get(a).getScaledTouchSlop();
+    final float maxUp=ReferenceUi.dpF(a,8f);
+    final float[] state={0f,0f,0f}; // downRawY, lastRawY, lastTimeMs
+    final boolean[] dragging={false};
+    handle.setOnTouchListener((v,ev)->{
+      switch(ev.getActionMasked()){
+        case MotionEvent.ACTION_DOWN:
+          root.animate().cancel();
+          state[0]=ev.getRawY();state[1]=ev.getRawY();state[2]=ev.getEventTime();
+          dragging[0]=false;
+          return true;
+        case MotionEvent.ACTION_MOVE:
+          float rawY=ev.getRawY();
+          float dy=rawY-state[0];
+          if(!dragging[0]&&Math.abs(dy)>=slop*0.65f){
+            dragging[0]=true;
+            if(pill!=null&&ReferenceUi.animationsEnabled())pill.animate().scaleX(1.18f).setDuration(100).setInterpolator(ReferenceUi.DAMPED).start();
+          }
+          if(dragging[0]){
+            float offset=dy>=0f?dy:Math.max(-maxUp,dy*0.22f);
+            root.setTranslationY(offset);
+            float fade=dy>0f?Math.max(0.65f,1f-dy/ReferenceUi.dpF(a,420f)):1f;
+            root.setAlpha(fade);
+            state[1]=rawY;state[2]=ev.getEventTime();
+            return true;
+          }
+          return true;
+        case MotionEvent.ACTION_UP:
+        case MotionEvent.ACTION_CANCEL:
+          if(pill!=null&&ReferenceUi.animationsEnabled())pill.animate().scaleX(1f).setDuration(140).setInterpolator(ReferenceUi.DAMPED).start();
+          float totalDy=ev.getRawY()-state[0];
+          long dt=Math.max(1L,ev.getEventTime()-(long)state[2]);
+          float vel=(ev.getRawY()-state[1])/dt*1000f;
+          boolean shouldDismiss=ev.getActionMasked()==MotionEvent.ACTION_UP&&dragging[0]
+              &&(totalDy>=dismissDist||(totalDy>=ReferenceUi.dpF(a,28f)&&vel>=ReferenceUi.dpF(a,650f)));
+          dragging[0]=false;
+          if(shouldDismiss){
+            ReferenceUi.hapticTick(root);
+            if(ReferenceUi.animationsEnabled()){
+              float drop=Math.max(root.getHeight()*0.35f,ReferenceUi.dpF(a,150f));
+              root.animate().translationY(drop).alpha(0f).setDuration(155).setInterpolator(ReferenceUi.DAMPED).withEndAction(()->{
+                root.setTranslationY(0f);root.setAlpha(1f);
+                cancel.run();
+              }).start();
+            }else{
+              root.setTranslationY(0f);root.setAlpha(1f);
+              cancel.run();
+            }
+          }else{
+            if(ReferenceUi.animationsEnabled()){
+              root.animate().translationY(0f).alpha(1f).setDuration(190).setInterpolator(ReferenceUi.DAMPED).start();
+            }else{
+              root.setTranslationY(0f);root.setAlpha(1f);
+            }
+          }
+          return true;
+      }
+      return false;
+    });
   }
 
   void buttons(String secondary,Runnable back,String primary,Runnable save){
@@ -112,14 +199,62 @@ class ReferenceModal extends ThemedDialog {
     int lineColor=ReferenceUi.dividerColor();if(footerBoundaryColor.getColor()!=lineColor)footerBoundaryColor.setColor(lineColor);
     Drawable edge=body.getMeasuredHeight()>cap&&footer.getChildCount()>0?footerBoundary:null;
     if(footer.getBackground()!=edge){footer.setBackground(edge);footer.setPadding(0,ReferenceUi.dp(a,14),0,0);}
-    scroll.getLayoutParams().height=Math.min(cap,body.getMeasuredHeight());scroll.requestLayout();getWindow().setLayout(width,-2);
+    int scrollH=Math.min(cap,body.getMeasuredHeight());
+    scrollFrame.getLayoutParams().height=scrollH;scrollFrame.requestLayout();
+    getWindow().setLayout(width,-2);
+    scroll.post(this::updateScrollScrims);
+  }
+
+  private void updateScrollScrims(){
+    float fadeDist=ReferenceUi.dpF(a,16f);
+    int sy=scroll.getScrollY();
+    float topAlpha=Math.max(0f,Math.min(1f,sy/fadeDist));
+    headSeam.setAlpha(topAlpha);
+    topScrim.setAlpha(topAlpha);
+    int maxScroll=Math.max(0,body.getMeasuredHeight()-scroll.getHeight());
+    int rem=Math.max(0,maxScroll-sy);
+    bottomScrim.setAlpha(maxScroll<=0?0f:Math.max(0f,Math.min(1f,rem/fadeDist)));
+  }
+
+  /** Adaptive sheet-surface gradient scrim eliminating hard-edge glyph/card slicing during scroll. */
+  private static final class SheetFadeScrim extends Drawable {
+    private final boolean topEdge;
+    private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.DITHER_FLAG);
+    private android.graphics.Shader shader;
+    private boolean lastDark;
+    private int lastH;
+    SheetFadeScrim(boolean topEdge){this.topEdge=topEdge;}
+    private void rebuild(Rect b){
+      boolean dark=AppAppearance.dark();
+      lastDark=dark;lastH=b.height();
+      if(b.isEmpty()){shader=null;return;}
+      int solid=dark?0xff121318:0xfff2f3f6;
+      int mid=(solid&0x00ffffff)|0xcc000000;
+      int clear=solid&0x00ffffff;
+      shader=new android.graphics.LinearGradient(0,b.top,0,b.bottom,
+          topEdge?new int[]{solid,mid,clear}:new int[]{clear,mid,solid},
+          topEdge?new float[]{0f,0.38f,1f}:new float[]{0f,0.62f,1f},
+          android.graphics.Shader.TileMode.CLAMP);
+    }
+    @Override protected void onBoundsChange(Rect bounds){rebuild(bounds);}
+    @Override public void draw(android.graphics.Canvas canvas){
+      Rect b=getBounds();if(b.isEmpty())return;
+      if(shader==null||lastDark!=AppAppearance.dark()||lastH!=b.height())rebuild(b);
+      if(shader==null)return;
+      paint.setShader(shader);canvas.drawRect(b,paint);
+    }
+    @Override public void setAlpha(int alpha){paint.setAlpha(alpha);invalidateSelf();}
+    @Override public void setColorFilter(android.graphics.ColorFilter filter){paint.setColorFilter(filter);invalidateSelf();}
+    @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
   }
 
   @Override public void show(){
+    root.animate().cancel();
+    root.setTranslationY(0f);root.setAlpha(1f);root.setScaleX(1f);root.setScaleY(1f);
     super.show();
     if(getWindow()!=null)getWindow().setDimAmount(AppAppearance.dark()?.58f:.32f);
     ReferenceControls.restyleModalControls(root);resize();
-    if(!sheet&&(Build.VERSION.SDK_INT<26||ValueAnimator.areAnimatorsEnabled())){
+    if(!sheet&&ReferenceUi.animationsEnabled()){
       root.setAlpha(0f);root.setScaleX(0.965f);root.setScaleY(0.965f);
       root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190).setInterpolator(ReferenceUi.DAMPED).start();
     }

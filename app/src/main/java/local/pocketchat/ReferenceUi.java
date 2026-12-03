@@ -118,10 +118,91 @@ final class ReferenceUi {
   static void hapticTick(View v){if(v!=null)v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
   static void hapticClick(View v){if(v!=null)v.performHapticFeedback(Build.VERSION.SDK_INT>=23?HapticFeedbackConstants.CONTEXT_CLICK:HapticFeedbackConstants.VIRTUAL_KEY);}
   static void hapticConfirm(View v){if(v!=null)v.performHapticFeedback(Build.VERSION.SDK_INT>=30?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.VIRTUAL_KEY);}
+  static boolean animationsEnabled(){return Build.VERSION.SDK_INT<26||ValueAnimator.areAnimatorsEnabled();}
+  static final android.view.animation.OvershootInterpolator POP=new android.view.animation.OvershootInterpolator(1.6f);
+  private static final int STAGGER_DONE_TAG=0x50435354;
+  private static final int PRESS_SCALE_TAG=0x50435053;
+
+  /** Tactile press compression respecting reduced-motion; never consumes touch events so native ripples/scroll stay intact. */
+  static void attachPressScale(View v,float downScale){
+    if(v==null||Boolean.TRUE.equals(v.getTag(PRESS_SCALE_TAG)))return;
+    v.setTag(PRESS_SCALE_TAG,Boolean.TRUE);
+    v.setOnTouchListener((view,ev)->{
+      if(!view.isEnabled()||!animationsEnabled())return false;
+      int act=ev.getActionMasked();
+      if(act==MotionEvent.ACTION_DOWN){
+        view.animate().cancel();
+        view.animate().scaleX(downScale).scaleY(downScale).setDuration(75).setInterpolator(DAMPED).start();
+      }else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
+        view.animate().cancel();
+        view.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(DAMPED).start();
+      }
+      return false;
+    });
+    v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+      @Override public void onViewAttachedToWindow(View view){}
+      @Override public void onViewDetachedFromWindow(View view){
+        view.animate().cancel();
+        view.setScaleX(1f);view.setScaleY(1f);
+      }
+    });
+  }
+
+  /** Crisp small-object pop for checkmarks and badges when toggled on. */
+  static void popCheck(View v){
+    if(v==null||!animationsEnabled())return;
+    v.animate().cancel();
+    v.setScaleX(0.62f);v.setScaleY(0.62f);v.setAlpha(0f);
+    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(175).setInterpolator(POP).start();
+  }
+
+  /** One-shot gentle entrance stagger for freshly opened sheet/card stacks; never replays on re-render. */
+  static void staggerReveal(ViewGroup container,int stepMs,int maxDelayMs){
+    if(container==null||!animationsEnabled()||Boolean.TRUE.equals(container.getTag(STAGGER_DONE_TAG)))return;
+    container.setTag(STAGGER_DONE_TAG,Boolean.TRUE);
+    float offset=dpF(container.getContext(),9f);
+    int visibleIdx=0;
+    for(int i=0;i<container.getChildCount();i++){
+      View child=container.getChildAt(i);
+      if(child.getVisibility()!=View.VISIBLE)continue;
+      int delay=Math.min(maxDelayMs,visibleIdx*stepMs);
+      visibleIdx++;
+      child.setAlpha(0f);
+      child.setTranslationY(offset);
+      child.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(200).setInterpolator(DAMPED).start();
+    }
+  }
+
+  /** Smooth slide + fade visibility toggle for collapsible toolbars (find bar, selection bar, congestion bar). */
+  static void animateSlideVisibility(View v,boolean show,float offsetDp){
+    if(v==null)return;
+    if(!animationsEnabled()){
+      v.animate().cancel();
+      v.setAlpha(1f);v.setTranslationY(0f);
+      v.setVisibility(show?View.VISIBLE:View.GONE);
+      return;
+    }
+    float dy=dpF(v.getContext(),offsetDp);
+    if(show){
+      if(v.getVisibility()==View.VISIBLE&&v.getAlpha()>=0.99f&&Math.abs(v.getTranslationY())<0.5f)return;
+      v.animate().cancel();
+      v.setVisibility(View.VISIBLE);
+      v.setAlpha(0f);
+      v.setTranslationY(dy);
+      v.animate().alpha(1f).translationY(0f).setDuration(180).setInterpolator(DAMPED).start();
+    }else{
+      if(v.getVisibility()!=View.VISIBLE)return;
+      v.animate().cancel();
+      v.animate().alpha(0f).translationY(dy).setDuration(145).setInterpolator(DAMPED).withEndAction(()->{
+        if(v.getAlpha()<=0.05f){v.setVisibility(View.GONE);v.setAlpha(1f);v.setTranslationY(0f);}
+      }).start();
+    }
+  }
+
   static void hapticReject(View v){
     if(v==null)return;
     v.performHapticFeedback(Build.VERSION.SDK_INT>=30?HapticFeedbackConstants.REJECT:HapticFeedbackConstants.LONG_PRESS);
-    if(Build.VERSION.SDK_INT>=26&&!ValueAnimator.areAnimatorsEnabled())return;
+    if(!animationsEnabled())return;
     float d=dpF(v.getContext(),5f);
     ObjectAnimator a=ObjectAnimator.ofFloat(v,View.TRANSLATION_X,0f,-d,d,-d*.6f,d*.6f,0f);
     a.setDuration(260);a.setInterpolator(DAMPED);a.start();
@@ -216,7 +297,11 @@ final class ReferenceUi {
   static EditText modalInput(LinearLayout group,String label,String value,String hint,boolean required){return ReferenceControls.modalInput(group,label,value,hint,required);}
   static void styleSwitch(Switch s){ReferenceControls.styleSwitch(s);}
   static void styleProgressBar(ProgressBar bar,int fillColor){ReferenceControls.styleProgressBar(bar,fillColor);}
-  static Switch modalSwitchRow(LinearLayout group,String label,boolean checked){return ReferenceControls.modalSwitchRow(group,label,checked);}
+  static Switch modalSwitchRow(LinearLayout group,String label,boolean checked){return ReferenceControls.modalSwitchRow(group,null,label,checked);}
+  static Switch modalSwitchRow(LinearLayout group,String glyph,String label,boolean checked){return ReferenceControls.modalSwitchRow(group,glyph,label,checked);}
+  static ReferenceControls.SelectorRow modalSelectorRow(LinearLayout group,String glyph,String label,String value,Runnable click){return ReferenceControls.modalSelectorRow(group,glyph,label,value,false,click);}
+  static ReferenceControls.SelectorRow modalSelectorRow(LinearLayout group,String glyph,String label,String value,boolean accentValue,Runnable click){return ReferenceControls.modalSelectorRow(group,glyph,label,value,accentValue,click);}
+  static LinearLayout quickActionTile(Context c,String glyph,String label,boolean active,Runnable click){return ReferenceControls.quickActionTile(c,glyph,label,active,click);}
   static Button modalRowAction(LinearLayout group,String glyph,String label,boolean destructive,Runnable click){return ReferenceControls.modalRowAction(group,glyph,label,destructive,click);}
   static LinearLayout modalBanner(Context c,String glyph,String title,String detail,boolean positive){return ReferenceControls.modalBanner(c,glyph,title,detail,positive);}
   static LinearLayout modalWarning(Context c,String glyph,String title,String detail){return ReferenceControls.modalWarning(c,glyph,title,detail);}

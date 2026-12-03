@@ -176,6 +176,9 @@ final class Ui {
         case "clipboard":canvas.drawRoundRect(new RectF(5,5,19,22),2,2,p);canvas.drawRoundRect(new RectF(8,2,16,7),2,2,p);break;
         case "search":canvas.drawCircle(10,10,6,p);canvas.drawLine(14.5f,14.5f,20,20,p);break;
         case "zoom":canvas.drawCircle(10.5f,10.5f,6.2f,p);canvas.drawLine(15,15,20,20,p);canvas.drawLine(8,10.5f,13,10.5f,p);canvas.drawLine(10.5f,8,10.5f,13,p);break;
+        case "rotate":canvas.drawRoundRect(new RectF(7,4,17,20),2.2f,2.2f,p);canvas.drawArc(new RectF(2.5f,2.5f,21.5f,21.5f),205,55,false,p);path.moveTo(4.5f,5.2f);path.lineTo(3.5f,8.8f);path.lineTo(7.1f,7.8f);canvas.drawPath(path,p);break;
+        case "pin":path.moveTo(12,21.5f);path.cubicTo(12,21.5f,5.5f,14.8f,5.5f,9.8f);path.arcTo(new RectF(5.5f,3.3f,18.5f,16.3f),180,180,false);path.cubicTo(18.5f,14.8f,12,21.5f,12,21.5f);path.close();canvas.drawPath(path,p);canvas.drawCircle(12,9.8f,2.3f,p);break;
+        case "tag":path.moveTo(4,11.2f);path.lineTo(4,5.5f);path.quadTo(4,4,5.5f,4);path.lineTo(11.2f,4);path.lineTo(20,12.8f);path.quadTo(21,13.8f,20,14.8f);path.lineTo(14.8f,20);path.quadTo(13.8f,21,12.8f,20);path.close();canvas.drawPath(path,p);p.setStyle(Paint.Style.FILL);canvas.drawCircle(8.2f,8.2f,1.3f,p);break;
       }canvas.restore();
     }
     public void setAlpha(int a){alpha=Math.max(0,Math.min(255,a));invalidateSelf();}public void setColorFilter(ColorFilter f){p.setColorFilter(f);invalidateSelf();}public int getOpacity(){return PixelFormat.TRANSLUCENT;}

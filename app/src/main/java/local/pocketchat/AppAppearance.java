@@ -41,10 +41,12 @@ final class AppAppearance {
     AppSettings.put(a,KEY,selected);refresh(a);
     a.sendBroadcast(new Intent(a.getPackageName()+".APPEARANCE_CHANGED").setPackage(a.getPackageName()));
   }
-  static void refresh(Context context){
+  static void refresh(Context context){refresh(context,null);}
+  static void refresh(Context context,Configuration overrideConfig){
     if(!installed)return;
     String selected=AppearanceColors.mode(AppSettings.get(context,KEY,"system"));
-    boolean system=(context.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
+    Configuration cfg=overrideConfig!=null?overrideConfig:context.getResources().getConfiguration();
+    boolean system=(cfg.uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
     boolean next=AppearanceColors.dark(selected,system),changed=next!=dark||!selected.equals(mode);
     mode=selected;dark=next;palette();
     if(!changed)return;

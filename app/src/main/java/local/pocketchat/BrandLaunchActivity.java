@@ -184,9 +184,9 @@ public class BrandLaunchActivity extends ThemedActivity {
     skLp.topMargin = dp * 4;
     content.addView(skip, skLp);
 
-    TextView version = ReferenceUi.workspaceText(this,
+    TextView version = ReferenceUi.tabular(ReferenceUi.workspaceText(this,
         "版本 " + AppVersion.name(this) + " · 独立 Chromium " + CefriumEngine.chromiumVersion(),
-        12, ReferenceUi.secondaryInk(), false);
+        12, ReferenceUi.secondaryInk(), false));
     version.setGravity(Gravity.CENTER);
     version.setPadding(0, dp * 4, 0, dp * 4);
     content.addView(version, new LinearLayout.LayoutParams(-1, -2));
@@ -194,5 +194,6 @@ public class BrandLaunchActivity extends ThemedActivity {
     scroll.addView(content);
     root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     setContentView(root);
+    content.post(() -> ReferenceUi.staggerReveal(content, 38, 220));
   }
 }

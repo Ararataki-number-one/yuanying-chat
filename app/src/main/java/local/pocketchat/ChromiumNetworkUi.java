@@ -112,7 +112,8 @@ final class ChromiumNetworkUi {
     row.setFocusable(true);
     row.setClickable(true);
     row.setBackground(Ui.ripple(activity,Color.TRANSPARENT,10));
-    row.setOnClickListener(view->show());
+    ReferenceUi.attachPressScale(row,0.97f);
+    row.setOnClickListener(view->{ReferenceUi.hapticTick(view);show();});
     row.setAccessibilityDelegate(new View.AccessibilityDelegate(){
       @Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){
         super.onInitializeAccessibilityNodeInfo(host,info);
