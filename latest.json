@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.3.1",
-    "versionCode":  140,
+    "version":  "2.4.0",
+    "versionCode":  141,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133698599,
-    "sha256":  "98269ba2f6b26145cb1b4fce6b633d1ddeceddf3bac525fda0405e23e7ca3d21",
+    "bytes":  133731367,
+    "sha256":  "9120a14938063273497ad22af7faaef01236d5705a549a49e597694a4d547d56",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.3.1-chromium/PocketChat-2.3.1-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **单环境实时 DNS 防泄漏检测（双入口闭环）**：\n  - 在「浏览器菜单 → DNS 防泄漏与 DoH 检测」与「网络中心 → 窗口更多操作 → DNS 防泄漏与 DoH 检测」新增实时体检面板。\n  - 所有检测探针与 DoH 测速严格经由当前环境的独立 `Proxy / Network` 通道发出，支持多路 `bash.ws` 探测与 `edns.ip-api.com` 自动兜底，实时列出出口解析节点、ASN、国家/地区与 RFC-8484 加密 DoH 往返延时，自动判定「安全 / 警告 / 疑似泄露」，并支持一键复制脱敏诊断报告。\n- **单环境自定义加密 DoH 与强制代理远端解析 DNS**：\n  - 支持按环境独立选择 **自动国际隐私 DoH / Cloudflare / Google / Quad9 / 自定义 HTTPS DoH**，内置严格 URL 校验（拒绝明文 `http://`、内嵌凭据、`localhost` 与私网 IP，防止 SSRF 与明文降级）。\n  - 新增「**强制经由代理远端解析 DNS**」开关，由 Mihomo 内核直接接管当前环境 `dns.nameserver` 并锚定 `#FixedExit` 远端解析，防止代理场景下本地运营商 DNS 泄露。\n  - 默认内置 DoH 解析列表升级为国际隐私节点优先（Cloudflare / Google / Quad9），同时保留按环境跨进程持久化隔离。\n- **Android 15 高强度实战压测与稳定性验证**：\n  - 完成 Sannysoft / Cloudflare 高风控站点验证、5 并发标签底栏滑切、低内存 `onTrimMemory` 主动回收、高频横竖屏翻转、多环境 Cookie 与 DoH 零串号、`FLAG_SECURE` 防截屏及深度 Doze 休眠唤醒全套压测，全程 0 崩溃 / 0 ANR。\n- **开源信任包与 Obtainium 一键订阅**：\n  - 正式确立 **GNU GPL-3.0** 开源许可（`LICENSE`），新增英文项目说明（`README_EN.md`）与 [Obtainium](https://github.com/ImranR98/Obtainium) 一键更新订阅配置（`docs/obtainium-config.json`）。\n\n## 从 2.3.0 / 2.2.13 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.3.0，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7 MB 即可完成全包拼装与校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.0-chromium/PocketChat-2.4.0-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **单环境隔离加密密码本与内置 2FA（RFC 6238 TOTP）**：\n  - 入口位于「浏览器菜单 → 此环境的密码本与 2FA」与「环境管理 → 更多 → 密码本与 2FA」，按环境槽位独立使用 AndroidKeyStore `AES-256-GCM` 硬件加密存储，强制开启 `FLAG_SECURE` 防截屏，开启应用锁时自动联动 `BiometricPrompt` 生物识别门禁。\n  - 原生支持 `otpauth://totp/...` 与 Base32 密钥（SHA1 / SHA256 / SHA512、6/8 位、每秒倒计时滚码），自动置顶匹配当前站点的账号，支持 **「一键填入」**（兼容 React/Vue 受控表单）与一键复制实时动态验证码，彻底杜绝多账号跨环境串填。\n- **`.pcenv` 加密全量环境迁移包 + 克隆增强 + 桌面独立快捷方式**：\n  - 备份中心全面升级为 **`.pcenv` 全量加密迁移**（`PBKDF2-HMAC-SHA256 210,000 次 + AES-256-GCM + GZIP`），可自由勾选打包精细指纹、网络与自定义 DoH 策略、书签收藏、拦截白名单、本环境密码本/2FA 以及浏览器实时 Cookie 会话全集，同时无缝兼容旧版 `.pocketcfg` 备份恢复。\n  - 恢复 `.pcenv` 时自动创建独立新环境槽位与全新硬件指纹种子，迁移 Cookie 经加密暂存并在首次打开浏览器时自动还原至独立 `CefriumProfile` 后立即擦除。\n  - 环境克隆副本现同步复制 DoH 策略、拦截白名单与书签；新增 **「添加到手机桌面快捷方式」**，为每个环境生成专属字母徽章图标并一键直达对应独立浏览器进程。\n- **反指纹最后拼图（17 项实时自检：WebRTC ICE 实测 + 地理位置同步）**：\n  - 新增 **按出口 IP 城市自动联动 / 自定义固定 Geolocation 经纬度**（支持东京/旧金山/纽约/伦敦/新加坡/香港预设与任意经纬度输入，内置按环境确定性 ~400 米微偏移），通过 Chromium 原生 CDP `Emulation.setGeolocationOverride` 与非构造式 ES6 `Geolocation.prototype` 守卫双向对齐。\n  - 实时自检升级至 **17 项**：新增按需触发的 **实时 WebRTC STUN/ICE 泄露探针**（实测区分 `.local` mDNS 与原始局域网/公网 IP 泄露）与 **地理位置坐标一致性检查**。\n- **可复现构建与开源分发规范完善**：\n  - 修复预构建 `libmihomo.so` 可执行权限位，`Reproducible Mihomo probe core` 与 `Host regression tests`（246 项纯 JVM 回归）双 CI 全线绿灯。\n  - 新增 IzzyOnDroid 标准 Fastlane 中英文元数据与 5 张实机截图（含实时 DNS 防泄漏与 DoH 界面）。\n\n## 从 2.3.1 / 2.3.0 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.3.1，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7.1 MB 即可完成全包拼装与校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "f5e6ef90f1ad66bc72d93de6e718f8d342627c8b",
+    "sourceCommit":  "a65bb2b35341aef489cc1184666cfaa17ec8f462",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.3.1-chromium",
-    "publishedAt":  "2026-12-02T15:47:26Z"
+    "releaseTag":  "v2.4.0-chromium",
+    "publishedAt":  "2026-12-03T00:47:11Z"
 }
