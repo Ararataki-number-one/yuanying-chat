@@ -119,6 +119,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **2.4.1** | 142 | 全应用工业精密表盘（Industrial Horology）视觉与微动效统一、浏览器环境徽章/动态 HTTPS 锁/圆形玻璃标签计数、四工作区顶部滚动渐隐与 0px 基线对齐、语义矢量图标 + WCAG AA 对比度升级、Edge-to-Edge 沉浸与反馈页底栏修复 | [RELEASE-v2.4.1.md](docs/RELEASE-v2.4.1.md) |
 | **2.4.0** | 141 | 单环境加密密码本与内置 RFC 6238 2FA 一键填入、`.pcenv` 加密全量搬家、克隆增强与桌面快捷方式、实时 WebRTC ICE 探针 + Geolocation 坐标同步（17 项自检）、双 CI 全绿与 Fastlane 元数据 | [RELEASE-v2.4.0.md](docs/RELEASE-v2.4.0.md) |
 | **2.3.1** | 140 | 单环境实时 DNS 防泄漏检测、自定义加密 DoH 与强制代理远端 DNS（`#FixedExit`）、GPL-3.0 协议、英文 README 与 Obtainium 配置、Android 15 七维度压测 0 崩溃 | [RELEASE-v2.3.1.md](docs/RELEASE-v2.3.1.md) |
 | **2.3.0** | 139 | 15 秒首次启动一键直连引导、单环境 Cookie JSON/Netscape 原生双向迁移、生物识别应用锁与 `FLAG_SECURE` 防截屏、CreepJS/BrowserScan 外部实战加固、Android 15 版本号修复 | [RELEASE-v2.3.0.md](docs/RELEASE-v2.3.0.md) |
