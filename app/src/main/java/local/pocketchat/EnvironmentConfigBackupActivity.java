@@ -198,6 +198,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     body.addView(scope,new LinearLayout.LayoutParams(-1,-2));
     scopeNote(body,"请妥善保管加密密码，忘记后无法解密备份。",8);
     setContentView(root);
+    body.post(()->ReferenceUi.staggerReveal(body,28,120));
   }
   void chooseBackupFile(){
     if(busy||picker!=0)return;
@@ -235,12 +236,13 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     LinearLayout.LayoutParams iconLayout=new LinearLayout.LayoutParams(dp(24),dp(24));
     iconLayout.setMarginEnd(dp(8));
     heading.addView(badge,iconLayout);
-    TextView name=ReferenceUi.crisp(ReferenceUi.workspaceText(this,label,ReferenceUi.ACTION_SIZE,titleTone,true));
+    TextView name=ReferenceUi.crisp(ReferenceUi.workspaceText(this,label,15,titleTone,true));
     name.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
     heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));
     block.addView(heading,new LinearLayout.LayoutParams(-1,-2));
-    TextView content=ReferenceUi.prose(ReferenceUi.workspaceText(this,value,ReferenceUi.BODY_SIZE,DesignUi.TEXT,false));
-    content.setPadding(0,dp(7),0,0);
+    TextView content=ReferenceUi.prose(ReferenceUi.workspaceText(this,value,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
+    content.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13f);
+    content.setPadding(0,dp(6),0,0);
     block.addView(content,new LinearLayout.LayoutParams(-1,-2));
     group.addView(block,new LinearLayout.LayoutParams(-1,-2));
   }
@@ -282,7 +284,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     worker.execute(()->{
       List<String> names=new ArrayList<>();List<EnvironmentSpec.Identity> identities=new ArrayList<>();boolean read=false;
       try{if(!active(serial))return;ProfileCatalog catalog=ProfileCatalog.get(this);JSONArray rows=catalog.list();for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(!AppSettings.selectable(row))continue;identities.add(catalog.identity(row.optInt("slot")));names.add(row.optString("name"));}read=true;}catch(Exception ignored){}
-      boolean complete=read;runOnUiThread(()->{if(!active(serial))return;busy=false;if(!complete){message("环境列表暂时无法读取，请重试");return;}message("");ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"选择备份环境");
+      boolean complete=read;runOnUiThread(()->{if(!active(serial))return;busy=false;if(!complete){message("环境列表暂时无法读取，请重试");return;}message("");ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"选择备份环境").asSheet();
         styleAppleSheet(dialog);
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if(!names.isEmpty()){
@@ -300,8 +302,6 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
           dialog.body.addView(list,new LinearLayout.LayoutParams(-1,-2));
         }
         if(names.isEmpty())dialog.body.addView(ReferenceUi.modalEmpty(this,"window","暂时没有可用环境","请先在环境列表创建至少一个环境，再导出加密配置备份。"),new LinearLayout.LayoutParams(-1,-2));
-        dialog.buttons("取消",dialog::dismiss,"",()->{});
-        styleGrayButton((Button)dialog.footer.getChildAt(0));
         dialog.show();
       });
     });
@@ -377,7 +377,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     worker.execute(()->{
       List<String> names=new ArrayList<>();List<Integer> slots=new ArrayList<>();boolean read=false;
       try{if(!active(serial))return;ProfileCatalog catalog=ProfileCatalog.get(this);JSONArray rows=catalog.list();for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(!AppSettings.selectable(row))continue;slots.add(row.optInt("slot"));names.add(row.optString("name"));}read=true;}catch(Exception ignored){}
-      boolean complete=read;runOnUiThread(()->{if(!active(serial))return;busy=false;if(!complete){message("环境列表暂时无法读取，请重试");return;}message("");ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"选择要打包的环境");
+      boolean complete=read;runOnUiThread(()->{if(!active(serial))return;busy=false;if(!complete){message("环境列表暂时无法读取，请重试");return;}message("");ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"选择要打包的环境").asSheet();
         styleAppleSheet(dialog);
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if(!names.isEmpty()){
@@ -396,8 +396,6 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
         }else{
           dialog.body.addView(ReferenceUi.modalEmpty(this,"window","暂时没有可用环境","请先创建至少一个环境。"),new LinearLayout.LayoutParams(-1,-2));
         }
-        dialog.buttons("取消",dialog::dismiss,"",()->{});
-        styleGrayButton((Button)dialog.footer.getChildAt(0));
         dialog.show();
       });
     });

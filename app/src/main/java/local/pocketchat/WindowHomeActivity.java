@@ -58,7 +58,7 @@ public class WindowHomeActivity extends ThemedActivity {
     selectionButton=ReferenceUi.link(this,"多选",()->{ReferenceUi.hapticTick(selectionButton);setSelecting(!selecting);});selectionButton.setTextSize(ReferenceUi.ACTION_SIZE);ReferenceUi.readable(selectionButton);
     LinearLayout.LayoutParams selectionAction=new LinearLayout.LayoutParams(DesignUi.actionWidth(selectionButton,54),dp(50));selectionAction.rightMargin=dp(7);heading.addView(selectionButton,selectionAction);
     createButton=ReferenceUi.iconButton(this,"plus","新建环境",()->{ReferenceUi.hapticClick(createButton);createWindow();});
-    createButton.setBackground(DesignUi.glass(this,25));GlassMotion.press(createButton,true);
+    createButton.setBackground(DesignUi.glass(this,25));GlassMotion.press(createButton,true);ReferenceUi.attachPressScale(createButton,0.92f);
     heading.addView(createButton,new LinearLayout.LayoutParams(dp(50),dp(50)));
     root.addView(heading,new LinearLayout.LayoutParams(-1,-2));
 
@@ -441,6 +441,7 @@ public class WindowHomeActivity extends ThemedActivity {
               android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
               new android.graphics.drawable.InsetDrawable(pill,0,vInset,0,vInset),
               new android.graphics.drawable.InsetDrawable(new ReferenceUi.AdaptiveSurface(this,7,android.graphics.Color.WHITE,android.graphics.Color.WHITE),0,vInset,0,vInset)));
+          b.setPadding(dp(13),0,dp(13),0);
         }
       };
       for(int i=0;i<limit;i++){
@@ -497,13 +498,8 @@ public class WindowHomeActivity extends ThemedActivity {
     boolean isFav=row.optBoolean("favorite");
     boolean isDef=id==AppSettings.defaultSlot(this);
     String group=row.optString("group");
-    ReferenceUi.Modal panel=new ReferenceUi.Modal(this,row.optString("name")).asSheet();
-
-    // Compact environment metadata strip
     String meta="环境 "+String.format(Locale.ROOT,"%02d",id+1)+(group.isEmpty()?"":" · "+group)+(isDef?" · 默认启动":"");
-    TextView cap=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(this,meta,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false)));
-    cap.setPadding(dp(2),0,dp(2),dp(6));
-    panel.body.addView(cap,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.Modal panel=new ReferenceUi.Modal(this,row.optString("name")).subtitle(meta).asSheet();
 
     // Group 1: Environment Management
     ReferenceUi.modalSection(panel.body,"环境管理");
@@ -530,7 +526,7 @@ public class WindowHomeActivity extends ThemedActivity {
           .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_HAS_COOKIES,false));
     });
     ReferenceUi.modalRowAction(opsGroup,"clipboard","复制环境配置",false,()->{panel.dismiss();copyEnvironment(row);});
-    ReferenceUi.modalRowAction(opsGroup,"window","固定到手机桌面",false,()->{
+    ReferenceUi.modalRowAction(opsGroup,"shortcut","固定到手机桌面",false,()->{
       panel.dismiss();
       boolean ok=EnvironmentShortcutHelper.pinEnvironmentShortcut(this,shown.slot);
       showProblem(ok?"已向系统桌面请求添加「"+row.optString("name")+"」快捷方式":"当前桌面暂不支持固定快捷方式");
@@ -561,16 +557,21 @@ public class WindowHomeActivity extends ThemedActivity {
   void resetEnvironment(JSONObject row){
     EnvironmentSpec.Identity shown=selectionIdentity(row);
     if(shown==null){showProblem("环境已变化，请刷新列表");return;}
-    AlertDialog dialog=AppAppearance.dialog(this).setTitle("重置 "+row.optString("name")+" 的登录？")
-      .setView(maintenanceImpactView("将关闭此环境并清理以下数据","登录、Cookie、网页存储和本地草稿、聊天缓存。正在进行的回复、上传和下载任务会中断。","以下内容会安全保留","环境名称、模板、网络与使用偏好，以及已保存的下载文件；其他环境不受影响。完成后需重新登录 ChatGPT。"))
-      .setNegativeButton("取消",null).setPositiveButton("重置登录数据",null).show();
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"重置 "+row.optString("name")+" 的登录？").hideClose();
+    dialog.body.addView(ReferenceUi.modalImpactPair(this,
+        "将关闭此环境并清理以下数据","登录、Cookie、网页存储和本地草稿、聊天缓存。正在进行的回复、上传和下载任务会中断。",
+        "以下内容会安全保留","环境名称、模板、网络与使用偏好，以及已保存的下载文件；其他环境不受影响。完成后需重新登录 ChatGPT。"),
+        new LinearLayout.LayoutParams(-1,-2));
+    dialog.buttons("取消",dialog::dismiss,"重置登录数据",()->{});
+    dialog.show();
     confirmMaintenance(dialog,shown,false);
   }
 
-  void confirmMaintenance(AlertDialog dialog,EnvironmentSpec.Identity shown,boolean deleting){
-    Button confirm=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-    confirm.setTextColor(ReferenceUi.redInk());
+  void confirmMaintenance(ReferenceUi.Modal dialog,EnvironmentSpec.Identity shown,boolean deleting){
+    Button confirm=dialog.primary();
+    if(confirm==null)return;
     confirm.setOnClickListener(view->{
+      ReferenceUi.hapticClick(view);
       confirm.setEnabled(false);
       CharSequence title=confirm.getText();
       confirm.setText("正在检查…");
@@ -659,9 +660,13 @@ public class WindowHomeActivity extends ThemedActivity {
   void deleteEnvironment(JSONObject row){
     EnvironmentSpec.Identity shown=selectionIdentity(row);
     if(shown==null){showProblem("环境已变化，请刷新列表");return;}
-    AlertDialog dialog=AppAppearance.dialog(this).setTitle("删除 "+row.optString("name")+"？")
-      .setView(maintenanceImpactView("将关闭并永久清理此环境","此环境的登录、草稿、聊天缓存和网络配置会被删除；正在进行的回复和文件操作会中断。","以下内容会安全保留","其他环境、订阅与固定出口，以及已保存到下载目录的文件不受影响。"))
-      .setNegativeButton("取消",null).setPositiveButton("删除环境",null).show();
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"删除 "+row.optString("name")+"？").hideClose();
+    dialog.body.addView(ReferenceUi.modalImpactPair(this,
+        "将关闭并永久清理此环境","此环境的登录、草稿、聊天缓存和网络配置会被删除；正在进行的回复和文件操作会中断。",
+        "以下内容会安全保留","其他环境、订阅与固定出口，以及已保存到下载目录的文件不受影响。"),
+        new LinearLayout.LayoutParams(-1,-2));
+    dialog.buttons("取消",dialog::dismiss,"删除环境",()->{});
+    dialog.show();
     confirmMaintenance(dialog,shown,true);
   }
   void metadata(JSONObject row){

@@ -40,7 +40,7 @@ final class BrowserFiles {
   Pending pending;long choiceGeneration;volatile boolean destroyed;
   volatile Transfer transfer;
   volatile boolean exportingPdf;
-  AlertDialog externalDialog,downloadsDialog;
+  AlertDialog externalDialog;ReferenceUi.Modal downloadsDialog;
 
   void setDownloadLifecycle(DownloadLifecycle lifecycle){this.lifecycle=lifecycle;}
 
@@ -361,18 +361,53 @@ final class BrowserFiles {
       main.post(()->{
         if(destroyed)return;
         if(downloadsDialog!=null)downloadsDialog.dismiss();
-        String[] labels=new String[saved.length()];
-        for(int i=0;i<labels.length;i++){
-          JSONObject row=saved.optJSONObject(i);
-          long size=DownloadMetadataValues.bytes(row);
-          labels[i]=row.optString("name")+" · "+(size>=0?bytes(size):row.has("bytes")?bytes(row.optLong("bytes")):"大小未知");
+        ReferenceUi.Modal d=new ReferenceUi.Modal(activity,"浏览器下载").asSheet();
+        if(saved.length()==0){
+          d.body.addView(ReferenceUi.modalEmpty(activity,"download",
+              transfer==null?"暂无已保存文件":"文件正在下载",
+              transfer==null?"在浏览器中保存的文件会显示在这里。":"当前文件下载完成后会立即显示在这里。"),
+              new android.widget.LinearLayout.LayoutParams(-1,-2));
+        }else{
+          android.widget.LinearLayout group=ReferenceUi.modalGroup(activity);
+          for(int i=0;i<saved.length();i++){
+            JSONObject row=saved.optJSONObject(i);if(row==null)continue;
+            if(group.getChildCount()>0)group.addView(ReferenceUi.modalDivider(activity,58));
+            String fileName=row.optString("name");
+            long size=DownloadMetadataValues.bytes(row);
+            String sizeText=size>=0?bytes(size):row.has("bytes")?bytes(row.optLong("bytes")):"大小未知";
+            android.widget.LinearLayout item=DesignUi.row(activity);item.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            item.setMinimumHeight(DesignUi.dp(activity,56));
+            item.setPadding(DesignUi.dp(activity,16),DesignUi.dp(activity,11),DesignUi.dp(activity,14),DesignUi.dp(activity,11));
+            item.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x10111827,0x1cffffff)),
+                new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT),
+                new android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE)));
+            android.widget.ImageView icon=new android.widget.ImageView(activity);
+            icon.setImageDrawable(new ReferenceUi.IconTileDrawable(activity,DownloadWorkspaceStyle.savedGlyph(fileName),30,false,false));
+            icon.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            android.widget.LinearLayout.LayoutParams ip=new android.widget.LinearLayout.LayoutParams(DesignUi.dp(activity,30),DesignUi.dp(activity,30));
+            ip.setMarginEnd(DesignUi.dp(activity,12));item.addView(icon,ip);
+            android.widget.LinearLayout copy=DesignUi.column(activity);
+            android.widget.TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,fileName,14,ReferenceUi.inkPrimary(),true));
+            title.setTypeface(ReferenceUi.TYPE_MEDIUM);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            copy.addView(title);
+            android.widget.TextView meta=ReferenceUi.tabular(ReferenceUi.workspaceText(activity,sizeText,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
+            meta.setPadding(0,DesignUi.dp(activity,3),0,0);copy.addView(meta);
+            item.addView(copy,new android.widget.LinearLayout.LayoutParams(0,-2,1));
+            android.widget.ImageView chev=new android.widget.ImageView(activity);
+            chev.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
+            chev.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            item.addView(chev,new android.widget.LinearLayout.LayoutParams(DesignUi.dp(activity,14),DesignUi.dp(activity,14)));
+            item.setClickable(true);item.setFocusable(true);
+            ReferenceUi.attachPressScale(item,0.988f);
+            item.setOnClickListener(v->{ReferenceUi.hapticClick(v);d.dismiss();open(row);});
+            group.addView(item,new android.widget.LinearLayout.LayoutParams(-1,-2));
+          }
+          d.body.addView(group,new android.widget.LinearLayout.LayoutParams(-1,-2));
         }
-        AlertDialog.Builder builder=AppAppearance.dialog(activity).setTitle("浏览器下载");
-        if(labels.length==0)builder.setMessage(transfer==null?"暂无已保存文件":"文件正在下载，完成后会显示在这里");
-        else builder.setItems(labels,(dialog,index)->open(saved.optJSONObject(index)));
-        builder.setPositiveButton("关闭",null);
-        if(transfer!=null)builder.setNegativeButton("取消当前下载",(dialog,which)->cancelActiveDownload());
-        downloadsDialog=builder.show();
+        if(transfer!=null)d.buttons("取消当前下载",()->{d.dismiss();cancelActiveDownload();},"",()->{});
+        downloadsDialog=d;
+        d.show();
       });
     });}catch(RejectedExecutionException ignored){}
   }

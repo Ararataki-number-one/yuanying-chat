@@ -31,6 +31,7 @@ public class AppSettingsActivity extends ThemedActivity {
   }
   void refresh(){if(workspace!=null)workspace.refresh();}
   @Override protected void onResume(){super.onResume();if(backdrop!=null)backdrop.setGlassActive(true);AppUpdates.schedule(this);refresh();}
+  @Override protected void onAppearanceChanged(){if(workspace!=null)workspace.onAppearanceChanged();}
   @Override protected void onPause(){if(backdrop!=null)backdrop.setGlassActive(false);super.onPause();}
   @Override protected void onDestroy(){if(backdrop!=null)backdrop.setGlassActive(false);super.onDestroy();}
 }

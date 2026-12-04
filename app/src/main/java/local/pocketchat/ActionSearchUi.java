@@ -88,6 +88,7 @@ final class ActionSearchUi {
     row.addView(arrow,ap);
     row.setClickable(true);row.setFocusable(true);
     row.setContentDescription(item.label+(item.detail==null||item.detail.isEmpty()?"":"，"+item.detail));
+    ReferenceUi.attachPressScale(row,0.988f);
     row.setOnClickListener(v->{ReferenceUi.hapticClick(v);run.run();});
     return row;
   }

@@ -26,7 +26,7 @@ final class BrowserPermissions {
   static final class Pending {
     final CefriumBrowser source;final String url,origin;final long generation;
     final CefriumPermissionRequest request;final List<CefriumPermission> grantedTypes;final String[] permissions;
-    AlertDialog dialog;int requestCode=-1;String[] runtimePermissions;boolean awaitingRuntime,resultReady,granted,finished;
+    ReferenceUi.Modal dialog;int requestCode=-1;String[] runtimePermissions;boolean awaitingRuntime,resultReady,granted,finished;
     Pending(CefriumBrowser source,String url,String origin,long generation,CefriumPermissionRequest request,List<CefriumPermission> grantedTypes,String[] permissions){
       this.source=source;this.url=url;this.origin=origin;this.generation=generation;this.request=request;this.grantedTypes=grantedTypes;this.permissions=permissions;
     }
@@ -80,10 +80,11 @@ final class BrowserPermissions {
 
   void show(Pending value){
     String names=String.join("、",labels(value.grantedTypes));
-    AlertDialog dialog=AppAppearance.dialog(activity).setTitle("允许此网站使用"+names+"？")
-      .setMessage(value.origin+"\n\n仅处理当前网页发起的这次请求。网页切换前尚未完成的授权会取消，不保存此网站的长期允许记录。")
-      .setNegativeButton("拒绝",(d,which)->finish(value,false))
-      .setPositiveButton("此次允许",(d,which)->allow(value)).create();
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(activity,"允许此网站使用"+names+"？").hideClose();
+    dialog.body.addView(ReferenceUi.modalInfo(activity,"lock",value.origin,
+        "仅处理当前网页发起的这次请求。网页切换前尚未完成的授权会取消，不保存此网站的长期允许记录。"),
+        new android.widget.LinearLayout.LayoutParams(-1,-2));
+    dialog.buttons("拒绝",()->finish(value,false),"此次允许",()->allow(value));
     value.dialog=dialog;
     dialog.setOnCancelListener(d->finish(value,false));
     dialog.setOnDismissListener(d->{if(pending==value&&!value.finished&&!value.awaitingRuntime)finish(value,false);});
@@ -136,7 +137,7 @@ final class BrowserPermissions {
     if(value.finished)return;
     boolean permitted=grant&&current(value,true);
     value.finished=true;if(pending==value)pending=null;
-    AlertDialog dialog=value.dialog;value.dialog=null;
+    ReferenceUi.Modal dialog=value.dialog;value.dialog=null;
     if(dialog!=null)try{dialog.dismiss();}catch(RuntimeException ignored){}
     try{if(permitted)value.request.grant();else value.request.deny();}catch(RuntimeException ignored){}
   }

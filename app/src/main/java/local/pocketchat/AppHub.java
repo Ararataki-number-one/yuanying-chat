@@ -125,14 +125,21 @@ final class AppHub {
     workspaceBar.setVisibility(page==CHAT?View.GONE:View.VISIBLE);
     // Keep the native scroll edge consistent outside and inside the clear lens.
     // GlassBackdrop draws only this background, never the footer's controls.
-    int surface=ReferenceUi.BG&0x00ffffff;
-    bar.setBackground(page==CHAT?null:new android.graphics.drawable.GradientDrawable(
-        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-        new int[]{surface,0xed000000|surface,0xff000000|surface}));
+    bar.setBackground(page==CHAT?null:EnvironmentWorkspaceStyle.scrollEdge(a));
     panel.setScrollEdge(page==CHAT?null:bar);
     // Faded rows must not be activated through the empty gaps in the dock.
     bar.setClickable(page!=CHAT);bar.setFocusable(false);
     ReferenceUi.markWorkspaceNav(workspaceTabs,page);
+  }
+  void onAppearanceChanged(){
+    mark();
+    if(networkWorkspace!=null)networkWorkspace.onAppearanceChanged();
+    if(settingsWorkspace!=null)settingsWorkspace.onAppearanceChanged();
+    if(downloadScreen!=null){
+      downloadScreen.setBackgroundColor(ReferenceUi.BG);
+      AppAppearance.apply(downloadScreen);
+    }
+    if(downloadController!=null)downloadController.discoveryLabels();
   }
   LinearLayout layout(String title){
     return layout(title,"",false);
@@ -186,14 +193,18 @@ final class AppHub {
     if(page==CHAT)return;feedbackError=error;feedbackText.setText(message);
     placeFeedback();styleFeedback();feedbackBar.setVisibility(View.VISIBLE);
   }
-  void refresh(){if(page==DOWNLOADS)downloads();if(page==SETTINGS)settings();if(page==NETWORK)networkWorkspace.show(networkTab);placeFeedback();updateNativeInsets();}
+  void refresh(){mark();if(page==DOWNLOADS)downloads();if(page==SETTINGS)settings();if(page==NETWORK)networkWorkspace.show(networkTab);placeFeedback();updateNativeInsets();}
   void downloadsVisible(boolean foreground){if(downloadController!=null)downloadController.setVisible(foreground&&page==DOWNLOADS);}
   void downloads(){
     if(downloadController==null||panel.getChildCount()==0||panel.getChildAt(0)!=downloadScreen){
       LinearLayout box=layout("下载",true);downloadScreen=panel.getChildAt(0);
       downloadController=new DesignDownloads.Controller(a,box,downloadFilter,n->{downloadFilter=n;downloads();},a.nativeSavedFiles);
       if(a.downloadUiState!=null){downloadController.restoreState(a.downloadUiState);a.downloadUiState=null;}
-    }else downloadController.refresh(downloadFilter);
+    }else{
+      if(downloadScreen!=null){downloadScreen.setBackgroundColor(ReferenceUi.BG);AppAppearance.apply(downloadScreen);}
+      downloadController.discoveryLabels();
+      downloadController.refresh(downloadFilter);
+    }
     downloadsVisible(a.active);
   }
   void settings(){rendered="settings-workspace";settingsWorkspace.show();}

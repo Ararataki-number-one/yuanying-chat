@@ -12,6 +12,7 @@ import java.util.*;
 /** Native form details shared by workspaces, secondary dialogs and system-style lists. */
 final class NativeControls {
   private static final Set<View> prepared=Collections.newSetFromMap(new WeakHashMap<>());
+  static void markPrepared(View view){if(view!=null)prepared.add(view);}
   static int height(TextView text,int minimum,int verticalPadding){
     android.graphics.Paint.FontMetrics f=text.getPaint().getFontMetrics();
     return Math.max(Ui.dp(text.getContext(),minimum),(int)Math.ceil(f.bottom-f.top)+Ui.dp(text.getContext(),verticalPadding));

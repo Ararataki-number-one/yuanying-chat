@@ -31,8 +31,8 @@ final class NetworkWorkspaceStyle {
   }
 
   static Button glassAction(Context context,String glyph,String label,Runnable action){
-    Button button=ReferenceUi.iconButton(context,glyph,label,action);
-    button.setBackground(DesignUi.glass(context,25));GlassMotion.press(button,true);return button;
+    Button button=ReferenceUi.iconButton(context,glyph,label,()->{ReferenceUi.hapticTick(null);action.run();});
+    button.setBackground(DesignUi.glass(context,25));GlassMotion.press(button,true);ReferenceUi.attachPressScale(button,0.92f);return button;
   }
 
   static LinearLayout tabs(Context context,int selected,java.util.function.IntConsumer choose){
@@ -49,22 +49,24 @@ final class NetworkWorkspaceStyle {
   }
 
   static Button smallAction(Context context,String label,Runnable action){
-    Button button=ReferenceUi.link(context,label,action);button.setTextSize(ReferenceUi.ACTION_SIZE);readable(button);
-    button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x140067d8),
-        new InsetDrawable(DesignUi.surface(context,ReferenceUi.BLUE_SOFT,16,Color.TRANSPARENT),0,DesignUi.dp(context,6),0,DesignUi.dp(context,6)),null));
-    button.setPadding(DesignUi.dp(context,12),DesignUi.dp(context,8),DesignUi.dp(context,12),DesignUi.dp(context,8));return button;
+    Button button=ReferenceUi.link(context,label,()->{ReferenceUi.hapticTick(null);action.run();});button.setTextSize(ReferenceUi.ACTION_SIZE);readable(button);
+    button.setTextColor(ReferenceUi.brandBlue());button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    button.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
+        new InsetDrawable(new ReferenceUi.AdaptiveSurface(context,16,0x140067d8,0x246da4ff),0,DesignUi.dp(context,6),0,DesignUi.dp(context,6)),null));
+    button.setPadding(DesignUi.dp(context,12),DesignUi.dp(context,8),DesignUi.dp(context,12),DesignUi.dp(context,8));
+    ReferenceUi.attachPressScale(button,0.94f);return button;
   }
 
   static Button rowAction(Context context,String label,Runnable action){
-    Button button=ReferenceUi.link(context,label,action);button.setTextSize(ReferenceUi.ACTION_SIZE);readable(button);
-    button.setTextColor(DesignUi.BLUE);button.setContentDescription(label);
+    Button button=ReferenceUi.link(context,label,()->{ReferenceUi.hapticTick(null);action.run();});button.setTextSize(ReferenceUi.ACTION_SIZE);readable(button);
+    button.setTextColor(ReferenceUi.brandBlue());button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);button.setContentDescription(label);
     button.setMinWidth(DesignUi.dp(context,48));button.setMinimumWidth(DesignUi.dp(context,48));
     button.setMinHeight(DesignUi.dp(context,48));button.setMinimumHeight(DesignUi.dp(context,48));
-    Ui.Icon arrow=new Ui.Icon("chevron-right",DesignUi.BLUE);
+    Ui.Icon arrow=new Ui.Icon("chevron-right",ReferenceUi.brandBlue());
     arrow.setBounds(0,0,DesignUi.dp(context,12),DesignUi.dp(context,12));
     button.setCompoundDrawablesRelative(null,null,arrow,null);button.setCompoundDrawablePadding(DesignUi.dp(context,3));
     button.setPadding(DesignUi.dp(context,8),DesignUi.dp(context,8),DesignUi.dp(context,3),DesignUi.dp(context,8));
-    return button;
+    ReferenceUi.attachPressScale(button,0.94f);return button;
   }
 
   /** Decorative path only; the adjacent text supplies every route label. */
@@ -108,7 +110,7 @@ final class NetworkWorkspaceStyle {
     name.setText(NetworkCountryIcon.displayLabel(name.getText().toString(),country));
     ImageView icon=new ImageView(context);icon.setImageDrawable(NetworkCountryIcon.drawable(context,country,fallback,22));
     icon.setScaleType(ImageView.ScaleType.CENTER);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    Drawable face=DesignUi.surface(context,ReferenceUi.BLUE_SOFT,10,Color.TRANSPARENT);face.setAlpha(150);icon.setBackground(face);
+    icon.setBackground(new ReferenceUi.AdaptiveSurface(context,10,0xfff4f6fa,0xff232732,0x12111827,0x1cffffff));
     LinearLayout.LayoutParams tile=new LinearLayout.LayoutParams(DesignUi.dp(context,34),DesignUi.dp(context,34));
     tile.rightMargin=DesignUi.dp(context,10);head.addView(icon,tile);head.addView(name,new LinearLayout.LayoutParams(0,-2,1));
   }
@@ -118,22 +120,23 @@ final class NetworkWorkspaceStyle {
   }
 
   static TextView secondary(Context context,String value){
-    TextView view=text(context,value,ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);
+    TextView view=ReferenceUi.tabular(text(context,value,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
     view.setPadding(0,DesignUi.dp(context,3),DesignUi.dp(context,4),0);return view;
   }
 
   static void empty(LinearLayout box,String title,String detail){
     Context context=box.getContext();LinearLayout state=DesignUi.row(context);state.setGravity(Gravity.TOP);
     state.setPadding(DesignUi.dp(context,18),DesignUi.dp(context,20),DesignUi.dp(context,18),DesignUi.dp(context,20));
-    state.setBackground(card(context,false));
-    ImageView symbol=DesignUi.icon(context,"globe",DesignUi.BLUE,36);
-    symbol.setPadding(DesignUi.dp(context,8),DesignUi.dp(context,8),DesignUi.dp(context,8),DesignUi.dp(context,8));
-    Drawable iconFace=DesignUi.surface(context,ReferenceUi.BLUE_SOFT,11,Color.TRANSPARENT);iconFace.setAlpha(150);
-    symbol.setBackground(iconFace);
-    symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);state.addView(symbol);
+    state.setBackground(new ReferenceUi.CardSurfaceDrawable(context,20f));
+    ImageView symbol=new ImageView(context);
+    symbol.setImageDrawable(new ReferenceUi.IconTileDrawable(context,"globe",36,false,false));
+    symbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    state.addView(symbol,new LinearLayout.LayoutParams(DesignUi.dp(context,36),DesignUi.dp(context,36)));
     LinearLayout copy=DesignUi.column(context);
-    copy.addView(text(context,title,ReferenceUi.EMPTY_TITLE_SIZE,DesignUi.TEXT,true));
-    TextView explanation=secondary(context,detail);explanation.setPadding(0,DesignUi.dp(context,5),0,0);copy.addView(explanation);
+    TextView heading=ReferenceUi.crisp(text(context,title,16,ReferenceUi.inkPrimary(),true));
+    heading.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    copy.addView(heading);
+    TextView explanation=ReferenceUi.prose(secondary(context,detail));explanation.setPadding(0,DesignUi.dp(context,5),0,0);copy.addView(explanation);
     LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);params.leftMargin=DesignUi.dp(context,12);state.addView(copy,params);
     ReferenceUi.add(box,state);
   }

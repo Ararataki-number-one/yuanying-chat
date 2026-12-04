@@ -16,11 +16,11 @@ final class DesignDownloads {
   static LinearLayout header(Activity a){
     LinearLayout heading=DesignUi.row(a);heading.setPadding(DesignUi.dp(a,22),DesignUi.dp(a,14),DesignUi.dp(a,18),DesignUi.dp(a,14));heading.setClipChildren(false);heading.setClipToPadding(false);
     LinearLayout copy=DesignUi.column(a);
-    TextView title=DownloadWorkspaceStyle.text(a,"下载",ReferenceUi.PAGE_TITLE_SIZE,DesignUi.TEXT,true);title.setContentDescription("下载中心");
-    if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);copy.addView(title);
-    TextView subtitle=DownloadWorkspaceStyle.text(a,"文件与下载任务",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);subtitle.setPadding(0,DesignUi.dp(a,3),DesignUi.dp(a,6),0);copy.addView(subtitle);
+    TextView title=ReferenceUi.displayTitle(a,"下载",false);title.setContentDescription("下载中心");
+    copy.addView(title);
+    TextView subtitle=DownloadWorkspaceStyle.text(a,"文件与下载任务",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);subtitle.setPadding(0,DesignUi.dp(a,4),DesignUi.dp(a,6),0);copy.addView(subtitle);
     heading.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-    Button folder=ReferenceUi.iconButton(a,"tray","保存位置",()->folder(a));folder.setBackground(DesignUi.glass(a,25));GlassMotion.press(folder,true);
+    Button folder=ReferenceUi.iconButton(a,"tray","保存位置",()->{ReferenceUi.hapticTick(heading);folder(a);});folder.setBackground(DesignUi.glass(a,25));GlassMotion.press(folder,true);ReferenceUi.attachPressScale(folder,0.92f);
     heading.addView(folder,new LinearLayout.LayoutParams(DesignUi.dp(a,50),DesignUi.dp(a,50)));
     return heading;
   }
@@ -86,32 +86,36 @@ final class DesignDownloads {
       collectionSession=DownloadCollectionSession.get(a);collection=collectionSession.files;collecting=collectionSession.collecting;
       preferences=Profiles.global(a).getSharedPreferences("download-discovery",0);
       query=new DownloadQuery(preferences.getString("query",""),preferences.getString("owner",""),preferences.getInt("kind",0),preferences.getInt("sort",0));
+      box.setClipChildren(false);box.setClipToPadding(false);
       tabs=DownloadWorkspaceStyle.tabs(a,filter,choose);box.addView(tabs);
       LinearLayout searchRow=DesignUi.row(a),searchBox=DesignUi.column(a);searchRow.setPadding(0,DesignUi.dp(a,8),0,0);
+      searchRow.setClipChildren(false);searchRow.setClipToPadding(false);
       search=DesignUi.searchInput(searchBox,"搜索文件或环境");search.setContentDescription("搜索全部下载记录");search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(200)});search.setText(query.text);DownloadWorkspaceStyle.search(search);
       searchRow.addView(searchBox,new LinearLayout.LayoutParams(0,-2,1));
-      toolsButton=ReferenceUi.iconButton(a,"filter","展开下载工具",()->setToolsExpanded(!toolsExpanded));toolsButton.setBackground(DesignUi.glass(a,24));GlassMotion.press(toolsButton,true);
+      toolsButton=ReferenceUi.iconButton(a,"filter","展开下载工具",()->{ReferenceUi.hapticTick(box);setToolsExpanded(!toolsExpanded);});toolsButton.setBackground(DesignUi.glass(a,24));GlassMotion.press(toolsButton,true);ReferenceUi.attachPressScale(toolsButton,0.92f);
       LinearLayout.LayoutParams toolButtonParams=new LinearLayout.LayoutParams(DesignUi.dp(a,48),DesignUi.dp(a,48));toolButtonParams.leftMargin=DesignUi.dp(a,8);searchRow.addView(toolsButton,toolButtonParams);box.addView(searchRow);
       scopeChipScroll=new HorizontalScrollView(a);scopeChipScroll.setHorizontalScrollBarEnabled(false);scopeChipScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
       scopeChipRow=DesignUi.row(a);scopeChipRow.setPadding(DesignUi.dp(a,2),DesignUi.dp(a,8),DesignUi.dp(a,2),DesignUi.dp(a,2));
       scopeChipScroll.addView(scopeChipRow,new HorizontalScrollView.LayoutParams(-2,-2));
       scopeChipScroll.setVisibility(View.GONE);
       box.addView(scopeChipScroll,new LinearLayout.LayoutParams(-1,-2));
-      toolSummary=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);toolSummary.setMaxLines(2);toolSummary.setEllipsize(android.text.TextUtils.TruncateAt.END);toolSummary.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,3),DesignUi.dp(a,4),DesignUi.dp(a,5));toolSummary.setVisibility(View.GONE);box.addView(toolSummary);
-      toolsPanel=DesignUi.column(a);toolsPanel.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,8),DesignUi.dp(a,12),DesignUi.dp(a,8));toolsPanel.setBackground(DownloadWorkspaceStyle.card(a));
+      toolSummary=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);toolSummary.setMaxLines(2);toolSummary.setEllipsize(android.text.TextUtils.TruncateAt.END);toolSummary.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,4),DesignUi.dp(a,4),DesignUi.dp(a,4));toolSummary.setVisibility(View.GONE);box.addView(toolSummary);
+      toolsPanel=DesignUi.column(a);toolsPanel.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,10),DesignUi.dp(a,12),DesignUi.dp(a,10));toolsPanel.setBackground(DownloadWorkspaceStyle.card(a));
       LinearLayout discoveryTools=DesignUi.row(a);if(a.getResources().getConfiguration().fontScale>=1.4f||a.getResources().getConfiguration().screenWidthDp<360)discoveryTools.setOrientation(LinearLayout.VERTICAL);
       scopeButton=DesignUi.button(a,"全部环境",false,this::chooseScope);kindButton=DesignUi.button(a,DownloadQuery.KINDS[query.kind],false,this::chooseKind);sortButton=DesignUi.button(a,DownloadQuery.SORTS[query.sort],false,this::chooseSort);
-      int controlIndex=0;for(Button button:new Button[]{scopeButton,kindButton,sortButton}){button.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(button);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(discoveryTools.getOrientation()==LinearLayout.VERTICAL?-1:0,-2,discoveryTools.getOrientation()==LinearLayout.VERTICAL?0:1);params.topMargin=DesignUi.dp(a,4);if(controlIndex++>0&&discoveryTools.getOrientation()!=LinearLayout.VERTICAL)params.leftMargin=DesignUi.dp(a,5);discoveryTools.addView(button,params);}toolsPanel.addView(discoveryTools);
-      Button folder=ReferenceUi.link(a,"保存位置",()->folder(a));folder.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(folder);LinearLayout.LayoutParams folderParams=new LinearLayout.LayoutParams(-2,-2);folderParams.gravity=Gravity.END;toolsPanel.addView(folder,folderParams);
-      toolsExpanded=query.kind!=0||query.sort!=0;toolsPanel.setVisibility(toolsExpanded?View.VISIBLE:View.GONE);LinearLayout.LayoutParams toolsParams=new LinearLayout.LayoutParams(-1,-2);toolsParams.topMargin=DesignUi.dp(a,6);box.addView(toolsPanel,toolsParams);
-      LinearLayout link=DesignUi.row(a);link.setPadding(DesignUi.dp(a,2),DesignUi.dp(a,4),0,0);boolean stackCollection=discoveryTools.getOrientation()==LinearLayout.VERTICAL;
-      sectionLabel=DownloadWorkspaceStyle.text(a,"全部文件",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);sectionLabel.setMaxLines(1);sectionLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);link.addView(sectionLabel,new LinearLayout.LayoutParams(0,-2,1));
+      int controlIndex=0;for(Button button:new Button[]{scopeButton,kindButton,sortButton}){ReferenceUi.stylePill(button,false,false);button.setTextSize(13f);button.setMinHeight(DesignUi.dp(a,40));button.setMinimumHeight(DesignUi.dp(a,40));button.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,6),DesignUi.dp(a,10),DesignUi.dp(a,6));Ui.Icon chev=new Ui.Icon("chevron",ReferenceUi.chevronInk());chev.setBounds(0,0,DesignUi.dp(a,13),DesignUi.dp(a,13));button.setCompoundDrawablesRelative(null,null,chev,null);button.setCompoundDrawablePadding(DesignUi.dp(a,4));LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(discoveryTools.getOrientation()==LinearLayout.VERTICAL?-1:0,-2,discoveryTools.getOrientation()==LinearLayout.VERTICAL?0:1);if(controlIndex++>0&&discoveryTools.getOrientation()!=LinearLayout.VERTICAL)params.leftMargin=DesignUi.dp(a,8);discoveryTools.addView(button,params);}toolsPanel.addView(discoveryTools);
+      toolsExpanded=query.kind!=0||query.sort!=0;toolsPanel.setVisibility(toolsExpanded?View.VISIBLE:View.GONE);LinearLayout.LayoutParams toolsParams=new LinearLayout.LayoutParams(-1,-2);toolsParams.topMargin=DesignUi.dp(a,8);box.addView(toolsPanel,toolsParams);
+      LinearLayout link=DesignUi.row(a);link.setGravity(Gravity.CENTER_VERTICAL);link.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,8),0,0);boolean stackCollection=discoveryTools.getOrientation()==LinearLayout.VERTICAL;
+      sectionLabel=ReferenceUi.tabular(DownloadWorkspaceStyle.text(a,"全部文件",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));sectionLabel.setMaxLines(1);sectionLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);link.addView(sectionLabel,new LinearLayout.LayoutParams(0,-2,1));
       LinearLayout collectionTools=DesignUi.row(a);if(stackCollection)collectionTools.setOrientation(LinearLayout.VERTICAL);
-      collectButton=ReferenceUi.link(a,"收集文件",()->{collecting=!collecting;syncCollection();});collectButton.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(collectButton);collectionTools.addView(collectButton);
-      basketButton=ReferenceUi.link(a,"收集篮 · 0",this::showCollection);basketButton.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(basketButton);LinearLayout.LayoutParams basketParams=new LinearLayout.LayoutParams(-2,-2);basketParams.leftMargin=DesignUi.dp(a,10);collectionTools.addView(basketButton,basketParams);link.addView(collectionTools);box.addView(link);
+      collectButton=ReferenceUi.link(a,"收集文件",()->{ReferenceUi.hapticTick(box);collecting=!collecting;syncCollection();});collectButton.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(collectButton);collectionTools.addView(collectButton);
+      basketButton=ReferenceUi.link(a,"收集篮 · 0",()->{ReferenceUi.hapticTick(box);showCollection();});basketButton.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(basketButton);ReferenceUi.tabular(basketButton);LinearLayout.LayoutParams basketParams=new LinearLayout.LayoutParams(-2,-2);basketParams.leftMargin=DesignUi.dp(a,10);collectionTools.addView(basketButton,basketParams);link.addView(collectionTools);box.addView(link);
       packages=DesignUi.column(a);box.addView(packages);list=DesignUi.column(a);box.addView(list);empty=DesignUi.column(a);box.addView(empty);
-      paging=DesignUi.row(a);previous=DesignUi.button(a,"上一页",false,()->{if(prepared!=null&&!prepared.window.previous.isEmpty())page(prepared.window.previous);});next=DesignUi.button(a,"下一页",false,()->{if(prepared!=null&&!prepared.window.next.isEmpty())page(prepared.window.next);});pageLabel=DownloadWorkspaceStyle.text(a,"正在读取下载记录…",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);latest=DesignUi.button(a,"返回最新",false,()->page(""));paging.addView(previous);paging.addView(pageLabel,new LinearLayout.LayoutParams(0,-2,1));paging.addView(next);box.addView(paging);box.addView(latest);
-      for(Button button:new Button[]{previous,next,latest}){button.setTextSize(ReferenceUi.ACTION_SIZE);DownloadWorkspaceStyle.readable(button);}paging.setVisibility(View.GONE);latest.setVisibility(View.GONE);
+      paging=DesignUi.row(a);paging.setGravity(Gravity.CENTER_VERTICAL);paging.setPadding(0,DesignUi.dp(a,12),0,0);
+      previous=DesignUi.button(a,"上一页",false,()->{if(prepared!=null&&!prepared.window.previous.isEmpty())page(prepared.window.previous);});next=DesignUi.button(a,"下一页",false,()->{if(prepared!=null&&!prepared.window.next.isEmpty())page(prepared.window.next);});pageLabel=ReferenceUi.tabular(DownloadWorkspaceStyle.text(a,"正在读取下载记录…",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));pageLabel.setGravity(Gravity.CENTER);latest=DesignUi.button(a,"返回最新",false,()->page(""));
+      for(Button button:new Button[]{previous,next,latest}){ReferenceUi.stylePill(button,false,false);button.setTextSize(13f);button.setMinHeight(DesignUi.dp(a,40));button.setMinimumHeight(DesignUi.dp(a,40));button.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,6),DesignUi.dp(a,14),DesignUi.dp(a,6));}
+      paging.addView(previous);paging.addView(pageLabel,new LinearLayout.LayoutParams(0,-2,1));paging.addView(next);box.addView(paging);LinearLayout.LayoutParams latestLp=new LinearLayout.LayoutParams(-1,-2);latestLp.topMargin=DesignUi.dp(a,8);box.addView(latest,latestLp);
+      paging.setVisibility(View.GONE);latest.setVisibility(View.GONE);
       refreshUi=new DownloadRefreshUi(a,box,()->refresh(requestedFilter));
       changes=new ContentObserver(new Handler(Looper.getMainLooper())){@Override public void onChange(boolean self){DownloadLibraryChanges.revision.incrementAndGet();if(attached&&visible)refresh(requestedFilter);}};
       a.getContentResolver().registerContentObserver(DownloadLibraryChanges.uri(a),false,changes);
@@ -128,12 +132,25 @@ final class DesignDownloads {
       preferences.edit().putString("query",query.text).putString("owner",query.owner).putInt("kind",query.kind).putInt("sort",query.sort).apply();discoveryLabels();
       discoveryHandler.removeCallbacks(discovery);if(debounce)discoveryHandler.postDelayed(discovery,220);else refresh(requestedFilter);
     }
-    void setToolsExpanded(boolean expanded){toolsExpanded=expanded;Row.visible(toolsPanel,expanded);toolsButton.setContentDescription(expanded?"收起下载工具":"展开下载工具");toolsButton.setTooltipText(expanded?"收起下载工具":"展开下载工具");discoveryLabels();}
+    void setToolsExpanded(boolean expanded){toolsExpanded=expanded;ReferenceUi.animateSlideVisibility(toolsPanel,expanded,-6f);toolsButton.setContentDescription(expanded?"收起下载工具":"展开下载工具");toolsButton.setTooltipText(expanded?"收起下载工具":"展开下载工具");discoveryLabels();}
     void discoveryLabels(){
       Row.text(scopeButton,scopes.getOrDefault(query.owner,query.owner.isEmpty()?"全部环境":"原环境文件"));Row.text(kindButton,DownloadQuery.KINDS[query.kind]);Row.text(sortButton,DownloadQuery.SORTS[query.sort]);if(latest!=null)Row.text(latest,query.sort<2?"返回最新":"回到开头");
       syncScopeChips();
-      List<String> selected=new ArrayList<>();if(!query.owner.isEmpty()&&scopeChipScroll.getVisibility()!=View.VISIBLE)selected.add(scopeButton.getText().toString());if(query.kind!=0)selected.add(DownloadQuery.KINDS[query.kind]);if(query.sort!=0)selected.add(DownloadQuery.SORTS[query.sort]);
-      Row.text(toolSummary,String.join(" · ",selected));Row.visible(toolSummary,!toolsExpanded&&!selected.isEmpty());toolsButton.setSelected(toolsExpanded||!selected.isEmpty());
+      boolean showScopeInTools=scopeChipScroll.getVisibility()!=View.VISIBLE;
+      Row.visible(scopeButton,showScopeInTools);
+      if(kindButton.getLayoutParams() instanceof LinearLayout.LayoutParams){
+        LinearLayout.LayoutParams kp=(LinearLayout.LayoutParams)kindButton.getLayoutParams();
+        int wantMargin=showScopeInTools&&((LinearLayout)kindButton.getParent()).getOrientation()!=LinearLayout.VERTICAL?DesignUi.dp(a,8):0;
+        if(kp.leftMargin!=wantMargin){kp.leftMargin=wantMargin;kindButton.setLayoutParams(kp);}
+      }
+      List<String> selected=new ArrayList<>();if(!query.owner.isEmpty()&&showScopeInTools)selected.add(scopeButton.getText().toString());if(query.kind!=0)selected.add(DownloadQuery.KINDS[query.kind]);if(query.sort!=0)selected.add(DownloadQuery.SORTS[query.sort]);
+      Row.text(toolSummary,String.join(" · ",selected));Row.visible(toolSummary,!toolsExpanded&&!selected.isEmpty());
+      boolean toolsActive=toolsExpanded||!selected.isEmpty();
+      toolsButton.setSelected(toolsActive);
+      toolsButton.setBackground(toolsActive
+          ?new ReferenceUi.AdaptiveSurface(a,24,0xffeef4ff,0xff1b2638,0x380067d8,0x526da4ff)
+          :DesignUi.glass(a,24));
+      toolsButton.invalidate();
     }
     void syncScopeChips(){
       List<Map.Entry<String,String>> chips=new ArrayList<>();
@@ -145,7 +162,7 @@ final class DesignDownloads {
       boolean show=chips.size()>1;
       Row.visible(scopeChipScroll,show);
       if(!show)return;
-      StringBuilder sb=new StringBuilder(query.owner).append('|');
+      StringBuilder sb=new StringBuilder(AppAppearance.dark()?"D|":"L|").append(query.owner).append('|');
       for(Map.Entry<String,String> entry:chips)sb.append(entry.getKey()).append('=').append(entry.getValue()).append(';');
       String stamp=sb.toString();
       if(stamp.equals(scopeChipStamp))return;
@@ -161,18 +178,18 @@ final class DesignDownloads {
         chip.setText(label);
         chip.setTextSize(12.5f);
         chip.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
-        chip.setTextColor(active?android.graphics.Color.WHITE:DesignUi.TEXT);
+        chip.setTextColor(active?android.graphics.Color.WHITE:ReferenceUi.inkPrimary());
         chip.setMinHeight(DesignUi.dp(a,34));
         chip.setMinimumHeight(DesignUi.dp(a,34));
         chip.setMinWidth(0);chip.setMinimumWidth(0);
         chip.setPadding(padH,padV,padH,padV);
         chip.setSingleLine(true);
         chip.setBackground(active
-            ?ReferenceUi.surface(a,ReferenceUi.brandBlue(),17,android.graphics.Color.TRANSPARENT)
-            :DesignUi.surface(a,DesignUi.CARD,17,DesignUi.LINE));
+            ?new ReferenceUi.AdaptiveSurface(a,17,0xff0067d8,0xff1a64d4)
+            :new ReferenceUi.AdaptiveSurface(a,17,0xffffffff,0xff1b1e26,0x18111827,0x1effffff));
         chip.setSelected(active);
         chip.setContentDescription("按环境筛选："+label+(active?"（当前选中）":""));
-        GlassMotion.press(chip,false);
+        ReferenceUi.attachPressScale(chip,0.94f);
         chip.setOnClickListener(v->{ReferenceUi.hapticTick(v);changeQuery(query.owner(key),false);});
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
         if(i>0)lp.setMarginStart(gap);
@@ -188,7 +205,7 @@ final class DesignDownloads {
         ReferenceUi.modalChoice(group,name,"",key.isEmpty()?"window":name,!key.isEmpty(),key.equals(query.owner),()->{d.dismiss();changeQuery(query.owner(key),false);});
       }
       d.body.addView(group,new LinearLayout.LayoutParams(-1,-2));
-      d.buttons("取消",d::dismiss,"",()->{});d.show();
+      d.show();
     }
     void chooseKind(){
       ReferenceUi.Modal d=new ReferenceUi.Modal(a,"文件类型").asSheet();
@@ -198,7 +215,7 @@ final class DesignDownloads {
         ReferenceUi.modalChoice(group,DownloadQuery.KINDS[i],"",query.kind==i,()->{d.dismiss();changeQuery(query.kind(idx),false);});
       }
       d.body.addView(group,new LinearLayout.LayoutParams(-1,-2));
-      d.buttons("取消",d::dismiss,"",()->{});d.show();
+      d.show();
     }
     void chooseSort(){
       ReferenceUi.Modal d=new ReferenceUi.Modal(a,"文件排序").asSheet();
@@ -324,43 +341,64 @@ final class DesignDownloads {
     }
   }
   static final class Row {
-    final Activity a;final LinearLayout card;final ImageView icon;final TextView name,status,stateLabel,time,progressText,reason,stale,location,arrow;final Button openBtn,menu;final ProgressBar progress;final CheckBox collected;boolean syncingSelection,selectionKnown,selectionVisible,selectionChecked,selectionEnabled;Controller selectionOwner;JSONObject value,selectionKeyRow;String appearance="",selectionLabel="",selectedKey="";
+    final Activity a;final LinearLayout card;final ImageView icon,checkMark;final FrameLayout checkHost;final View checkRing;final TextView name,status,stateLabel,time,progressText,reason,stale,location,arrow;final Button openBtn,menu;final ProgressBar progress;boolean selectionKnown,selectionVisible,selectionChecked,selectionEnabled;Controller selectionOwner;JSONObject value,selectionKeyRow;String appearance="",selectionLabel="",selectedKey="";
     final DownloadRowBinding binding=new DownloadRowBinding();
     Row(Activity a,SavedFileActions actions){
       this.a=a;card=DesignUi.card(a);card.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,12),DesignUi.dp(a,12),DesignUi.dp(a,12));card.setBackground(DownloadWorkspaceStyle.card(a));
-      LinearLayout top=DesignUi.row(a);collected=new CheckBox(a);collected.setVisibility(View.GONE);top.addView(collected,new LinearLayout.LayoutParams(DesignUi.dp(a,48),DesignUi.dp(a,48)));
+      LinearLayout top=DesignUi.row(a);top.setGravity(Gravity.CENTER_VERTICAL);
+      checkHost=new FrameLayout(a);checkHost.setVisibility(View.GONE);
+      FrameLayout checkCircle=new FrameLayout(a);
+      checkRing=new View(a);
+      checkCircle.addView(checkRing,new FrameLayout.LayoutParams(DesignUi.dp(a,22),DesignUi.dp(a,22),Gravity.CENTER));
+      checkMark=new ImageView(a);checkMark.setImageDrawable(new Ui.Icon("check",android.graphics.Color.WHITE));
+      checkMark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      checkCircle.addView(checkMark,new FrameLayout.LayoutParams(DesignUi.dp(a,13),DesignUi.dp(a,13),Gravity.CENTER));
+      checkHost.addView(checkCircle,new FrameLayout.LayoutParams(DesignUi.dp(a,22),DesignUi.dp(a,22),Gravity.CENTER_VERTICAL|Gravity.START));
+      checkHost.setClickable(true);checkHost.setFocusable(true);
+      checkHost.setOnClickListener(v->{if(selectionOwner!=null&&selectionEnabled){ReferenceUi.hapticTick(v);selectionOwner.toggleCollection(value);}});
+      top.addView(checkHost,new LinearLayout.LayoutParams(DesignUi.dp(a,34),DesignUi.dp(a,40)));
       icon=DesignUi.icon(a,"download",DesignUi.GREEN,40);icon.setPadding(DesignUi.dp(a,9),DesignUi.dp(a,9),DesignUi.dp(a,9),DesignUi.dp(a,9));icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);top.addView(icon);
       LinearLayout labels=DesignUi.column(a);labels.setPadding(DesignUi.dp(a,12),0,DesignUi.dp(a,4),0);
-      name=DownloadWorkspaceStyle.text(a,"",ReferenceUi.CARD_TITLE_SIZE,DesignUi.TEXT,true);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
-      status=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);status.setMaxLines(2);status.setEllipsize(android.text.TextUtils.TruncateAt.END);status.setPadding(0,DesignUi.dp(a,4),0,0);labels.addView(status);top.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-      openBtn=new Button(a);openBtn.setAllCaps(false);openBtn.setText("打开");openBtn.setTextSize(12.5f);openBtn.setTypeface(ReferenceUi.TYPE_SEMIBOLD);openBtn.setTextColor(DesignUi.BLUE);
-      openBtn.setMinWidth(0);openBtn.setMinimumWidth(0);openBtn.setMinHeight(DesignUi.dp(a,36));openBtn.setMinimumHeight(DesignUi.dp(a,36));
+      name=DownloadWorkspaceStyle.text(a,"",ReferenceUi.CARD_TITLE_SIZE,ReferenceUi.inkPrimary(),true);name.setTypeface(ReferenceUi.TYPE_SEMIBOLD);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);labels.addView(name);
+      status=ReferenceUi.tabular(DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));status.setMaxLines(2);status.setEllipsize(android.text.TextUtils.TruncateAt.END);status.setPadding(0,DesignUi.dp(a,4),0,0);labels.addView(status);top.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+      openBtn=new Button(a);openBtn.setAllCaps(false);openBtn.setText("打开");openBtn.setTextSize(12.5f);openBtn.setTypeface(ReferenceUi.TYPE_SEMIBOLD);ReferenceUi.crisp(openBtn);openBtn.setTextColor(ReferenceUi.brandBlue());
+      openBtn.setMinWidth(0);openBtn.setMinimumWidth(0);openBtn.setMinHeight(DesignUi.dp(a,34));openBtn.setMinimumHeight(DesignUi.dp(a,34));
       openBtn.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,4),DesignUi.dp(a,12),DesignUi.dp(a,4));
-      openBtn.setBackground(DesignUi.surface(a,(DesignUi.BLUE&0xffffff)|0x16000000,18,android.graphics.Color.TRANSPARENT));
-      GlassMotion.press(openBtn,false);
+      openBtn.setBackground(new ReferenceUi.AdaptiveSurface(a,17,0x140067d8,0x266da4ff));
+      ReferenceUi.attachPressScale(openBtn,0.93f);
       openBtn.setOnClickListener(v->{if(value!=null){ReferenceUi.hapticTick(v);SavedFileActions.open(a,value);}});
       LinearLayout.LayoutParams openLp=new LinearLayout.LayoutParams(-2,-2);openLp.setMarginEnd(DesignUi.dp(a,2));
       top.addView(openBtn,openLp);
-      menu=ReferenceUi.more(a,()->actions.show(value));top.addView(menu,new LinearLayout.LayoutParams(DesignUi.dp(a,44),DesignUi.dp(a,44)));
-      arrow=DownloadWorkspaceStyle.text(a,"",22,DesignUi.MUTED,false);Ui.Icon disclosure=new Ui.Icon("chevron-right",DesignUi.MUTED);disclosure.setBounds(0,0,DesignUi.dp(a,18),DesignUi.dp(a,18));arrow.setCompoundDrawables(disclosure,null,null,null);arrow.setGravity(Gravity.CENTER);arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);top.addView(arrow,new LinearLayout.LayoutParams(DesignUi.dp(a,48),DesignUi.dp(a,48)));card.addView(top);
-      LinearLayout date=DesignUi.row(a);date.setPadding(0,DesignUi.dp(a,6),DesignUi.dp(a,4),0);
-      time=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);time.setMaxLines(2);date.addView(time,new LinearLayout.LayoutParams(0,-2,1));
-      stateLabel=DownloadWorkspaceStyle.text(a,"",ReferenceUi.STATUS_SIZE,DesignUi.MUTED,false);stateLabel.setMaxLines(1);stateLabel.setPadding(DesignUi.dp(a,8),DesignUi.dp(a,3),DesignUi.dp(a,8),DesignUi.dp(a,3));LinearLayout.LayoutParams stateParams=new LinearLayout.LayoutParams(-2,-2);stateParams.leftMargin=DesignUi.dp(a,8);date.addView(stateLabel,stateParams);card.addView(date);
-      progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(DesignUi.BLUE));progress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(DesignUi.LINE));LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,DesignUi.dp(a,4));pp.topMargin=DesignUi.dp(a,10);card.addView(progress,pp);
-      progressText=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);progressText.setPadding(0,DesignUi.dp(a,6),0,0);card.addView(progressText);
-      reason=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,DesignUi.RED,false);reason.setPadding(0,DesignUi.dp(a,5),0,0);reason.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);card.addView(reason);
-      stale=DownloadWorkspaceStyle.text(a,"记录待刷新，点按核对任务",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);stale.setPadding(0,DesignUi.dp(a,5),0,0);card.addView(stale);
-      location=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false);location.setMaxLines(3);location.setPadding(0,DesignUi.dp(a,8),0,0);
-      card.setClickable(true);card.setFocusable(true);card.setOnClickListener(v->{if(selectionOwner!=null&&selectionOwner.collecting&&DownloadCollection.eligible(value))selectionOwner.toggleCollection(value);else open(a,value,actions);});collected.setOnCheckedChangeListener((button,isChecked)->{if(!syncingSelection&&selectionOwner!=null)selectionOwner.toggleCollection(value);});
+      menu=ReferenceUi.more(a,()->{ReferenceUi.hapticTick(card);actions.show(value);});ReferenceUi.attachPressScale(menu,0.90f);top.addView(menu,new LinearLayout.LayoutParams(DesignUi.dp(a,44),DesignUi.dp(a,44)));
+      arrow=DownloadWorkspaceStyle.text(a,"",22,ReferenceUi.chevronInk(),false);Ui.Icon disclosure=new Ui.Icon("chevron-right",ReferenceUi.chevronInk());disclosure.setBounds(0,0,DesignUi.dp(a,16),DesignUi.dp(a,16));arrow.setCompoundDrawables(disclosure,null,null,null);arrow.setGravity(Gravity.CENTER);arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);top.addView(arrow,new LinearLayout.LayoutParams(DesignUi.dp(a,44),DesignUi.dp(a,44)));card.addView(top);
+      LinearLayout date=DesignUi.row(a);date.setGravity(Gravity.CENTER_VERTICAL);date.setPadding(0,DesignUi.dp(a,6),DesignUi.dp(a,4),0);
+      time=ReferenceUi.tabular(DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));time.setMaxLines(2);date.addView(time,new LinearLayout.LayoutParams(0,-2,1));
+      stateLabel=ReferenceUi.crisp(DownloadWorkspaceStyle.text(a,"",ReferenceUi.STATUS_SIZE,ReferenceUi.secondaryInk(),true));stateLabel.setTypeface(ReferenceUi.TYPE_SEMIBOLD);stateLabel.setMaxLines(1);stateLabel.setPadding(DesignUi.dp(a,8),DesignUi.dp(a,3),DesignUi.dp(a,8),DesignUi.dp(a,3));LinearLayout.LayoutParams stateParams=new LinearLayout.LayoutParams(-2,-2);stateParams.leftMargin=DesignUi.dp(a,8);date.addView(stateLabel,stateParams);card.addView(date);
+      progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);ReferenceUi.styleProgressBar(progress,ReferenceUi.brandAccent());LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,DesignUi.dp(a,4));pp.topMargin=DesignUi.dp(a,10);card.addView(progress,pp);
+      progressText=ReferenceUi.tabular(DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));progressText.setPadding(0,DesignUi.dp(a,6),0,0);card.addView(progressText);
+      reason=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false);reason.setPadding(0,DesignUi.dp(a,5),0,0);reason.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);card.addView(reason);
+      stale=DownloadWorkspaceStyle.text(a,"记录待刷新，点按核对任务",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);stale.setPadding(0,DesignUi.dp(a,5),0,0);card.addView(stale);
+      location=DownloadWorkspaceStyle.text(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);location.setMaxLines(3);location.setPadding(0,DesignUi.dp(a,8),0,0);
+      card.setClickable(true);card.setFocusable(true);ReferenceUi.attachPressScale(card,0.985f);
+      card.setOnClickListener(v->{ReferenceUi.hapticTick(v);if(selectionOwner!=null&&selectionOwner.collecting&&DownloadCollection.eligible(value))selectionOwner.toggleCollection(value);else open(a,value,actions);});
     }
     String collectionKey(){if(value!=selectionKeyRow){selectionKeyRow=value;selectedKey=value==null?"":DownloadCollection.key(value);}return selectedKey;}
     void selection(boolean mode,boolean checked,boolean enabled,Controller owner){
-      selectionOwner=owner;boolean shown=mode&&DownloadCollection.eligible(value);syncingSelection=true;
-      if(!selectionKnown||selectionVisible!=shown){selectionVisible=shown;collected.setVisibility(shown?View.VISIBLE:View.GONE);icon.setVisibility(shown?View.GONE:View.VISIBLE);visible(openBtn,value!=null&&"saved".equals(value.optString("state"))&&!shown);}
-      if(!selectionKnown||collected.isChecked()!=checked){selectionChecked=checked;collected.setChecked(checked);}
-      if(!selectionKnown||selectionEnabled!=enabled){selectionEnabled=enabled;collected.setEnabled(enabled);}
-      String label=value==null?"":DownloadMetadataValues.name(value);if(!selectionKnown||!selectionLabel.equals(label)){selectionLabel=label;collected.setContentDescription("收集文件 "+label);}
-      selectionKnown=true;syncingSelection=false;
+      selectionOwner=owner;boolean shown=mode&&DownloadCollection.eligible(value);
+      boolean wasChecked=selectionKnown&&selectionChecked;
+      if(!selectionKnown||selectionVisible!=shown){selectionVisible=shown;checkHost.setVisibility(shown?View.VISIBLE:View.GONE);icon.setVisibility(shown?View.GONE:View.VISIBLE);visible(openBtn,value!=null&&"saved".equals(value.optString("state"))&&!shown);}
+      if(!selectionKnown||selectionChecked!=checked){
+        selectionChecked=checked;
+        checkRing.setBackground(checked
+            ?new ReferenceUi.AdaptiveSurface(a,999,0xff0067d8,0xff2474e5)
+            :new ReferenceUi.AdaptiveSurface(a,999,0x00000000,0x00000000,0x44111827,0x48ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,1.5f)))));
+        checkMark.setVisibility(checked?View.VISIBLE:View.GONE);
+        if(shown&&checked&&!wasChecked)ReferenceUi.popCheck(checkMark);
+        checkHost.setSelected(checked);
+      }
+      if(!selectionKnown||selectionEnabled!=enabled){selectionEnabled=enabled;checkHost.setEnabled(enabled);checkHost.setAlpha(enabled?1f:.45f);}
+      String label=value==null?"":DownloadMetadataValues.name(value);if(!selectionKnown||!selectionLabel.equals(label)){selectionLabel=label;checkHost.setContentDescription("收集文件 "+label);}
+      selectionKnown=true;
     }
     void bind(JSONObject row,long now,String environmentName){
       value=row;String state=row.optString("state");boolean saved="saved".equals(state);int color="failed".equals(state)?DesignUi.RED:saved?DownloadWorkspaceStyle.savedColor(DownloadMetadataValues.name(row)):"paused".equals(state)?DesignUi.MUTED:DesignUi.GREEN;

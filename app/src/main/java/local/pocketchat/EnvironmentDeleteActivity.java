@@ -11,7 +11,7 @@ import org.json.*;
 /** A foreground maintenance process owns deletion after all target writers have exited. */
 public final class EnvironmentDeleteActivity extends ThemedActivity {
   boolean working;int slot;TextView label;EnvironmentSpec.Identity confirmed;
-  @Override public void onCreate(Bundle state){super.onCreate(state);try{slot=getIntent().getIntExtra("slot",-1);confirmed=new EnvironmentSpec.Identity(slot,getIntent().getIntExtra("confirmedGeneration",-1),getIntent().getStringExtra("confirmedEnvironmentId"));}catch(Exception invalid){finish();return;}LinearLayout root=DesignUi.screen(this);LinearLayout body=DesignUi.body(this,root,"删除环境",null);label=DesignUi.text(this,"正在清理环境数据…",16,DesignUi.TEXT);body.addView(label);setContentView(root);run();}
+  @Override public void onCreate(Bundle state){super.onCreate(state);try{slot=getIntent().getIntExtra("slot",-1);confirmed=new EnvironmentSpec.Identity(slot,getIntent().getIntExtra("confirmedGeneration",-1),getIntent().getStringExtra("confirmedEnvironmentId"));}catch(Exception invalid){finish();return;}LinearLayout root=DesignUi.screen(this);root.setBackgroundColor(ReferenceUi.canvasBg());root.addView(ReferenceUi.horologyHeader(this,"删除环境","独立维护进程 · 清理本环境数据",null,null),new LinearLayout.LayoutParams(-1,-2));LinearLayout body=DesignUi.column(this);body.setPadding(DesignUi.dp(this,16),DesignUi.dp(this,12),DesignUi.dp(this,16),DesignUi.dp(this,20));LinearLayout card=DesignUi.modalProgress(this,"正在清理环境数据…","其他环境、订阅库与已保存下载文件均保持安全。");body.addView(card,new LinearLayout.LayoutParams(-1,-2));label=ReferenceUi.prose(ReferenceUi.workspaceText(this,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false));label.setPadding(DesignUi.dp(this,6),DesignUi.dp(this,12),DesignUi.dp(this,6),0);label.setVisibility(android.view.View.GONE);body.addView(label,new LinearLayout.LayoutParams(-1,-2));root.addView(body,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);run();}
   void run(){
     if(working)return;
     working=true;
@@ -30,10 +30,11 @@ public final class EnvironmentDeleteActivity extends ThemedActivity {
         if(isFinishing()||isDestroyed())return;
         if(obsolete){finish();return;}
         if(error.isEmpty()){backToList(true);return;}
-        label.setText(error);
-        AlertDialog.Builder dialog=AppAppearance.dialog(this).setTitle("删除未完成").setMessage(error);
-        if(canRetry)dialog.setPositiveButton("重试",(d,w)->run()).setNegativeButton("返回列表",(d,w)->backToList(false));
-        else dialog.setPositiveButton("返回列表",(d,w)->backToList(false));
+        label.setText(error);label.setVisibility(android.view.View.VISIBLE);
+        ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"删除未完成").hideClose();
+        dialog.body.addView(ReferenceUi.modalWarning(this,"info","维护尚未完成",error),new LinearLayout.LayoutParams(-1,-2));
+        if(canRetry)dialog.buttons("返回列表",()->backToList(false),"重试",()->{dialog.dismiss();run();});
+        else dialog.buttons("",()->{},"返回列表",()->backToList(false));
         dialog.show();
       });
     },"environment-delete").start();

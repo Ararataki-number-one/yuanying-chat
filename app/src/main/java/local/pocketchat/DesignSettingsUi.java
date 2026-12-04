@@ -28,10 +28,10 @@ final class DesignSettingsUi {
     LinearLayout background=SettingsWorkspaceStyle.group(a);box.addView(background);
     group(a,background,"下载完成提醒",AppSettings.backgroundCompletionNotice(a)?"离开应用后提醒下载完成":"已关闭","bell",()->completionReminders(a,refresh));
     group(a,background,"通知与电池设置","下载提醒与代理连接","battery",()->FeatureDialogs.backgroundSettings(a));
-    SettingsWorkspaceStyle.section(box,"配置备份","");
+    SettingsWorkspaceStyle.section(box,"配置备份","全局");
     LinearLayout backup=SettingsWorkspaceStyle.group(a);box.addView(backup);
     group(a,backup,"环境配置备份","密码加密模板与偏好 · 恢复为新环境","backup",()->a.startActivity(new android.content.Intent(a,EnvironmentConfigBackupActivity.class)));
-    SettingsWorkspaceStyle.section(box,"帮助与应用","");
+    SettingsWorkspaceStyle.section(box,"帮助与应用","全局");
     LinearLayout help=SettingsWorkspaceStyle.group(a);box.addView(help);
     group(a,help,"问题与建议","提交反馈 · 查看处理进度","feedback",()->FeedbackUi.open(a));
     group(a,help,"导出诊断报告","已脱敏系统与线路诊断 · 一键复制或分享","search",()->DiagnosticReport.show(a));
@@ -75,7 +75,7 @@ final class DesignSettingsUi {
     group.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
   static void about(Activity a){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"关于与使用帮助");
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"关于与使用帮助").asSheet();
     LinearLayout hero=ReferenceUi.modalGroup(a);
     LinearLayout head=DesignUi.row(a);head.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,14),DesignUi.dp(a,16),DesignUi.dp(a,14));
     ImageView mark=new ImageView(a);mark.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"brand",36,false,true));
@@ -91,14 +91,14 @@ final class DesignSettingsUi {
     d.body.addView(hero,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"使用说明");
     LinearLayout notes=ReferenceUi.modalGroup(a);
-    ReferenceUi.modalTopicItem(notes,"browser","独立 Chromium","直接内置真实 Chromium "+CefriumEngine.chromiumVersion()+" 引擎（Cefrium "+CefriumEngine.sdkVersion()+"），不依赖手机系统 WebView。默认打开 ChatGPT，也可用地址栏访问其他网站。");
+    ReferenceUi.modalTopicItem(notes,"browser","独立 Chromium","直接内置真实 Chromium "+CefriumEngine.chromiumVersion()+" 引擎 (Cefrium "+CefriumEngine.sdkVersion()+")，不依赖手机系统 WebView。默认打开 ChatGPT，也可用地址栏访问其他网站。");
     ReferenceUi.modalTopicItem(notes,"window","独立环境","每个环境分别保存网页登录和网络配置。可在环境设置中修改首页。");
     ReferenceUi.modalTopicItem(notes,"file","下载中心","在下载中心查看和管理已保存的文件。下载完成提醒可在设置中开启。");
     d.body.addView(notes,new LinearLayout.LayoutParams(-1,-2));
-    d.buttons("关闭",d::dismiss,"",()->{});d.show();
+    d.show();
   }
   static void capabilities(Activity a){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"功能支持范围");
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"功能支持范围").asSheet();
     LinearLayout summaryStrip=ReferenceUi.specStrip(a,new String[][]{{"浏览器","Chromium"},{"独立隔离","8 环境"},{"权限策略","按次确认"}});
     summaryStrip.setBackground(new ReferenceUi.CardSurfaceDrawable(a,16f));
     LinearLayout.LayoutParams sLp=new LinearLayout.LayoutParams(-1,-2);sLp.bottomMargin=DesignUi.dp(a,4);
@@ -114,7 +114,7 @@ final class DesignSettingsUi {
     ReferenceUi.modalTopicItem(limits,"lock","网站权限","相机、麦克风和大致位置按网站请求授权。");
     ReferenceUi.modalTopicItem(limits,"globe","环境线路","在网络中心查看此环境的连接状态。应用代理覆盖网页请求，设备级 VPN 由 Android 管理。");
     d.body.addView(limits,new LinearLayout.LayoutParams(-1,-2));
-    d.buttons("关闭",d::dismiss,"",()->{});d.show();
+    d.show();
   }
   static void completionReminders(Activity a,Runnable refresh){
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"下载完成提醒");

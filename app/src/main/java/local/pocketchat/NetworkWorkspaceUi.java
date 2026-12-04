@@ -7,20 +7,41 @@ import org.json.*;import java.util.*;import java.util.concurrent.*;
 final class NetworkWorkspaceUi {
   private static final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
   final Activity a;final FrameLayout host;final Handler main=new Handler(Looper.getMainLooper());final ExecutorService reader=Executors.newSingleThreadExecutor();
-  LinearLayout root,box,tabHost,feedbackHost;Button filterButton;TextView pageSummary;ScrollView scroll;NetworkCatalog catalog;JSONArray windows=new JSONArray();int tab,filter,focus=-1;boolean focusPending,reading,closed;long lastRead;String lastRendered="";Runnable afterRead;
-  NetworkWorkspaceUi(Activity a,FrameLayout host){this.a=a;this.host=host;}
+  LinearLayout root,box,tabHost,feedbackHost;Button filterButton;TextView pageSummary;ScrollView scroll;NetworkCatalog catalog;JSONArray windows=new JSONArray();int tab,filter,focus=-1;boolean focusPending,reading,closed,lastDark;long lastRead;String lastRendered="";Runnable afterRead;
+  NetworkWorkspaceUi(Activity a,FrameLayout host){this.a=a;this.host=host;this.lastDark=AppAppearance.dark();}
   int dp(int n){return ReferenceUi.dp(a,n);}
-  void show(int requested){tab=Math.max(0,Math.min(2,requested));if(root==null)layout();else{if(root.getParent()!=host){host.removeAllViews();host.addView(root,new FrameLayout.LayoutParams(-1,-1));}render();}fetch();}
+  void syncRootAppearance(){
+    if(root==null)return;
+    lastDark=AppAppearance.dark();
+    root.setBackgroundColor(ReferenceUi.BG);
+    AppAppearance.apply(root);
+  }
+  void onAppearanceChanged(){
+    if(root==null)return;
+    syncRootAppearance();
+    if(root.getParent()==host)render();
+  }
+  void show(int requested){
+    tab=Math.max(0,Math.min(2,requested));
+    if(root==null)layout();
+    else{
+      boolean reattached=root.getParent()!=host;
+      if(reattached){host.removeAllViews();host.addView(root,new FrameLayout.LayoutParams(-1,-1));}
+      if(reattached||lastDark!=AppAppearance.dark())syncRootAppearance();
+      render();
+    }
+    fetch();
+  }
   void layout(){
-    lastRendered="";root=DesignUi.column(a);root.setBackgroundColor(ReferenceUi.BG);
+    lastDark=AppAppearance.dark();lastRendered="";root=DesignUi.column(a);root.setBackgroundColor(ReferenceUi.BG);
     root.setClipChildren(false);root.setClipToPadding(false);
     LinearLayout head=DesignUi.column(a);head.setPadding(dp(22),dp(14),dp(18),dp(14));head.setClipChildren(false);head.setClipToPadding(false);
     LinearLayout headRow=DesignUi.row(a);headRow.setClipChildren(false);headRow.setClipToPadding(false);
     LinearLayout heading=DesignUi.column(a);heading.setGravity(Gravity.CENTER_VERTICAL);
-    TextView title=NetworkWorkspaceStyle.text(a,"网络",ReferenceUi.PAGE_TITLE_SIZE,ReferenceUi.TEXT,true);
-    if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);heading.addView(title);
-    pageSummary=NetworkWorkspaceStyle.text(a,"正在读取网络信息",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);
-    pageSummary.setPadding(0,dp(3),dp(6),0);pageSummary.setMaxLines(2);pageSummary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    TextView title=ReferenceUi.displayTitle(a,"网络",false);
+    heading.addView(title);
+    pageSummary=ReferenceUi.tabular(NetworkWorkspaceStyle.text(a,"正在读取网络信息",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
+    pageSummary.setPadding(0,dp(4),dp(6),0);pageSummary.setMaxLines(2);pageSummary.setEllipsize(android.text.TextUtils.TruncateAt.END);
     headRow.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
     Button refresh=NetworkWorkspaceStyle.glassAction(a,"refresh","刷新网络状态",()->{lastRead=0;fetch();});
     headRow.addView(refresh,new LinearLayout.LayoutParams(dp(50),dp(50)));
@@ -44,7 +65,7 @@ final class NetworkWorkspaceUi {
     if(box.getPaddingBottom()!=bottom)box.setPadding(box.getPaddingLeft(),box.getPaddingTop(),box.getPaddingRight(),bottom);
     if(scroll.getPaddingBottom()!=0)scroll.setPadding(scroll.getPaddingLeft(),scroll.getPaddingTop(),scroll.getPaddingRight(),0);
   }
-  void networkMore(){ReferenceUi.Modal d=new ReferenceUi.Modal(a,"网络").asSheet();if(tab==0)ReferenceUi.menuAction(d,"筛选环境",()->{d.dismiss();filters();});ReferenceUi.menuAction(d,"导入网络",()->{d.dismiss();a.startActivity(new Intent(a,NetworkImportActivity.class));});d.buttons("关闭",d::dismiss,"",()->{});d.show();}
+  void networkMore(){ReferenceUi.Modal d=new ReferenceUi.Modal(a,"网络").asSheet();if(tab==0)ReferenceUi.menuAction(d,"筛选环境",()->{d.dismiss();filters();});ReferenceUi.menuAction(d,"导入网络",()->{d.dismiss();a.startActivity(new Intent(a,NetworkImportActivity.class));});d.show();}
   void select(int next){tab=next;if(a instanceof MainActivity)((MainActivity)a).hub.networkTab=next;filter=0;scroll.scrollTo(0,0);render();}
   /** Runs on the metadata reader. UI callbacks consume this captured identity only. */
   static void readUiMetadata(Context c,JSONArray list){for(int i=0;i<list.length();i++){
@@ -71,7 +92,7 @@ final class NetworkWorkspaceUi {
   void reload(){lastRead=0;fetch();}
   void close(){closed=true;reader.shutdownNow();main.removeCallbacksAndMessages(null);}
   WindowNetworkState state(JSONObject item){JSONObject row=item.optJSONObject("row"),stored=item.optJSONObject("runtime"),runtime=stored==null?new JSONObject():J.parse(stored.toString());boolean live=item.optBoolean("live");JSONObject metadata=item.optJSONObject("uiMetadata");if(metadata!=null&&metadata.optBoolean("available")&&row.optString("environmentId").equals(metadata.optString("environmentId"))&&row.optLong("generation")==metadata.optLong("generation")){NetworkCatalog.put(runtime,"uiDesiredRevision",metadata.optLong("desiredRevision"));NetworkCatalog.put(runtime,"uiAppliedRevision",metadata.optLong("appliedRevision"));}NetworkCatalog.put(runtime,"uiLive",live);return new WindowNetworkState(a,row,item.optJSONObject("config"),runtime,live,System.currentTimeMillis());}
-  void render(){if(box==null)return;StringBuilder key=new StringBuilder(tab+"|"+filter+"|"+focus+"|");if(catalog!=null){key.append(catalog.readError()).append(catalog.data.toString());for(int i=0;i<windows.length();i++){JSONObject item=windows.optJSONObject(i);WindowNetworkState s=state(item);key.append(s.name).append(s.state).append(s.connected).append(setupOnly(s,item)).append(s.mainline()).append(windowSubline(s)).append(NativeNetwork.hash(s.config.toString())).append(metadataSummary(item)).append(pendingSummary(item)).append(s.runtime.optLong("appliedRevision"));}}if(key.toString().equals(lastRendered)&&!focusPending)return;lastRendered=key.toString();boolean locate=focusPending;int y=scroll.getScrollY();filterButton.setVisibility(tab==0&&filter!=0?View.VISIBLE:View.GONE);filterButton.setText((filter==1?"已连接":"待连接 / 未配置")+" · 清除筛选");filterButton.setContentDescription((filter==1?"已连接":"待连接或未配置")+"，清除网络筛选");updatePageSummary();tabHost.removeAllViews();tabHost.addView(NetworkWorkspaceStyle.tabs(a,tab,this::select));box.removeAllViews();if(catalog==null){TextView t=NetworkWorkspaceStyle.text(a,"正在读取窗口网络…",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);box.addView(t);return;}if(!catalog.readError().isEmpty()){empty("网络库暂时无法读取",catalog.readError());box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(tab==0)renderWindows();}else if(tab==0)renderWindows();else if(tab==1)renderSubscriptions();else renderExits();scroll.post(()->{if(!locate)scroll.scrollTo(0,y);});}
+  void render(){if(box==null)return;if(lastDark!=AppAppearance.dark())syncRootAppearance();StringBuilder key=new StringBuilder((AppAppearance.dark()?"D|":"L|")+tab+"|"+filter+"|"+focus+"|");if(catalog!=null){key.append(catalog.readError()).append(catalog.data.toString());for(int i=0;i<windows.length();i++){JSONObject item=windows.optJSONObject(i);WindowNetworkState s=state(item);key.append(s.name).append(s.state).append(s.connected).append(setupOnly(s,item)).append(s.mainline()).append(windowSubline(s)).append(NativeNetwork.hash(s.config.toString())).append(metadataSummary(item)).append(pendingSummary(item)).append(s.runtime.optLong("appliedRevision"));}}if(key.toString().equals(lastRendered)&&!focusPending)return;lastRendered=key.toString();boolean locate=focusPending;int y=scroll.getScrollY();filterButton.setVisibility(tab==0&&filter!=0?View.VISIBLE:View.GONE);filterButton.setText((filter==1?"已连接":"待连接 / 未配置")+" · 清除筛选");filterButton.setContentDescription((filter==1?"已连接":"待连接或未配置")+"，清除网络筛选");updatePageSummary();tabHost.removeAllViews();tabHost.addView(NetworkWorkspaceStyle.tabs(a,tab,this::select));box.removeAllViews();if(catalog==null){TextView t=NetworkWorkspaceStyle.text(a,"正在读取窗口网络…",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);box.addView(t);return;}if(!catalog.readError().isEmpty()){empty("网络库暂时无法读取",catalog.readError());box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(tab==0)renderWindows();}else if(tab==0)renderWindows();else if(tab==1)renderSubscriptions();else renderExits();scroll.post(()->{if(!locate)scroll.scrollTo(0,y);});}
   void focus(int slot){focus=slot;focusPending=true;filter=0;tab=0;}
   void updatePageSummary(){
     if(pageSummary==null)return;
@@ -94,28 +115,29 @@ final class NetworkWorkspaceUi {
       LinearLayout details=DesignUi.column(a);
       boolean setup=setupOnly(s,item);
       if(setup){
-        TextView hint=NetworkWorkspaceStyle.text(a,"选择连接方式",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);details.addView(hint);
+        TextView hint=NetworkWorkspaceStyle.text(a,"选择连接方式",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);details.addView(hint);
       }else{
-        TextView line=NetworkWorkspaceStyle.text(a,compactWindowLine(s),ReferenceUi.SECONDARY_SIZE,s.connected?ReferenceUi.TEXT:ReferenceUi.MUTED,false);line.setContentDescription(s.mainline());details.addView(line);
-        TextView routeLabel=NetworkWorkspaceStyle.text(a,windowSubline(s),ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);routeLabel.setPadding(0,dp(3),0,0);details.addView(routeLabel);
+        TextView line=ReferenceUi.tabular(NetworkWorkspaceStyle.text(a,compactWindowLine(s),ReferenceUi.SECONDARY_SIZE,s.connected?ReferenceUi.inkPrimary():ReferenceUi.secondaryInk(),false));line.setContentDescription(s.mainline());details.addView(line);
+        TextView routeLabel=NetworkWorkspaceStyle.text(a,windowSubline(s),ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);routeLabel.setPadding(0,dp(3),0,0);details.addView(routeLabel);
       }
       LinearLayout actions=DesignUi.row(a);actions.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
       Button edit=NetworkWorkspaceStyle.rowAction(a,setup?"配置":"编辑",()->edit(item));edit.setContentDescription("编辑网络 · "+s.name);
       actions.addView(edit,new LinearLayout.LayoutParams(DesignUi.actionWidth(edit,64),-2));
-      Button more=ReferenceUi.more(a,()->more(item));more.setContentDescription(s.name+"的更多网络操作");
+      Button more=ReferenceUi.more(a,()->{ReferenceUi.hapticTick(actions);more(item);});ReferenceUi.attachPressScale(more,0.90f);more.setContentDescription(s.name+"的更多网络操作");
       actions.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
       LinearLayout row=setup?new SetupRow(name,status,details,actions,s.slot):new WindowRow(name,status,details,actions);
       JSONObject running=runningConfiguration(s);
       if(running!=null&&"internal".equals(running.optString("mode")))runningRoute(row,running);
       if(item.optBoolean("pendingNetwork")){
-        TextView pending=NetworkWorkspaceStyle.text(a,"等待应用 · "+pendingSummary(item),ReferenceUi.SECONDARY_SIZE,ReferenceUi.ORANGE,false);
+        TextView pending=NetworkWorkspaceStyle.text(a,"等待应用 · "+pendingSummary(item),ReferenceUi.SECONDARY_SIZE,ReferenceUi.amberInk(),false);
         pending.setText(pendingPresentation(item));pending.setContentDescription("等待应用 · "+pendingSummary(item));
         pending.setPadding(dp(10),dp(8),dp(10),dp(8));
-        pending.setBackground(DesignUi.surface(a,(ReferenceUi.ORANGE&0x00ffffff)|0x10000000,12,Color.TRANSPARENT));
+        pending.setBackground(new ReferenceUi.AdaptiveSurface(a,12,0x14d97706,0x24ff9248));
         LinearLayout.LayoutParams saved=new LinearLayout.LayoutParams(-1,-2);saved.topMargin=dp(8);row.addView(pending,saved);
       }
       row.setBackground(NetworkWorkspaceStyle.card(a,s.slot==focus));
-      row.setOnClickListener(v->details(item));row.setFocusable(true);
+      ReferenceUi.attachPressScale(row,0.985f);
+      row.setOnClickListener(v->{ReferenceUi.hapticTick(v);details(item);});row.setFocusable(true);
       String description=s.name+"，"+connectionLabel+"，"+s.mainline()+"，"+windowSubline(s);
       if(running!=null&&"internal".equals(running.optString("mode")))description+="，入口："+displayEntry(running)+"，固定出口："+displayExit(running)+"，目的地：ChatGPT";
       if(item.optBoolean("pendingNetwork"))description+="，等待应用："+pendingSummary(item);
@@ -283,7 +305,7 @@ final class NetworkWorkspaceUi {
     if(all.length()==0&&NetworkCatalog.ENTRY.equals(role))empty("还没有订阅","添加 Clash / Mihomo 订阅地址。");
     if(all.length()==0&&NetworkCatalog.EXIT.equals(role))empty("还没有订阅","添加 SOCKS5 节点订阅，为环境选择出口。");
   }
-  void libraryCard(View card,Runnable open,String description){card.setBackground(NetworkWorkspaceStyle.card(a,false));card.setOnClickListener(v->open.run());card.setFocusable(true);card.setContentDescription(description);}
+  void libraryCard(View card,Runnable open,String description){card.setBackground(NetworkWorkspaceStyle.card(a,false));ReferenceUi.attachPressScale(card,0.985f);card.setOnClickListener(v->{ReferenceUi.hapticTick(v);open.run();});card.setFocusable(true);card.setContentDescription(description);}
   static String roleName(String role){return NetworkCatalog.EXIT.equals(role)?"出口":"入口";}
   static String nodeName(String name){return name.startsWith("Entry|")?name.substring(6):name.startsWith("Exit|")?name.substring(5):name;}
   int selectableExitNodes(JSONObject source){
@@ -473,7 +495,8 @@ final class NetworkWorkspaceUi {
     LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(18),dp(18));cp.setMarginStart(dp(10));
     row.addView(check,cp);
     row.setClickable(true);row.setFocusable(true);row.setSelected(selected);
-    row.setOnClickListener(v->{ReferenceUi.hapticTick(v);run.run();});
+    ReferenceUi.attachPressScale(row,0.988f);
+    row.setOnClickListener(v->{ReferenceUi.hapticTick(v);check.setVisibility(View.VISIBLE);ReferenceUi.popCheck(check);run.run();});
     row.setContentDescription(name+(summary.isEmpty()?"":"，"+summary)+(selected?"，已选择":""));
     group.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
@@ -494,7 +517,8 @@ final class NetworkWorkspaceUi {
     arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(dp(14),dp(14));ap.setMarginStart(dp(8));
     row.addView(arrow,ap);
-    row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->{ReferenceUi.hapticTick(v);select.run();});
+    row.setClickable(true);row.setFocusable(true);ReferenceUi.attachPressScale(row,0.988f);
+    row.setOnClickListener(v->{ReferenceUi.hapticTick(v);select.run();});
     group.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
   static final class EditorSession {final ReferenceUi.Modal dialog;final NetworkDraft draft;final Runnable refresh;JSONObject operationResult;boolean completed;EditorSession(ReferenceUi.Modal dialog,NetworkDraft draft,Runnable refresh){this.dialog=dialog;this.draft=draft;this.refresh=refresh;}}
@@ -624,11 +648,11 @@ final class NetworkWorkspaceUi {
       d.body.addView(ReferenceUi.modalEmpty(a,"source","暂无入口订阅","添加入口订阅后，可以自动优选或指定入口节点。"),new LinearLayout.LayoutParams(-1,-2));
       d.buttons("取消",d::dismiss,"添加新订阅",()->{d.dismiss();subscriptionForm(NetworkCatalog.ENTRY,null,()->selectSubscription(draft,changed));});
     }else{
+      d.asSheet();
       LinearLayout addCard=ReferenceUi.modalActionCard(a);
       ReferenceUi.modalRowAction(addCard,"plus","添加新订阅",false,()->{d.dismiss();subscriptionForm(NetworkCatalog.ENTRY,null,()->selectSubscription(draft,changed));});
       LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=dp(10);
       d.body.addView(addCard,ap);
-      d.buttons("取消",d::dismiss,"",()->{});
     }
     d.show();return d;
   }
@@ -651,11 +675,11 @@ final class NetworkWorkspaceUi {
       d.body.addView(ReferenceUi.modalEmpty(a,"node","暂无固定出口","添加出口订阅或手动 SOCKS5 出口，再为当前窗口指定一个固定出口。"),new LinearLayout.LayoutParams(-1,-2));
       d.buttons("取消",d::dismiss,"添加新出口",()->{d.dismiss();addExitSource(()->selectExit(draft,changed));});
     }else{
+      d.asSheet();
       LinearLayout addCard=ReferenceUi.modalActionCard(a);
       ReferenceUi.modalRowAction(addCard,"plus","添加新出口",false,()->{d.dismiss();addExitSource(()->selectExit(draft,changed));});
       LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=dp(10);
       d.body.addView(addCard,ap);
-      d.buttons("取消",d::dismiss,"",()->{});
     }
     d.show();return d;
   }
@@ -673,7 +697,7 @@ final class NetworkWorkspaceUi {
     tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(30),dp(30));ip.setMarginEnd(dp(12));row.addView(tile,ip);
     LinearLayout labels=DesignUi.column(a);
-    TextView title=ReferenceUi.workspaceText(a,name,15,ReferenceUi.TEXT,true);title.setMaxLines(2);labels.addView(title);
+    TextView title=ReferenceUi.workspaceText(a,name,15,ReferenceUi.inkPrimary(),true);title.setMaxLines(2);labels.addView(title);
     if(detail!=null&&!detail.isEmpty()){
       TextView sub=ReferenceUi.workspaceText(a,detail,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
       sub.setPadding(0,dp(3),0,0);labels.addView(sub);
@@ -682,17 +706,18 @@ final class NetworkWorkspaceUi {
     ImageView arrow=new ImageView(a);arrow.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
     arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(dp(14),dp(14));ap.setMarginStart(dp(8));row.addView(arrow,ap);
-    row.setClickable(true);row.setFocusable(true);row.setOnClickListener(v->{ReferenceUi.hapticClick(v);run.run();});
+    row.setClickable(true);row.setFocusable(true);ReferenceUi.attachPressScale(row,0.988f);
+    row.setOnClickListener(v->{ReferenceUi.hapticClick(v);run.run();});
     row.setContentDescription(name+(detail==null||detail.isEmpty()?"":"，"+detail));
     group.addView(row,new LinearLayout.LayoutParams(-1,-2));
   }
   void addExitSource(Runnable next){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"添加固定出口");
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"添加固定出口").asSheet();
     LinearLayout card=ReferenceUi.modalGroup(a);
     launcherRow(card,"source","出口订阅","从订阅里指定 SOCKS5 出口",()->{d.dismiss();subscriptionForm(NetworkCatalog.EXIT,null,next);});
     launcherRow(card,"node","手动 SOCKS5 出口","填写服务器和认证信息",()->{d.dismiss();exitForm(next);});
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    d.buttons("取消",d::dismiss,"",()->{});d.show();
+    d.show();
   }
   ReferenceUi.Modal selectEntry(NetworkDraft draft,Runnable changed){
     JSONObject sub=catalog.subscription(NetworkCatalog.ENTRY,draft.subscriptionId);if(sub==null)return ReferenceUi.message(a,"选择入口","请先选择入口订阅。");
@@ -924,11 +949,11 @@ final class NetworkWorkspaceUi {
     boolean isInternal=configured&&expected.internal;
     boolean isProxy=configured&&!expected.internal&&ext!=null&&!ext.optString("proxy").isEmpty();
     boolean isPhone=configured&&!expected.internal&&!isProxy;
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"网络方式 · "+expected.name);
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"网络方式 · "+expected.name).asSheet();
     choice(d,"订阅入口 + 固定出口","独立入口节点 + 固定出口 IP",isInternal,()->{d.dismiss();editInternal(item);});
     choice(d,"手机网络 / 手机 VPN","沿用手机当前网络或系统 VPN",isPhone,()->{d.dismiss();external(item,false);});
     choice(d,"应用专用代理","仅为此环境指定 HTTP / SOCKS 代理",isProxy,()->{d.dismiss();external(item,true);});
-    d.buttons("取消",d::dismiss,"",()->{});d.show();
+    d.show();
   }
   void external(int slot,boolean proxy){external(windowItem(slot),proxy);}
   void external(JSONObject item,boolean proxy){

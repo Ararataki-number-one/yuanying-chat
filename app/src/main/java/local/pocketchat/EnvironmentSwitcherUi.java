@@ -148,6 +148,7 @@ final class EnvironmentSwitcherUi {
         int tsz=DesignUi.dp(activity,current?16:14);trail.setBounds(0,0,tsz,tsz);
         action.setCompoundDrawables(lead,null,trail,null);
         action.setCompoundDrawablePadding(DesignUi.dp(activity,12));
+        ReferenceUi.attachPressScale(action,0.988f);
         card.addView(action,new LinearLayout.LayoutParams(-1,-2));
       }
       list.addView(card,new LinearLayout.LayoutParams(-1,-2));

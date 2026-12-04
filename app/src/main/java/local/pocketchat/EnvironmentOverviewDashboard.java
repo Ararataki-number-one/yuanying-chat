@@ -11,47 +11,197 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import org.json.JSONObject;
 
-/** Native, read-only dashboard. Drawing and rendering never perform network I/O. */
+/** Native, read-only Horology dashboard. Drawing and rendering never perform network I/O. */
 final class EnvironmentOverviewDashboard extends LinearLayout {
   final MainActivity a;
   final TextView clock,flag,connection,region,ip,source,notes,group,progress,browser,language,zone,agent;
-  final Button check,query,audit;
+  final ImageView statusDot;
+  final LinearLayout statusPill,body;
+  final Button check,query,audit,enterButton;
   final List<LinearLayout> cards=new ArrayList<>();
   boolean paletteDark;
+  int lastTone=-99;
   EnvironmentOverviewDashboard(MainActivity a,int slot,Runnable inspect,Runnable queryIp,Runnable inspectIdentity,Runnable details,Runnable enter){
-    super(a);this.a=a;setOrientation(VERTICAL);setBackground(new Backdrop());setContentDescription("环境仪表盘");
-    LinearLayout body=new LinearLayout(a){@Override protected void onMeasure(int width,int height){super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),a.dp(760)),MeasureSpec.EXACTLY),height);}};
-    body.setOrientation(VERTICAL);body.setPadding(a.dp(18),a.dp(20),a.dp(18),a.dp(18));
+    this(a,slot,inspect,queryIp,inspectIdentity,details,enter,null);
+  }
+  EnvironmentOverviewDashboard(MainActivity a,int slot,Runnable inspect,Runnable queryIp,Runnable inspectIdentity,Runnable details,Runnable enter,Runnable back){
+    super(a);this.a=a;setOrientation(VERTICAL);setBackgroundColor(ReferenceUi.canvasBg());setContentDescription("环境仪表盘");
+    body=new LinearLayout(a){@Override protected void onMeasure(int width,int height){super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),a.dp(760)),MeasureSpec.EXACTLY),height);}};
+    body.setOrientation(VERTICAL);body.setPadding(a.dp(18),a.dp(14),a.dp(18),a.dp(24));
     FrameLayout centered=new FrameLayout(a);centered.addView(body,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-    ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.addView(centered);addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-    LinearLayout header=DesignUi.row(a);TextView badge=label(String.format(Locale.ROOT,"%02d",slot+1),11,DesignUi.BLUE,true);badge.setPadding(a.dp(8),a.dp(5),a.dp(8),a.dp(5));badge.setBackground(DesignUi.surface(a,ReferenceUi.BLUE_SOFT,8,Color.TRANSPARENT));header.addView(badge);
-    TextView title=label(Profiles.display(a,slot),18,DesignUi.TEXT,true);title.setPadding(a.dp(9),0,a.dp(6),0);title.setMaxLines(2);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));body.addView(header);
-    clock=label("",11,DesignUi.MUTED,false);clock.setPadding(0,a.dp(3),0,a.dp(14));body.addView(clock);
+    ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setClipToPadding(false);NativeControls.prepare(scroll);scroll.addView(centered);
+    FrameLayout viewport=new FrameLayout(a);
+    viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    View bottomFade=new View(a);bottomFade.setBackground(EnvironmentWorkspaceStyle.scrollEdge(a));
+    bottomFade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    viewport.addView(bottomFade,new FrameLayout.LayoutParams(-1,a.dp(22),Gravity.BOTTOM));
+    addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
 
-    LinearLayout hero=card(body);FrameLayout heroHead=new FrameLayout(a);View globe=new View(a);globe.setBackground(new Globe());globe.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);heroHead.addView(globe,new FrameLayout.LayoutParams(a.dp(170),a.dp(126),Gravity.RIGHT|Gravity.CENTER_VERTICAL));
-    LinearLayout heroCopy=DesignUi.column(a),statusRow=DesignUi.row(a);flag=label("◎",25,DesignUi.BLUE,false);flag.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);statusRow.addView(flag,new LinearLayout.LayoutParams(0,-2,1));connection=label("正在准备",11,DesignUi.BLUE,true);connection.setPadding(a.dp(9),a.dp(5),a.dp(9),a.dp(5));connection.setBackground(DesignUi.surface(a,ReferenceUi.BLUE_SOFT,8,Color.TRANSPARENT));statusRow.addView(connection);heroCopy.addView(statusRow);
-    region=label("地区未取得",15,DesignUi.TEXT,true);region.setPadding(0,a.dp(20),0,a.dp(4));heroCopy.addView(region);
-    ip=label("IP：查询中…",23,DesignUi.CYAN,true);ip.setTextDirection(View.TEXT_DIRECTION_LTR);ip.setTextIsSelectable(true);heroCopy.addView(ip);
-    source=label("线路核验结果会在这里显示",11,DesignUi.MUTED,false);source.setPadding(0,a.dp(8),0,a.dp(16));heroCopy.addView(source);heroHead.addView(heroCopy,new FrameLayout.LayoutParams(-1,-2));hero.addView(heroHead);
-    LinearLayout actions=DesignUi.row(a);check=ReferenceUi.small(a,"检测线路",false,inspect);query=DesignUi.button(a,"代理 IP 查询 ↗",true,queryIp);query.setTextSize(13);actions.addView(check,new LinearLayout.LayoutParams(0,-2,1));LinearLayout.LayoutParams qp=new LinearLayout.LayoutParams(0,-2,1);qp.leftMargin=a.dp(8);actions.addView(query,qp);hero.addView(actions);
+    LinearLayout header=DesignUi.row(a);header.setGravity(Gravity.CENTER_VERTICAL);
+    if(back!=null){
+      Button backBtn=ReferenceUi.iconButton(a,"back","返回",()->{ReferenceUi.hapticClick(header);back.run();});
+      backBtn.setPadding(0,0,0,0);backBtn.setElevation(0f);
+      backBtn.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,21,0xfffbfcfe,0xff1c1f27,0x21111827,0x22ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,0.75f)))));
+      GlassMotion.press(backBtn,true);ReferenceUi.attachPressScale(backBtn,0.92f);
+      LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(a.dp(42),a.dp(42));bp.setMarginEnd(a.dp(10));
+      header.addView(backBtn,bp);
+    }
+    TextView badge=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(a,String.format(Locale.ROOT,"%02d",slot+1),12,ReferenceUi.brandBlue(),true)));
+    badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    badge.setPadding(a.dp(9),a.dp(4),a.dp(9),a.dp(4));
+    badge.setBackground(new ReferenceUi.AdaptiveSurface(a,8,0x160067d8,0x286da4ff));
+    header.addView(badge);
+    TextView title=ReferenceUi.displayTitle(a,Profiles.display(a,slot),true);
+    title.setPadding(a.dp(10),0,a.dp(6),0);title.setMaxLines(2);
+    header.addView(title,new LinearLayout.LayoutParams(0,-2,1));body.addView(header);
+    clock=ReferenceUi.tabular(ReferenceUi.workspaceText(a,"",12,ReferenceUi.secondaryInk(),false));
+    clock.setPadding(a.dp(back!=null?52:2),a.dp(5),0,a.dp(8));body.addView(clock);
 
-    LinearLayout window=card(body);heading(window,"窗口信息",null);notes=row(window,"备注","—");group=row(window,"分组","未分组");progress=row(window,"网络状态","正在准备环境");
-    LinearLayout identity=card(body);audit=ReferenceUi.small(a,"指纹检测 ↗",false,inspectIdentity);heading(identity,"指纹信息",audit);
-    row(identity,"系统 / 内核","Android "+Build.VERSION.RELEASE+" / 独立 Chromium "+CefriumEngine.chromiumVersion());browser=row(identity,"浏览器模板","浏览器未打开");language=row(identity,"请求语言","跟随独立 Chromium");zone=row(identity,"网页时区","尚未观测");agent=row(identity,"User Agent","尚未观测");agent.setMaxLines(3);agent.setEllipsize(TextUtils.TruncateAt.END);agent.setTextIsSelectable(true);
-    Button technical=ReferenceUi.small(a,"查看来源与详细信息",false,details);identity.addView(technical,new LinearLayout.LayoutParams(-1,-2));
-    TextView credit=label("IP 网页查询：ip123.in · 使用当前环境线路",11,DesignUi.MUTED,false);
-    credit.setPadding(a.dp(2),a.dp(14),a.dp(2),a.dp(6));body.addView(credit);
+    LinearLayout hero=card(body);
+    FrameLayout heroHead=new FrameLayout(a);
+    View globe=new View(a);globe.setBackground(new Globe());globe.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    heroHead.addView(globe,new FrameLayout.LayoutParams(a.dp(168),a.dp(124),Gravity.RIGHT|Gravity.CENTER_VERTICAL));
+    LinearLayout heroCopy=DesignUi.column(a);
+    LinearLayout statusRow=DesignUi.row(a);statusRow.setGravity(Gravity.CENTER_VERTICAL);
+    flag=label("◎",26,ReferenceUi.brandBlue(),false);flag.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    statusRow.addView(flag,new LinearLayout.LayoutParams(0,-2,1));
+    statusPill=DesignUi.row(a);statusPill.setGravity(Gravity.CENTER_VERTICAL);
+    statusPill.setPadding(a.dp(9),a.dp(5),a.dp(10),a.dp(5));
+    statusDot=new ImageView(a);statusDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams dotLp=new LinearLayout.LayoutParams(a.dp(9),a.dp(9));dotLp.setMarginEnd(a.dp(6));
+    statusPill.addView(statusDot,dotLp);
+    connection=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"正在准备",12,ReferenceUi.brandBlue(),true));
+    connection.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,11.5f);connection.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    statusPill.addView(connection);
+    statusRow.addView(statusPill);
+    heroCopy.addView(statusRow);
 
-    LinearLayout footer=DesignUi.column(a);footer.setPadding(a.dp(18),a.dp(8),a.dp(18),a.dp(14));footer.addView(DesignUi.button(a,"继续浏览",true,enter),new LinearLayout.LayoutParams(-1,-2));addView(footer,new LinearLayout.LayoutParams(-1,-2));
+    region=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"地区未取得",15,ReferenceUi.inkPrimary(),true));
+    region.setTypeface(ReferenceUi.TYPE_SEMIBOLD);region.setPadding(0,a.dp(18),0,a.dp(5));heroCopy.addView(region);
+    ip=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(a,"IP：查询中…",21,ReferenceUi.inkPrimary(),true)));
+    ip.setTextDirection(View.TEXT_DIRECTION_LTR);ip.setTextIsSelectable(true);heroCopy.addView(ip);
+    source=ReferenceUi.tabular(ReferenceUi.prose(ReferenceUi.workspaceText(a,"线路核验结果会在这里显示",12,ReferenceUi.secondaryInk(),false)));
+    source.setPadding(0,a.dp(8),0,a.dp(16));heroCopy.addView(source);
+    heroHead.addView(heroCopy,new FrameLayout.LayoutParams(-1,-2));hero.addView(heroHead);
+
+    LinearLayout actions=DesignUi.row(a);
+    check=DesignUi.button(a,"检测线路",false,()->{ReferenceUi.hapticClick(hero);inspect.run();});
+    query=DesignUi.button(a,"代理 IP 查询 ↗",false,()->{ReferenceUi.hapticClick(hero);queryIp.run();});
+    styleHeroActions();
+    actions.addView(check,new LinearLayout.LayoutParams(0,-2,1));
+    LinearLayout.LayoutParams qp=new LinearLayout.LayoutParams(0,-2,1.15f);qp.setMarginStart(a.dp(8));actions.addView(query,qp);
+    hero.addView(actions);
+
+    LinearLayout window=card(body);heading(window,"窗口信息",null);
+    notes=row(window,"备注","—",false,false);group=row(window,"分组","未分组",true,false);progress=row(window,"网络状态","正在准备环境",true,false);
+
+    LinearLayout identity=card(body);
+    audit=DesignUi.button(a,"指纹检测 ↗",false,()->{ReferenceUi.hapticClick(identity);inspectIdentity.run();});
+    styleAuditPill();
+    heading(identity,"指纹信息",audit);
+    row(identity,"系统 / 内核","Android "+Build.VERSION.RELEASE+" / 独立 Chromium "+CefriumEngine.chromiumVersion(),false,false);
+    browser=row(identity,"浏览器模板","浏览器未打开",true,false);
+    language=row(identity,"请求语言","跟随独立 Chromium",true,false);
+    zone=row(identity,"网页时区","尚未观测",true,false);
+    agent=row(identity,"User Agent","尚未观测",true,true);agent.setMaxLines(3);agent.setEllipsize(TextUtils.TruncateAt.END);agent.setTextIsSelectable(true);
+    View sep=ReferenceUi.modalDivider(a,0);
+    LinearLayout.LayoutParams sepLp=(LinearLayout.LayoutParams)sep.getLayoutParams();
+    sepLp.topMargin=a.dp(10);sepLp.setMarginStart(0);sepLp.setMarginEnd(0);
+    identity.addView(sep,sepLp);
+    Button technical=ReferenceUi.link(a,"查看来源与详细信息",()->{ReferenceUi.hapticTick(identity);details.run();});
+    technical.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,14f);technical.setTypeface(ReferenceUi.TYPE_MEDIUM);ReferenceUi.crisp(technical);
+    technical.setTextColor(ReferenceUi.brandBlue());technical.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+    technical.setMinHeight(a.dp(46));technical.setMinimumHeight(a.dp(46));
+    technical.setPadding(0,a.dp(10),0,a.dp(4));
+    Ui.Icon chev=new Ui.Icon("chevron-right",ReferenceUi.chevronInk());chev.setBounds(0,0,a.dp(14),a.dp(14));
+    technical.setCompoundDrawables(null,null,chev,null);
+    ReferenceUi.attachPressScale(technical,0.985f);
+    identity.addView(technical,new LinearLayout.LayoutParams(-1,-2));
+
+    TextView credit=ReferenceUi.workspaceText(a,"IP 网页查询：ip123.in · 使用当前环境线路",12,ReferenceUi.secondaryInk(),false);
+    credit.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,11.5f);
+    credit.setPadding(a.dp(6),a.dp(12),a.dp(6),a.dp(6));body.addView(credit);
+
+    View footerSeam=new View(a);
+    footerSeam.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,0,0x14111827,0x1cffffff));
+    footerSeam.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    addView(footerSeam,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(a,0.5f)))));
+    LinearLayout footer=DesignUi.column(a);
+    footer.setBackgroundColor(ReferenceUi.canvasBg());
+    footer.setPadding(a.dp(18),a.dp(12),a.dp(18),a.dp(14));
+    enterButton=DesignUi.button(a,"继续浏览",true,()->{ReferenceUi.hapticConfirm(footer);enter.run();});
+    ReferenceUi.stylePill(enterButton,true,false);
+    footer.addView(enterButton,new LinearLayout.LayoutParams(-1,-2));
+    addView(footer,new LinearLayout.LayoutParams(-1,-2));
     paletteDark=AppAppearance.dark();
+    syncStatusStyle(0);
+    post(()->ReferenceUi.staggerReveal(body,28,130));
   }
   TextView label(String text,int size,int color,boolean bold){return ReferenceUi.text(a,text,size,color,bold);}
-  LinearLayout card(LinearLayout parent){LinearLayout v=DesignUi.column(a);v.setPadding(a.dp(18),a.dp(18),a.dp(18),a.dp(12));v.setBackground(DesignUi.surface(a,DesignUi.CARD,18,DesignUi.LINE));cards.add(v);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=a.dp(12);parent.addView(v,p);return v;}
-  void heading(LinearLayout card,String text,Button action){LinearLayout row=DesignUi.row(a);TextView title=label(text,15,DesignUi.TEXT,true);if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);row.addView(title,new LinearLayout.LayoutParams(0,-2,1));if(action!=null)row.addView(action,new LinearLayout.LayoutParams(-2,-2));card.addView(row);}
-  TextView row(LinearLayout card,String title,String value){LinearLayout row=DesignUi.row(a);row.setGravity(Gravity.TOP);row.setPadding(0,a.dp(12),0,a.dp(3));TextView name=label(title,12,DesignUi.MUTED,false);row.addView(name,new LinearLayout.LayoutParams(a.dp(88),-2));TextView text=label(value,13,DesignUi.TEXT,false);text.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_HIGH_QUALITY);row.addView(text,new LinearLayout.LayoutParams(0,-2,1));card.addView(row);return text;}
+  LinearLayout card(LinearLayout parent){LinearLayout v=DesignUi.column(a);v.setPadding(a.dp(18),a.dp(16),a.dp(18),a.dp(14));v.setBackground(new ReferenceUi.CardSurfaceDrawable(a,20f));cards.add(v);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=a.dp(12);parent.addView(v,p);return v;}
+  void heading(LinearLayout card,String text,Button action){LinearLayout row=DesignUi.row(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,0,0,a.dp(6));TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,text,15,ReferenceUi.inkPrimary(),true));title.setTypeface(ReferenceUi.TYPE_SEMIBOLD);if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);row.addView(title,new LinearLayout.LayoutParams(0,-2,1));if(action!=null)row.addView(action,new LinearLayout.LayoutParams(-2,-2));card.addView(row);}
+  TextView row(LinearLayout card,String title,String value,boolean divider,boolean monoValue){
+    if(divider){
+      View rule=ReferenceUi.modalDivider(a,0);
+      LinearLayout.LayoutParams rlp=(LinearLayout.LayoutParams)rule.getLayoutParams();
+      rlp.setMarginStart(0);rlp.setMarginEnd(0);
+      card.addView(rule,rlp);
+    }
+    LinearLayout row=DesignUi.row(a);row.setGravity(Gravity.TOP);row.setPadding(0,a.dp(10),0,a.dp(10));
+    TextView name=ReferenceUi.workspaceText(a,title,12,ReferenceUi.specKeyInk(),false);
+    name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12.5f);
+    row.addView(name,new LinearLayout.LayoutParams(a.dp(86),-2));
+    TextView text=ReferenceUi.workspaceText(a,value,13,ReferenceUi.inkPrimary(),false);
+    if(monoValue)ReferenceUi.mono(text);else{text.setTypeface(ReferenceUi.TYPE_MEDIUM);ReferenceUi.tabular(text);}
+    text.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_HIGH_QUALITY);
+    row.addView(text,new LinearLayout.LayoutParams(0,-2,1));card.addView(row);return text;
+  }
+  private void syncStatusStyle(int tone){
+    if(lastTone==tone&&paletteDark==AppAppearance.dark())return;
+    lastTone=tone;
+    int ink=tone==2?ReferenceUi.greenInk():tone==1?ReferenceUi.brandBlue():ReferenceUi.secondaryInk();
+    statusDot.setImageDrawable(new ReferenceUi.HaloDotDrawable(a,ink));
+    connection.setTextColor(ink);
+    statusPill.setBackground(tone==2
+        ?new ReferenceUi.AdaptiveSurface(a,999,0xffedf9f2,0xff162922,0x2415804e,0x3434d38b)
+        :tone==1
+            ?new ReferenceUi.AdaptiveSurface(a,999,0xffeef4ff,0xff1a2436,0x240067d8,0x346da4ff)
+            :new ReferenceUi.AdaptiveSurface(a,999,0xfff2f3f7,0xff232732,0x18111827,0x22ffffff));
+  }
+  private void styleHeroActions(){
+    ReferenceUi.stylePill(check,false,false);ReferenceUi.styleDualButton(check);
+    check.setMinHeight(a.dp(44));check.setMinimumHeight(a.dp(44));
+    ReferenceUi.stylePill(query,false,false);ReferenceUi.styleDualButton(query);
+    query.setTextColor(ReferenceUi.brandBlue());
+    query.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    ReferenceSurfaces.AdaptiveSurface tint=new ReferenceSurfaces.AdaptiveSurface(a,12,0xffeef4ff,0xff1b2638,0x280067d8,0x3d6da4ff);
+    query.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x160067d8,0x286da4ff)),
+        tint,new ReferenceSurfaces.AdaptiveSurface(a,12,Color.WHITE,Color.WHITE)));
+    query.setMinHeight(a.dp(44));query.setMinimumHeight(a.dp(44));
+  }
+  private void styleAuditPill(){
+    ReferenceUi.stylePill(audit,false,false);
+    audit.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12.5f);
+    audit.setMinHeight(a.dp(34));audit.setMinimumHeight(a.dp(34));
+    audit.setPadding(a.dp(12),a.dp(4),a.dp(12),a.dp(4));
+    ReferenceSurfaces.AdaptiveSurface pill=new ReferenceSurfaces.AdaptiveSurface(a,999,0xffeef0f4,0xff272c37,0x18111827,0x26ffffff);
+    audit.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x12111827,0x20ffffff)),
+        pill,new ReferenceSurfaces.AdaptiveSurface(a,999,Color.WHITE,Color.WHITE)));
+  }
   static void update(TextView view,String value){if(!TextUtils.equals(view.getText(),value))view.setText(value);}
   void render(EnvironmentOverviewInfo.Snapshot v,JSONObject metadata){
-    if(paletteDark!=AppAppearance.dark()){paletteDark=AppAppearance.dark();for(LinearLayout card:cards)card.setBackground(DesignUi.surface(a,DesignUi.CARD,18,DesignUi.LINE));invalidate();}
+    if(paletteDark!=AppAppearance.dark()){
+      paletteDark=AppAppearance.dark();
+      setBackgroundColor(ReferenceUi.canvasBg());
+      styleHeroActions();
+      styleAuditPill();
+      ReferenceUi.stylePill(enterButton,true,false);
+      lastTone=-99;
+      invalidate();
+    }
+    syncStatusStyle(v.connected?2:v.checking?1:0);
     update(clock,TimeZone.getDefault().getID()+"  "+new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.getDefault()).format(new Date())+" · 手机时间");
     update(connection,v.connected?"线路已连接":v.checking?"正在检测":"尚未核验");
     update(region,v.region.isEmpty()?(v.checking?"正在检测出口地区…":"地区未取得"):v.region+(v.regionSource.isEmpty()?"":" · "+v.regionSource));
@@ -70,14 +220,9 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     if(region!=null)for(int i=0;i<places.length;i++)if(region.contains(places[i]))return flags[i];
     return "◎";
   }
-  static final class Backdrop extends Drawable {
-    final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    @Override public void draw(Canvas c){Rect b=getBounds();c.drawColor(DesignUi.BG);float radius=Math.max(b.width(),b.height())*.65f;paint.setShader(new RadialGradient(b.left,b.bottom,radius,AppAppearance.dark()?0x20278099:0x3038c9ed,Color.TRANSPARENT,Shader.TileMode.CLAMP));c.drawRect(b,paint);paint.setShader(new RadialGradient(b.right,b.bottom,radius,AppAppearance.dark()?0x185b58a0:0x288d77e5,Color.TRANSPARENT,Shader.TileMode.CLAMP));c.drawRect(b,paint);paint.setShader(null);}
-    @Override public void setAlpha(int a){}@Override public void setColorFilter(ColorFilter f){}@Override public int getOpacity(){return PixelFormat.OPAQUE;}
-  }
   static final class Globe extends Drawable {
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final RectF oval=new RectF();
-    @Override public void draw(Canvas c){Rect b=getBounds();paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,b.width()/220f));paint.setColor(AppAppearance.dark()?0x2058bdd5:0x1471b9d0);float x=b.centerX(),y=b.centerY(),rx=b.width()*.47f,ry=b.height()*.44f;int save=c.save();c.rotate(-22,x,y);oval.set(x-rx,y-ry,x+rx,y+ry);c.drawOval(oval,paint);for(int i=1;i<4;i++){float scale=i/4f;oval.set(x-rx*scale,y-ry,x+rx*scale,y+ry);c.drawOval(oval,paint);}for(int i=-2;i<=2;i++){float yy=y+i*ry/3;float xr=rx*(float)Math.sqrt(1-(yy-y)*(yy-y)/(ry*ry));c.drawLine(x-xr,yy,x+xr,yy,paint);}c.restoreToCount(save);}
+    @Override public void draw(Canvas c){Rect b=getBounds();paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,b.width()/220f));paint.setColor(AppAppearance.dark()?0x1c6da4ff:0x140067d8);float x=b.centerX(),y=b.centerY(),rx=b.width()*.47f,ry=b.height()*.44f;int save=c.save();c.rotate(-22,x,y);oval.set(x-rx,y-ry,x+rx,y+ry);c.drawOval(oval,paint);for(int i=1;i<4;i++){float scale=i/4f;oval.set(x-rx*scale,y-ry,x+rx*scale,y+ry);c.drawOval(oval,paint);}for(int i=-2;i<=2;i++){float yy=y+i*ry/3;float xr=rx*(float)Math.sqrt(1-(yy-y)*(yy-y)/(ry*ry));c.drawLine(x-xr,yy,x+xr,yy,paint);}c.restoreToCount(save);}
     @Override public void setAlpha(int a){}@Override public void setColorFilter(ColorFilter f){}@Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
   }
 }

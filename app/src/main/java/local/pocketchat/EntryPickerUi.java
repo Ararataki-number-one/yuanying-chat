@@ -173,8 +173,12 @@ final class EntryPickerUi {
     b.setMinHeight(dp(36));
     b.setMinimumHeight(dp(36));
     b.setPadding(dp(12),dp(6),dp(12),dp(6));
-    b.setBackground(ReferenceUi.surface(a,ReferenceUi.tone(0xfff5f6f8,0xff1f2430),12,ReferenceUi.tone(0xffe1e5ec,0xff313847)));
+    b.setBackground(new android.graphics.drawable.RippleDrawable(
+        ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
+        new ReferenceUi.AdaptiveSurface(a,12,0xfff5f6f8,0xff1f2430,0x18111827,0x20ffffff),
+        new ReferenceUi.AdaptiveSurface(a,12,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
     b.setTextColor(ReferenceUi.inkPrimary());
+    ReferenceUi.attachPressScale(b,0.94f);
     b.setOnClickListener(v->{ReferenceUi.hapticTick(v);action.run();});
     return b;
   }
@@ -302,29 +306,38 @@ final class EntryPickerUi {
     public View getView(int position,View recycled,ViewGroup parent){
       boolean random=NetworkOptimizationPolicy.pooled(mode);
       LinearLayout row;
-      CompoundButton button;
+      FrameLayout indicator;
+      View ring;
+      ImageView mark;
+      TextView nameView;
       TextView badge;
-      boolean canReuse=recycled instanceof LinearLayout
-          &&((LinearLayout)recycled).getChildCount()==2
-          &&(((LinearLayout)recycled).getChildAt(0) instanceof CheckBox)==random;
-      if(canReuse){
+      if(recycled instanceof LinearLayout&&((LinearLayout)recycled).getChildCount()==3){
         row=(LinearLayout)recycled;
-        button=(CompoundButton)row.getChildAt(0);
-        badge=(TextView)row.getChildAt(1);
+        indicator=(FrameLayout)row.getChildAt(0);
+        ring=indicator.getChildAt(0);
+        mark=(ImageView)indicator.getChildAt(1);
+        nameView=(TextView)row.getChildAt(1);
+        badge=(TextView)row.getChildAt(2);
       }else{
         row=DesignUi.row(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(7),dp(2),dp(9),dp(2));
+        row.setPadding(dp(11),dp(6),dp(10),dp(6));
         row.setMinimumHeight(dp(48));
-        button=random?new CheckBox(a):new RadioButton(a);
-        button.setTextSize(14);
-        button.setButtonTintList(ColorStateList.valueOf(ReferenceUi.brandBlue()));
-        button.setSingleLine(true);
-        button.setEllipsize(TextUtils.TruncateAt.END);
-        button.setClickable(false);
-        button.setFocusable(false);
-        button.setPadding(dp(4),0,dp(4),0);
-        row.addView(button,new LinearLayout.LayoutParams(0,-2,1));
+        indicator=new FrameLayout(a);
+        indicator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ring=new View(a);
+        indicator.addView(ring,new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER));
+        mark=new ImageView(a);
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        indicator.addView(mark,new FrameLayout.LayoutParams(dp(12),dp(12),Gravity.CENTER));
+        LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(dp(22),dp(22));
+        ip.setMarginEnd(dp(10));
+        row.addView(indicator,ip);
+        nameView=ReferenceUi.workspaceText(a,"",14,ReferenceUi.inkPrimary(),false);
+        nameView.setTypeface(ReferenceUi.TYPE_MEDIUM);
+        nameView.setSingleLine(true);
+        nameView.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(nameView,new LinearLayout.LayoutParams(0,-2,1));
         badge=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"未测",11,ReferenceUi.secondaryInk(),true));
         ReferenceUi.tabular(badge);
         badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
@@ -333,20 +346,33 @@ final class EntryPickerUi {
         LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);
         bp.setMarginStart(dp(6));
         row.addView(badge,bp);
+        ReferenceUi.attachPressScale(row,0.985f);
       }
       String node=getItem(position);
       boolean selected=random?pool.contains(node):node.equals(entry);
       String label=NodeRegion.label(NativeNetwork.display(node));
-      button.setText(label);
-      button.setTextColor(ReferenceUi.inkPrimary());
-      button.setChecked(selected);
-      NetworkCountryIcon.bind(button,NetworkCountryHint.code(node),"node",16);
+      nameView.setText(label);
+      nameView.setTextColor(selected?ReferenceUi.brandBlue():ReferenceUi.inkPrimary());
+      nameView.setTypeface(selected?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
+      if(random){
+        ring.setBackground(selected
+            ?new ReferenceUi.AdaptiveSurface(a,999,0xff0067d8,0xff2474e5)
+            :new ReferenceUi.AdaptiveSurface(a,999,0x00000000,0x00000000,0x3c111827,0x44ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,1.5f)))));
+        mark.setImageDrawable(new Ui.Icon("check",android.graphics.Color.WHITE));
+        mark.setVisibility(selected?View.VISIBLE:View.GONE);
+      }else{
+        ring.setBackground(selected
+            ?new ReferenceUi.AdaptiveSurface(a,999,0x00000000,0x00000000,0xff0067d8,0xff6da4ff,Math.max(2,Math.round(ReferenceUi.dpF(a,2f))))
+            :new ReferenceUi.AdaptiveSurface(a,999,0x00000000,0x00000000,0x3c111827,0x44ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,1.5f)))));
+        mark.setImageDrawable(new ReferenceUi.AdaptiveSurface(a,999,0xff0067d8,0xff6da4ff));
+        mark.setVisibility(selected?View.VISIBLE:View.GONE);
+      }
+      NetworkCountryIcon.bind(nameView,NetworkCountryHint.code(node),"node",16);
       bindLatencyBadge(badge,node);
-      row.setBackground(ReferenceUi.surface(a,
-          selected?ReferenceUi.tone(0xfff7faff,0xff1a263b):ReferenceUi.tone(ReferenceUi.WHITE,0xff181c24),
-          12,
-          selected?ReferenceUi.tone(0xff8fb4ff,0xff4675b8):ReferenceUi.tone(ReferenceUi.LINE,0xff2b3140)));
-      row.setContentDescription(label+"，延迟 "+badge.getText()+"，地区来自节点名称");
+      row.setBackground(new ReferenceUi.AdaptiveSurface(a,12,
+          selected?0xfff5f9ff:0xffffffff,selected?0xff1a263b:0xff1b1e26,
+          selected?0xff8fb4ff:0x18111827,selected?0xff4675b8:0x1effffff));
+      row.setContentDescription(label+"，延迟 "+badge.getText()+"，地区来自节点名称"+(selected?"，已选择":""));
       row.setOnClickListener(v->{
         if(checking)return;
         ReferenceUi.hapticTick(v);

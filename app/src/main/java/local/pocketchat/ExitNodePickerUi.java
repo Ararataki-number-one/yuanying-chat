@@ -72,25 +72,49 @@ final class ExitNodePickerUi {
     public long getItemId(int position){return position;}
     public View getView(int position,View recycled,ViewGroup parent){
       LinearLayout row;
-      if(recycled instanceof LinearLayout)row=(LinearLayout)recycled;
-      else{
-        row=DesignUi.row(a);row.setPadding(dp(10),dp(5),dp(10),dp(5));row.setMinimumHeight(rowHeight());
-        TextView mark=ReferenceUi.text(a,"",20,ReferenceUi.BLUE,false);row.addView(mark,new LinearLayout.LayoutParams(dp(30),-2));
-        LinearLayout labels=DesignUi.column(a);TextView name=ReferenceUi.text(a,"",14,ReferenceUi.TEXT,true);ReferenceUi.single(name);labels.addView(name);labels.addView(ReferenceUi.secondary(a,""));row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));row.addView(ReferenceUi.more(a,()->{}),new LinearLayout.LayoutParams(dp(44),dp(44)));
+      FrameLayout radioHost;View radioRing,radioDot;
+      if(recycled instanceof LinearLayout&&((LinearLayout)recycled).getChildCount()==3&&((LinearLayout)recycled).getChildAt(0) instanceof FrameLayout){
+        row=(LinearLayout)recycled;
+        radioHost=(FrameLayout)row.getChildAt(0);
+        radioRing=radioHost.getChildAt(0);
+        radioDot=radioHost.getChildAt(1);
+      }else{
+        row=DesignUi.row(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(7),dp(10),dp(7));row.setMinimumHeight(rowHeight());
+        radioHost=new FrameLayout(a);radioHost.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        radioRing=new View(a);radioHost.addView(radioRing,new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER));
+        radioDot=new View(a);radioHost.addView(radioDot,new FrameLayout.LayoutParams(dp(10),dp(10),Gravity.CENTER));
+        LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(dp(22),dp(22));rp.setMarginEnd(dp(10));
+        row.addView(radioHost,rp);
+        LinearLayout labels=DesignUi.column(a);TextView name=ReferenceUi.workspaceText(a,"",14,ReferenceUi.inkPrimary(),true);name.setTypeface(ReferenceUi.TYPE_SEMIBOLD);ReferenceUi.single(name);labels.addView(name);labels.addView(ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));row.addView(ReferenceUi.more(a,()->{}),new LinearLayout.LayoutParams(dp(44),dp(44)));
+        ReferenceUi.attachPressScale(row,0.985f);
       }
-      String name=getItem(position);View more=row.getChildAt(2);more.setVisibility(callback==null?View.VISIBLE:View.GONE);more.setOnClickListener(v->NetworkShareUi.nodeMenu(a,source,name));JSONObject node=byName.get(name);String key=node==null?"":node.optString("configFingerprint");
+      String name=getItem(position);View more=row.getChildAt(2);more.setVisibility(callback==null?View.VISIBLE:View.GONE);more.setOnClickListener(v->{ReferenceUi.hapticTick(v);NetworkShareUi.nodeMenu(a,source,name);});JSONObject node=byName.get(name);String key=node==null?"":node.optString("configFingerprint");
       boolean supported=NetworkSourceSelection.socks5(node)&&!key.isEmpty();
       boolean chosen=callback!=null&&!key.isEmpty()&&key.equals(selectedKey)&&name.equals(selectedName);
-      TextView mark=(TextView)row.getChildAt(0);mark.setVisibility(callback==null?View.GONE:View.VISIBLE);mark.setText(chosen?"◉":"○");mark.setTextColor(supported?ReferenceUi.BLUE:ReferenceUi.MUTED);
-      LinearLayout labels=(LinearLayout)row.getChildAt(1);((TextView)labels.getChildAt(0)).setText(NetworkWorkspaceUi.nodeName(name));
-      NetworkCountryIcon.bind((TextView)labels.getChildAt(0),NetworkCountryHint.code(name),"node",16);
-      String type=node==null?"协议未识别":node.optString("type");((TextView)labels.getChildAt(1)).setText(type+(callback!=null&&!supported?" · 暂不能作为固定出口":""));
-      row.setBackground(ReferenceUi.surface(a,chosen?0xfff7faff:ReferenceUi.WHITE,10,chosen?0xff94b8ff:ReferenceUi.LINE));
-      row.setSelected(chosen);row.setAlpha(callback!=null&&!supported?.6f:1f);row.setFocusable(callback!=null);
+      radioHost.setVisibility(callback==null?View.GONE:View.VISIBLE);
+      radioRing.setBackground(chosen
+          ?new ReferenceUi.AdaptiveSurface(a,999,0x00000000,0x00000000,0xff0067d8,0xff6da4ff,Math.max(2,Math.round(ReferenceUi.dpF(a,2f))))
+          :new ReferenceUi.AdaptiveSurface(a,999,0x00000000,0x00000000,0x3c111827,0x44ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,1.5f)))));
+      radioDot.setBackground(new ReferenceUi.AdaptiveSurface(a,999,0xff0067d8,0xff6da4ff));
+      radioDot.setVisibility(chosen?View.VISIBLE:View.GONE);
+      LinearLayout labels=(LinearLayout)row.getChildAt(1);
+      TextView titleView=(TextView)labels.getChildAt(0);
+      titleView.setText(NetworkWorkspaceUi.nodeName(name));
+      titleView.setTextColor(chosen?ReferenceUi.brandBlue():ReferenceUi.inkPrimary());
+      NetworkCountryIcon.bind(titleView,NetworkCountryHint.code(name),"node",16);
+      String type=node==null?"协议未识别":node.optString("type");
+      TextView subView=(TextView)labels.getChildAt(1);
+      subView.setText(type+(callback!=null&&!supported?" · 暂不能作为固定出口":""));
+      subView.setTextColor(ReferenceUi.secondaryInk());
+      row.setBackground(new ReferenceUi.AdaptiveSurface(a,12,
+          chosen?0xfff5f9ff:0xffffffff,chosen?0xff1a263b:0xff1b1e26,
+          chosen?0xff8fb4ff:0x18111827,chosen?0xff4675b8:0x1effffff));
+      row.setSelected(chosen);row.setAlpha(callback!=null&&!supported?.55f:1f);row.setFocusable(callback!=null);
       row.setContentDescription(NetworkWorkspaceUi.nodeName(name)+"，"+type+(callback!=null&&!supported?"，暂不能作为固定出口":chosen?"，已选择":""));
       row.setOnClickListener(callback==null?null:v->{
         if(checking)return;
-        if(!supported){error.setText("当前出口链支持 SOCKS5，请选择列表中的 SOCKS5 节点。");dialog.resize();return;}
+        if(!supported){ReferenceUi.hapticReject(v);error.setText("当前出口链支持 SOCKS5，请选择列表中的 SOCKS5 节点。");dialog.resize();return;}
+        ReferenceUi.hapticTick(v);
         selectedKey=key;selectedName=name;error.setText("");notifyDataSetChanged();
       });return row;
     }

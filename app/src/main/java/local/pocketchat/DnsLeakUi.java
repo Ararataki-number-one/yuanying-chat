@@ -53,7 +53,7 @@ final class DnsLeakUi {
     String exitCountry = a.networkUi != null ? a.networkUi.currentExitCountryCode() : "";
     String exitIp = a.networkUi != null ? a.networkUi.currentExitIp() : "";
     boolean isInternal = route != null && route.hasInternal();
-    show(a, slot, exitIp, exitCountry, proxy, vpnNet, isInternal, () -> a.showGestureHud("DNS 防泄漏配置已保存"));
+    show(a, slot, exitIp, exitCountry, proxy, vpnNet, isInternal, () -> a.showGestureHud("DNS 防泄露配置已保存"));
   }
 
   static void showForWindow(Activity a, WindowNetworkState state) {
@@ -82,7 +82,7 @@ final class DnsLeakUi {
     final DnsProtectionPolicy.LeakReport[] lastReport = {null};
     final boolean[] testing = {false};
 
-    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "DNS 防泄漏与 DoH 设置").asSheet();
+    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "DNS 防泄露与 DoH 设置").asSheet();
     LinearLayout body = dialog.body;
 
     LinearLayout summaryCard = ReferenceUi.modalGroup(a);
@@ -181,12 +181,13 @@ final class DnsLeakUi {
       btnRow.setGravity(Gravity.CENTER_VERTICAL);
       LinearLayout.LayoutParams brp = new LinearLayout.LayoutParams(-1, -2);
       brp.topMargin = DesignUi.dp(a, 12);
-      Button runBtn = ReferenceUi.button(a, testing[0] ? "正在探测解析器…" : (rep == null ? "立即检测出口 DNS 泄露" : "重新检测 DNS 泄露"), true, startProbe);
+      Button runBtn = ReferenceUi.button(a, testing[0] ? "正在探测解析器…" : (rep == null ? "立即检测出口 DNS 泄露" : "重新检测 DNS 泄露"), false, startProbe);
       runBtn.setEnabled(!testing[0]);
-      ReferenceControls.stylePill(runBtn, true, false);
+      ReferenceControls.stylePill(runBtn, false, false);
       btnRow.addView(runBtn, new LinearLayout.LayoutParams(0, -2, 1));
       if (rep != null) {
         Button copyBtn = ReferenceUi.button(a, "复制脱敏报告", false, () -> {
+          ReferenceUi.hapticConfirm(dialog.root);
           try {
             ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("DNS Leak Report", rep.toSanitizedText()));
@@ -265,7 +266,7 @@ final class DnsLeakUi {
         urlInput.setTextColor(ReferenceUi.inkPrimary());
         urlInput.setHintTextColor(ReferenceUi.secondaryInk());
         urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        urlInput.setBackground(new ReferenceUi.RecessedBoxDrawable(a, 10f));
+        urlInput.setBackground(new ReferenceUi.FieldWell(a));
         urlInput.setPadding(DesignUi.dp(a, 12), DesignUi.dp(a, 10), DesignUi.dp(a, 12), DesignUi.dp(a, 10));
         customCard.addView(urlInput, new LinearLayout.LayoutParams(-1, -2));
 
@@ -304,9 +305,11 @@ final class DnsLeakUi {
 
     dialog.buttons("取消", dialog::dismiss, "保存 DNS 设置", () -> {
       if (DnsProtectionPolicy.MODE_CUSTOM.equals(draftMode[0]) && !DnsProtectionPolicy.isValidCustomDohUrl(draftCustom[0])) {
+        ReferenceUi.hapticReject(dialog.root);
         if (a instanceof BrowserActivity) ((BrowserActivity) a).message("请输入有效的公网 HTTPS DoH 服务器地址");
         return;
       }
+      ReferenceUi.hapticConfirm(dialog.root);
       NetworkDns.savePolicy(a, slot, draftMode[0], draftCustom[0], draftForceRemote[0]);
       dialog.dismiss();
       if (onSaved != null) onSaved.run();

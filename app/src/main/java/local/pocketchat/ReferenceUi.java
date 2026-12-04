@@ -70,7 +70,8 @@ final class ReferenceUi {
   }
   @android.annotation.SuppressLint("InlinedApi")
   static void balancedBreaks(TextView view){
-    view.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
+    // Natural greedy CJK wrapping avoids slicing 2-char Chinese words with lopsided right whitespace.
+    view.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE);
   }
   /** Multi-line CJK prose and banners: airy 1.45x line height + balanced wrapping to eliminate orphans. */
   static <T extends TextView> T prose(T view){
@@ -412,6 +413,7 @@ final class ReferenceUi {
     @Override Modal hideClose(){super.hideClose();return this;}
     @Override Modal anchorTop(int topDp){super.anchorTop(topDp);return this;}
     @Override Modal asSheet(){super.asSheet();return this;}
+    @Override Modal subtitle(String text){super.subtitle(text);return this;}
   }
 
   static Modal message(Activity a,String title,String value){

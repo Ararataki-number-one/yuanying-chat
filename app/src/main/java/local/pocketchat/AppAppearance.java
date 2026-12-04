@@ -52,6 +52,7 @@ final class AppAppearance {
     if(!changed)return;
     for(Activity a:new ArrayList<>(activities))if(!a.isDestroyed()){
       a.setTheme(theme());window(a.getWindow());apply(a.getWindow().getDecorView());
+      if(a instanceof ThemedActivity)((ThemedActivity)a).onAppearanceChanged();
       if(a instanceof BrowserActivity)((BrowserActivity)a).syncDarkMode();
     }
     for(Dialog d:new ArrayList<>(dialogs))if(d.isShowing()){dialogWindow(d);apply(d.getWindow().getDecorView(),true);}
@@ -89,15 +90,55 @@ final class AppAppearance {
   private static void dialogWindow(Dialog d){
     if(d.getWindow()==null)return;
     d.getContext().setTheme(d instanceof AlertDialog?(dark?R.style.ChatDialogDark:R.style.ChatDialogTheme):theme());
-    d.getWindow().setStatusBarColor(color(d.getWindow().getStatusBarColor()));d.getWindow().setNavigationBarColor(color(d.getWindow().getNavigationBarColor()));
+    d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+    d.getWindow().setStatusBarColor(Color.TRANSPARENT);d.getWindow().setNavigationBarColor(Color.TRANSPARENT);
     if(d instanceof AlertDialog){
-      d.getWindow().setBackgroundDrawable(new ReferenceUi.CardSurfaceDrawable(d.getContext(),24f,0xfff2f3f6,0xff121318));
-      d.getWindow().setDimAmount(dark?.58f:.32f);
-      dialogBlur(d.getWindow(),d.getContext());
+      AlertDialog ad=(AlertDialog)d;
+      Context ctx=ad.getContext();
+      ad.getWindow().setBackgroundDrawable(new ReferenceUi.CardSurfaceDrawable(ctx,24f,0xfff2f3f6,0xff121318));
+      ad.getWindow().setDimAmount(dark?.64f:.56f);
+      dialogBlur(ad.getWindow(),ctx);
+      int titleId=ctx.getResources().getIdentifier("alertTitle","id","android");
+      if(titleId!=0){
+        View tv=ad.findViewById(titleId);
+        if(tv instanceof TextView){
+          TextView title=(TextView)tv;
+          title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,18.5f);
+          title.setTypeface(ReferenceUi.TYPE_TITLE);
+          title.setLetterSpacing(-0.020f);
+          title.setTextColor(ReferenceUi.inkPrimary());
+          ReferenceUi.crisp(title);
+        }
+      }
+      int[] ids={AlertDialog.BUTTON_NEUTRAL,AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_POSITIVE};
+      ViewParent barParent=null;
+      int gap=Ui.dp(ctx,8);
+      for(int id:ids){
+        Button btn=ad.getButton(id);
+        if(btn==null||btn.getVisibility()!=View.VISIBLE)continue;
+        boolean primary=id==AlertDialog.BUTTON_POSITIVE;
+        String label=btn.getText()==null?"":btn.getText().toString();
+        boolean destructive=ReferenceUi.isDestructiveLabel(label);
+        ReferenceUi.stylePill(btn,primary,destructive);
+        btn.setMinHeight(Ui.dp(ctx,44));btn.setMinimumHeight(Ui.dp(ctx,44));
+        btn.setPadding(Ui.dp(ctx,16),Ui.dp(ctx,8),Ui.dp(ctx,16),Ui.dp(ctx,8));
+        if(btn.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){
+          ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams)btn.getLayoutParams();
+          lp.setMarginStart(gap);
+          btn.setLayoutParams(lp);
+        }
+        if(barParent==null)barParent=btn.getParent();
+      }
+      if(barParent instanceof View){
+        View bar=(View)barParent;
+        bar.setPadding(Ui.dp(ctx,12),Ui.dp(ctx,8),Ui.dp(ctx,18),Ui.dp(ctx,16));
+      }
     }
     int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;View decor=d.getWindow().getDecorView();
     decor.setSystemUiVisibility(dark?decor.getSystemUiVisibility()&~flags:decor.getSystemUiVisibility()|flags);
     if(Build.VERSION.SDK_INT>=29)decor.setForceDarkAllowed(false);
+    if(Build.VERSION.SDK_INT>=30&&d.getWindow().getInsetsController()!=null)
+      d.getWindow().getInsetsController().setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
   }
   static AlertDialog.Builder dialog(Context c){
     return new AlertDialog.Builder(c,dark?R.style.ChatDialogDark:R.style.ChatDialogTheme){
@@ -116,8 +157,15 @@ final class AppAppearance {
     NativeControls.prepare(v,secondary);
     drawable(v.getBackground());
     if(v instanceof TextView){
-      TextView t=(TextView)v;t.setTextColor(colors(t.getTextColors(),true));t.setHintTextColor(colors(t.getHintTextColors(),true));t.setLinkTextColor(colors(t.getLinkTextColors(),true));
+      TextView t=(TextView)v;
+      if(Boolean.TRUE.equals(t.getTag(ReferenceControls.HOROLOGY_PRIMARY_PILL_TAG))){
+        t.setTextColor(ReferenceUi.primaryOnSolid());
+      }else{
+        t.setTextColor(colors(t.getTextColors(),true));
+      }
+      t.setHintTextColor(colors(t.getHintTextColors(),true));t.setLinkTextColor(colors(t.getLinkTextColors(),true));
       for(Drawable icon:t.getCompoundDrawables())drawable(icon);
+      for(Drawable icon:t.getCompoundDrawablesRelative())drawable(icon);
     }
     if(v instanceof ImageView&&((ImageView)v).getDrawable() instanceof Ui.Icon)drawable(((ImageView)v).getDrawable());
     if(v instanceof CompoundButton){CompoundButton b=(CompoundButton)v;b.setButtonTintList(controlColors());

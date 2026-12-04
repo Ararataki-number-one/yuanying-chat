@@ -59,6 +59,7 @@ public class DownloadCenterActivity extends ThemedActivity {
   void render(boolean preserveScroll){if(downloadsView!=null)downloadsView.refresh(filter);}
   @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);actions.saveState(state);state.putInt("filter",filter);if(downloadsView!=null)downloadsView.saveState(state);}
   @Override protected void onResume(){super.onResume();if(backdrop!=null)backdrop.setGlassActive(true);if(downloadsView!=null)downloadsView.setVisible(true);handler.removeCallbacks(tick);handler.post(tick);}
+  @Override protected void onAppearanceChanged(){if(downloadsView!=null)downloadsView.discoveryLabels();}
   @Override protected void onPause(){if(backdrop!=null)backdrop.setGlassActive(false);if(downloadsView!=null)downloadsView.setVisible(false);handler.removeCallbacks(tick);super.onPause();}
   @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==SavedFileActions.EXPORT)actions.result(result,data);}
   @Override protected void onDestroy(){if(downloadsView!=null)downloadsView.setVisible(false);handler.removeCallbacks(tick);if(actions!=null)actions.close();super.onDestroy();}

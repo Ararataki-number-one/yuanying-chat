@@ -161,10 +161,12 @@ final class EnvironmentEditorUi {
     button.setOnClickListener(v->{ReferenceUi.hapticClick(v);run.run();});
     button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,14.5f);
     button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);button.setLetterSpacing(0.015f);ReferenceUi.crisp(button);
+    button.setTag(ReferenceControls.HOROLOGY_PRIMARY_PILL_TAG,Boolean.TRUE);
     button.setTextColor(ReferenceUi.primaryOnSolid());
     Drawable face=new AppleSurface(context,24,0xff16171a,0xfff6f7f9,0x16ffffff,0x18000000);
     button.setBackground(new RippleDrawable(
         ColorStateList.valueOf(tone(0x24ffffff,0x1a000000)),face,DesignUi.surface(context,Color.WHITE,24,Color.TRANSPARENT)));
+    ReferenceUi.attachPressScale(button,0.96f);
     return button;
   }
 
@@ -177,6 +179,7 @@ final class EnvironmentEditorUi {
     Drawable face=new AppleSurface(context,12,0xffeef0f4,0xff272c37,0x18111827,0x26ffffff);
     button.setBackground(new RippleDrawable(ColorStateList.valueOf(tone(0x12111827,0x20ffffff)),face,
         DesignUi.surface(context,Color.WHITE,12,Color.TRANSPARENT)));
+    ReferenceUi.attachPressScale(button,0.96f);
     return button;
   }
 
@@ -270,6 +273,7 @@ final class EnvironmentEditorUi {
         if(i>0)chipLayout.setMarginStart(DesignUi.dp(context,8));
         row.addView(shortcut,chipLayout);
       }
+      ReferenceUi.attachPressScale(shortcut,0.94f);
       shortcuts[i]=shortcut;
     }
 
@@ -297,6 +301,7 @@ final class EnvironmentEditorUi {
         shortcut.setBackground(new AppAppearance.GlassRipple(
             new InsetDrawable(face,0,vInset,0,vInset),
             new InsetDrawable(DesignUi.surface(context,Color.WHITE,7,Color.TRANSPARENT),0,vInset,0,vInset)));
+        shortcut.setPadding(DesignUi.dp(context,13),0,DesignUi.dp(context,13),0);
       }
     };
     updateSelection.run();
@@ -533,7 +538,7 @@ final class EnvironmentEditorUi {
     NativeControls.form(host);
     tabs.removeAllViews();
     LinearLayout track=DesignUi.row(a);
-    track.setBackground(new ReferenceUi.RecessedBoxDrawable(a,14f));
+    track.setBackground(new ReferenceSurfaces.SegmentedTrackDrawable(a));
     int inset=a.dp(3);
     track.setPadding(inset,inset,inset,inset);
     for(int i=0;i<SECTIONS.length;i++){
@@ -556,6 +561,7 @@ final class EnvironmentEditorUi {
         control.setBackground(Ui.ripple(a,Color.TRANSPARENT,10));
         control.setElevation(0f);
       }
+      ReferenceUi.attachPressScale(control,0.95f);
       LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,-2,1);
       if(i>0)slot.setMarginStart(a.dp(2));
       track.addView(control,slot);

@@ -179,6 +179,8 @@ final class Ui {
         case "rotate":canvas.drawRoundRect(new RectF(7,4,17,20),2.2f,2.2f,p);canvas.drawArc(new RectF(2.5f,2.5f,21.5f,21.5f),205,55,false,p);path.moveTo(4.5f,5.2f);path.lineTo(3.5f,8.8f);path.lineTo(7.1f,7.8f);canvas.drawPath(path,p);break;
         case "pin":path.moveTo(12,21.5f);path.cubicTo(12,21.5f,5.5f,14.8f,5.5f,9.8f);path.arcTo(new RectF(5.5f,3.3f,18.5f,16.3f),180,180,false);path.cubicTo(18.5f,14.8f,12,21.5f,12,21.5f);path.close();canvas.drawPath(path,p);canvas.drawCircle(12,9.8f,2.3f,p);break;
         case "tag":path.moveTo(4,11.2f);path.lineTo(4,5.5f);path.quadTo(4,4,5.5f,4);path.lineTo(11.2f,4);path.lineTo(20,12.8f);path.quadTo(21,13.8f,20,14.8f);path.lineTo(14.8f,20);path.quadTo(13.8f,21,12.8f,20);path.close();canvas.drawPath(path,p);p.setStyle(Paint.Style.FILL);canvas.drawCircle(8.2f,8.2f,1.3f,p);break;
+        case "audio":canvas.drawLine(4.5f,10f,4.5f,14f,p);canvas.drawLine(8.25f,7f,8.25f,17f,p);canvas.drawLine(12f,4.5f,12f,19.5f,p);canvas.drawLine(15.75f,7f,15.75f,17f,p);canvas.drawLine(19.5f,10f,19.5f,14f,p);break;
+        case "shortcut":path.moveTo(12.5f,5.5f);path.lineTo(6.5f,5.5f);path.quadTo(4f,5.5f,4f,8f);path.lineTo(4f,17.5f);path.quadTo(4f,20f,6.5f,20f);path.lineTo(16f,20f);path.quadTo(18.5f,20f,18.5f,17.5f);path.lineTo(18.5f,11.5f);canvas.drawPath(path,p);path.reset();canvas.drawLine(11.5f,12.5f,20f,4f,p);path.moveTo(15.2f,4f);path.lineTo(20f,4f);path.lineTo(20f,8.8f);canvas.drawPath(path,p);break;
       }canvas.restore();
     }
     public void setAlpha(int a){alpha=Math.max(0,Math.min(255,a));invalidateSelf();}public void setColorFilter(ColorFilter f){p.setColorFilter(f);invalidateSelf();}public int getOpacity(){return PixelFormat.TRANSLUCENT;}
@@ -189,7 +191,7 @@ final class Ui {
     IconButton(Context c,String glyph,String label,boolean filled){super(c);this.filled=filled;icon=new Icon(glyph,filled?Color.WHITE:INK);setText("");setContentDescription(label);setPadding(0,0,0,0);setMinWidth(0);setMinHeight(0);setMinimumWidth(0);setMinimumHeight(0);setGravity(Gravity.CENTER);setStateListAnimator(null);setElevation(0);setBackground(ripple(c,filled?0xff1268ff:Color.TRANSPARENT,14));setTooltipText(label);}
     @Override protected void onDraw(Canvas c){super.onDraw(c);int size=dp(getContext(),21);icon.setBounds((getWidth()-size)/2,(getHeight()-size)/2,(getWidth()+size)/2,(getHeight()+size)/2);
       // Read the current glass role on every draw, including appearance changes.
-      icon.color=filled?Color.WHITE:getBackground() instanceof AppAppearance.GlassRipple?DesignUi.GLASS_INK:MUTED;icon.draw(c);}
+      icon.color=filled?Color.WHITE:isSelected()?ReferenceUi.brandBlue():getBackground() instanceof AppAppearance.GlassRipple?DesignUi.GLASS_INK:MUTED;icon.draw(c);}
     @Override public void setEnabled(boolean enabled){super.setEnabled(enabled);setAlpha(enabled?1f:.35f);}
   }
 }

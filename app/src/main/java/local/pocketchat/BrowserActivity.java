@@ -47,7 +47,7 @@ public class BrowserActivity extends ThemedActivity {
   private Runnable hideNoticeTask;
   private android.animation.ObjectAnimator progressAnimator;
   LinearLayout congestionBar;TextView congestionText;Button congestionSwitchBtn;
-  private AlertDialog addressDialog;private EditText addressEditor;
+  private ReferenceUi.Modal addressDialog;private EditText addressEditor;
   private ReferenceUi.Modal zoomDialog;BrowserViewportController viewport;
   String lastFindQuery="";boolean findAutoFocused;
   ProgressBar progress;ChromiumRuntime runtime;BrowserFiles files;BrowserLibrary library;BrowserPermissions permissions;
@@ -1542,40 +1542,68 @@ public class BrowserActivity extends ThemedActivity {
       return;
     }
     String currentUrl=selected!=null&&selected.url!=null?selected.url:BrowserPreferences.home(this);
-    LinearLayout box=DesignUi.column(this);box.setPadding(dp(18),dp(8),dp(18),dp(12));
-    EditText input=DesignUi.input(box,"",currentUrl,"输入网址或搜索内容");
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"打开网址").anchorTop(12);
+    FrameLayout inputHost=new FrameLayout(this);
+    EditText input=new EditText(this);
+    NativeControls.prepare(input,true);
+    input.setText(currentUrl);
+    input.setHint("输入网址或搜索内容");
     input.setContentDescription("网址或搜索");
+    input.setTextSize(15f);
+    input.setTextColor(ReferenceUi.inkPrimary());
+    input.setHintTextColor(ReferenceUi.secondaryInk());
     input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
     input.setSingleLine(true);
+    input.setMinHeight(dp(48));
     input.setImeOptions(EditorInfo.IME_ACTION_GO|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-    TextView err=DesignUi.text(this,"",13,DesignUi.RED);
-    err.setVisibility(View.GONE);
-    err.setPadding(dp(2),dp(8),dp(2),0);
-    err.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    box.addView(err);
-    final AlertDialog[] dialogRef={null};
-    BrowserSheetsUi.addQuickAddressChips(this,box,currentUrl,target->{
-      if(dialogRef[0]!=null&&dialogRef[0].isShowing())dialogRef[0].dismiss();
+    input.setBackground(new ReferenceUi.FieldWell(this));
+    Ui.Icon globe=new Ui.Icon("globe",ReferenceUi.secondaryInk());
+    globe.setBounds(0,0,dp(17),dp(17));
+    input.setCompoundDrawables(globe,null,null,null);
+    input.setCompoundDrawablePadding(dp(9));
+    input.setPadding(dp(13),dp(10),dp(currentUrl.isEmpty()?13:46),dp(10));
+    inputHost.addView(input,new FrameLayout.LayoutParams(-1,-2));
+    Button clearBtn=ReferenceUi.iconButton(this,"close","清空网址",()->{
+      ReferenceUi.hapticTick(input);input.setText("");input.requestFocus();
+    });
+    clearBtn.setMinWidth(0);clearBtn.setMinimumWidth(0);clearBtn.setMinHeight(0);clearBtn.setMinimumHeight(0);
+    clearBtn.setVisibility(currentUrl.isEmpty()?View.GONE:View.VISIBLE);
+    ReferenceUi.attachPressScale(clearBtn,0.90f);
+    inputHost.addView(clearBtn,new FrameLayout.LayoutParams(dp(44),dp(44),Gravity.END|Gravity.CENTER_VERTICAL));
+    dialog.body.addView(inputHost,new LinearLayout.LayoutParams(-1,-2));
+
+    TextView err=ReferenceUi.modalErrorBanner(dialog.body);
+    input.addTextChangedListener(new android.text.TextWatcher(){
+      @Override public void beforeTextChanged(CharSequence s,int st,int c,int a){}
+      @Override public void onTextChanged(CharSequence s,int st,int b,int c){
+        boolean empty=s==null||s.length()==0;
+        clearBtn.setVisibility(empty?View.GONE:View.VISIBLE);
+        input.setPadding(dp(13),dp(10),dp(empty?13:46),dp(10));
+        if(err.getVisibility()==View.VISIBLE){ReferenceUi.fieldError(input,err,null);dialog.resize();}
+      }
+      @Override public void afterTextChanged(android.text.Editable e){}
+    });
+
+    BrowserSheetsUi.addQuickAddressChips(this,dialog.body,currentUrl,target->{
+      if(dialog.isShowing())dialog.dismiss();
       go(target);
     });
-    AlertDialog dialog=AppAppearance.dialog(this).setTitle("打开网址").setView(box)
-        .setPositiveButton("前往",null).setNeutralButton("主页",null).setNegativeButton("取消",null).create();
-    dialogRef[0]=dialog;
     addressDialog=dialog;addressEditor=input;
     Runnable submit=()->{
       if(destroyed||isFinishing()||addressDialog!=dialog||!dialog.isShowing())return;
       try{
         String raw=input.getText().toString();
         String target=BrowserAddressPolicy.normalizeInput(raw.trim().isEmpty()?BrowserPreferences.home(this):raw);
+        ReferenceUi.hapticConfirm(dialog.root);
         dialog.dismiss();
         go(target);
       }catch(IllegalArgumentException invalid){
-        err.setText(invalid.getMessage());
-        err.setVisibility(View.VISIBLE);
+        ReferenceUi.fieldError(input,err,invalid.getMessage());
+        dialog.resize();
       }
     };
+    dialog.buttons("主页",()->{input.setText(BrowserPreferences.home(this));submit.run();},"前往",submit);
     if(dialog.getWindow()!=null){
-      dialog.getWindow().setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);
       dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
     }
     dialog.show();
@@ -1588,8 +1616,6 @@ public class BrowserActivity extends ThemedActivity {
       if(addressDialog==dialog)addressDialog=null;
       if(addressEditor==input)addressEditor=null;
     });
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->submit.run());
-    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{input.setText(BrowserPreferences.home(this));submit.run();});
     input.setOnEditorActionListener((v,action,event)->{
       if(action==EditorInfo.IME_ACTION_GO||event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){
         submit.run();return true;

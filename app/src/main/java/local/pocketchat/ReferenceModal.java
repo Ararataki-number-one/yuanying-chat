@@ -13,8 +13,8 @@ import android.widget.*;
 /** Floating modal dialog and bottom-sheet host with blur-behind, keyboard-safe resize, and pill footer actions. */
 class ReferenceModal extends ThemedDialog {
   final Activity a;
-  final LinearLayout root,body,footer,head;
-  final TextView heading;
+  final LinearLayout root,body,footer,head,titleBox;
+  final TextView heading,subtitleView;
   final ScrollView scroll;
   final FrameLayout scrollFrame;
   final View headSeam,topScrim,bottomScrim;
@@ -30,10 +30,18 @@ class ReferenceModal extends ThemedDialog {
     root.setPadding(ReferenceUi.dp(a,18),ReferenceUi.dp(a,14),ReferenceUi.dp(a,18),ReferenceUi.dp(a,18));
     root.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(a,24f,0xfff2f3f6,0xff121318));
     head=DesignUi.row(a);head.setClipChildren(false);head.setClipToPadding(false);
-    head.setPadding(0,0,0,ReferenceUi.dp(a,4));
-    heading=ReferenceUi.heroTitle(a,title);heading.setMaxLines(3);heading.setGravity(Gravity.CENTER_VERTICAL);heading.setMinimumHeight(ReferenceUi.dp(a,48));heading.setContentDescription(title);
+    head.setGravity(Gravity.CENTER_VERTICAL);
+    head.setPadding(0,0,0,ReferenceUi.dp(a,6));
+    titleBox=DesignUi.column(a);titleBox.setGravity(Gravity.CENTER_VERTICAL);titleBox.setMinimumHeight(ReferenceUi.dp(a,48));
+    heading=ReferenceUi.heroTitle(a,title);heading.setMaxLines(3);heading.setContentDescription(title);
     if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
-    head.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+    titleBox.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+    subtitleView=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false)));
+    subtitleView.setMaxLines(2);subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    subtitleView.setPadding(0,ReferenceUi.dp(a,4),ReferenceUi.dp(a,4),0);
+    subtitleView.setVisibility(View.GONE);
+    titleBox.addView(subtitleView,new LinearLayout.LayoutParams(-1,-2));
+    head.addView(titleBox,new LinearLayout.LayoutParams(0,-2,1));
     close=ReferenceUi.iconButton(a,"close","关闭"+title,()->{ReferenceUi.hapticTick(root);cancel.run();});
     int closeInset=ReferenceUi.dp(a,8);
     ReferenceSurfaces.AdaptiveSurface disc=new ReferenceSurfaces.AdaptiveSurface(a,999,0xffe8eaef,0xff252935,0x1c111827,0x1cffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,0.75f))));
@@ -49,7 +57,7 @@ class ReferenceModal extends ThemedDialog {
     headSeam.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     root.addView(headSeam,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(a,0.5f)))));
     body=DesignUi.column(a);
-    body.setPadding(0,ReferenceUi.dp(a,4),0,ReferenceUi.dp(a,8));
+    body.setPadding(0,ReferenceUi.dp(a,4),0,ReferenceUi.dp(a,12));
     scroll=new ScrollView(a);scroll.setFillViewport(false);
     scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
     // The panel permits decorative overflow, but a scrolled row must stay between the header and footer.
@@ -61,10 +69,10 @@ class ReferenceModal extends ThemedDialog {
     scrollFrame.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
     topScrim=new View(a);topScrim.setBackground(new SheetFadeScrim(true));topScrim.setAlpha(0f);
     topScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    scrollFrame.addView(topScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,22),Gravity.TOP));
+    scrollFrame.addView(topScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,18),Gravity.TOP));
     bottomScrim=new View(a);bottomScrim.setBackground(new SheetFadeScrim(false));bottomScrim.setAlpha(0f);
     bottomScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    scrollFrame.addView(bottomScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,26),Gravity.BOTTOM));
+    scrollFrame.addView(bottomScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,16),Gravity.BOTTOM));
     scroll.setOnScrollChangeListener((v,sx,sy,osx,osy)->updateScrollScrims());
     root.addView(scrollFrame,new LinearLayout.LayoutParams(-1,-2));
     footer=DesignUi.row(a);footer.setPadding(0,ReferenceUi.dp(a,14),0,0);footer.setVisibility(View.GONE);
@@ -72,13 +80,20 @@ class ReferenceModal extends ThemedDialog {
     LayerDrawable edge=new LayerDrawable(new Drawable[]{footerBoundaryColor});edge.setLayerSize(0,-1,Math.max(1,ReferenceUi.dp(a,1)/2));edge.setLayerGravity(0,Gravity.TOP);footerBoundary=edge;
     root.addView(footer);
     setContentView(root);setCanceledOnTouchOutside(false);
-    getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));getWindow().setDimAmount(AppAppearance.dark()?.58f:.32f);getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+    getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));getWindow().setDimAmount(AppAppearance.dark()?.64f:.56f);getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     AppAppearance.dialogBlur(getWindow(),a);
     getWindow().setGravity(Gravity.CENTER);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,in)->{v.post(this::resize);return in;});
   }
 
   ReferenceModal hideClose(){close.setVisibility(View.GONE);return this;}
+
+  ReferenceModal subtitle(String text){
+    boolean show=text!=null&&!text.trim().isEmpty();
+    subtitleView.setText(show?text.trim():"");
+    subtitleView.setVisibility(show?View.VISIBLE:View.GONE);
+    return this;
+  }
 
   ReferenceModal anchorTop(int topDp){
     getWindow().setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);
@@ -95,7 +110,7 @@ class ReferenceModal extends ThemedDialog {
     FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(ReferenceUi.dp(a,38),ReferenceUi.dp(a,4),Gravity.CENTER);grip.addView(mark,p);
     grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);root.addView(grip,0,new LinearLayout.LayoutParams(-1,ReferenceUi.dp(a,16)));
     bindSheetSwipeToDismiss(grip,mark);
-    bindSheetSwipeToDismiss(heading,mark);
+    bindSheetSwipeToDismiss(titleBox,mark);
     getWindow().setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);WindowManager.LayoutParams attrs=getWindow().getAttributes();attrs.y=ReferenceUi.dp(a,12);getWindow().setAttributes(attrs);
     getWindow().setWindowAnimations(R.style.FloatingPanelAnimation);return this;
   }
@@ -167,7 +182,7 @@ class ReferenceModal extends ThemedDialog {
   void buttons(String secondary,Runnable back,String primary,Runnable save){
     footer.removeAllViews();
     boolean stacked=a.getResources().getConfiguration().fontScale>=1.4f
-        ||(!secondary.isEmpty()&&!primary.isEmpty()&&(secondary.length()+primary.length()>14||secondary.length()>8||primary.length()>8));
+        ||(!secondary.isEmpty()&&!primary.isEmpty()&&(secondary.length()+primary.length()>16||secondary.length()>9||primary.length()>10));
     footer.setOrientation(stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
     if(!secondary.isEmpty()){
       Button s=ReferenceUi.button(a,secondary,false,()->{ReferenceUi.hapticClick(footer);back.run();});ReferenceControls.stylePill(s,false,ReferenceUi.isDestructiveLabel(secondary));
@@ -190,7 +205,7 @@ class ReferenceModal extends ThemedDialog {
     if(!isShowing())return;Rect visible=new Rect();getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
     int width=Math.min(ReferenceUi.dp(a,sheet?480:420),Math.max(ReferenceUi.dp(a,200),visible.width()-ReferenceUi.dp(a,sheet?20:32))),available=visible.height();
     if(available<=0)available=a.getResources().getDisplayMetrics().heightPixels;
-    int max=Math.max(ReferenceUi.dp(a,160),(int)(available*.84)),inner=width-root.getPaddingLeft()-root.getPaddingRight();
+    int max=Math.max(ReferenceUi.dp(a,160),(int)(available*(sheet?.88:.84))),inner=width-root.getPaddingLeft()-root.getPaddingRight();
     body.measure(View.MeasureSpec.makeMeasureSpec(inner,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
     footer.measure(View.MeasureSpec.makeMeasureSpec(inner,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
     head.measure(View.MeasureSpec.makeMeasureSpec(inner,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
@@ -252,7 +267,7 @@ class ReferenceModal extends ThemedDialog {
     root.animate().cancel();
     root.setTranslationY(0f);root.setAlpha(1f);root.setScaleX(1f);root.setScaleY(1f);
     super.show();
-    if(getWindow()!=null)getWindow().setDimAmount(AppAppearance.dark()?.58f:.32f);
+    if(getWindow()!=null)getWindow().setDimAmount(AppAppearance.dark()?.64f:.56f);
     ReferenceControls.restyleModalControls(root);resize();
     if(!sheet&&ReferenceUi.animationsEnabled()){
       root.setAlpha(0f);root.setScaleX(0.965f);root.setScaleY(0.965f);

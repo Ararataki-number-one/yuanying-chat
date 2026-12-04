@@ -313,6 +313,7 @@ final class AppLockManager {
       });
 
       timeoutGroup.removeAllViews();
+      timeoutGroup.setAlpha(locked ? 1f : (AppAppearance.dark() ? 0.62f : 0.50f));
       int[] opts = {AppLockPolicy.TIMEOUT_IMMEDIATE, AppLockPolicy.TIMEOUT_30S, AppLockPolicy.TIMEOUT_5M};
       String[] descs = {
           "切回桌面或切换其他应用后立即锁定，最高安全级别",
@@ -333,7 +334,7 @@ final class AppLockManager {
     render.run();
 
     ReferenceUi.modalFooterNote(body, "应用锁调用 Android 系统原生生物识别与设备凭据框架，不采集或存储任何指纹与密码；防截屏使用系统 FLAG_SECURE，开启后系统任务列表自动隐藏内容预览。");
-    dialog.buttons("完成", dialog::dismiss, "", () -> {});
+    dialog.buttons("", () -> {}, "完成", dialog::dismiss);
     dialog.show();
   }
 }

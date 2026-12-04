@@ -43,25 +43,71 @@ final class NetworkShareUi {
     },i==0?key:"",i==1?key:"");
   }
   static void nodeMenu(Activity a,JSONObject source,String name){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,NetworkWorkspaceUi.nodeName(name));boolean entry=!NetworkCatalog.EXIT.equals(source.optString("role"));String title=entry?"仅分享此节点":"分享出口";
-    if(entry){final String url=source.optString("url");DesignUi.action(d.body,"分享入口订阅",true,()->{d.dismiss();subscription(a,()->NetworkShareSelection.subscriptionUrl(url));});}
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,NetworkWorkspaceUi.nodeName(name)).asSheet();boolean entry=!NetworkCatalog.EXIT.equals(source.optString("role"));String title=entry?"仅分享此节点":"分享出口";
+    LinearLayout actions=ReferenceUi.modalGroup(a);
+    if(entry){final String url=source.optString("url");ReferenceUi.modalRowAction(actions,"globe","分享入口订阅",false,()->{d.dismiss();subscription(a,()->NetworkShareSelection.subscriptionUrl(url));});}
     JSONObject detail=NetworkSourceSelection.byName(source,name);String available=detail==null?"":detail.optString("shareAvailability");
-    if(available.equals("unsupported-format"))d.note("此来源可以连接，但暂不支持独立分享。分享支持 Clash / Mihomo YAML 单节点；URI 或 Base64 来源请使用提供方的单节点配置。");
-    else {if(available.equals("unsupported-node"))d.note("将重新提取并检查所选节点；原线路不会改变。");else if(available.equals("budget")||available.equals("unavailable"))d.note("分享时会单独读取并核验所选节点。");DesignUi.action(d.body,title,false,()->{d.dismiss();node(a,source,name);});}
-    d.buttons("关闭",d::dismiss,"",()->{});d.show();
+    if(available.equals("unsupported-format")){
+      if(actions.getChildCount()>0)d.body.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+      LinearLayout info=ReferenceUi.modalInfo(a,"info","暂不支持独立分享","此来源可以连接，但暂不支持独立分享。分享支持 Clash / Mihomo YAML 单节点；URI 或 Base64 来源请使用提供方的单节点配置。");
+      LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,-2);if(actions.getChildCount()>0)ip.topMargin=DesignUi.dp(a,10);
+      d.body.addView(info,ip);
+    }else{
+      ReferenceUi.modalRowAction(actions,"share",title,false,()->{d.dismiss();node(a,source,name);});
+      d.body.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+      if(available.equals("unsupported-node"))ReferenceUi.modalFooterNote(d.body,"将重新提取并检查所选节点；原线路不会改变。");
+      else if(available.equals("budget")||available.equals("unavailable"))ReferenceUi.modalFooterNote(d.body,"分享时会单独读取并核验所选节点。");
+    }
+    d.show();
   }
   static void route(Activity a,WindowNetworkState state){
     final EnvironmentSpec.Identity owner;try{owner=new EnvironmentSpec.Identity(state.slot,(int)state.environmentGeneration,state.environmentId);}catch(Exception invalid){ReferenceUi.message(a,"分享线路","环境已变化，请重新打开网络设置。");return;}
-    ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"分享线路");wait.note("正在读取可选配置…");wait.buttons("取消",wait::dismiss,"",()->{});wait.show();
+    ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"分享线路");wait.body.addView(DesignUi.modalProgress(a,"正在读取可选配置…",""));wait.buttons("取消",wait::dismiss,"",()->{});wait.show();
     NetworkWorkspaceUi.libraryWork(()->{JSONArray sources=NetworkShareSelection.describe(Profiles.context(a,owner.slot),owner);a.runOnUiThread(()->{if(a.isDestroyed()||!wait.isShowing())return;wait.dismiss();choose(a,state,owner,sources);});});
   }
   static void choose(Activity a,WindowNetworkState state,EnvironmentSpec.Identity owner,JSONArray sources){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"分享线路");d.note("入口订阅只分享地址；整条线路包含入口订阅地址与固定出口，无需选择入口节点。复制配置与分享文件使用相同内容。");final String[] scope={"route"};final int[] selected={0};
-    String[] scopes={"入口订阅","出口","整条线路"};final RadioButton[] rangeButtons=new RadioButton[scopes.length];RadioGroup ranges=new RadioGroup(a);for(int i=0;i<scopes.length;i++){RadioButton b=new RadioButton(a);b.setText(scopes[i]);b.setId(android.view.View.generateViewId());rangeButtons[i]=b;ranges.addView(b);}ranges.check(rangeButtons[2].getId());ranges.setOnCheckedChangeListener((g,id)->scope[0]=id==rangeButtons[0].getId()?"entry":id==rangeButtons[1].getId()?"exit":"route");d.body.addView(ranges);
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"分享线路").asSheet();
+    d.note("入口订阅只分享地址；整条线路包含入口订阅地址与固定出口，无需选择入口节点。");
+    final String[] scope={"route"};final int[] selected={0};
+    final String[] scopeKeys={"entry","exit","route"};
+    final String[] scopeLabels={"入口订阅","固定出口","整条线路（推荐）"};
+    final String[] scopeHints={"仅分享入口订阅地址","仅分享当前固定出口节点","同时分享入口订阅与固定出口"};
+    ReferenceUi.modalSection(d.body,"分享范围");
+    LinearLayout scopeGroup=ReferenceUi.modalGroup(a);
+    final Runnable[] renderScopes={null};
+    renderScopes[0]=()->{
+      scopeGroup.removeAllViews();
+      for(int i=0;i<scopeKeys.length;i++){
+        final String key=scopeKeys[i];
+        ReferenceUi.modalChoice(scopeGroup,scopeLabels[i],scopeHints[i],key.equals(scope[0]),()->{scope[0]=key;renderScopes[0].run();});
+      }
+    };
+    renderScopes[0].run();
+    d.body.addView(scopeGroup,new LinearLayout.LayoutParams(-1,-2));
     JSONArray usable=new JSONArray();JSONObject saved=null;for(int i=0;i<sources.length();i++){JSONObject s=sources.optJSONObject(i);if(s!=null&&"saved".equals(s.optString("source")))saved=s;}usable.put(saved==null?J.obj("source","saved","unavailable",true):saved);for(int i=0;i<sources.length();i++){JSONObject s=sources.optJSONObject(i);if(s!=null&&"running".equals(s.optString("source"))&&state.connected)usable.put(s);}
-    if(usable.length()==0){d.note("已保存的配置暂时无法读取，请刷新网络设置后重试。");d.buttons("关闭",d::dismiss,"",()->{});d.show();return;}
-    final RadioButton[] versionButtons=new RadioButton[usable.length()];RadioGroup versions=new RadioGroup(a);for(int i=0;i<usable.length();i++){JSONObject s=usable.optJSONObject(i);RadioButton b=new RadioButton(a);b.setId(android.view.View.generateViewId());versionButtons[i]=b;b.setText(("saved".equals(s.optString("source"))?"已保存的配置（默认）":"正在运行的配置")+(s.optBoolean("unavailable")?" · 暂不可读取":" · v"+s.optLong("savedRevision")));versions.addView(b);}versions.check(versionButtons[0].getId());versions.setOnCheckedChangeListener((g,id)->{for(int i=0;i<versionButtons.length;i++)if(versionButtons[i].getId()==id){selected[0]=i;d.primary().setEnabled(!usable.optJSONObject(i).optBoolean("unavailable"));return;}});d.body.addView(versions);
-    if(usable.length()>1&&!usable.optJSONObject(0).optString("configurationFingerprint").equals(usable.optJSONObject(1).optString("configurationFingerprint")))d.note("已保存的配置与正在运行的配置不同；本次只导出所选来源的同一版本。");
+    if(usable.length()==0){d.body.addView(ReferenceUi.modalWarning(a,"info","配置暂不可读取","已保存的配置暂时无法读取，请刷新网络设置后重试。"),new LinearLayout.LayoutParams(-1,-2));d.show();return;}
+    ReferenceUi.modalSection(d.body,"配置快照");
+    LinearLayout versionGroup=ReferenceUi.modalGroup(a);
+    final Runnable[] renderVersions={null};
+    renderVersions[0]=()->{
+      versionGroup.removeAllViews();
+      for(int i=0;i<usable.length();i++){
+        final int idx=i;JSONObject s=usable.optJSONObject(i);
+        boolean unavail=s.optBoolean("unavailable");
+        String title="saved".equals(s.optString("source"))?"已保存的配置（默认）":"正在运行的配置";
+        String sub=unavail?"暂不可读取":"版本 v"+s.optLong("savedRevision");
+        ReferenceUi.modalChoice(versionGroup,title,sub,selected[0]==idx,()->{
+          selected[0]=idx;
+          if(d.primary()!=null)d.primary().setEnabled(!unavail);
+          renderVersions[0].run();
+        });
+      }
+    };
+    renderVersions[0].run();
+    d.body.addView(versionGroup,new LinearLayout.LayoutParams(-1,-2));
+    if(usable.length()>1&&!usable.optJSONObject(0).optString("configurationFingerprint").equals(usable.optJSONObject(1).optString("configurationFingerprint"))){
+      ReferenceUi.modalFooterNote(d.body,"已保存的配置与正在运行的配置不同；本次只导出所选来源的同一版本。");
+    }
     d.buttons("取消",d::dismiss,"准备分享",()->{JSONObject s=usable.optJSONObject(selected[0]);if(s==null||s.optBoolean("unavailable"))return;NetworkSharePreparation.Request request=new NetworkSharePreparation.Request(owner,s.optString("source"),scope[0],s.optString("version"),"");d.dismiss();chooseEntry(a,request);});d.show();d.primary().setEnabled(!usable.optJSONObject(0).optBoolean("unavailable"));
   }
   static void chooseEntry(Activity a,NetworkSharePreparation.Request request){
@@ -71,13 +117,20 @@ final class NetworkShareUi {
   }
   static void chooseNodeEntry(Activity a,NetworkSharePreparation.Request request){
     if(!request.wants(0)){prepare(a,request);return;}
-    ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"准备分享");wait.note("正在读取所选入口…");wait.buttons("取消",wait::dismiss,"",()->{});wait.show();
+    ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"准备分享");wait.body.addView(DesignUi.modalProgress(a,"正在读取所选入口…",""));wait.buttons("取消",wait::dismiss,"",()->{});wait.show();
     NetworkWorkspaceUi.libraryWork(()->{try{JSONArray options=NetworkShareSelection.entryChoices(Profiles.context(a,request.owner.slot),request);a.runOnUiThread(()->{if(a.isDestroyed()||!wait.isShowing())return;wait.dismiss();if(options.length()<=1){prepare(a,options.length()==1?request.entry(options.optJSONObject(0).optString("name")):request);return;}
-      String[] names=new String[options.length()];for(int i=0;i<names.length;i++)names[i]=NetworkWorkspaceUi.nodeName(options.optJSONObject(i).optString("name"));new android.app.AlertDialog.Builder(a).setTitle("选择本次分享的入口").setItems(names,(dialog,which)->prepare(a,request.entry(options.optJSONObject(which).optString("name")))).setNegativeButton("取消",null).show();});}
+      ReferenceUi.Modal picker=new ReferenceUi.Modal(a,"选择本次分享的入口").asSheet();
+      LinearLayout group=ReferenceUi.modalGroup(a);
+      for(int i=0;i<options.length();i++){
+        final String rawName=options.optJSONObject(i).optString("name");
+        ReferenceUi.modalChoice(group,NetworkWorkspaceUi.nodeName(rawName),"",false,()->{picker.dismiss();prepare(a,request.entry(rawName));});
+      }
+      picker.body.addView(group,new LinearLayout.LayoutParams(-1,-2));
+      picker.show();});}
       catch(Exception failed){a.runOnUiThread(()->{if(a.isDestroyed()||!wait.isShowing())return;if("route".equals(request.scope)){wait.dismiss();prepare(a,request);}else failure(a,wait,NetworkSharePreparation.fail("CONFIG_READ","UNREADABLE","entry"));});}});
   }
   static void subscription(Activity a,AddressLoad load){
-    ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"分享入口订阅");wait.note("正在读取订阅地址…");wait.buttons("取消",wait::dismiss,"",()->{});wait.show();
+    ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"分享入口订阅");wait.body.addView(DesignUi.modalProgress(a,"正在读取订阅地址…",""));wait.buttons("取消",wait::dismiss,"",()->{});wait.show();
     NetworkWorkspaceUi.libraryWork(()->{try{String address=load.run();a.runOnUiThread(()->{if(a.isDestroyed()||!wait.isShowing())return;wait.dismiss();shareAddress(a,address,load);});}catch(Exception error){a.runOnUiThread(()->failure(a,wait,error instanceof NetworkSharePreparation.Failure?(NetworkSharePreparation.Failure)error:problem("CONFIG_READ","UNREADABLE",0)));}});
   }
   static String subscriptionSnapshot(Activity a,NetworkSharePreparation.Request request)throws Exception {
@@ -86,8 +139,22 @@ final class NetworkShareUi {
     try{return result.get(15,java.util.concurrent.TimeUnit.SECONDS);}catch(java.util.concurrent.ExecutionException error){Throwable cause=error.getCause();if(cause instanceof NetworkSharePreparation.Failure){NetworkSharePreparation.Failure failure=(NetworkSharePreparation.Failure)cause;throw problem(failure.stage,failure.code,0);}throw problem("CONFIG_READ","UNREADABLE",0);}
   }
   static void shareAddress(Activity a,String address,AddressLoad load){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"分享入口订阅");d.note("仅分享订阅地址，不包含单个节点配置。");d.note("订阅链接可能包含访问凭据，请仅分享给信任的人。");TextView value=ReferenceUi.text(a,address,13,ReferenceUi.TEXT,false);value.setTextIsSelectable(true);d.body.addView(value);TextView error=ReferenceUi.text(a,"",12,ReferenceUi.RED,false);d.body.addView(error);
-    DesignUi.action(d.body,"复制订阅地址",false,()->addressAction(a,d,address,load,error,()->{((ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("入口订阅",address));d.dismiss();}));
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"分享入口订阅").asSheet();
+    d.body.addView(ReferenceUi.modalWarning(a,"shield","凭据安全提示","仅分享订阅地址，不包含单个节点配置。订阅链接可能包含访问凭据，请仅分享给信任的人。"),new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout wellCard=ReferenceUi.modalGroup(a);
+    wellCard.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,12),DesignUi.dp(a,14),DesignUi.dp(a,12));
+    LinearLayout well=DesignUi.column(a);well.setBackground(new ReferenceUi.RecessedBoxDrawable(a,12f));
+    well.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,10),DesignUi.dp(a,12),DesignUi.dp(a,10));
+    TextView value=ReferenceUi.mono(ReferenceUi.workspaceText(a,address,12,ReferenceUi.inkPrimary(),false));
+    value.setTextIsSelectable(true);well.addView(value,new LinearLayout.LayoutParams(-1,-2));
+    wellCard.addView(well,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout.LayoutParams wp=new LinearLayout.LayoutParams(-1,-2);wp.topMargin=DesignUi.dp(a,10);
+    d.body.addView(wellCard,wp);
+    TextView error=ReferenceUi.modalErrorBanner(d.body);
+    LinearLayout actions=ReferenceUi.modalActionCard(a);
+    ReferenceUi.modalRowAction(actions,"clipboard","复制订阅地址",false,()->addressAction(a,d,address,load,error,()->{ReferenceUi.hapticConfirm(d.root);((ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("入口订阅",address));d.dismiss();}));
+    LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=DesignUi.dp(a,10);
+    d.body.addView(actions,ap);
     d.buttons("取消",d::dismiss,"分享订阅地址",()->addressAction(a,d,address,load,error,()->{Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,address);a.startActivity(Intent.createChooser(send,"分享入口订阅"));d.dismiss();}));d.show();
   }
   static void addressAction(Activity a,ReferenceUi.Modal d,String address,AddressLoad load,TextView error,Runnable action){
@@ -157,11 +224,29 @@ final class NetworkShareUi {
     });
   }
   static void export(Activity a,NetworkShareCodec.Bundle bundle,String encoded,Prepared owner){
-    if(a.isDestroyed()||owner!=null&&!alive(a,owner))return;ReferenceUi.Modal d=new ReferenceUi.Modal(a,title(bundle.kind));d.note(bundle.summary());d.note(WARNING);if(!bundle.subscriptionUrl.isEmpty())d.note("入口保留完整订阅地址，接收方导入后可更新订阅；复制和文件分享内容一致。");
-    if(owner!=null&&owner.frozen!=null)d.note(("saved".equals(owner.frozen.request.source)?"已保存的配置":"正在运行的配置")+" · 本次选定快照");if(bundle.schemaVersion()==3)d.note("请使用支持订阅线路分享的新版本导入此配置。");else if(bundle.schemaVersion()>1)d.note("此配置需使用 2.0.17 或更新版本导入，以完整保留节点参数。");
-    if("route".equals(bundle.kind)){if(!bundle.subscriptionUrl.isEmpty())DesignUi.action(d.body,"仅分享入口订阅",false,()->{d.dismiss();subscription(a,()->owner!=null&&owner.frozen!=null?subscriptionSnapshot(a,owner.frozen.request):bundle.subscriptionUrl);});else DesignUi.action(d.body,"仅分享入口",false,()->{d.dismiss();show(a,new NetworkShareCodec.Bundle(bundle.name,bundle.entry,null),"",owner);});DesignUi.action(d.body,"仅分享出口",false,()->{d.dismiss();show(a,new NetworkShareCodec.Bundle(bundle.name,null,bundle.exit),"",owner);});}
-    TextView error=ReferenceUi.text(a,"",12,ReferenceUi.RED,false);d.body.addView(error);final NetworkSharePreparation.Failure[] latest={null};DesignUi.action(d.body,"查看原因",false,()->{if(latest[0]!=null)ReferenceUi.message(a,"分享原因",latest[0].diagnostic());});
-    DesignUi.action(d.body,"复制配置",false,()->exportCurrent(a,d,bundle,owner,error,()->{if(owner!=null&&!alive(a,owner)){error.setText("环境已变化，请重新打开分享。");return;}try{((ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("网络配置",encoded));d.dismiss();}catch(Exception failed){latest[0]=NetworkSharePreparation.fail("CLIPBOARD","UNREADABLE","");error.setText(latest[0].shortReason());d.resize();}}));
-    d.buttons("取消",d::dismiss,"分享文件",()->exportCurrent(a,d,bundle,owner,error,()->{if(owner!=null&&!alive(a,owner)){error.setText("环境已变化，请重新打开分享。");return;}d.primary().setEnabled(false);NetworkWorkspaceUi.libraryWork(()->{try{Uri uri=NetworkShareProvider.create(a,encoded);a.runOnUiThread(()->{if(a.isDestroyed()||!d.isShowing()||owner!=null&&!alive(a,owner))return;try{Intent send=new Intent(Intent.ACTION_SEND).setType(NetworkShareCodec.MIME).putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newUri(a.getContentResolver(),"网络配置",uri));a.startActivity(Intent.createChooser(send,"分享网络配置"));d.dismiss();}catch(Exception failed){latest[0]=NetworkSharePreparation.fail("SYSTEM_SHARE","NO_TARGET","");error.setText(latest[0].shortReason());d.primary().setEnabled(true);d.resize();}});}catch(Exception failed){a.runOnUiThread(()->{if(!a.isDestroyed()&&d.isShowing()){latest[0]=NetworkSharePreparation.fail("FILE_GENERATE","FILE_IO","");error.setText(latest[0].shortReason());d.primary().setEnabled(true);d.resize();}});}});}));d.show();
+    if(a.isDestroyed()||owner!=null&&!alive(a,owner))return;ReferenceUi.Modal d=new ReferenceUi.Modal(a,title(bundle.kind)).asSheet();
+    d.body.addView(ReferenceUi.modalWarning(a,"shield","凭据安全提示",WARNING),new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout metaCard=ReferenceUi.modalGroup(a);
+    ReferenceUi.modalFieldRow(metaCard,"分享内容",bundle.summary(),false);
+    if(owner!=null&&owner.frozen!=null)ReferenceUi.modalFieldRow(metaCard,"配置来源",("saved".equals(owner.frozen.request.source)?"已保存的配置":"正在运行的配置")+" · 本次选定快照",false);
+    LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-1,-2);mp.topMargin=DesignUi.dp(a,10);
+    d.body.addView(metaCard,mp);
+    StringBuilder footerNote=new StringBuilder();
+    if(!bundle.subscriptionUrl.isEmpty())footerNote.append("入口保留完整订阅地址，接收方导入后可更新订阅；复制和文件分享内容一致。");
+    if(bundle.schemaVersion()==3)footerNote.append(footerNote.length()>0?"\n":"").append("请使用支持订阅线路分享的新版本导入此配置。");
+    else if(bundle.schemaVersion()>1)footerNote.append(footerNote.length()>0?"\n":"").append("此配置需使用 2.0.17 或更新版本导入，以完整保留节点参数。");
+    if(footerNote.length()>0)ReferenceUi.modalFooterNote(d.body,footerNote.toString());
+    TextView error=ReferenceUi.modalErrorBanner(d.body);final NetworkSharePreparation.Failure[] latest={null};
+    LinearLayout actions=ReferenceUi.modalGroup(a);
+    ReferenceUi.modalRowAction(actions,"clipboard","复制配置文本",false,()->exportCurrent(a,d,bundle,owner,error,()->{if(owner!=null&&!alive(a,owner)){error.setText("环境已变化，请重新打开分享。");error.setVisibility(android.view.View.VISIBLE);return;}try{ReferenceUi.hapticConfirm(d.root);((ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("网络配置",encoded));d.dismiss();}catch(Exception failed){latest[0]=NetworkSharePreparation.fail("CLIPBOARD","UNREADABLE","");error.setText(latest[0].shortReason());error.setVisibility(android.view.View.VISIBLE);d.resize();}}));
+    if("route".equals(bundle.kind)){
+      if(!bundle.subscriptionUrl.isEmpty())ReferenceUi.modalRowAction(actions,"globe","仅分享入口订阅",false,()->{d.dismiss();subscription(a,()->owner!=null&&owner.frozen!=null?subscriptionSnapshot(a,owner.frozen.request):bundle.subscriptionUrl);});
+      else ReferenceUi.modalRowAction(actions,"node","仅分享入口",false,()->{d.dismiss();show(a,new NetworkShareCodec.Bundle(bundle.name,bundle.entry,null),"",owner);});
+      ReferenceUi.modalRowAction(actions,"node","仅分享出口",false,()->{d.dismiss();show(a,new NetworkShareCodec.Bundle(bundle.name,null,bundle.exit),"",owner);});
+    }
+    ReferenceUi.modalRowAction(actions,"info","查看失败诊断原因",false,()->{if(latest[0]!=null)ReferenceUi.message(a,"分享原因",latest[0].diagnostic());else ReferenceUi.message(a,"分享状态","当前未发生导出错误，可直接复制或分享文件。");});
+    LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=DesignUi.dp(a,10);
+    d.body.addView(actions,ap);
+    d.buttons("取消",d::dismiss,"分享文件",()->exportCurrent(a,d,bundle,owner,error,()->{if(owner!=null&&!alive(a,owner)){error.setText("环境已变化，请重新打开分享。");error.setVisibility(android.view.View.VISIBLE);return;}d.primary().setEnabled(false);NetworkWorkspaceUi.libraryWork(()->{try{Uri uri=NetworkShareProvider.create(a,encoded);a.runOnUiThread(()->{if(a.isDestroyed()||!d.isShowing()||owner!=null&&!alive(a,owner))return;try{Intent send=new Intent(Intent.ACTION_SEND).setType(NetworkShareCodec.MIME).putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newUri(a.getContentResolver(),"网络配置",uri));a.startActivity(Intent.createChooser(send,"分享网络配置"));d.dismiss();}catch(Exception failed){latest[0]=NetworkSharePreparation.fail("SYSTEM_SHARE","NO_TARGET","");error.setText(latest[0].shortReason());error.setVisibility(android.view.View.VISIBLE);d.primary().setEnabled(true);d.resize();}});}catch(Exception failed){a.runOnUiThread(()->{if(!a.isDestroyed()&&d.isShowing()){latest[0]=NetworkSharePreparation.fail("FILE_GENERATE","FILE_IO","");error.setText(latest[0].shortReason());error.setVisibility(android.view.View.VISIBLE);d.primary().setEnabled(true);d.resize();}});}});}));d.show();
   }
 }

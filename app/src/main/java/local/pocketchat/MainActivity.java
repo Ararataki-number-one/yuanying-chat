@@ -187,6 +187,7 @@ public class MainActivity extends ThemedActivity {
     if(environmentOverview!=null)environmentOverview.resume();
     if(hub!=null){hub.downloadsVisible(true);hub.refresh();handler.removeCallbacks(hub.tick);handler.post(hub.tick);}
   }
+  @Override protected void onAppearanceChanged(){if(hub!=null)hub.onAppearanceChanged();}
 
   @Override protected void onPause(){
     super.onPause();active=false;

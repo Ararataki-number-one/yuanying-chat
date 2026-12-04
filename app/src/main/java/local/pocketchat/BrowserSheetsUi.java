@@ -205,6 +205,11 @@ final class BrowserSheetsUi {
     placeholder.setVisibility(hasBitmap?View.GONE:View.VISIBLE);
     preview.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
 
+    View previewRim=new View(a);
+    previewRim.setBackground(new ReferenceUi.AdaptiveSurface(a,10,0x00000000,0x00000000,0x1e111827,0x24ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,0.75f)))));
+    previewRim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    preview.addView(previewRim,new FrameLayout.LayoutParams(-1,-1));
+
     if(thumbOut!=null)thumbOut[0]=thumb;
     if(placeholderOut!=null)placeholderOut[0]=placeholder;
     card.addView(preview,new LinearLayout.LayoutParams(-1,a.dp(124)));
@@ -792,14 +797,22 @@ final class BrowserSheetsUi {
 
   private static TextView quickChip(BrowserActivity a,String label,boolean accent,Runnable onClick){
     TextView chip=ReferenceUi.crisp(ReferenceUi.workspaceText(a,label,12,accent?ReferenceUi.brandBlue():ReferenceUi.inkPrimary(),accent));
+    chip.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12.5f);
+    chip.setTypeface(accent?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
     chip.setSingleLine(true);chip.setMaxLines(1);chip.setEllipsize(TextUtils.TruncateAt.END);
-    chip.setMaxWidth(a.dp(160));
-    chip.setPadding(a.dp(10),a.dp(6),a.dp(10),a.dp(6));
-    chip.setBackground(new ReferenceUi.AdaptiveSurface(a,14,accent?0x160067d8:0x10111827,accent?0x266da4ff:0x1cffffff));
+    chip.setMaxWidth(a.dp(170));
+    chip.setPadding(a.dp(12),a.dp(7),a.dp(12),a.dp(7));
+    ReferenceUi.AdaptiveSurface face=new ReferenceUi.AdaptiveSurface(a,16,
+        accent?0x160067d8:0xfff6f7f9,accent?0x266da4ff:0xff232732,
+        accent?0x280067d8:0x14111827,accent?0x3d6da4ff:0x1cffffff);
+    chip.setBackground(new RippleDrawable(
+        ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),face,
+        new ReferenceUi.AdaptiveSurface(a,16,Color.WHITE,Color.WHITE)));
     chip.setClickable(true);chip.setFocusable(true);
+    ReferenceUi.attachPressScale(chip,0.94f);
     chip.setOnClickListener(v->{ReferenceUi.hapticClick(v);onClick.run();});
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
-    lp.setMarginEnd(a.dp(6));
+    lp.setMarginEnd(a.dp(7));
     chip.setLayoutParams(lp);
     return chip;
   }

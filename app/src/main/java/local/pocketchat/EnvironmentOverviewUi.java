@@ -93,11 +93,11 @@ final class EnvironmentOverviewUi {
     if(!a.getSharedPreferences(SEEN,0).edit().putString("consumed",TextUtils.join("\n",consumed)).commit())return false;
     close();
     state=new EnvironmentOverviewState(nonce,identity.environmentId,identity.slot,identity.generation);
-    Dialog shown=new ThemedDialog(a);
+    Dialog shown=new ThemedDialog(a,AppAppearance.theme());
     dialog=shown;
     shown.requestWindowFeature(Window.FEATURE_NO_TITLE);
     dashboard=new EnvironmentOverviewDashboard(a,identity.slot,this::checkRoute,this::queryIp,
-      this::inspectIdentity,this::details,this::continueBrowsing);
+      this::inspectIdentity,this::details,this::continueBrowsing,shown::dismiss);
     ReferenceUi.insets(a,dashboard);
     shown.setContentView(dashboard);
     shown.setOnDismissListener(unused->{if(dialog==shown)close();});
@@ -109,6 +109,10 @@ final class EnvironmentOverviewUi {
       if(Build.VERSION.SDK_INT>=30)window.setDecorFitsSystemWindows(false);
       window.setLayout(-1,-1);
       AppAppearance.window(window);
+      window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ReferenceUi.canvasBg()));
+      window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+      window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+      window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
     }
     autoProbeOnOpen(identity);
     render();

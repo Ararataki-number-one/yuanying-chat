@@ -181,6 +181,7 @@ public class AppUpdateActivity extends ThemedActivity {
     Drawable face=new AppleSurface(this,12,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff);
     button.setBackground(new AppAppearance.GlassRipple(face,
         DesignUi.surface(this,Color.WHITE,12,Color.TRANSPARENT)));
+    ReferenceUi.attachPressScale(button,0.96f);
     return button;
   }
 
@@ -244,12 +245,6 @@ public class AppUpdateActivity extends ThemedActivity {
     copy.setPaddingRelative(DesignUi.dp(this,12),0,0,0);
     LinearLayout titleRow=DesignUi.row(this);
     titleRow.setGravity(Gravity.CENTER_VERTICAL);
-    ImageView led=new ImageView(this);
-    led.setImageDrawable(new ReferenceUi.HaloDotDrawable(this,iconTone));
-    led.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams ledP=new LinearLayout.LayoutParams(DesignUi.dp(this,10),DesignUi.dp(this,10));
-    ledP.setMarginEnd(DesignUi.dp(this,7));
-    titleRow.addView(led,ledP);
     TextView label=ReferenceUi.heroTitle(this,status);
     label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     titleRow.addView(label,new LinearLayout.LayoutParams(0,-2,1));
@@ -424,7 +419,7 @@ public class AppUpdateActivity extends ThemedActivity {
       mainButton=solidPrimary("重试删除安装包",()->confirmDeletePackage(b));
     }
     if(!busy){
-      if(mainButton==null)mainButton=tactileSecondary("检查更新",()->action("check"));
+      if(mainButton==null)mainButton=failed?solidPrimary("重新检查更新",()->action("check")):tactileSecondary("检查更新",()->action("check"));
       else secondaryButtons.add(tactileSecondary("检查更新",()->action("check")));
     }
     if(mainButton!=null){
@@ -524,10 +519,15 @@ public class AppUpdateActivity extends ThemedActivity {
       desc.setPadding(0,DesignUi.dp(this,2),0,0);
       copy.addView(desc);
       row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-      ImageView check=DesignUi.icon(this,"check",appleBlue(),18);
+      ImageView check=new ImageView(this);
+      check.setImageDrawable(new Ui.Icon("check",appleBlue()));
+      check.setScaleType(ImageView.ScaleType.FIT_CENTER);
       check.setVisibility(isSelected?View.VISIBLE:View.INVISIBLE);
       check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-      row.addView(check);
+      LinearLayout.LayoutParams ckLp=new LinearLayout.LayoutParams(DesignUi.dp(this,20),DesignUi.dp(this,20));
+      ckLp.setMarginStart(DesignUi.dp(this,10));
+      row.addView(check,ckLp);
+      ReferenceUi.attachPressScale(row,0.988f);
       row.setOnClickListener(v->{
         if(!enabled||selected.equals(channel))return;
         ReferenceUi.hapticTick(v);

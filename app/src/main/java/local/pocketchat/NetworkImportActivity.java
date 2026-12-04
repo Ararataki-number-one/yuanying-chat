@@ -29,7 +29,7 @@ public final class NetworkImportActivity extends ThemedActivity {
   }
   @Override protected void onDestroy(){if(workspace!=null)workspace.close();super.onDestroy();}
   void menu(){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(this,"导入网络");current=d;d.cancel=this::finish;
+    ReferenceUi.Modal d=new ReferenceUi.Modal(this,"导入网络").asSheet();current=d;d.cancel=this::finish;
     d.body.addView(ReferenceUi.modalInfo(this,"shield","先预览分享配置","打开 .pocketnet 文件，或粘贴别人分享的配置。"),new LinearLayout.LayoutParams(-1,-2));
     LinearLayout card=ReferenceUi.modalGroup(this);
     TextView err=ReferenceUi.modalErrorBanner(d.body);
@@ -40,7 +40,7 @@ public final class NetworkImportActivity extends ThemedActivity {
     ReferenceUi.modalRowAction(card,"clipboard","粘贴配置",false,()->{d.dismiss();paste();});
     LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=DesignUi.dp(this,10);
     d.body.addView(card,1,cp);
-    d.buttons("取消",this::finish,"",()->{});d.show();
+    d.show();
   }
   void paste(){
     ReferenceUi.Modal d=new ReferenceUi.Modal(this,"粘贴网络配置");current=d;

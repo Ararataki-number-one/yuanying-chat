@@ -12,6 +12,8 @@ import android.view.KeyEvent;
 public class ThemedActivity extends Activity {
   /** Non-browser management windows remain portrait; BrowserActivity opts in to adaptive/fullscreen landscape. */
   protected boolean supportsAdaptiveOrientation(){return false;}
+  /** Called in place whenever the resolved light/dark theme changes. */
+  protected void onAppearanceChanged(){}
   @Override public final void setRequestedOrientation(int orientation){
     super.setRequestedOrientation(supportsAdaptiveOrientation()?orientation:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
   }

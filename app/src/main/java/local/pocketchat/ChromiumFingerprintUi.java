@@ -90,18 +90,21 @@ final class ChromiumFingerprintUi {
     try{selected=ChromiumFingerprintSpec.from(current.spec());}
     catch(Exception unavailable){DesignUi.message(activity,"Chromium 指纹设置","配置暂时无法读取，原配置已保留。");return;}
     int dp=DesignUi.dp(activity,1);
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(activity,"Chromium 指纹设置").asSheet();
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(activity,"Chromium 指纹设置")
+        .subtitle(Profiles.display(activity,current.identity.slot)+" · 配置版本 "+current.revision)
+        .asSheet();
     LinearLayout form=dialog.body;
 
-    // Compact environment + revision caption
-    TextView cap=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,
-        Profiles.display(activity,current.identity.slot)+" · 配置版本 "+current.revision,
-        ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false)));
-    cap.setPadding(dp*2,0,dp*2,dp*10);
-    form.addView(cap,new LinearLayout.LayoutParams(-1,-2));
-
     if(audit!=null){
+      String bannerTitle=audit.summary==null?"":audit.summary;
+      String bannerLead="";
+      int midDot=bannerTitle.indexOf('·');
+      if(midDot>0){
+        bannerLead=bannerTitle.substring(midDot+1).trim();
+        bannerTitle=bannerTitle.substring(0,midDot).trim();
+      }
       StringBuilder issueBody=new StringBuilder();
+      if(!bannerLead.isEmpty())issueBody.append(bannerLead).append("\n");
       if(audit.issues.isEmpty()){
         issueBody.append("出口地区、时区、语言、硬件并发与页内隐身防护高度一致，未发现明显穿帮项。");
       }else{
@@ -112,7 +115,7 @@ final class ChromiumFingerprintUi {
         }
       }
       boolean strong=audit.score>=85&&audit.aligned;
-      form.addView(ReferenceUi.modalBanner(activity,strong?"check":"shield",audit.summary,issueBody.toString(),strong),
+      form.addView(ReferenceUi.modalBanner(activity,strong?"check":"shield",bannerTitle,issueBody.toString(),strong),
           new LinearLayout.LayoutParams(-1,-2));
       if(audit.needsExitAlignment){
         Button alignBtn=ReferenceUi.button(activity,"一键对齐出口时区与语言",true,()->{
@@ -132,11 +135,15 @@ final class ChromiumFingerprintUi {
       }
     }
 
-    // Compact 1-row Horology telemetry strip so settings remain immediately above the fold
+    // Compact 1-row Horology telemetry strip inside unified elevated card frame
+    LinearLayout stripCard=ReferenceUi.modalGroup(activity);
     LinearLayout telemetryStrip=buildCompactTelemetryStrip(activity,receipt,selected);
+    LinearLayout.LayoutParams stripInnerLp=new LinearLayout.LayoutParams(-1,-2);
+    stripInnerLp.setMargins(dp*10,dp*10,dp*10,dp*10);
+    stripCard.addView(telemetryStrip,stripInnerLp);
     LinearLayout.LayoutParams scLp=new LinearLayout.LayoutParams(-1,-2);
     scLp.topMargin=dp*10;
-    form.addView(telemetryStrip,scLp);
+    form.addView(stripCard,scLp);
 
     // Prepare draft option catalogs and selection indices
     final String[] displayLabs={"手机版","电脑版（去触摸点与桌面 DPR）"};
@@ -258,7 +265,7 @@ final class ChromiumFingerprintUi {
           webrtcIdx[0]=picked;webrtcRow[0].setValue(WEBRTC_LABELS[picked],picked!=0);
         }));
     Switch canvas=ReferenceUi.modalSwitchRow(stealthGroup,"shield","Canvas + OffscreenCanvas 读出保护",selected.canvas);
-    Switch audio=ReferenceUi.modalSwitchRow(stealthGroup,"shield","音频完整保护（AudioBuffer / Analyser）",selected.audio);
+    Switch audio=ReferenceUi.modalSwitchRow(stealthGroup,"audio","音频完整保护（AudioBuffer / Analyser）",selected.audio);
     Switch clientRects=ReferenceUi.modalSwitchRow(stealthGroup,"grid","ClientRects 亚像素微扰保护",selected.clientRects);
     Switch thirdPartyCookies=ReferenceUi.modalSwitchRow(stealthGroup,"filter","屏蔽第三方 Cookie 跨站跟踪",selected.blockThirdPartyCookies);
     form.addView(stealthGroup,new LinearLayout.LayoutParams(-1,-2));

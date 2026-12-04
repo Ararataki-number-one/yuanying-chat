@@ -283,6 +283,9 @@ final class ReferenceControls {
     s.setThumbTintList(null);
     s.setTrackDrawable(tracks);
     s.setThumbDrawable(new ReferenceSurfaces.SwitchThumbDrawable(c));
+    tracks.setState(s.getDrawableState());
+    s.refreshDrawableState();
+    s.jumpDrawablesToCurrentState();
   }
 
   /** Pill-capped machined horizontal progress track (zero sharp Material corners). */
@@ -537,6 +540,8 @@ final class ReferenceControls {
     return row;
   }
 
+  static final int HOROLOGY_PRIMARY_PILL_TAG=0x50435050;
+
   static void stylePill(Button b,boolean primary,boolean destructive){
     if(b==null)return;Context c=b.getContext();
     b.setAllCaps(false);b.setTextSize(TypedValue.COMPLEX_UNIT_SP,14.5f);
@@ -545,17 +550,20 @@ final class ReferenceControls {
     b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));
     b.setPadding(dp(c,16),dp(c,11),dp(c,16),dp(c,11));b.setStateListAnimator(null);
     if(primary){
+      b.setTag(HOROLOGY_PRIMARY_PILL_TAG,destructive?null:Boolean.TRUE);
       b.setTextColor(destructive?Color.WHITE:ReferenceUi.primaryOnSolid());
       ReferenceSurfaces.AdaptiveSurface face=destructive
           ?new ReferenceSurfaces.AdaptiveSurface(c,12,0xffdc2626,0xffd42a36,0x18ffffff,0x18ffffff)
           :new ReferenceSurfaces.AdaptiveSurface(c,12,0xff16171a,0xfff6f7f9,0x16ffffff,0x18000000);
       b.setBackground(new RippleDrawable(ColorStateList.valueOf(destructive?0x33ffffff:ReferenceUi.tone(0x24ffffff,0x1a000000)),face,new ReferenceSurfaces.AdaptiveSurface(c,12,Color.WHITE,Color.WHITE)));
     }else{
+      b.setTag(HOROLOGY_PRIMARY_PILL_TAG,null);
       b.setTextColor(destructive?ReferenceUi.redInk():ReferenceUi.inkPrimary());
       ReferenceSurfaces.AdaptiveSurface face=new ReferenceSurfaces.AdaptiveSurface(c,12,0xffeef0f4,0xff272c37,0x18111827,0x26ffffff);
       b.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x12111827,0x20ffffff)),face,new ReferenceSurfaces.AdaptiveSurface(c,12,Color.WHITE,Color.WHITE)));
     }
     ReferenceUi.attachPressScale(b,0.975f);
+    NativeControls.markPrepared(b);
   }
 
   static void restyleModalControls(View view){
@@ -1092,18 +1100,18 @@ final class ReferenceControls {
     row.post(place);
   }
 
-  /** Downloads and network use the same type, selection surface and smooth sliding indicator. */
+  /** Downloads and network share the unified Horology segmented rail and crisp elevated active thumb. */
   static LinearLayout workspaceTabs(Context c,String[] labels,int selected,java.util.function.IntConsumer choose){
     String key=tabKey("ws",labels);
     Integer prevObj=lastTabSelection.put(key,selected);
     int prev=prevObj==null?-1:prevObj;
     boolean overflow=c.getResources().getConfiguration().fontScale>=1.4f
         ||c.getResources().getConfiguration().screenWidthDp<360;
-    FrameLayout stage=new FrameLayout(c);stage.setBackgroundColor(Color.TRANSPARENT);
+    FrameLayout stage=new FrameLayout(c);
+    stage.setPadding(dp(c,3),dp(c,3),dp(c,3),dp(c,3));
+    stage.setBackground(new ReferenceSurfaces.SegmentedTrackDrawable(c));
     View thumb=new View(c);
-    Drawable thumbFace=ReferenceUi.surface(c,ReferenceUi.BLUE_SOFT,18,Color.TRANSPARENT);
-    thumbFace.setAlpha(155);
-    thumb.setBackground(thumbFace);
+    thumb.setBackground(new ReferenceSurfaces.SegmentedThumbDrawable(c));
     thumb.setVisibility(View.INVISIBLE);
     thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     stage.addView(thumb,new FrameLayout.LayoutParams(0,0));
@@ -1112,20 +1120,22 @@ final class ReferenceControls {
     for(int i=0;i<labels.length;i++){
       final int index=i;boolean active=i==selected;
       Button tab=ReferenceUi.link(c,labels[i],()->{ReferenceUi.hapticTick(bar);choose.accept(index);});
-      tab.setTextSize(ReferenceUi.TAB_SIZE);tab.setTextColor(active?ReferenceUi.BLUE:ReferenceUi.MUTED);
-      tab.setTypeface(Typeface.create(active?"sans-serif-medium":"sans-serif",Typeface.NORMAL));
-      tab.setSelected(active);tab.setContentDescription(labels[i]);ReferenceUi.readable(tab);
-      tab.setSingleLine(false);tab.setMaxLines(1);tab.setHorizontallyScrolling(false);tab.setEllipsize(null);
-      tab.setMinWidth(0);tab.setMinimumWidth(0);tab.setMinHeight(dp(c,48));tab.setMinimumHeight(dp(c,48));
-      tab.setBackground(new RippleDrawable(ColorStateList.valueOf(AppAppearance.dark()?0x227faeff:0x140067d8),
+      tab.setTextSize(TypedValue.COMPLEX_UNIT_SP,13.5f);
+      tab.setTextColor(active?ReferenceUi.inkPrimary():ReferenceUi.secondaryInk());
+      tab.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
+      tab.setLetterSpacing(0.005f);ReferenceUi.crisp(tab);
+      tab.setSelected(active);tab.setContentDescription(labels[i]);
+      tab.setSingleLine(true);tab.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      tab.setMinWidth(0);tab.setMinimumWidth(0);tab.setMinHeight(dp(c,40));tab.setMinimumHeight(dp(c,40));
+      tab.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x10111827,0x1effffff)),
           new ColorDrawable(Color.TRANSPARENT),
-          new InsetDrawable(ReferenceUi.surface(c,Color.WHITE,18,Color.TRANSPARENT),dp(c,2),dp(c,6),dp(c,2),dp(c,6))));
-      tab.setPadding(dp(c,overflow?18:4),dp(c,8),dp(c,overflow?18:4),dp(c,8));
+          new ReferenceSurfaces.AdaptiveSurface(c,10,Color.WHITE,Color.WHITE)));
+      tab.setPadding(dp(c,overflow?16:6),dp(c,8),dp(c,overflow?16:6),dp(c,8));
       LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(overflow?-2:0,-2,overflow?0:1);
-      if(i>0)p.leftMargin=dp(c,4);bar.addView(tab,p);
+      if(i>0)p.leftMargin=dp(c,2);bar.addView(tab,p);
     }
     stage.addView(bar,new FrameLayout.LayoutParams(-1,-2));
-    animateSlidingThumb(thumb,bar,prev,selected,dp(c,2),dp(c,6));
+    animateSlidingThumb(thumb,bar,prev,selected,0,0);
 
     LinearLayout host=DesignUi.column(c);
     if(!overflow){

@@ -126,6 +126,7 @@ final class FeedbackUi {
       option.setPadding(DesignUi.dp(activity,8),DesignUi.dp(activity,6),
           DesignUi.dp(activity,8),DesignUi.dp(activity,6));
       ReferenceUi.readable(option);
+      ReferenceUi.attachPressScale(option,0.95f);
       LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,-2,1);
       if(i>0)slot.setMarginStart(DesignUi.dp(activity,2));
       typeSwitch.addView(option,slot);
@@ -464,6 +465,7 @@ final class FeedbackUi {
     Drawable face=new AppleSurface(activity,12,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff);
     button.setBackground(new AppAppearance.GlassRipple(face,
         DesignUi.surface(activity,Color.WHITE,12,Color.TRANSPARENT)));
+    ReferenceUi.attachPressScale(button,0.96f);
     return button;
   }
 

@@ -143,8 +143,6 @@ final class BrowserCookieUi {
     stripHost.addView(loadingStrip, lstp);
 
     ReferenceUi.modalFooterNote(body, "安全提示：导出的 Cookie 包含账号登录态与 HttpOnly 凭据，请仅在可信设备间传输，切勿公开分享。");
-    body.setPadding(body.getPaddingLeft(), body.getPaddingTop(), body.getPaddingRight(), body.getPaddingBottom() + a.dp(10));
-    dialog.buttons("关闭", dialog::dismiss, "", () -> {});
     dialog.show();
 
     fetchAllCookies(a, view, entries -> {
@@ -232,7 +230,7 @@ final class BrowserCookieUi {
     input.setMinLines(5);
     input.setMaxLines(9);
     input.setGravity(Gravity.TOP | Gravity.START);
-    input.setBackground(new ReferenceUi.RecessedBoxDrawable(a, 12f));
+    input.setBackground(new ReferenceUi.FieldWell(a));
     input.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
     card.addView(input, new LinearLayout.LayoutParams(-1, -2));
 
@@ -242,6 +240,7 @@ final class BrowserCookieUi {
     TextView statusText = ReferenceUi.workspaceText(a, "等待输入 Cookie 内容", ReferenceUi.SECONDARY_SIZE, ReferenceUi.secondaryInk(), false);
     toolsRow.addView(statusText, new LinearLayout.LayoutParams(0, -2, 1));
     Button pasteBtn = ReferenceUi.link(a, "从剪贴板粘贴", () -> {
+      ReferenceUi.hapticTick(input);
       String clip = readClipboard(a);
       if (clip.isEmpty()) {
         a.message("剪贴板为空");

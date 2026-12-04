@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.net.Uri;
 import android.os.*;
+import android.view.View;
 import android.webkit.MimeTypeMap;
 import android.widget.*;
 import java.text.DateFormat;
@@ -14,12 +15,12 @@ import java.util.concurrent.*;
 
 /** Saved files can be opened, shared, copied or removed without another download. */
 final class SavedFileActions {
-  static final int EXPORT=85;final Activity a;final ExecutorService worker=Executors.newSingleThreadExecutor();final Handler main=new Handler(Looper.getMainLooper());JSONObject exporting;volatile boolean closed,busy;String deleteProblem="";volatile long detailEpoch;AlertDialog detailDialog;
+  static final int EXPORT=85;final Activity a;final ExecutorService worker=Executors.newSingleThreadExecutor();final Handler main=new Handler(Looper.getMainLooper());JSONObject exporting;volatile boolean closed,busy;String deleteProblem="";volatile long detailEpoch;ReferenceUi.Modal detailDialog;
   private static final String EXPORT_STATE="savedFileExport";
   private static final String SOURCE_UNAVAILABLE="原文件已移走或下载记录已变化，请重新选择来源";
   private boolean restoredExport;
   private Uri unverifiedTarget;
-  private AlertDialog exportRetryDialog;
+  private ReferenceUi.Modal exportRetryDialog;
 
   SavedFileActions(Activity a){this.a=a;}
 
@@ -61,19 +62,66 @@ final class SavedFileActions {
   static String detailsText(JSONObject row){long time=row.optLong("time");return "文件名称\n"+DownloadMetadataValues.name(row)+"\n\n大小\n"+DownloadTasks.amount(DownloadMetadataValues.bytes(row))+"\n\n类型\n"+DownloadMetadataValues.mime(row)+"\n\n保存时间\n"+(time<=0?"时间未记录":DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,Locale.getDefault()).format(new Date(time)))+"\n\n保存位置\n"+DownloadMetadataValues.location(row);}
   void details(JSONObject selected){
     if(closed)return;if(detailDialog!=null)detailDialog.dismiss();long token=++detailEpoch;JSONObject row=J.parse(selected.toString());if(!row.has("slot"))DownloadTasks.put(row,"slot",Profiles.slot(a));final JSONObject[] current={row};
-    LinearLayout box=DesignUi.column(a);int padding=DesignUi.dp(a,20);box.setPadding(padding,padding,padding,padding);TextView text=DesignUi.text(a,detailsText(row),14,DesignUi.TEXT);text.setTextIsSelectable(true);box.addView(text);ScrollView scroll=new ScrollView(a);scroll.addView(box);
-    AlertDialog dialog=AppAppearance.dialog(a).setTitle("详细信息").setView(scroll).setPositiveButton("关闭",null).setNeutralButton("复制位置",null).setNegativeButton("重新读取信息",null).create();detailDialog=dialog;
-    dialog.setOnDismissListener(d->{if(detailEpoch==token){detailEpoch++;detailDialog=null;}});dialog.show();
-    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{if(closed||detailEpoch!=token)return;ClipboardManager clipboard=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("保存位置",DownloadMetadataValues.location(current[0])));});
-    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->{if(closed||detailEpoch!=token)return;dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);SavedDownloadMetadata.retry(a,current[0],()->!closed&&detailEpoch==token,updated->{if(!dialog.isShowing())return;dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);if(updated!=null){current[0]=updated;text.setText(detailsText(updated));}});});
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"详细信息").asSheet();
+    detailDialog=dialog;
+    LinearLayout cardHost=DesignUi.column(a);
+    dialog.body.addView(cardHost,new LinearLayout.LayoutParams(-1,-2));
+    Runnable renderMeta=()->{
+      cardHost.removeAllViews();
+      JSONObject r=current[0];
+      long time=r.optLong("time");
+      String timeStr=time<=0?"时间未记录":DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT,Locale.getDefault()).format(new Date(time));
+      LinearLayout infoCard=ReferenceUi.modalGroup(a);
+      ReferenceUi.modalFieldRow(infoCard,"文件名称",DownloadMetadataValues.name(r),true);
+      ReferenceUi.modalFieldRow(infoCard,"文件大小",DownloadTasks.amount(DownloadMetadataValues.bytes(r)),false);
+      ReferenceUi.modalFieldRow(infoCard,"文件类型",DownloadMetadataValues.mime(r),true);
+      ReferenceUi.modalFieldRow(infoCard,"保存时间",timeStr,false);
+      infoCard.addView(ReferenceUi.modalDivider(a,16));
+      LinearLayout locBlock=DesignUi.column(a);
+      locBlock.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,10),DesignUi.dp(a,16),DesignUi.dp(a,14));
+      TextView locKey=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"保存位置",ReferenceUi.ACTION_SIZE,ReferenceUi.specKeyInk(),false));
+      locKey.setPadding(0,0,0,DesignUi.dp(a,8));
+      locBlock.addView(locKey);
+      LinearLayout well=DesignUi.column(a);well.setBackground(new ReferenceUi.RecessedBoxDrawable(a,12f));
+      well.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,9),DesignUi.dp(a,12),DesignUi.dp(a,9));
+      TextView locVal=ReferenceUi.mono(ReferenceUi.workspaceText(a,DownloadMetadataValues.location(r),ReferenceUi.SECONDARY_SIZE,ReferenceUi.inkPrimary(),false));
+      locVal.setTextIsSelectable(true);
+      well.addView(locVal,new LinearLayout.LayoutParams(-1,-2));
+      locBlock.addView(well,new LinearLayout.LayoutParams(-1,-2));
+      infoCard.addView(locBlock,new LinearLayout.LayoutParams(-1,-2));
+      cardHost.addView(infoCard,new LinearLayout.LayoutParams(-1,-2));
+    };
+    renderMeta.run();
+    dialog.setOnDismissListener(d->{if(detailEpoch==token){detailEpoch++;detailDialog=null;}});
+    dialog.buttons("重新读取",()->{
+      if(closed||detailEpoch!=token)return;
+      View retryBtn=dialog.footer.getChildAt(0);
+      if(retryBtn!=null)retryBtn.setEnabled(false);
+      SavedDownloadMetadata.retry(a,current[0],()->!closed&&detailEpoch==token,updated->{
+        if(!dialog.isShowing())return;
+        if(retryBtn!=null)retryBtn.setEnabled(true);
+        if(updated!=null){current[0]=updated;renderMeta.run();dialog.resize();}
+      });
+    },"复制位置",()->{
+      if(closed||detailEpoch!=token)return;
+      ReferenceUi.hapticConfirm(dialog.root);
+      ClipboardManager clipboard=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+      if(clipboard!=null){
+        clipboard.setPrimaryClip(ClipData.newPlainText("保存位置",DownloadMetadataValues.location(current[0])));
+        if(dialog.primary()!=null)dialog.primary().setText("已复制");
+      }
+    });
+    dialog.show();
   }
   AlertDialog confirmDelete(JSONObject row){
     JSONObject selected=J.parse(row.toString());if(!selected.has("slot"))DownloadTasks.put(selected,"slot",Profiles.slot(a));String name=DownloadMetadataValues.name(selected);
-    String detail="会从保存位置永久删除这个文件，释放手机存储空间。";
-    if(name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk"))detail+="\n已安装的软件不受影响。";
-    AlertDialog dialog=AppAppearance.dialog(a).setTitle("删除“"+name+"”？").setMessage(detail)
+    String warnDetail="会从保存位置永久删除这个文件，释放手机存储空间。";
+    String keepDetail=name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")?"已安装的软件、其他下载文件与环境配置不受影响。":"其他已下载文件与隔离环境配置不受影响。";
+    LinearLayout box=DesignUi.column(a);box.setPadding(DesignUi.dp(a,20),DesignUi.dp(a,8),DesignUi.dp(a,20),DesignUi.dp(a,8));
+    box.addView(ReferenceUi.modalImpactPair(a,"将永久删除“"+name+"”",warnDetail,"其他内容不受影响",keepDetail),new LinearLayout.LayoutParams(-1,-2));
+    AlertDialog dialog=AppAppearance.dialog(a).setTitle("删除文件？").setView(box)
         .setNegativeButton("取消",null).setPositiveButton("删除文件",(d,w)->remove(selected)).create();
-    dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(DesignUi.RED);return dialog;
+    dialog.show();return dialog;
   }
   void remove(JSONObject row){
     if(closed)return;if(busy||exporting!=null){problem(a,"请先完成当前文件操作");return;}busy=true;
@@ -207,9 +255,9 @@ final class SavedFileActions {
   private void offerExportRetry(JSONObject source,Uri previousTarget){
     if(a.isFinishing()||a.isDestroyed())return;
     if(exportRetryDialog!=null)exportRetryDialog.dismiss();
-    AlertDialog dialog=AppAppearance.dialog(a).setTitle("继续另存为")
-      .setMessage("保存窗口重建后，应用未写入副本，系统可能已留下空文件。请使用新的文件名或保存位置。")
-      .setNegativeButton("取消",null).setPositiveButton("重选保存位置",(d,w)->export(source,previousTarget)).create();
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"继续另存为");
+    dialog.body.addView(ReferenceUi.modalWarning(a,"info","尚未写入副本","保存窗口重建后，应用未写入副本，系统可能已留下空文件。请使用新的文件名或保存位置。"),new LinearLayout.LayoutParams(-1,-2));
+    dialog.buttons("取消",dialog::dismiss,"重选保存位置",()->{dialog.dismiss();export(source,previousTarget);});
     exportRetryDialog=dialog;
     dialog.setOnDismissListener(d->{if(exportRetryDialog==dialog)exportRetryDialog=null;});
     dialog.show();

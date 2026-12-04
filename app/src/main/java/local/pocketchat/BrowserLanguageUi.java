@@ -20,7 +20,7 @@ final class BrowserLanguageUi {
       {FingerprintEnvironmentPolicy.MODE_AUTO, "跟随出口 IP（防关联推荐）", "自动对齐当前出口地区的语言与 Accept-Language"},
       {"zh-CN", "简体中文 · zh-CN", "优先显示中文网页，兼容英文回退"},
       {"zh-TW", "繁體中文 · zh-TW", "优先显示繁体中文网页"},
-      {"en-US", "英语 (美国) · en-US", "主流国际站默认英文界面"},
+      {"en-US", "英语（美国）· en-US", "主流国际站默认英文界面"},
       {"ja-JP", "日语 · ja-JP", "日本站点原生日语界面"},
       {FingerprintEnvironmentPolicy.MODE_SYSTEM, "跟随手机系统", "使用当前设备系统语言"}
   };
@@ -43,17 +43,16 @@ final class BrowserLanguageUi {
         ? FingerprintEnvironmentPolicy.MODE_AUTO : currentLocaleMode;
     final String[] selectedMode = {initialMode};
 
-    ReferenceUi.Modal dialog = new ReferenceUi.Modal(activity, "网页语言设置").asSheet();
-    LinearLayout body = dialog.body;
-    int dp = DesignUi.dp(activity, 1);
-
     String exitHint = "";
     if (exitCountryCode != null && exitCountryCode.length() == 2) {
       FingerprintEnvironmentPolicy.LocaleProfile p = FingerprintEnvironmentPolicy.resolveForExit(exitCountryCode, "");
       if (p != null) exitHint = " · 当前出口 " + p.countryCode + "（建议 " + p.locale + "）";
     }
-    dialog.note((envName == null || envName.isEmpty() ? "当前环境" : envName)
-        + " · 当前：" + FingerprintEnvironmentPolicy.formatLocaleModeLabel(initialMode, exitCountryCode) + exitHint);
+    String sub = (envName == null || envName.isEmpty() ? "当前环境" : envName)
+        + " · 当前：" + FingerprintEnvironmentPolicy.formatLocaleModeLabel(initialMode, exitCountryCode) + exitHint;
+    ReferenceUi.Modal dialog = new ReferenceUi.Modal(activity, "网页语言设置").subtitle(sub).asSheet();
+    LinearLayout body = dialog.body;
+    int dp = DesignUi.dp(activity, 1);
 
     ReferenceUi.modalSection(body, "快捷切换");
     LinearLayout quickGroup = ReferenceUi.modalGroup(activity);
@@ -93,7 +92,7 @@ final class BrowserLanguageUi {
     // All 28 country/region language presets button
     LinearLayout moreCard = ReferenceUi.modalActionCard(activity);
     ReferenceUi.modalRowAction(moreCard, "globe",
-        "选择更多国家/地区语言（共 " + FingerprintEnvironmentPolicy.LANGUAGE_PRESETS.size() + " 种）…", false, () ->
+        "选择更多国家/地区语言（共 " + FingerprintEnvironmentPolicy.LANGUAGE_PRESETS.size() + " 种）", false, () ->
             showAllPresetsPicker(activity, selectedMode[0], picked -> {
               selectedMode[0] = picked;
               if (customInputRef[0] != null) customInputRef[0].setText(picked);
@@ -132,8 +131,8 @@ final class BrowserLanguageUi {
       chip.setMinWidth(0);
       chip.setMinimumWidth(0);
       chip.setPadding(dp * 10, dp * 4, dp * 10, dp * 4);
-      chip.setBackground(ReferenceUi.surface(activity, ReferenceUi.tone(0x140067d8, 0x246da4ff), 16, Color.TRANSPARENT));
-      GlassMotion.press(chip, false);
+      chip.setBackground(new ReferenceUi.AdaptiveSurface(activity, 16, 0x140067d8, 0x246da4ff, 0x240067d8, 0x386da4ff));
+      ReferenceUi.attachPressScale(chip, 0.94f);
       chip.setOnClickListener(v -> {
         ReferenceUi.hapticTick(v);
         String cur = customInput.getText().toString().trim();
@@ -244,7 +243,6 @@ final class BrowserLanguageUi {
       });
     }
     picker.body.addView(group, new LinearLayout.LayoutParams(-1, -2));
-    picker.buttons("取消", picker::dismiss, "", () -> {});
     picker.show();
   }
 }
