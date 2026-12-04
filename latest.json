@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.4.0",
-    "versionCode":  141,
+    "version":  "2.4.1",
+    "versionCode":  142,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133731367,
-    "sha256":  "9120a14938063273497ad22af7faaef01236d5705a549a49e597694a4d547d56",
+    "bytes":  133751847,
+    "sha256":  "3aa92d4d3f70c1aa1fac14dc1657941a1126238c7439f447c151a9661ee014cb",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.0-chromium/PocketChat-2.4.0-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **单环境隔离加密密码本与内置 2FA（RFC 6238 TOTP）**：\n  - 入口位于「浏览器菜单 → 此环境的密码本与 2FA」与「环境管理 → 更多 → 密码本与 2FA」，按环境槽位独立使用 AndroidKeyStore `AES-256-GCM` 硬件加密存储，强制开启 `FLAG_SECURE` 防截屏，开启应用锁时自动联动 `BiometricPrompt` 生物识别门禁。\n  - 原生支持 `otpauth://totp/...` 与 Base32 密钥（SHA1 / SHA256 / SHA512、6/8 位、每秒倒计时滚码），自动置顶匹配当前站点的账号，支持 **「一键填入」**（兼容 React/Vue 受控表单）与一键复制实时动态验证码，彻底杜绝多账号跨环境串填。\n- **`.pcenv` 加密全量环境迁移包 + 克隆增强 + 桌面独立快捷方式**：\n  - 备份中心全面升级为 **`.pcenv` 全量加密迁移**（`PBKDF2-HMAC-SHA256 210,000 次 + AES-256-GCM + GZIP`），可自由勾选打包精细指纹、网络与自定义 DoH 策略、书签收藏、拦截白名单、本环境密码本/2FA 以及浏览器实时 Cookie 会话全集，同时无缝兼容旧版 `.pocketcfg` 备份恢复。\n  - 恢复 `.pcenv` 时自动创建独立新环境槽位与全新硬件指纹种子，迁移 Cookie 经加密暂存并在首次打开浏览器时自动还原至独立 `CefriumProfile` 后立即擦除。\n  - 环境克隆副本现同步复制 DoH 策略、拦截白名单与书签；新增 **「添加到手机桌面快捷方式」**，为每个环境生成专属字母徽章图标并一键直达对应独立浏览器进程。\n- **反指纹最后拼图（17 项实时自检：WebRTC ICE 实测 + 地理位置同步）**：\n  - 新增 **按出口 IP 城市自动联动 / 自定义固定 Geolocation 经纬度**（支持东京/旧金山/纽约/伦敦/新加坡/香港预设与任意经纬度输入，内置按环境确定性 ~400 米微偏移），通过 Chromium 原生 CDP `Emulation.setGeolocationOverride` 与非构造式 ES6 `Geolocation.prototype` 守卫双向对齐。\n  - 实时自检升级至 **17 项**：新增按需触发的 **实时 WebRTC STUN/ICE 泄露探针**（实测区分 `.local` mDNS 与原始局域网/公网 IP 泄露）与 **地理位置坐标一致性检查**。\n- **可复现构建与开源分发规范完善**：\n  - 修复预构建 `libmihomo.so` 可执行权限位，`Reproducible Mihomo probe core` 与 `Host regression tests`（246 项纯 JVM 回归）双 CI 全线绿灯。\n  - 新增 IzzyOnDroid 标准 Fastlane 中英文元数据与 5 张实机截图（含实时 DNS 防泄漏与 DoH 界面）。\n\n## 从 2.3.1 / 2.3.0 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.3.1，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 120 MB 未变更内核库（复用率 \u003e94%），实际仅需下载约 7.1 MB 即可完成全包拼装与校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.1-chromium/PocketChat-2.4.1-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **全应用工业精密表盘（Industrial Horology）视觉与交互体系统一**：\n  - 全面贯通四大主工作区（环境总览、网络中心、下载管理、系统设置）与 16+ 弹窗/子页面，统一精密微动效（弹簧阻尼按压反馈、分段选项卡丝滑滑动指示条与定向内容淡入切换）、液态玻璃悬浮底栏（强化四段渐隐滚动边缘）以及零重建实时浅色/深色主题秒切体验。\n  - 主页总览卡片全面升级精密深岩板质感与 CNC 顶棱高光，并统一全四工作区顶部标题基线对齐与 `TopScrollFadeDrawable` 顶部丝滑渐隐过渡，彻底消除滚动硬切感。\n- **独立浏览器顶栏与窗口工艺深度打磨**：\n  - 全新升级浏览器顶部地址栏与环境标识徽章：新增带精密外环的专属环境胶囊徽标、动态 HTTPS/本地/HTTP 安全锁状态指示，以及实时显示多标签数量的独立圆形玻璃计数徽章（`TabCountButton`）。\n  - 精细重构浏览器工具菜单、多标签预览网格、环境快捷切换面板、单环境指纹配置与 17 项实时自检报告的排版层级、暗黑对比度与触控手势响应。\n- **语义矢量图标、WCAG AA 无障碍对比度与次级工作流统一**：\n  - 全新绘制文件夹、实时诊断与硬件核心语义矢量图标，并将浅色模式运行态语义绿精准提升至符合 WCAG AA 无障碍标准的 `#0F7344`，兼顾清透质感与户外可读性。\n  - 应用锁、加密密码本/2FA、浏览器弹窗与诊断报告全面统一单层规格条（`specStrip`）与卡片视觉节奏；环境编辑器、首次启动引导与软件更新页升级为 Android 15 原生 Edge-to-Edge 全屏沉浸布局。\n  - 修复反馈页面底部提交栏在部分屏幕高度下被挤压遮挡的问题，40 张 Android 15 浅色/深色实机全链路视觉验收零阻断、零崩溃、零 ANR。\n\n## 从 2.4.0 / 2.3.x 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.0，推荐直接在应用内“检查更新”，客户端智能复用下载可自动复用本机约 117.3 MB 未变更内核库（复用率 \u003e92%），实际仅需下载约 9.9 MB 即可完成全包拼装与校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "a65bb2b35341aef489cc1184666cfaa17ec8f462",
+    "sourceCommit":  "925642deb28d442885e54635f1c7d4839ee63b3c",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.4.0-chromium",
-    "publishedAt":  "2026-12-03T00:47:11Z"
+    "releaseTag":  "v2.4.1-chromium",
+    "publishedAt":  "2026-12-04T07:55:47Z"
 }
