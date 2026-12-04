@@ -195,13 +195,9 @@ final class BrowserSheetsUi {
     placeholder.setGravity(Gravity.CENTER);
     placeholder.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));
     ImageView phIcon=new ImageView(a);
-    phIcon.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"browser",34,false,active));
+    phIcon.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"browser",36,false,active));
     phIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    placeholder.addView(phIcon,new LinearLayout.LayoutParams(a.dp(34),a.dp(34)));
-    TextView phHost=ReferenceUi.tabular(ReferenceUi.workspaceText(a,host,11,ReferenceUi.secondaryInk(),false));
-    phHost.setMaxLines(1);phHost.setEllipsize(TextUtils.TruncateAt.END);
-    phHost.setPadding(0,a.dp(6),0,0);
-    placeholder.addView(phHost,new LinearLayout.LayoutParams(-2,-2));
+    placeholder.addView(phIcon,new LinearLayout.LayoutParams(a.dp(36),a.dp(36)));
     placeholder.setVisibility(hasBitmap?View.GONE:View.VISIBLE);
     preview.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
 
@@ -422,10 +418,9 @@ final class BrowserSheetsUi {
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"广告与追踪拦截").asSheet();
     LinearLayout body=dialog.body;
 
-    LinearLayout summaryCard=ReferenceUi.modalGroup(a);
     final LinearLayout stripHost=DesignUi.column(a);
-    summaryCard.addView(stripHost,new LinearLayout.LayoutParams(-1,-2));
-    body.addView(summaryCard,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout.LayoutParams hostLp=new LinearLayout.LayoutParams(-1,-2);hostLp.bottomMargin=a.dp(4);
+    body.addView(stripHost,hostLp);
 
     TextView envHint=ReferenceUi.workspaceText(a,
         "当前环境："+Profiles.display(a,Profiles.slot(a))+" · 各环境独立配置，默认关闭以兼顾风控脚本与登录兼容",
@@ -454,9 +449,8 @@ final class BrowserSheetsUi {
           {"本页已拦截",blockedNow+" 项"},
           {"内置规则",BrowserTrackerBlocker.ruleCount()+" 域名"}
       });
-      LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,-2);
-      stp.setMargins(a.dp(12),a.dp(12),a.dp(12),a.dp(12));
-      stripHost.addView(strip,stp);
+      strip.setBackground(new ReferenceUi.CardSurfaceDrawable(a,16f));
+      stripHost.addView(strip,new LinearLayout.LayoutParams(-1,-2));
 
       modeGroup.removeAllViews();
       ReferenceUi.modalChoice(modeGroup,"关闭拦截（默认 · 最高兼容）",

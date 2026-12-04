@@ -31,7 +31,7 @@ PocketChat is an isolated multi-environment Chromium browser with per-environmen
 | `brandBlueSolid()` | `#16171A` | `#F6F7F9` | Primary solid pill background (monochrome) |
 | `primaryOnSolid()` | `#FFFFFF` | `#111216` | Foreground ink on monochrome primary pill |
 | `activeChipSolid` | `#0067D8` | `#1A64D4` | High-contrast cobalt chip background paired with `#FFFFFF` ink (≥ 4.8:1 in both themes) |
-| `greenInk()` | `#15804E` | `#34D38B` | Verified routes, healthy latency, positive checks |
+| `greenInk()` | `#0F7344` | `#34D38B` | Verified routes, healthy latency, positive checks (≥5.3:1 WCAG AA on green badge tint) |
 | `amberInk()` | `#B54200` | `#FFAA66` | Pending changes, moderate latency, cautions |
 | `redInk()` / `redSolid()` | `#C41C24` / `#DC2626` | `#FF7A82` / `#D42A36` | Destructive actions, errors, high-risk warnings |
 | `chevronInk()` | `#8C919C` | `#787F8D` | Trailing disclosure chevrons (`14dp`) |
@@ -60,7 +60,10 @@ PocketChat is an isolated multi-environment Chromium browser with per-environmen
 
 - **Workspace Headers**: Unified `22dp / 14dp / 18dp / 14dp` padding, `displayTitle(..., false)` + `secondaryInk()` subtitle + `50dp` floating glass circular actions (`GlassMotion.press` + `attachPressScale(0.92f)`).
 - **Grouped Cards (`modalGroup` / `CardSurfaceDrawable`)**: `20dp` corner radius (single-row cards `15dp`, modal outer shells `24dp`), `0.5dp` hairline dividers inset to align with text (`16dp` without leading icon, `54–62dp` with leading icon tile).
-- **Icon Tiles (`IconTileDrawable`)**: `26–36dp` rounded-square soft wells framing vector `Ui.Icon` glyphs (24×24 coordinate space, `1.75px` rounded-cap strokes). Destructive actions use red tint; active states use cobalt tint.
+- **Icon Tiles (`IconTileDrawable`)**: `26–36dp` rounded-square soft wells framing vector `Ui.Icon` / `WorkspaceGlyphs` symbols (24×24 coordinate space, `1.75px` rounded-cap strokes, including dedicated semantic glyphs `folder`, `activity`, `cpu`). Destructive actions use red tint; active states use cobalt tint.
+- **Floating Bottom Dock Fade (`EnvironmentWorkspaceStyle.ScrollEdge`)**: 4-stop canvas-matched bottom scrim (`0% → 45% → 96% → 100%` at `0 / 0.36 / 0.72 / 1.0`) so scrolled list rows softly dissolve behind the liquid-glass dock and never peek beneath the gesture-bar strip.
+- **Workspace Top Scroll-Fade (`ReferenceSurfaces.TopScrollFadeDrawable` / `attachScrollTopEdge`)**: Non-interactive `16dp` canvas fade + `0.55dp` hairline seam modulated by `scrollY / 14dp` across Home, Network, Downloads, and Settings so cards gently dissolve beneath headers while scrolling.
+- **Browser Chrome Signature (`BrowserActivity` + `BrowserToolbarUi`)**: Top environment pill displays each slot's signature geometric `EnvironmentPresentation.glyph(slot)` tinted with `EnvironmentWorkspaceStyle.emblemColor(slot)`; liquid-glass address capsule displays dynamic protocol glyphs (`lock` in `greenInk()` for HTTPS, `globe` for HTTP, `search` when empty); bottom tab switcher renders a live rounded-square tabular count badge (`TabCountButton`) with a damped pop on count change.
 - **Input Wells (`FieldWell`)**: `12dp` radius recessed field (`#FFFFFF` Light / `#161922` Dark), `1dp` idle hairline rim, crisp `1.75dp` Mineral Cobalt focus ring (`#0067D8` / `#6DA4FF`), or crimson error ring (`setError(true)`).
 - **Selection Controls**:
   - **Switches**: Custom Horology `SwitchTrackDrawable` + `SwitchThumbDrawable` (`ReferenceUi.styleSwitch`), never raw Material toggles.
@@ -75,7 +78,8 @@ PocketChat is an isolated multi-environment Chromium browser with per-environmen
 2. **Zero Redundant Close Buttons**: Single-tap choice sheets (`chooseScope`, `chooseKind`, `chooseSort`, `networkMore`, `networkMode`, `selectSubscription`, `selectExit`, `showAllPresetsPicker`, `about`, `capabilities`, `BrowserCookieUi`) rely on the top-right `X` and swipe-down gesture — never add a redundant bottom `"关闭"`/`"取消"` bar.
 3. **Destructive Confirmations (`.hideClose()`)**: Always present `ReferenceUi.modalImpactPair(...)` (crimson "what will be removed" card + emerald "what remains safe" card), hide top-right `X` to force explicit choice, and style the primary button as a crimson pill (`isDestructiveLabel`).
 4. **Top-Anchored Input Modals (`.anchorTop(dp)`)**: Used for keyboard-first workflows (`ActionSearchUi`, `BrowserActivity.openAddressDialog`) so the input, validation banner, and quick chips stay cleanly above the IME.
-5. **Fallback `AlertDialog` Parity**: `AppAppearance.dialogWindow` automatically applies `CardSurfaceDrawable(24dp)`, blur-behind, `TYPE_TITLE` headings, and `stylePill` buttons to any compatibility `AlertDialog`.
+5. **Full-Screen Immersion Dialogs (`ThemedDialog(a, AppAppearance.theme())`)**: Multi-step wizards and editors (`EnvironmentOverviewUi`, `EnvironmentEditorUi`, `WindowHomeActivity.Wizard`) use the non-floating `AppAppearance.theme()`, `setDecorFitsSystemWindows(false)`, transparent system bars, and safe+IME insets for crisp edge-to-edge Light/Dark polarity.
+6. **Fallback `AlertDialog` Parity**: `AppAppearance.dialogWindow` automatically applies `CardSurfaceDrawable(24dp)`, blur-behind, `TYPE_TITLE` headings, and `stylePill` buttons to any compatibility `AlertDialog`.
 
 ---
 
@@ -90,6 +94,7 @@ All animations use a single damped deceleration curve (`DAMPED = PathInterpolato
 | Sheet / Page stagger | `staggerReveal(container, stepMs, maxMs)` | `9dp` rise + fade, `200ms`, one-shot tagged | Freshly opened dashboards, backup/launch stacks |
 | Collapsible bar | `animateSlideVisibility(view, show, offsetDp)` | `180ms` in / `145ms` out + fade | Find-in-page, multi-select bar, download tools, congestion bar |
 | Validation reject | `hapticReject(view)` | `±5dp` horizontal shake, `260ms` + reject haptic | Invalid URLs, empty required names, bad passwords |
+| Tab / segment switch | `ReferenceUi.tabs` + `FrameLayoutHost.page` | Spring thumb glide + `155ms` `±10dp` directional crossfade | Environment Editor tabs, Feedback type toggle, Network/Download tabs |
 | Haptic vocabulary | `hapticTick` / `hapticClick` / `hapticConfirm` | `CLOCK_TICK` / `CONTEXT_CLICK` / `CONFIRM` | Toggles/chips → navigation/actions → save/copy/export |
 
 ---

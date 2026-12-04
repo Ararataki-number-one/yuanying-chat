@@ -34,7 +34,7 @@ final class DesignSettingsUi {
     SettingsWorkspaceStyle.section(box,"帮助与应用","全局");
     LinearLayout help=SettingsWorkspaceStyle.group(a);box.addView(help);
     group(a,help,"问题与建议","提交反馈 · 查看处理进度","feedback",()->FeedbackUi.open(a));
-    group(a,help,"导出诊断报告","已脱敏系统与线路诊断 · 一键复制或分享","search",()->DiagnosticReport.show(a));
+    group(a,help,"导出诊断报告","已脱敏系统与线路诊断 · 一键复制或分享","activity",()->DiagnosticReport.show(a));
     group(a,help,"应用更新",AppUpdateManager.settingsSummary(a),"download",()->AppUpdates.open(a));
     group(a,help,"关于与使用帮助","版本与使用说明","info",()->about(a));
     group(a,help,"功能支持范围","查看支持的功能","shield",()->capabilities(a));
@@ -57,7 +57,7 @@ final class DesignSettingsUi {
     if(badge!=null&&!badge.isEmpty()){
       int fg=badgeTone==2?ReferenceUi.greenInk():badgeTone==1?ReferenceUi.brandBlue():ReferenceUi.secondaryInk();
       ReferenceUi.AdaptiveSurface bg=badgeTone==2
-          ?new ReferenceUi.AdaptiveSurface(c,7,0x1815804e,0x2634d38b)
+          ?new ReferenceUi.AdaptiveSurface(c,7,0x180f7344,0x2634d38b)
           :badgeTone==1
               ?new ReferenceUi.AdaptiveSurface(c,7,0x160067d8,0x266da4ff)
               :new ReferenceUi.AdaptiveSurface(c,7,0x12111827,0x1cffffff);
@@ -70,6 +70,7 @@ final class DesignSettingsUi {
     }
     copy.addView(head,new LinearLayout.LayoutParams(-1,-2));
     TextView sub=ReferenceUi.prose(ReferenceUi.workspaceText(c,detail,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
+    ReferenceUi.balancedBreaks(sub);
     sub.setPadding(0,DesignUi.dp(c,4),0,0);copy.addView(sub);
     row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
     group.addView(row,new LinearLayout.LayoutParams(-1,-2));
@@ -105,9 +106,9 @@ final class DesignSettingsUi {
     d.body.addView(summaryStrip,sLp);
     ReferenceUi.modalSection(d.body,"核心能力");
     LinearLayout core=ReferenceUi.modalGroup(a);
-    capabilityItem(core,"browser","Chromium 浏览器","支持多标签、收藏与历史、页内查找、文件上传与下载。","系统组件",1);
+    capabilityItem(core,"browser","Chromium 浏览器","支持多标签、收藏历史、页内查找与文件上传下载。","系统组件",1);
     capabilityItem(core,"shield","环境自检","可查看当前页面的浏览器信息和已测项目。检查结果以页面实测为准。","按需检查",1);
-    capabilityItem(core,"window","多环境隔离","在支持独立网页存储的系统上，可使用最多 8 个隔离环境。","独立存储",2);
+    capabilityItem(core,"window","多环境隔离","最多支持 8 个隔离环境，网页登录与数据互不干扰。","独立存储",2);
     d.body.addView(core,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"网站权限与网络");
     LinearLayout limits=ReferenceUi.modalGroup(a);
@@ -117,7 +118,7 @@ final class DesignSettingsUi {
     d.show();
   }
   static void completionReminders(Activity a,Runnable refresh){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"下载完成提醒");
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"下载完成提醒").asSheet();
     LinearLayout card=ReferenceUi.modalActionCard(a);
     Switch enabled=ReferenceUi.modalSwitchRow(card,"离开应用后提醒下载完成",AppSettings.backgroundCompletionNotice(a));
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
@@ -139,7 +140,7 @@ final class DesignSettingsUi {
       }catch(IllegalArgumentException unavailable){}
     }
     if(choices.isEmpty()){ReferenceUi.message(a,"默认环境与启动入口","暂无可用环境，请返回环境管理后重试。");return;}
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"默认环境与启动入口");
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"默认环境与启动入口").asSheet();
     final int[] selected={initialSelected};
     ReferenceUi.modalSection(d.body,"默认启动环境");
     LinearLayout envGroup=ReferenceUi.modalGroup(a);
@@ -176,7 +177,7 @@ final class DesignSettingsUi {
     d.show();
   }
   static void appearance(Activity a,Runnable refresh){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"白天与黑夜");
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"白天与黑夜").asSheet();
     LinearLayout modes=ReferenceUi.modalGroup(a);
     final Runnable[] renderModes={null};
     String[] modeHints={"随系统深浅色与定时设置自动切换","始终使用浅色应用界面","始终使用深色应用界面"};
@@ -197,7 +198,9 @@ final class DesignSettingsUi {
     d.body.addView(webColors.view,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout launchCard=ReferenceUi.modalGroup(a);
     ReferenceUi.modalRowAction(launchCard,"appearance","查看品牌启动页",false,()->{d.dismiss();a.startActivity(new android.content.Intent(a,BrandLaunchActivity.class).putExtra("previewBrand",true));});
-    d.body.addView(launchCard,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout.LayoutParams launchLp=new LinearLayout.LayoutParams(-1,-2);
+    launchLp.topMargin=DesignUi.dp(a,10);
+    d.body.addView(launchCard,launchLp);
     d.buttons("",()->{},"完成",d::dismiss);d.show();
   }
 }

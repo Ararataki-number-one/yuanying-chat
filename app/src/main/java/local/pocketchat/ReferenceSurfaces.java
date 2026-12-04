@@ -238,8 +238,8 @@ final class ReferenceSurfaces {
       boolean dark=AppAppearance.dark();
       float r=Math.min(14f*density,Math.min(face.width(),face.height())*.5f);
       int bg=level==2?(dark?0xff141e2e:0xfff0f6ff):level>0?(dark?0xff13221c:0xfff1fbf5):level==0?(dark?0xff211a12:0xfffff8f0):(dark?0xff241518:0xfffff3f4);
-      int bar=level==2?(dark?0xff6da4ff:0xff0067d8):level>0?(dark?0xff34d38b:0xff15804e):level==0?(dark?0xffff852e:0xffd97706):(dark?0xffff7a82:0xffdc2626);
-      int border=level==2?(dark?0x366da4ff:0x240067d8):level>0?(dark?0x3334d38b:0x2415804e):level==0?(dark?0x33ff852e:0x28d97706):(dark?0x33ff7a82:0x26dc2626);
+      int bar=level==2?(dark?0xff6da4ff:0xff0067d8):level>0?(dark?0xff34d38b:0xff0f7344):level==0?(dark?0xffff852e:0xffd97706):(dark?0xffff7a82:0xffdc2626);
+      int border=level==2?(dark?0x366da4ff:0x240067d8):level>0?(dark?0x3334d38b:0x240f7344):level==0?(dark?0x33ff852e:0x28d97706):(dark?0x33ff7a82:0x26dc2626);
       fill.setColor(bg);canvas.drawRoundRect(face,r,r,fill);
       float barInsetV=Math.min(11f*density,face.height()*0.22f);
       float barL=face.left+5f*density,barR=barL+3f*density;
@@ -305,7 +305,7 @@ final class ReferenceSurfaces {
       float top=b.centerY()-hPx*.5f,bottom=top+hPx;
       box.set(b.left,top,b.right,bottom);
       float r=hPx*.5f;
-      fill.setColor(checked?(dark?0xff2bb673:0xff15804e):(dark?0xff2b2f3b:0xffd6d9e0));
+      fill.setColor(checked?(dark?0xff2bb673:0xff0f7344):(dark?0xff2b2f3b:0xffd6d9e0));
       canvas.drawRoundRect(box,r,r,fill);
       if(!checked){
         edge.set(box);edge.inset(0.3f*density,0.3f*density);
@@ -414,5 +414,40 @@ final class ReferenceSurfaces {
       fill.setColor(toneColor);
       canvas.drawRoundRect(seg,r,r,fill);
     }
+  }
+
+  /** Adaptive top canvas-fade + hairline seam preventing hard-edge card slicing under workspace headers. */
+  static final class TopScrollFadeDrawable extends Drawable {
+    private final Paint fill=new Paint(Paint.DITHER_FLAG),line=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Shader shader;
+    private boolean lastDark;
+    private int lastH,lastBg;
+    private final float density;
+    TopScrollFadeDrawable(Context c){
+      density=c.getResources().getDisplayMetrics().density;
+      line.setStyle(Paint.Style.FILL);
+    }
+    private void rebuild(Rect b){
+      boolean dark=AppAppearance.dark();
+      int bg=ReferenceUi.canvasBg();
+      lastDark=dark;lastH=b.height();lastBg=bg;
+      if(b.isEmpty()){shader=null;return;}
+      int rgb=bg&0x00ffffff;
+      shader=new LinearGradient(0f,b.top,0f,b.bottom,
+          new int[]{0xff000000|rgb,0xd0000000|rgb,rgb},
+          new float[]{0f,0.42f,1f},Shader.TileMode.CLAMP);
+    }
+    @Override protected void onBoundsChange(Rect b){rebuild(b);}
+    @Override public void draw(Canvas canvas){
+      Rect b=getBounds();if(b.isEmpty())return;
+      if(shader==null||lastDark!=AppAppearance.dark()||lastH!=b.height()||lastBg!=ReferenceUi.canvasBg())rebuild(b);
+      if(shader==null)return;
+      fill.setShader(shader);canvas.drawRect(b,fill);
+      line.setColor(ReferenceUi.dividerColor());
+      canvas.drawRect(b.left,b.top,b.right,b.top+Math.max(1f,0.55f*density),line);
+    }
+    @Override public void setAlpha(int a){fill.setAlpha(a);line.setAlpha(a);invalidateSelf();}
+    @Override public void setColorFilter(ColorFilter f){fill.setColorFilter(f);line.setColorFilter(f);invalidateSelf();}
+    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
   }
 }

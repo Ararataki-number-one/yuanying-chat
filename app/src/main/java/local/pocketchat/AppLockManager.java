@@ -257,10 +257,10 @@ final class AppLockManager {
     ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "应用锁与隐私防窥").asSheet();
     LinearLayout body = dialog.body;
 
-    LinearLayout summaryCard = ReferenceUi.modalGroup(a);
     LinearLayout stripHost = DesignUi.column(a);
-    summaryCard.addView(stripHost, new LinearLayout.LayoutParams(-1, -2));
-    body.addView(summaryCard, new LinearLayout.LayoutParams(-1, -2));
+    LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(-1, -2);
+    hostLp.bottomMargin = DesignUi.dp(a, 4);
+    body.addView(stripHost, hostLp);
 
     ReferenceUi.modalSection(body, "安全开关（全局生效）");
     LinearLayout switchCard = ReferenceUi.modalGroup(a);
@@ -282,9 +282,8 @@ final class AppLockManager {
           {"自动锁定", locked ? AppLockPolicy.timeoutShort(sec) : "未启用"},
           {"防截屏", blur ? "已开启" : "已关闭"}
       });
-      LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-1, -2);
-      stp.setMargins(DesignUi.dp(a, 12), DesignUi.dp(a, 12), DesignUi.dp(a, 12), DesignUi.dp(a, 12));
-      stripHost.addView(strip, stp);
+      strip.setBackground(new ReferenceUi.CardSurfaceDrawable(a, 16f));
+      stripHost.addView(strip, new LinearLayout.LayoutParams(-1, -2));
 
       switchCard.removeAllViews();
       Switch lockSwitch = ReferenceUi.modalSwitchRow(switchCard, "生物识别 / 锁屏密码应用锁", locked);
@@ -313,7 +312,7 @@ final class AppLockManager {
       });
 
       timeoutGroup.removeAllViews();
-      timeoutGroup.setAlpha(locked ? 1f : (AppAppearance.dark() ? 0.62f : 0.50f));
+      timeoutGroup.setAlpha(locked ? 1f : (AppAppearance.dark() ? 0.74f : 0.70f));
       int[] opts = {AppLockPolicy.TIMEOUT_IMMEDIATE, AppLockPolicy.TIMEOUT_30S, AppLockPolicy.TIMEOUT_5M};
       String[] descs = {
           "切回桌面或切换其他应用后立即锁定，最高安全级别",

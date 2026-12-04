@@ -72,6 +72,7 @@ public class WindowHomeActivity extends ThemedActivity {
     workspaceScroll=new ScrollView(this);workspaceScroll.setFillViewport(true);workspaceScroll.setClipToPadding(false);
     LinearLayout box=workspaceContent=DesignUi.column(this);box.setPadding(dp(20),dp(4),dp(20),dp(20));
     workspaceScroll.addView(box,new ScrollView.LayoutParams(-1,-2));backdrop.addView(workspaceScroll,new FrameLayout.LayoutParams(-1,-1));
+    ReferenceUi.attachScrollTopEdge(viewport,workspaceScroll);
     root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
     preparation=DesignUi.progress(this,"正在创建环境…","完成后会打开新环境，请稍候。");
     preparation.setVisibility(View.GONE);DesignUi.addCard(box,preparation);
@@ -733,7 +734,7 @@ public class WindowHomeActivity extends ThemedActivity {
     EnvironmentSpec.Identity shownNetworkSource;
     Wizard(int id,int generation){
       this.id=id;this.generation=generation;title="环境 "+(id+1);sourceSlot=AppSettings.defaultSlot(WindowHomeActivity.this);
-      dialog=new ThemedDialog(WindowHomeActivity.this){@Override public void onBackPressed(){Wizard.this.back();}};
+      dialog=new ThemedDialog(WindowHomeActivity.this,AppAppearance.theme()){@Override public void onBackPressed(){Wizard.this.back();}};
       dialog.setCanceledOnTouchOutside(false);
     }
     void show(){
@@ -770,7 +771,33 @@ public class WindowHomeActivity extends ThemedActivity {
       screen.addView(dockHost,new LinearLayout.LayoutParams(-1,-2));
 
       dialog.setContentView(screen);dialog.show();
-      dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);dialog.getWindow().setLayout(-1,-1);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);render();
+      Window w=dialog.getWindow();
+      if(w!=null){
+        w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        w.setDimAmount(0f);
+        if(Build.VERSION.SDK_INT>=30){
+          w.setDecorFitsSystemWindows(false);
+          screen.setOnApplyWindowInsetsListener((v,ins)->{
+            android.graphics.Insets safe=ins.getInsets(
+                android.view.WindowInsets.Type.systemBars()
+                    |android.view.WindowInsets.Type.displayCutout()
+                    |android.view.WindowInsets.Type.ime());
+            v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+            return ins;
+          });
+          screen.requestApplyInsets();
+        }else{
+          screen.setFitsSystemWindows(true);
+        }
+        w.setLayout(-1,-1);
+        AppAppearance.window(w);
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ReferenceUi.canvasBg()));
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        w.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+      }
+      render();
     }
     void back(){if(step>0){step--;render();}else close();}
     void close(){

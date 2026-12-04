@@ -82,61 +82,31 @@ final class FeedbackUi {
 
   static void open(Activity activity){
     JSONObject saved=J.parse(AppSettings.get(activity,DRAFT,"{}"));
-    ReferenceUi.Modal form=new ReferenceUi.Modal(activity,"问题与建议");
+    ReferenceUi.Modal form=new ReferenceUi.Modal(activity,"问题与建议").subtitle("本地自动保存草稿 · 跳转 GitHub 提交").asSheet();
     styleAppleSheet(activity,form);
     boolean[] suggestion={saved.optBoolean("suggestion")};
 
-    LinearLayout typeSwitch=DesignUi.row(activity);
-    typeSwitch.setBackground(new ReferenceUi.SegmentedTrackDrawable(activity));
-    int inset=DesignUi.dp(activity,3);
-    typeSwitch.setPadding(inset,inset,inset,inset);
+    LinearLayout kindHost=DesignUi.column(activity);
     String[] kindLabels={"遇到问题","改进建议"};
-    Button[] kindButtons=new Button[kindLabels.length];
     EditText[] hintFields=new EditText[2];
     Runnable[] syncKinds={null};
     syncKinds[0]=()->{
-      for(int i=0;i<kindButtons.length;i++){
-        boolean active=(i==1)==suggestion[0];
-        Button option=kindButtons[i];
-        option.setSelected(active);
-        option.setTextColor(active?ReferenceUi.inkPrimary():appleSecondary());
-        option.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
-        option.setLetterSpacing(0.005f);ReferenceUi.crisp(option);
-        if(active){
-          option.setBackground(new ReferenceUi.SegmentedThumbDrawable(activity));
-          option.setElevation(0f);
-        }else{
-          option.setBackground(Ui.ripple(activity,Color.TRANSPARENT,10));
-          option.setElevation(0f);
+      kindHost.removeAllViews();
+      kindHost.addView(ReferenceUi.tabs(activity,kindLabels,suggestion[0]?1:0,idx->{
+        boolean isSuggestion=idx==1;
+        if(suggestion[0]!=isSuggestion){
+          suggestion[0]=isSuggestion;
+          syncKinds[0].run();
         }
-      }
+      }),new LinearLayout.LayoutParams(-1,-2));
       if(hintFields[0]!=null)hintFields[0].setHint(suggestion[0]?"例如：希望资料列表先显示文件大小":"例如：选择图片后没有出现附件");
       if(hintFields[1]!=null)hintFields[1].setHint(suggestion[0]?"描述使用场景，以及你希望怎样改进…":"做了什么、实际发生什么、能否稳定复现？");
     };
-    for(int i=0;i<kindLabels.length;i++){
-      final boolean isSuggestion=i==1;
-      Button option=ReferenceUi.link(activity,kindLabels[i],()->{
-        ReferenceUi.hapticTick(typeSwitch);
-        suggestion[0]=isSuggestion;
-        syncKinds[0].run();
-      });
-      option.setTextSize(ReferenceUi.BODY_SIZE);
-      option.setMinHeight(DesignUi.dp(activity,36));
-      option.setMinimumHeight(DesignUi.dp(activity,36));
-      option.setPadding(DesignUi.dp(activity,8),DesignUi.dp(activity,6),
-          DesignUi.dp(activity,8),DesignUi.dp(activity,6));
-      ReferenceUi.readable(option);
-      ReferenceUi.attachPressScale(option,0.95f);
-      LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,-2,1);
-      if(i>0)slot.setMarginStart(DesignUi.dp(activity,2));
-      typeSwitch.addView(option,slot);
-      kindButtons[i]=option;
-    }
     syncKinds[0].run();
     LinearLayout.LayoutParams segLayout=new LinearLayout.LayoutParams(-1,-2);
     segLayout.topMargin=DesignUi.dp(activity,2);
     segLayout.bottomMargin=DesignUi.dp(activity,12);
-    form.body.addView(typeSwitch,segLayout);
+    form.body.addView(kindHost,segLayout);
 
     LinearLayout fieldsCard=sheetCard(activity);
     fieldsCard.setPadding(DesignUi.dp(activity,14),DesignUi.dp(activity,14),
@@ -182,12 +152,13 @@ final class FeedbackUi {
     String appVer=AppVersion.name(activity);
     String deviceMeta=Build.MANUFACTURER+" "+Build.MODEL+" · Android "+Build.VERSION.RELEASE;
     LinearLayout payloadChip=DesignUi.row(activity);
-    payloadChip.setGravity(Gravity.CENTER_VERTICAL);
+    payloadChip.setGravity(Gravity.TOP);
     payloadChip.setBackground(new ReferenceUi.RecessedBoxDrawable(activity,10f));
-    payloadChip.setPadding(DesignUi.dp(activity,10),DesignUi.dp(activity,7),DesignUi.dp(activity,10),DesignUi.dp(activity,7));
+    payloadChip.setPadding(DesignUi.dp(activity,10),DesignUi.dp(activity,8),DesignUi.dp(activity,10),DesignUi.dp(activity,8));
     android.widget.ImageView payloadDot=new android.widget.ImageView(activity);
     payloadDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams pdp=new LinearLayout.LayoutParams(DesignUi.dp(activity,10),DesignUi.dp(activity,10));
+    pdp.topMargin=DesignUi.dp(activity,3);
     pdp.setMarginEnd(DesignUi.dp(activity,6));
     payloadChip.addView(payloadDot,pdp);
     TextView payloadPrefix=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",11,appleSecondary(),false));
@@ -195,7 +166,9 @@ final class FeedbackUi {
     payloadPrefix.setPaddingRelative(0,0,DesignUi.dp(activity,4),0);
     payloadChip.addView(payloadPrefix,new LinearLayout.LayoutParams(-2,-2));
     TextView payloadText=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",11,appleSecondary(),false)));
-    ReferenceUi.single(payloadText);
+    payloadText.setMaxLines(2);
+    payloadText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    payloadText.setLineSpacing(0f,1.22f);
     payloadChip.addView(payloadText,new LinearLayout.LayoutParams(0,-2,1));
     Runnable syncPayload=()->{
       boolean on=system.isChecked();
@@ -270,7 +243,12 @@ final class FeedbackUi {
     clear.setMinHeight(DesignUi.dp(activity,48));
     clear.setMinimumHeight(DesignUi.dp(activity,48));
     clear.setPadding(DesignUi.dp(activity,16),DesignUi.dp(activity,8),DesignUi.dp(activity,16),DesignUi.dp(activity,8));
-    Runnable syncClear=()->clear.setEnabled(title.length()>0||details.length()>0);
+    Runnable syncClear=()->{
+      boolean hasDraft=title.length()>0||details.length()>0;
+      clear.setEnabled(hasDraft);
+      clear.setTextColor(hasDraft?appleRedText():appleSecondary());
+      clear.setAlpha(hasDraft?1f:0.65f);
+    };
     syncClear.run();
     TextWatcher clearWatcher=new TextWatcher(){
       @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
@@ -311,6 +289,7 @@ final class FeedbackUi {
     });
     form.show();
     styleAppleSwitch(system);
+    ReferenceUi.staggerReveal(form.body,26,140);
   }
 
   static void preview(Activity activity,FeedbackReport report){
@@ -318,7 +297,7 @@ final class FeedbackUi {
   }
 
   private static void preview(Activity activity,FeedbackReport report,ReferenceUi.Modal form){
-    ReferenceUi.Modal preview=new ReferenceUi.Modal(activity,"预览公开反馈");
+    ReferenceUi.Modal preview=new ReferenceUi.Modal(activity,"预览公开反馈").asSheet();
     styleAppleSheet(activity,preview);
     LinearLayout payload=sheetCard(activity);
     payload.setPadding(DesignUi.dp(activity,16),DesignUi.dp(activity,14),
@@ -479,10 +458,11 @@ final class FeedbackUi {
     ReferenceUi.styleDualButton(previous);
     ReferenceUi.styleDualButton(next);
     buttons.addView(previous,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout.LayoutParams nextLayout=new LinearLayout.LayoutParams(0,-2,1.5f);
+    LinearLayout.LayoutParams nextLayout=new LinearLayout.LayoutParams(0,-2,1.25f);
     nextLayout.setMarginStart(DesignUi.dp(activity,10));
     buttons.addView(next,nextLayout);
     panel.footer.addView(buttons,new LinearLayout.LayoutParams(-1,-2));
+    panel.footer.setVisibility(View.VISIBLE);
   }
 
   private static void divider(LinearLayout parent,int top,int bottom){

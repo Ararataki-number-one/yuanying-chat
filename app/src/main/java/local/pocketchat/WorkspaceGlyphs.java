@@ -31,6 +31,9 @@ final class WorkspaceGlyphs {
       case "battery":clear(outline,ink);battery(outline,ink);return true;
       case "backup":clear(outline,ink);backup(outline,ink);return true;
       case "feedback":clear(outline,ink);feedback(outline);return true;
+      case "folder":clear(outline,ink);folder(outline);return true;
+      case "activity":clear(outline,ink);activity(outline);return true;
+      case "cpu":clear(outline,ink);cpu(outline);return true;
       default:return false;
     }
   }
@@ -226,5 +229,33 @@ final class WorkspaceGlyphs {
     outline.moveTo(8.3f,13.5f);outline.lineTo(9f,10.8f);outline.lineTo(13.7f,6.1f);
     outline.lineTo(16f,8.4f);outline.lineTo(11.3f,13.1f);outline.close();
     outline.moveTo(12.45f,7.35f);outline.lineTo(14.75f,9.65f);
+  }
+
+  private static void folder(Path outline) {
+    outline.moveTo(5.6f,5f);outline.lineTo(9.4f,5f);
+    outline.quadTo(10.3f,5f,10.9f,5.75f);outline.lineTo(12.2f,7.5f);
+    outline.lineTo(18.4f,7.5f);outline.quadTo(20.5f,7.5f,20.5f,9.6f);
+    outline.lineTo(20.5f,17.4f);outline.quadTo(20.5f,19.5f,18.4f,19.5f);
+    outline.lineTo(5.6f,19.5f);outline.quadTo(3.5f,19.5f,3.5f,17.4f);
+    outline.lineTo(3.5f,7.1f);outline.quadTo(3.5f,5f,5.6f,5f);outline.close();
+  }
+
+  private static void activity(Path outline) {
+    outline.moveTo(3.2f,12.2f);outline.lineTo(6.8f,12.2f);
+    outline.lineTo(9.4f,5.6f);outline.lineTo(14.3f,18.4f);
+    outline.lineTo(17.1f,12.2f);outline.lineTo(20.8f,12.2f);
+  }
+
+  private static void cpu(Path outline) {
+    outline.addRoundRect(new RectF(6.6f,6.6f,17.4f,17.4f),2f,2f,Path.Direction.CW);
+    outline.addRoundRect(new RectF(10.1f,10.1f,13.9f,13.9f),.7f,.7f,Path.Direction.CW);
+    outline.moveTo(9.8f,3.6f);outline.lineTo(9.8f,6.6f);
+    outline.moveTo(14.2f,3.6f);outline.lineTo(14.2f,6.6f);
+    outline.moveTo(9.8f,17.4f);outline.lineTo(9.8f,20.4f);
+    outline.moveTo(14.2f,17.4f);outline.lineTo(14.2f,20.4f);
+    outline.moveTo(3.6f,9.8f);outline.lineTo(6.6f,9.8f);
+    outline.moveTo(3.6f,14.2f);outline.lineTo(6.6f,14.2f);
+    outline.moveTo(17.4f,9.8f);outline.lineTo(20.4f,9.8f);
+    outline.moveTo(17.4f,14.2f);outline.lineTo(20.4f,14.2f);
   }
 }

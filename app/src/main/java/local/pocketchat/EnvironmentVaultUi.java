@@ -53,23 +53,19 @@ final class EnvironmentVaultUi {
   private static void showSheet(Activity a, int slot, String currentHost, BrowserActivity browserActivity) {
     if (a == null || a.isFinishing() || a.isDestroyed()) return;
     final String envName = Profiles.display(a, slot);
-    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "密码本与 2FA · " + envName).asSheet();
+    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "密码本与 2FA")
+        .subtitle(envName + " · AES-256 独立加密隔离")
+        .asSheet();
     if (dialog.getWindow() != null) {
       dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
     LinearLayout body = dialog.body;
     int dp = DesignUi.dp(a, 1);
 
-    LinearLayout summaryCard = ReferenceUi.modalGroup(a);
     LinearLayout stripHost = DesignUi.column(a);
-    summaryCard.addView(stripHost, new LinearLayout.LayoutParams(-1, -2));
-    body.addView(summaryCard, new LinearLayout.LayoutParams(-1, -2));
-
-    TextView hint = ReferenceUi.workspaceText(a,
-        "此环境独立 AndroidKeyStore AES-256 加密存储，绝不跨环境串填；支持一键填充网页与实时 RFC 6238 动态验证码",
-        ReferenceUi.SECONDARY_SIZE, ReferenceUi.secondaryInk(), false);
-    hint.setPadding(dp * 4, dp * 8, dp * 4, dp * 2);
-    body.addView(hint, new LinearLayout.LayoutParams(-1, -2));
+    LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(-1, -2);
+    hostLp.bottomMargin = dp * 4;
+    body.addView(stripHost, hostLp);
 
     LinearLayout listHost = DesignUi.column(a);
     body.addView(listHost, new LinearLayout.LayoutParams(-1, -2));
@@ -131,9 +127,8 @@ final class EnvironmentVaultUi {
           {"内置 2FA", totpCount + " 个"},
           {currentHost.isEmpty() ? "加密隔离" : "当前站匹配", currentHost.isEmpty() ? "AES-256" : (matchCount + " 条")}
       });
-      LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-1, -2);
-      stp.setMargins(dp * 12, dp * 12, dp * 12, dp * 12);
-      stripHost.addView(strip, stp);
+      strip.setBackground(new ReferenceUi.CardSurfaceDrawable(a, 16f));
+      stripHost.addView(strip, new LinearLayout.LayoutParams(-1, -2));
 
       listHost.removeAllViews();
       if (all.isEmpty()) {

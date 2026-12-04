@@ -28,14 +28,22 @@ public class AppUpdateActivity extends ThemedActivity {
   void action(String name){installMessage="";Bundle extras=new Bundle();if(AppUpdates.validSlot(originSlot))extras.putInt("originSlot",originSlot);AppUpdates.call(this,name,extras);rendered="";refresh();}
 
   private void openPage(){
+    if(Build.VERSION.SDK_INT>=30){
+      getWindow().setDecorFitsSystemWindows(false);
+      getWindow().setStatusBarColor(Color.TRANSPARENT);
+      getWindow().setNavigationBarColor(Color.TRANSPARENT);
+      if(Build.VERSION.SDK_INT>=29)getWindow().setNavigationBarContrastEnforced(false);
+    }
     LinearLayout root=DesignUi.screen(this);
     root.setClipChildren(false);root.setClipToPadding(false);
     root.setBackgroundColor(ReferenceUi.canvasBg());
     ScrollView scroll=new ScrollView(this);
     scroll.setFillViewport(true);
+    scroll.setClipToPadding(false);
     NativeControls.prepare(scroll);
     box=DesignUi.column(this);
-    box.setPadding(DesignUi.dp(this,16),DesignUi.dp(this,6),DesignUi.dp(this,16),DesignUi.dp(this,24));
+    int padH=DesignUi.dp(this,16),padT=DesignUi.dp(this,6),baseB=DesignUi.dp(this,28);
+    box.setPadding(padH,padT,padH,baseB);
     scroll.addView(box,new ScrollView.LayoutParams(-1,-2));
     FrameLayout header=ReferenceUi.horologyHeader(this,"应用更新","版本状态、下载进度与通道设置",this::finish,scroll);
     root.addView(header,new LinearLayout.LayoutParams(-1,-2));
@@ -43,6 +51,17 @@ public class AppUpdateActivity extends ThemedActivity {
     viewport.setClipChildren(true);viewport.setClipToPadding(true);
     viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
     root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
+    if(Build.VERSION.SDK_INT>=30){
+      root.setFitsSystemWindows(false);
+      root.setOnApplyWindowInsetsListener((v,ins)->{
+        android.graphics.Insets safe=ins.getInsets(
+            WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+        v.setPadding(safe.left,safe.top,safe.right,0);
+        box.setPadding(padH,padT,padH,baseB+safe.bottom);
+        return ins;
+      });
+      root.requestApplyInsets();
+    }
     setContentView(root);
   }
 

@@ -35,27 +35,29 @@ final class NetworkWorkspaceUi {
   void layout(){
     lastDark=AppAppearance.dark();lastRendered="";root=DesignUi.column(a);root.setBackgroundColor(ReferenceUi.BG);
     root.setClipChildren(false);root.setClipToPadding(false);
-    LinearLayout head=DesignUi.column(a);head.setPadding(dp(22),dp(14),dp(18),dp(14));head.setClipChildren(false);head.setClipToPadding(false);
-    LinearLayout headRow=DesignUi.row(a);headRow.setClipChildren(false);headRow.setClipToPadding(false);
-    LinearLayout heading=DesignUi.column(a);heading.setGravity(Gravity.CENTER_VERTICAL);
+    LinearLayout head=DesignUi.row(a);head.setPadding(dp(22),dp(14),dp(18),dp(14));head.setClipChildren(false);head.setClipToPadding(false);
+    LinearLayout heading=DesignUi.column(a);
     TextView title=ReferenceUi.displayTitle(a,"网络",false);
     heading.addView(title);
     pageSummary=ReferenceUi.tabular(NetworkWorkspaceStyle.text(a,"正在读取网络信息",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
     pageSummary.setPadding(0,dp(4),dp(6),0);pageSummary.setMaxLines(2);pageSummary.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    headRow.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+    heading.addView(pageSummary);
+    head.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
     Button refresh=NetworkWorkspaceStyle.glassAction(a,"refresh","刷新网络状态",()->{lastRead=0;fetch();});
-    headRow.addView(refresh,new LinearLayout.LayoutParams(dp(50),dp(50)));
+    head.addView(refresh,new LinearLayout.LayoutParams(dp(50),dp(50)));
     Button more=NetworkWorkspaceStyle.glassAction(a,"more","网络更多操作",this::networkMore);
-    LinearLayout.LayoutParams menu=new LinearLayout.LayoutParams(dp(50),dp(50));menu.leftMargin=dp(8);headRow.addView(more,menu);head.addView(headRow);
-    // Let the summary use the full header width when accessibility fonts expand.
-    head.addView(pageSummary,new LinearLayout.LayoutParams(-1,-2));root.addView(head);
+    LinearLayout.LayoutParams menu=new LinearLayout.LayoutParams(dp(50),dp(50));menu.leftMargin=dp(8);head.addView(more,menu);
+    root.addView(head,new LinearLayout.LayoutParams(-1,-2));
     tabHost=DesignUi.column(a);tabHost.setPadding(dp(20),0,dp(20),dp(14));root.addView(tabHost);
     filterButton=NetworkWorkspaceStyle.smallAction(a,"",()->{filter=0;focus=-1;scroll.scrollTo(0,0);render();});
     filterButton.setContentDescription("清除网络筛选");filterButton.setVisibility(View.GONE);
     LinearLayout.LayoutParams filtered=new LinearLayout.LayoutParams(-2,-2);filtered.leftMargin=dp(20);filtered.rightMargin=dp(20);filtered.bottomMargin=dp(8);root.addView(filterButton,filtered);
     feedbackHost=DesignUi.column(a);root.addView(feedbackHost,new LinearLayout.LayoutParams(-1,-2));
+    FrameLayout viewport=new FrameLayout(a);viewport.setClipChildren(true);viewport.setClipToPadding(true);
     scroll=new ScrollView(a);scroll.setFillViewport(false);scroll.setClipToPadding(false);box=DesignUi.column(a);box.setPadding(dp(20),0,dp(20),dp(18));
-    scroll.addView(box);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));host.removeAllViews();host.addView(root,new FrameLayout.LayoutParams(-1,-1));render();
+    scroll.addView(box);viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    ReferenceUi.attachScrollTopEdge(viewport,scroll);
+    root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));host.removeAllViews();host.addView(root,new FrameLayout.LayoutParams(-1,-1));render();
   }
   void setBottomInset(int footerHeight){
     if(box==null||scroll==null)return;
@@ -569,7 +571,7 @@ final class NetworkWorkspaceUi {
       // A runtime name alone cannot adopt a replacement node with different credentials.
       if(!key.isEmpty()&&draft.entryPoolKeys.contains(key))draft.chooseEntry(state.entry,catalog);
     }
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"编辑网络 · "+state.name);final Runnable[] render={null};final boolean[] saving={false},preparing={false};
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"编辑网络").subtitle(state.name).asSheet();final Runnable[] render={null};final boolean[] saving={false},preparing={false};
     EditorSession editor=new EditorSession(d,draft,()->render[0].run());
     TextView error=ReferenceUi.prose(ReferenceUi.workspaceText(a,"",ReferenceUi.ACTION_SIZE,ReferenceUi.redInk(),false));
     error.setTypeface(ReferenceUi.TYPE_MEDIUM);error.setPadding(dp(18),dp(9),dp(14),dp(9));
@@ -949,7 +951,7 @@ final class NetworkWorkspaceUi {
     boolean isInternal=configured&&expected.internal;
     boolean isProxy=configured&&!expected.internal&&ext!=null&&!ext.optString("proxy").isEmpty();
     boolean isPhone=configured&&!expected.internal&&!isProxy;
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"网络方式 · "+expected.name).asSheet();
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"网络方式").subtitle(expected.name).asSheet();
     choice(d,"订阅入口 + 固定出口","独立入口节点 + 固定出口 IP",isInternal,()->{d.dismiss();editInternal(item);});
     choice(d,"手机网络 / 手机 VPN","沿用手机当前网络或系统 VPN",isPhone,()->{d.dismiss();external(item,false);});
     choice(d,"应用专用代理","仅为此环境指定 HTTP / SOCKS 代理",isProxy,()->{d.dismiss();external(item,true);});
@@ -958,7 +960,7 @@ final class NetworkWorkspaceUi {
   void external(int slot,boolean proxy){external(windowItem(slot),proxy);}
   void external(JSONObject item,boolean proxy){
     if(!editorReady(item))return;WindowNetworkState expected=state(item);int slot=expected.slot;JSONObject meta=metadata(item),queued=meta.optJSONObject("pending");boolean pending="external".equals(queued.optString("action"));JSONObject draft=pending?queued.optJSONObject("config"):meta.optJSONObject("externalConfig");
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,(proxy?"应用专用代理":"手机网络 / VPN")+" · "+expected.name);
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,proxy?"应用专用代理":"手机网络 / VPN").subtitle(expected.name).asSheet();
     TextView context=ReferenceUi.workspaceText(a,editingContext(item,pending),ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);context.setPadding(0,0,0,dp(12));d.body.addView(context);
     LinearLayout card=proxy?ReferenceUi.modalGroup(a):ReferenceUi.modalActionCard(a);
     EditText address=proxy?ReferenceUi.mono(ReferenceUi.modalInput(card,"代理地址",draft.optString("proxy"),"http://主机:端口 或 socks://主机:端口",true)):null;

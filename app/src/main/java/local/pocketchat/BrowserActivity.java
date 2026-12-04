@@ -40,7 +40,7 @@ public class BrowserActivity extends ThemedActivity {
   final ArrayList<Tab> tabs=new ArrayList<>();
   LinearLayout root,findBar,topBar;FrameLayout content;EditText findText;TextView environmentName,notice,findCount,gestureHud;View networkLine;Button address,home,windows,tools,menu;
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
-  BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand;boolean keyboardVisible,fullscreenMode;
+  BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand,networkDivider;boolean keyboardVisible,fullscreenMode;
   String orientationMode=BrowserOrientationPolicy.MODE_AUTO;
   boolean pullToRefreshEnabled=true;
   private Runnable hideGestureHudTask;
@@ -59,7 +59,7 @@ public class BrowserActivity extends ThemedActivity {
   private String lastSavedTabsSignature="";
   private String cachedEnvironmentName="";
   private String lastAddressTooltip="",lastWindowsTooltip="";
-  private int lastProgressValue=-1;
+  private int lastProgressValue=-1,lastAddressScheme=-1;
   private final java.util.concurrent.ExecutorService thumbnailWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
     Thread t=new Thread(r,"browser-thumbnail-io");
     t.setDaemon(true);
@@ -251,17 +251,18 @@ public class BrowserActivity extends ThemedActivity {
   int dp(int value){return ReferenceUi.dp(this,value);}
 
   void buildUi(){
-    root=DesignUi.column(this);root.setBackgroundColor(ReferenceUi.CHAT_BG);root.setClipChildren(false);root.setClipToPadding(false);
+    root=DesignUi.column(this);root.setBackgroundColor(ReferenceUi.canvasBg());root.setClipChildren(false);root.setClipToPadding(false);
     address=DesignUi.button(this,"网址或搜索",false,this::openAddressDialog);
     address.setAllCaps(false);
     BrowserToolbarUi.address(address);
+    address.setPadding(dp(12),dp(8),dp(14),dp(8));
     GlassMotion.press(address,false);
     BrowserToolbarUi.attachAddressGestures(address,()->switchTabBy(-1,true),()->switchTabBy(1,true),this::showTabs,()->BrowserSheetsUi.showAddressLongPress(this));
     LinearLayout topHeader=DesignUi.column(this);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
     topBar=DesignUi.row(this);topBar.setPadding(dp(12),dp(3),dp(12),dp(5));topBar.setMinimumHeight(dp(46));topBar.setClipChildren(false);topBar.setClipToPadding(false);
     environmentName=ReferenceUi.text(this,Profiles.display(this,Profiles.slot(this)),14,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
-    environmentName.setMinWidth(dp(84));environmentName.setMaxWidth(dp(164));environmentName.setMinHeight(dp(36));environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);environmentName.setPadding(dp(13),dp(5),dp(13),dp(5));
-    Ui.Icon environmentIcon=new Ui.Icon("globe",DesignUi.GLASS_MUTED);environmentIcon.setBounds(0,0,dp(16),dp(16));environmentName.setCompoundDrawables(environmentIcon,null,null,null);environmentName.setCompoundDrawablePadding(dp(7));
+    environmentName.setMinWidth(dp(84));environmentName.setMaxWidth(dp(164));environmentName.setMinHeight(dp(36));environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);environmentName.setPadding(dp(12),dp(5),dp(13),dp(5));
+    syncEnvironmentIcon();
     environmentName.setBackground(DesignUi.glass(this,18));GlassMotion.press(environmentName,false);
     environmentTouch=new BrowserToolbarUi.EnvironmentButton(this,environmentName,this::openEnvironmentsHome,()->EnvironmentSwitcherUi.show(this));
     environmentTouch.setContentDescription("当前环境："+environmentName.getText()+"，点按回到环境页，长按切换环境");
@@ -271,8 +272,8 @@ public class BrowserActivity extends ThemedActivity {
     LinearLayout.LayoutParams netLp=new LinearLayout.LayoutParams(0,dp(40),1);netLp.setMarginStart(dp(8));
     topBar.addView(networkLine,netLp);
     topHeader.addView(topBar,new LinearLayout.LayoutParams(-1,dp(46)));
-    View networkDivider=new View(this);networkDivider.setBackgroundColor(ReferenceUi.LINE);networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    topHeader.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2)));
+    networkDivider=new View(this);networkDivider.setBackgroundColor(ReferenceUi.dividerColor());networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    topHeader.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(this,0.55f)))));
     identityHeader=topHeader;networkBand=null;root.addView(topHeader,new LinearLayout.LayoutParams(-1,-2));
     congestionBar=DesignUi.row(this);
     congestionBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -357,7 +358,7 @@ public class BrowserActivity extends ThemedActivity {
     root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
     content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->viewport.onContentLayoutChanged(r-l,b-t));
     home=BrowserToolbarUi.action(this,"home","打开当前环境主页",()->go(BrowserPreferences.home(this)));
-    windows=BrowserToolbarUi.action(this,"window","网页窗口",this::showTabs);
+    windows=BrowserToolbarUi.tabCountAction(this,"网页窗口",this::showTabs);
     tools=BrowserToolbarUi.action(this,"grid","网页工具",this::toolsSheet);
     menu=BrowserToolbarUi.action(this,"more","浏览器菜单",this::menu);
     browserBar=new BrowserToolbarUi.NavigationBar(this,address,home,windows,tools,menu);
@@ -428,7 +429,12 @@ public class BrowserActivity extends ThemedActivity {
   void syncDarkMode(){
     if(destroyed)return;
     boolean dark=AppAppearance.dark();
-    if(root!=null)root.setBackgroundColor(ReferenceUi.CHAT_BG);
+    if(root!=null)root.setBackgroundColor(ReferenceUi.canvasBg());
+    if(networkDivider!=null)networkDivider.setBackgroundColor(ReferenceUi.dividerColor());
+    syncEnvironmentIcon();
+    lastAddressScheme=-1;
+    showCurrentAddress();
+    if(windows!=null)windows.invalidate();
     if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
     if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
     if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.brandBlue(),16,android.graphics.Color.TRANSPARENT));
@@ -447,7 +453,7 @@ public class BrowserActivity extends ThemedActivity {
     for(Tab tab:new ArrayList<>(tabs)){
       CefriumBrowser view=tab.web;
       if(view!=null&&!view.isClosed()){
-        try{view.setDarkMode(dark);view.setBackgroundColor(ReferenceUi.CHAT_BG);}catch(RuntimeException ignored){}
+        try{view.setDarkMode(dark);view.setBackgroundColor(ReferenceUi.canvasBg());}catch(RuntimeException ignored){}
       }
     }
   }
@@ -934,7 +940,7 @@ public class BrowserActivity extends ThemedActivity {
     tab.lastDesktopOrigin="";
     try{
       view.setDarkMode(AppAppearance.dark());
-      view.setBackgroundColor(ReferenceUi.CHAT_BG);
+      view.setBackgroundColor(ReferenceUi.canvasBg());
       view.setMediaPlaybackRequiresUserGesture(true);
       view.setPullToRefreshEnabled(pullToRefreshEnabled);
       view.setDialogActivity(this);
@@ -1276,14 +1282,36 @@ public class BrowserActivity extends ThemedActivity {
     }
   }
 
+  private void syncEnvironmentIcon(){
+    if(environmentName==null)return;
+    int slot=Profiles.slot(this);
+    Ui.Icon environmentIcon=new Ui.Icon(EnvironmentPresentation.glyph(slot),EnvironmentWorkspaceStyle.emblemColor(slot));
+    environmentIcon.setBounds(0,0,dp(16),dp(16));
+    environmentName.setCompoundDrawables(environmentIcon,null,null,null);
+    environmentName.setCompoundDrawablePadding(dp(7));
+  }
+
   private void showCurrentAddress(){
     if(selected==null||address==null)return;
     String url=selected.url==null?"":selected.url;
-    String display=url.startsWith("https://")?url.substring(8):url;
+    boolean isHttps=url.startsWith("https://");
+    boolean isHttp=url.startsWith("http://");
+    String display=isHttps?url.substring(8):url;
     if(display.isEmpty())display="网址或搜索";
+    int scheme=display.equals("网址或搜索")?0:isHttps?2:isHttp?1:0;
+    if(scheme!=lastAddressScheme){
+      lastAddressScheme=scheme;
+      String glyph=scheme==2?"lock":scheme==1?"globe":"search";
+      int iconInk=scheme==2?ReferenceUi.greenInk():ReferenceUi.secondaryInk();
+      Ui.Icon lead=new Ui.Icon(glyph,iconInk);
+      int sz=dp(14);
+      lead.setBounds(0,0,sz,sz);
+      address.setCompoundDrawables(lead,null,null,null);
+      address.setCompoundDrawablePadding(dp(6));
+    }
     if(!display.contentEquals(address.getText())){
       int slash=display.indexOf('/');
-      if(slash>0&&slash<display.length()&&!display.equals("网址或搜索")&&!display.startsWith("http://")){
+      if(slash>0&&slash<display.length()&&!display.equals("网址或搜索")&&!isHttp){
         android.text.SpannableString styled=new android.text.SpannableString(display);
         styled.setSpan(new android.text.style.ForegroundColorSpan(DesignUi.GLASS_MUTED),slash,display.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         address.setText(styled);
@@ -1297,6 +1325,7 @@ public class BrowserActivity extends ThemedActivity {
   void refreshEnvironmentLabel(){
     cachedEnvironmentName=Profiles.display(this,Profiles.slot(this));
     if(environmentName!=null&&!cachedEnvironmentName.contentEquals(environmentName.getText()))environmentName.setText(cachedEnvironmentName);
+    syncEnvironmentIcon();
     if(environmentTouch!=null){
       environmentTouch.setContentDescription("当前环境："+cachedEnvironmentName+"，点按回到环境页，长按切换环境");
       environmentTouch.setTooltipText(cachedEnvironmentName+" · 点按回环境页 · 长按切换");
@@ -1311,6 +1340,7 @@ public class BrowserActivity extends ThemedActivity {
     if(!addrTip.equals(lastAddressTooltip)){lastAddressTooltip=addrTip;address.setTooltipText(addrTip);}
     String winTip="网页窗口 · "+tabs.size()+" 个标签页";
     if(!winTip.equals(lastWindowsTooltip)){lastWindowsTooltip=winTip;windows.setTooltipText(winTip);}
+    BrowserToolbarUi.setTabCount(windows,tabs.size(),true);
     if(fullscreenMode){
       setLoadingProgress(100);
     }else if(selected.loading){

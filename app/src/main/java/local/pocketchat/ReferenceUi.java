@@ -227,7 +227,7 @@ final class ReferenceUi {
   static int brandBlue(){return tone(0xff0052b4,0xff8cbaff);}
   static int brandBlueSolid(){return tone(0xff16171a,0xfff6f7f9);}
   static int primaryOnSolid(){return tone(0xffffffff,0xff111216);}
-  static int greenInk(){return tone(0xff15804e,0xff34d38b);}
+  static int greenInk(){return tone(0xff0f7344,0xff34d38b);}
   static int amberAccent(){return tone(0xffd97706,0xffff852e);}
   static int amberInk(){return tone(0xffb54200,0xffffaa66);}
   static int redInk(){return tone(0xffc41c24,0xffff7a82);}
@@ -328,6 +328,22 @@ final class ReferenceUi {
   static LinearLayout workspaceNav(Activity a,int page,java.util.function.IntConsumer action,Button[] buttons){return ReferenceControls.workspaceNav(a,page,action,buttons);}
   static void markWorkspaceNav(Button[] tabs,int page){ReferenceControls.markWorkspaceNav(tabs,page);}
   static void markNav(Button[] tabs,int selected){ReferenceControls.markNav(tabs,selected);}
+
+  /** Attaches a scroll-driven top hairline + 16dp canvas fade so scrolling cards softly melt under headers. */
+  static void attachScrollTopEdge(FrameLayout viewport,ScrollView scroll){
+    if(viewport==null||scroll==null)return;
+    Context c=viewport.getContext();
+    View edge=new View(c);
+    edge.setBackground(new ReferenceSurfaces.TopScrollFadeDrawable(c));
+    edge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    edge.setAlpha(0f);
+    viewport.addView(edge,new FrameLayout.LayoutParams(-1,dp(c,16),Gravity.TOP));
+    final float dist=dpF(c,14f);
+    scroll.getViewTreeObserver().addOnScrollChangedListener(()->{
+      float a=Math.max(0f,Math.min(1f,scroll.getScrollY()/dist));
+      if(Math.abs(edge.getAlpha()-a)>0.01f)edge.setAlpha(a);
+    });
+  }
 
   static final class PasswordMeter extends ReferenceControls.PasswordMeter { PasswordMeter(Context c){super(c);} }
   static final class MatchStatus extends ReferenceControls.MatchStatus { MatchStatus(Context c){super(c);} }

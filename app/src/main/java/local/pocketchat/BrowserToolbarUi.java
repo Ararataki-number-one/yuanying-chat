@@ -1,6 +1,9 @@
 package local.pocketchat;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
@@ -19,6 +22,74 @@ final class BrowserToolbarUi {
     button.setBackground(DesignUi.glass(context,24));
     GlassMotion.press(button,false);
     return button;
+  }
+
+  /** Precision liquid-glass tab switcher button displaying a live rounded-square tab counter badge. */
+  static Button tabCountAction(Context context,String label,Runnable run){
+    TabCountButton button=new TabCountButton(context);
+    button.setAllCaps(false);button.setText("");button.setPadding(0,0,0,0);
+    button.setMinWidth(0);button.setMinimumWidth(0);button.setMinHeight(0);button.setMinimumHeight(0);
+    button.setStateListAnimator(null);button.setElevation(0);
+    NativeControls.markPrepared(button);
+    button.setBackground(DesignUi.glass(context,24));
+    button.setContentDescription(label);button.setTooltipText(label);
+    GlassMotion.press(button,false);
+    ReferenceUi.attachPressScale(button,0.92f);
+    button.setOnClickListener(v->{ReferenceUi.hapticTick(v);run.run();});
+    return button;
+  }
+
+  static void setTabCount(Button button,int count,boolean animate){
+    if(button instanceof TabCountButton)((TabCountButton)button).setCount(count,animate);
+  }
+
+  @android.annotation.SuppressLint("AppCompatCustomView")
+  private static final class TabCountButton extends Button {
+    private final Paint boxPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF frame=new RectF();
+    private final float density;
+    private int count=1;
+    TabCountButton(Context c){
+      super(c);
+      density=c.getResources().getDisplayMetrics().density;
+      boxPaint.setStyle(Paint.Style.STROKE);
+      boxPaint.setStrokeCap(Paint.Cap.ROUND);
+      boxPaint.setStrokeJoin(Paint.Join.ROUND);
+      textPaint.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+      textPaint.setTextAlign(Paint.Align.CENTER);
+      textPaint.setFontFeatureSettings("tnum");
+    }
+    void setCount(int next,boolean animate){
+      int clamped=Math.max(1,next);
+      if(count==clamped)return;
+      count=clamped;
+      invalidate();
+      if(animate&&isLaidOut()&&ReferenceUi.animationsEnabled()){
+        animate().cancel();
+        setScaleX(1.14f);setScaleY(1.14f);
+        animate().scaleX(1f).scaleY(1f).setDuration(165).setInterpolator(ReferenceUi.DAMPED).start();
+      }
+    }
+    @Override protected void onDraw(Canvas canvas){
+      super.onDraw(canvas);
+      int w=getWidth(),h=getHeight();
+      if(w<=0||h<=0)return;
+      float size=18.5f*density;
+      float cx=w*.5f,cy=h*.5f;
+      frame.set(cx-size*.5f,cy-size*.5f,cx+size*.5f,cy+size*.5f);
+      int ink=DesignUi.GLASS_INK;
+      boxPaint.setColor(ink);
+      boxPaint.setStrokeWidth(Math.max(1.5f,1.65f*density));
+      float r=4.6f*density;
+      canvas.drawRoundRect(frame,r,r,boxPaint);
+      String label=count>9?"9+":String.valueOf(count);
+      textPaint.setColor(ink);
+      textPaint.setTextSize((label.length()>1?9.2f:10.6f)*density);
+      Paint.FontMetrics fm=textPaint.getFontMetrics();
+      float baseline=cy-(fm.ascent+fm.descent)*.5f;
+      canvas.drawText(label,cx,baseline,textPaint);
+    }
   }
 
   static void action(Button button,String glyph,String label){

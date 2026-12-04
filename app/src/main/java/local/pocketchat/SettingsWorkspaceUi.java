@@ -54,6 +54,7 @@ final class SettingsWorkspaceUi {
     box=DesignUi.column(activity);box.setPadding(dp(20),dp(4),dp(20),dp(20));
     scroll.addView(box,new ScrollView.LayoutParams(-1,-2));
     viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    ReferenceUi.attachScrollTopEdge(viewport,scroll);
     root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
   }
 

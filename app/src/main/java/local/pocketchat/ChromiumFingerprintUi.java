@@ -264,8 +264,8 @@ final class ChromiumFingerprintUi {
         showChoiceSheet(activity,"WebRTC 网络策略",Arrays.asList(WEBRTC_LABELS),webrtcIdx[0],picked->{
           webrtcIdx[0]=picked;webrtcRow[0].setValue(WEBRTC_LABELS[picked],picked!=0);
         }));
-    Switch canvas=ReferenceUi.modalSwitchRow(stealthGroup,"shield","Canvas + OffscreenCanvas 读出保护",selected.canvas);
-    Switch audio=ReferenceUi.modalSwitchRow(stealthGroup,"audio","音频完整保护（AudioBuffer / Analyser）",selected.audio);
+    Switch canvas=ReferenceUi.modalSwitchRow(stealthGroup,"shield","Canvas / Offscreen 画布保护",selected.canvas);
+    Switch audio=ReferenceUi.modalSwitchRow(stealthGroup,"audio","音频指纹保护（Audio / Analyser）",selected.audio);
     Switch clientRects=ReferenceUi.modalSwitchRow(stealthGroup,"grid","ClientRects 亚像素微扰保护",selected.clientRects);
     Switch thirdPartyCookies=ReferenceUi.modalSwitchRow(stealthGroup,"filter","屏蔽第三方 Cookie 跨站跟踪",selected.blockThirdPartyCookies);
     form.addView(stealthGroup,new LinearLayout.LayoutParams(-1,-2));
@@ -274,7 +274,7 @@ final class ChromiumFingerprintUi {
     ReferenceUi.modalSection(form,"内核与 Worker 策略");
     LinearLayout engineGroup=ReferenceUi.modalGroup(activity);
     final ReferenceControls.SelectorRow[] workerRow={null};
-    workerRow[0]=ReferenceUi.modalSelectorRow(engineGroup,"filter","Worker 与网站后台联网",workerLabs[workerIdx[0]],workerIdx[0]!=0,()->
+    workerRow[0]=ReferenceUi.modalSelectorRow(engineGroup,"cpu","Worker 与网站后台联网",workerLabs[workerIdx[0]],workerIdx[0]!=0,()->
         showChoiceSheet(activity,"Worker 与网站后台联网",Arrays.asList(workerLabs),workerIdx[0],picked->{
           workerIdx[0]=picked;workerRow[0].setValue(workerLabs[picked],picked!=0);
         }));
@@ -299,7 +299,7 @@ final class ChromiumFingerprintUi {
       ReferenceUi.modalRowAction(diagGroup,"file","查看上次实时检测报告",false,()->{dialog.dismiss();callback.viewLastReport();});
     }
     ReferenceUi.modalRowAction(diagGroup,"info","保护范围与确认状态",false,()->DesignUi.message(activity,"Chromium 保护范围",details(receipt)));
-    ReferenceUi.modalRowAction(diagGroup,"refresh","更换此环境的保护种子…",false,()->confirm(activity,dialog,
+    ReferenceUi.modalRowAction(diagGroup,"refresh","更换此环境的保护种子",false,()->confirm(activity,dialog,
         "更换保护种子？","此环境所有 Chromium 标签页将重新加载，未提交的网页内容可能丢失。新的种子会改变后续网页的 Canvas/WebGL/Audio/硬件画像；登录数据会保留。",()->callback.save(current.spec(),true)));
     form.addView(diagGroup,new LinearLayout.LayoutParams(-1,-2));
 

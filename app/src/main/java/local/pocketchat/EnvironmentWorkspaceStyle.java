@@ -55,8 +55,8 @@ final class EnvironmentWorkspaceStyle {
       if(bounds.isEmpty()){gradient=null;return;}
       int rgb=background&0x00ffffff;
       gradient=new LinearGradient(bounds.left,bounds.top,bounds.left,bounds.bottom,
-          new int[]{rgb,0x4f000000|rgb,0xd0000000|rgb},
-          new float[]{0f,.56f,1f},Shader.TileMode.CLAMP);
+          new int[]{rgb,0x72000000|rgb,0xf4000000|rgb,0xff000000|rgb},
+          new float[]{0f,.36f,.72f,1f},Shader.TileMode.CLAMP);
     }
 
     @Override public void draw(Canvas canvas) {
@@ -74,13 +74,19 @@ final class EnvironmentWorkspaceStyle {
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
   }
 
+  static int emblemColor(int slot){
+    int idx=Math.max(0,Math.min(Emblem.LIGHT.length-1,slot));
+    return (AppAppearance.dark()?Emblem.DARK:Emblem.LIGHT)[idx];
+  }
+
   private static final class CardSurface extends Drawable {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.DITHER_FLAG);
+    private final Paint spine=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF face=new RectF(),edge=new RectF();
     private final Path clip=new Path();
     private final float density;
     private final boolean featured,selected;
-    private Shader blueWash,mintWash;
+    private Shader blueWash,mintWash,darkTopSpine;
     private boolean dark;
     private float radius;
     private int alpha=255;
@@ -88,14 +94,19 @@ final class EnvironmentWorkspaceStyle {
     CardSurface(Context context,boolean featured,boolean selected) {
       density=context.getResources().getDisplayMetrics().density;
       this.featured=featured;this.selected=selected;dark=AppAppearance.dark();
+      spine.setStyle(Paint.Style.STROKE);
     }
 
     @Override protected void onBoundsChange(Rect bounds) {
       face.set(bounds);
       radius=Math.min(22f*density,Math.min(face.width(),face.height())*.5f);
-      edge.set(face);edge.inset(.5f*density,.5f*density);
+      edge.set(face);edge.inset(.45f*density,.45f*density);
       clip.rewind();
       if(!face.isEmpty())clip.addRoundRect(face,radius,radius,Path.Direction.CW);
+      if(face.width()>radius*2f+2f){
+        darkTopSpine=new LinearGradient(face.left+radius,face.top,face.right-radius,face.top,
+            new int[]{0x00ffffff,0x24ffffff,0x00ffffff},new float[]{0f,.5f,1f},Shader.TileMode.CLAMP);
+      }else darkTopSpine=null;
       prepareWashes();
     }
 
@@ -106,9 +117,9 @@ final class EnvironmentWorkspaceStyle {
       // corners rather than a shiny top-to-bottom bevel or a raised shadow.
       float spread=Math.max(96f*density,face.width()*.67f);
       blueWash=new RadialGradient(face.right-face.width()*.08f,face.top-face.height()*.12f,
-          spread,dark?0x204f83cc:0x185f9fea,0x005f9fea,Shader.TileMode.CLAMP);
+          spread,dark?0x225a94e0:0x185f9fea,0x005f9fea,Shader.TileMode.CLAMP);
       mintWash=new RadialGradient(face.right+face.width()*.04f,face.bottom+face.height()*.14f,
-          spread*.83f,dark?0x143b9688:0x0c3bb59f,0x003bb59f,Shader.TileMode.CLAMP);
+          spread*.83f,dark?0x163da898:0x0c3bb59f,0x003bb59f,Shader.TileMode.CLAMP);
     }
 
     @Override public void draw(Canvas canvas) {
@@ -117,7 +128,7 @@ final class EnvironmentWorkspaceStyle {
       if(next!=dark){dark=next;prepareWashes();}
       paint.setShader(null);paint.setStyle(Paint.Style.FILL);
       paint.setColor(withAlpha(selected?(dark?0xff202f46:0xfff3f7ff)
-          :dark?(featured?0xff202226:0xff1c1c1e):Color.WHITE,alpha));
+          :dark?(featured?0xff1f2430:0xff1b1e26):Color.WHITE,alpha));
       canvas.drawRoundRect(face,radius,radius,paint);
       if(featured){
         int save=canvas.save();canvas.clipPath(clip);
@@ -127,12 +138,19 @@ final class EnvironmentWorkspaceStyle {
         paint.setShader(null);canvas.restoreToCount(save);
       }
       paint.setStyle(Paint.Style.STROKE);
-      paint.setStrokeWidth((selected?.85f:.5f)*density);
+      paint.setStrokeWidth((selected?.95f:dark?.55f:.72f)*density);
       int rim=selected?(dark?0x9989b5ff:0x440067d8)
-          :featured?(dark?0x18ffffff:0xb8ffffff):(dark?0x08ffffff:0x080d263f);
+          :featured?(dark?0x22ffffff:0x1e111827):(dark?0x1affffff:0x1c111827);
       paint.setColor(withAlpha(rim,alpha));
-      float edgeRadius=Math.max(0f,radius-.5f*density);
+      float edgeRadius=Math.max(0f,radius-.45f*density);
       canvas.drawRoundRect(edge,edgeRadius,edgeRadius,paint);
+      if(dark&&darkTopSpine!=null&&face.width()>radius*2f+2f){
+        spine.setShader(darkTopSpine);spine.setAlpha(alpha);
+        spine.setStrokeWidth(Math.max(1f,.65f*density));
+        float y=face.top+.45f*density;
+        canvas.drawLine(face.left+radius,y,face.right-radius,y,spine);
+        spine.setShader(null);
+      }
       paint.setStyle(Paint.Style.FILL);
     }
 
@@ -195,10 +213,10 @@ final class EnvironmentWorkspaceStyle {
       boolean dark=AppAppearance.dark();int accent=(dark?DARK:LIGHT)[slot];
       float radius=Math.min((large?17f:12f)*density,Math.min(body.width(),body.height())*.5f);
       paint.setStyle(Paint.Style.FILL);
-      paint.setColor(mix(dark?0xff202226:Color.WHITE,accent,dark?.10f:large?.075f:.045f));
+      paint.setColor(mix(dark?0xff232732:Color.WHITE,accent,dark?.12f:large?.08f:.05f));
       canvas.drawRoundRect(body,radius,radius,paint);
-      paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(.5f*density);
-      paint.setColor((accent&0x00ffffff)|(dark?0x10000000:0x09000000));
+      paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(.6f*density);
+      paint.setColor((accent&0x00ffffff)|(dark?0x28000000:0x18000000));
       float edgeRadius=Math.max(0f,radius-.5f*density);
       canvas.drawRoundRect(edge,edgeRadius,edgeRadius,paint);
       paint.setStyle(Paint.Style.FILL);icon.color=accent;icon.draw(canvas);

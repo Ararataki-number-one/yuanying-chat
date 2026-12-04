@@ -163,7 +163,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     statusDot.setImageDrawable(new ReferenceUi.HaloDotDrawable(a,ink));
     connection.setTextColor(ink);
     statusPill.setBackground(tone==2
-        ?new ReferenceUi.AdaptiveSurface(a,999,0xffedf9f2,0xff162922,0x2415804e,0x3434d38b)
+        ?new ReferenceUi.AdaptiveSurface(a,999,0xffedf9f2,0xff162922,0x240f7344,0x3434d38b)
         :tone==1
             ?new ReferenceUi.AdaptiveSurface(a,999,0xffeef4ff,0xff1a2436,0x240067d8,0x346da4ff)
             :new ReferenceUi.AdaptiveSurface(a,999,0xfff2f3f7,0xff232732,0x18111827,0x22ffffff));
@@ -222,7 +222,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
   }
   static final class Globe extends Drawable {
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final RectF oval=new RectF();
-    @Override public void draw(Canvas c){Rect b=getBounds();paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,b.width()/220f));paint.setColor(AppAppearance.dark()?0x1c6da4ff:0x140067d8);float x=b.centerX(),y=b.centerY(),rx=b.width()*.47f,ry=b.height()*.44f;int save=c.save();c.rotate(-22,x,y);oval.set(x-rx,y-ry,x+rx,y+ry);c.drawOval(oval,paint);for(int i=1;i<4;i++){float scale=i/4f;oval.set(x-rx*scale,y-ry,x+rx*scale,y+ry);c.drawOval(oval,paint);}for(int i=-2;i<=2;i++){float yy=y+i*ry/3;float xr=rx*(float)Math.sqrt(1-(yy-y)*(yy-y)/(ry*ry));c.drawLine(x-xr,yy,x+xr,yy,paint);}c.restoreToCount(save);}
+    @Override public void draw(Canvas c){Rect b=getBounds();paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,b.width()/210f));paint.setColor(AppAppearance.dark()?0x226da4ff:0x160067d8);float x=b.centerX(),y=b.centerY(),rx=b.width()*.47f,ry=b.height()*.44f;int save=c.save();c.rotate(-22,x,y);oval.set(x-rx,y-ry,x+rx,y+ry);c.drawOval(oval,paint);for(int i=1;i<4;i++){float scale=i/4f;oval.set(x-rx*scale,y-ry,x+rx*scale,y+ry);c.drawOval(oval,paint);}for(int i=-2;i<=2;i++){float yy=y+i*ry/3;float xr=rx*(float)Math.sqrt(1-(yy-y)*(yy-y)/(ry*ry));c.drawLine(x-xr,yy,x+xr,yy,paint);}c.restoreToCount(save);}
     @Override public void setAlpha(int a){}@Override public void setColorFilter(ColorFilter f){}@Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
   }
 }

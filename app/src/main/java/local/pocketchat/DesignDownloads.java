@@ -20,7 +20,7 @@ final class DesignDownloads {
     copy.addView(title);
     TextView subtitle=DownloadWorkspaceStyle.text(a,"文件与下载任务",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);subtitle.setPadding(0,DesignUi.dp(a,4),DesignUi.dp(a,6),0);copy.addView(subtitle);
     heading.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-    Button folder=ReferenceUi.iconButton(a,"tray","保存位置",()->{ReferenceUi.hapticTick(heading);folder(a);});folder.setBackground(DesignUi.glass(a,25));GlassMotion.press(folder,true);ReferenceUi.attachPressScale(folder,0.92f);
+    Button folder=ReferenceUi.iconButton(a,"folder","保存位置",()->{ReferenceUi.hapticTick(heading);folder(a);});folder.setBackground(DesignUi.glass(a,25));GlassMotion.press(folder,true);ReferenceUi.attachPressScale(folder,0.92f);
     heading.addView(folder,new LinearLayout.LayoutParams(DesignUi.dp(a,50),DesignUi.dp(a,50)));
     return heading;
   }

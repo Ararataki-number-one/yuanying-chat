@@ -206,6 +206,7 @@ class ReferenceModal extends ThemedDialog {
     int width=Math.min(ReferenceUi.dp(a,sheet?480:420),Math.max(ReferenceUi.dp(a,200),visible.width()-ReferenceUi.dp(a,sheet?20:32))),available=visible.height();
     if(available<=0)available=a.getResources().getDisplayMetrics().heightPixels;
     int max=Math.max(ReferenceUi.dp(a,160),(int)(available*(sheet?.88:.84))),inner=width-root.getPaddingLeft()-root.getPaddingRight();
+    footer.setVisibility(footer.getChildCount()==0?View.GONE:View.VISIBLE);
     body.measure(View.MeasureSpec.makeMeasureSpec(inner,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
     footer.measure(View.MeasureSpec.makeMeasureSpec(inner,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
     head.measure(View.MeasureSpec.makeMeasureSpec(inner,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));

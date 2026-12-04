@@ -954,7 +954,7 @@ final class ReferenceControls {
       }
       int classes=(hasLow?1:0)+(hasUp?1:0)+(hasDig?1:0)+(hasSym?1:0);
       int level=len==0?0:len<10?1:(classes<=1&&len<14)?2:((classes>=3&&len>=12)||(classes>=2&&len>=16))?4:3;
-      int barLight=level==1?0xffdc2626:level==2?0xffd97706:level==3?0xff0067d8:0xff15804e;
+      int barLight=level==1?0xffdc2626:level==2?0xffd97706:level==3?0xff0067d8:0xff0f7344;
       int barDark=level==1?0xffff7a82:level==2?0xffff9248:level==3?0xff6da4ff:0xff34d38b;
       for(int i=0;i<4;i++){
         bars[i].setBackground(i<level
@@ -1304,12 +1304,20 @@ final class ReferenceControls {
   static void markNav(Button[] tabs,int selected){
     if(tabs==null)return;
     GlassDock dock=null;
+    int activeBlue=ReferenceUi.brandBlue();
     for(int i=0;i<tabs.length;i++){
       Button b=tabs[i];if(b==null)continue;boolean active=i==selected;
+      boolean newlyActive=active&&!b.isSelected();
       int ink=active?DesignUi.GLASS_INK:DesignUi.GLASS_MUTED;
       b.setSelected(active);b.setTextColor(ink);
-      b.setTypeface(Typeface.create(active?"sans-serif-medium":"sans-serif",Typeface.NORMAL));
-      Drawable icon=b.getCompoundDrawables()[1];if(icon instanceof Ui.Icon){((Ui.Icon)icon).color=active?DesignUi.BLUE:DesignUi.GLASS_MUTED;((Ui.Icon)icon).solid=active;}b.invalidate();
+      b.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
+      ReferenceUi.crisp(b);
+      Drawable icon=b.getCompoundDrawables()[1];if(icon instanceof Ui.Icon){((Ui.Icon)icon).color=active?activeBlue:DesignUi.GLASS_MUTED;((Ui.Icon)icon).solid=active;}b.invalidate();
+      if(newlyActive&&b.isLaidOut()&&ReferenceUi.animationsEnabled()){
+        b.animate().cancel();
+        b.setScaleX(0.94f);b.setScaleY(0.94f);
+        b.animate().scaleX(1f).scaleY(1f).setDuration(150).setInterpolator(ReferenceUi.DAMPED).start();
+      }
       if(b.getParent() instanceof GlassDock)dock=(GlassDock)b.getParent();
     }
     if(dock!=null)dock.selectionChanged();

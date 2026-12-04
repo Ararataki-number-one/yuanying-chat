@@ -153,13 +153,23 @@ final class AppHub {
     rendered=identity;final int restoreY=oldY;LinearLayout screen=DesignUi.screen(a),box;
     if(downloadsPage){
       screen.addView(DesignDownloads.header(a),new LinearLayout.LayoutParams(-1,-2));
+      FrameLayout viewport=new FrameLayout(a);viewport.setClipChildren(true);viewport.setClipToPadding(true);
       box=DesignUi.column(a);box.setPadding(a.dp(20),a.dp(4),a.dp(20),a.dp(20));
       ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setClipToPadding(false);
-      scroll.addView(box,new ScrollView.LayoutParams(-1,-2));screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+      scroll.addView(box,new ScrollView.LayoutParams(-1,-2));
+      viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+      ReferenceUi.attachScrollTopEdge(viewport,scroll);
+      screen.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
     }else box=DesignUi.body(a,screen,title,subtitle,()->select(CHAT));
     panel.removeAllViews();panel.addView(screen,new FrameLayout.LayoutParams(-1,-1));
     placeFeedback();updateNativeInsets();
-    if(screen.getChildCount()>1&&screen.getChildAt(1) instanceof ScrollView){ScrollView scroll=(ScrollView)screen.getChildAt(1);scroll.post(()->scroll.scrollTo(0,restoreY));}return box;
+    if(screen.getChildCount()>1){
+      View second=screen.getChildAt(1);
+      ScrollView scroll=second instanceof ScrollView?(ScrollView)second
+          :(second instanceof ViewGroup&&((ViewGroup)second).getChildCount()>0&&((ViewGroup)second).getChildAt(0) instanceof ScrollView?(ScrollView)((ViewGroup)second).getChildAt(0):null);
+      if(scroll!=null)scroll.post(()->scroll.scrollTo(0,restoreY));
+    }
+    return box;
   }
   void action(LinearLayout box,String label,Runnable run){DesignUi.action(box,label,false,run);}
   void note(LinearLayout box,String text){DesignUi.note(box,text);}

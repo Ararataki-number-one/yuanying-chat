@@ -32,19 +32,32 @@ final class DiagnosticReport {
   private DiagnosticReport() {}
 
   static void show(Activity a){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"诊断报告");
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"诊断报告").subtitle("仅含脱敏运行状态 · 本地生成").asSheet();
+    String engineFull=CefriumEngine.chromiumVersion();
+    String engineShort=engineFull!=null&&engineFull.contains(".")?engineFull.substring(0,engineFull.indexOf('.')):engineFull;
+    LinearLayout specs=ReferenceUi.specStrip(a,new String[][]{
+        {"应用版本","v"+AppVersion.name(a)},
+        {"内置内核","Chromium "+(engineShort==null||engineShort.isEmpty()?"":engineShort)},
+        {"设备系统","Android "+Build.VERSION.RELEASE}
+    });
+    specs.setBackground(new ReferenceUi.CardSurfaceDrawable(a,16f));
+    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);
+    sp.bottomMargin=DesignUi.dp(a,10);
+    d.body.addView(specs,sp);
+
     LinearLayout banner=ReferenceUi.modalBanner(a,"check","已自动脱敏",
         "不含代理账号密码、订阅链接、出口服务器地址、网页记录或登录 Cookie，可放心复制或分享排查。",true);
     LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,-2);
     bp.bottomMargin=DesignUi.dp(a,10);
     d.body.addView(banner,bp);
 
-    LinearLayout card=ReferenceUi.modalGroup(a);
+    LinearLayout card=DesignUi.column(a);
+    card.setBackground(new ReferenceUi.RecessedBoxDrawable(a,14f));
     card.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,12),DesignUi.dp(a,14),DesignUi.dp(a,12));
     TextView preview=ReferenceUi.workspaceText(a,"正在收集脱敏诊断信息…",12,ReferenceUi.inkPrimary(),false);
     ReferenceUi.mono(preview);
     preview.setTextIsSelectable(true);
-    preview.setLineSpacing(0f,1.28f);
+    preview.setLineSpacing(0f,1.30f);
     card.addView(preview,new LinearLayout.LayoutParams(-1,-2));
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
 
@@ -63,6 +76,7 @@ final class DiagnosticReport {
       }
     });
     d.show();
+    ReferenceUi.staggerReveal(d.body,28,150);
     View shareBtn=d.footer.getChildAt(0);
     if(shareBtn!=null)shareBtn.setEnabled(false);
     d.primary().setEnabled(false);

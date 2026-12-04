@@ -112,7 +112,7 @@ final class EnvironmentEditorUi {
   private static Drawable glyphTile(Context c,String glyph){
     switch(glyph){
       case "browser": return new AppleSurface(c,9,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff);
-      case "shield": return new AppleSurface(c,9,0xfff1fbf5,0xff13221c,0x2415804e,0x3334d38b);
+      case "shield": return new AppleSurface(c,9,0xfff1fbf5,0xff13221c,0x240f7344,0x3334d38b);
       default: return new AppleSurface(c,9,0xfff4f5f8,0xff232732,0x12111827,0x1affffff);
     }
   }
@@ -286,7 +286,8 @@ final class EnvironmentEditorUi {
           boolean hasGroup=!current.isEmpty();
           shortcut.setSelected(false);
           shortcut.setEnabled(hasGroup);
-          shortcut.setTextColor(appleSecondary());
+          shortcut.setTextColor(hasGroup?appleRedText():appleSecondary());
+          shortcut.setAlpha(hasGroup?1f:0.65f);
           continue;
         }
         boolean selected=values[i].equals(current);
@@ -340,7 +341,7 @@ final class EnvironmentEditorUi {
   static void edit(MainActivity a,JSONObject initial,int tab,EnvironmentSpec.Identity identity){
     // Old drafts may lack newly introduced metadata; inherit its current value.
     if(!editorCurrent(a,identity)){unavailable(a);returnToList(a);return;}
-    JSONObject existing=current(a);final Runnable[] exit={null};final boolean[] saving={false};final Dialog dialog=new ThemedDialog(a){@Override public void onBackPressed(){if(exit[0]!=null)exit[0].run();else super.onBackPressed();}};
+    JSONObject existing=current(a);final Runnable[] exit={null};final boolean[] saving={false};final Dialog dialog=new ThemedDialog(a,AppAppearance.theme()){@Override public void onBackPressed(){if(exit[0]!=null)exit[0].run();else super.onBackPressed();}};
     LinearLayout root=DesignUi.screen(a),outer=editorBody(a,root,()->{if(exit[0]!=null)exit[0].run();});
     root.setFocusableInTouchMode(true);
     LinearLayout tabs=DesignUi.column(a);outer.addView(tabs);
@@ -362,19 +363,33 @@ final class EnvironmentEditorUi {
 
     appleSection(network,"当前环境线路");
     LinearLayout net=editorCard(a);
-    net.setPadding(a.dp(16),a.dp(10),a.dp(16),a.dp(16));
-    DesignUi.field(net,"网络方式",DesignNetworkUi.mode(a));
+    net.setPadding(a.dp(16),a.dp(14),a.dp(16),a.dp(16));
+    LinearLayout modeRow=DesignUi.row(a);modeRow.setGravity(Gravity.CENTER_VERTICAL);
+    TextView modeKey=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"网络方式",ReferenceUi.SECONDARY_SIZE,appleSecondary(),false));
+    TextView modeVal=ReferenceUi.crisp(ReferenceUi.workspaceText(a,DesignNetworkUi.mode(a),15,ReferenceUi.inkPrimary(),true));
+    modeVal.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    modeRow.addView(modeKey,new LinearLayout.LayoutParams(0,-2,1));
+    modeRow.addView(modeVal,new LinearLayout.LayoutParams(-2,-2));
+    net.addView(modeRow,new LinearLayout.LayoutParams(-1,-2));
     EnvironmentOverviewInfo.Snapshot route=EnvironmentOverviewInfo.read(a,identity);
     ReferenceUi.StatusStrip status=new ReferenceUi.StatusStrip(a,
         route.connected?appleGreenText():ReferenceUi.amberInk(),route.connection);
     LinearLayout.LayoutParams statusParams=new LinearLayout.LayoutParams(-1,-2);
-    statusParams.topMargin=a.dp(8);
+    statusParams.topMargin=a.dp(10);
     net.addView(status.view,statusParams);
     SharedPreferences routePrefs=Profiles.context(a,identity.slot).getSharedPreferences("chat",0);
     String configuredProxy=routePrefs.getString("proxy","");
     if(!"internal".equals(routePrefs.getString("networkMode","external"))&&ChromiumRuntime.validProxy(configuredProxy)){
-      cardDivider(net,0);
-      DesignUi.field(net,"代理地址",configuredProxy);
+      cardDivider(net,10);
+      LinearLayout proxyRow=DesignUi.row(a);proxyRow.setGravity(Gravity.CENTER_VERTICAL);
+      proxyRow.setPadding(0,a.dp(10),0,0);
+      TextView proxyKey=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"代理地址",ReferenceUi.SECONDARY_SIZE,appleSecondary(),false));
+      TextView proxyVal=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(a,configuredProxy,13,ReferenceUi.inkPrimary(),false)));
+      proxyVal.setGravity(Gravity.END);proxyVal.setMaxLines(2);
+      proxyRow.addView(proxyKey,new LinearLayout.LayoutParams(-2,-2));
+      LinearLayout.LayoutParams pvp=new LinearLayout.LayoutParams(0,-2,1);pvp.setMarginStart(a.dp(12));
+      proxyRow.addView(proxyVal,pvp);
+      net.addView(proxyRow,new LinearLayout.LayoutParams(-1,-2));
     }
     DesignUi.addCard(network,net);
     LinearLayout netNote=ReferenceUi.modalInfo(a,"shield","按环境独立保存线路","每个环境独立保存网络方式与代理凭据，修改本环境线路不会影响其他窗口或手机全局网络。");
@@ -418,8 +433,8 @@ final class EnvironmentEditorUi {
     preferences.addView(storageOptions,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout storageCard=SettingsWorkspaceStyle.group(a);
     polishSettingsGroup(storageCard);
-    SettingsWorkspaceStyle.row(a,storageCard,"下载位置与存储","查看保存目录与可清理旧临时文件","tray",()->storage(a));
-    polishRowIcon(storageCard,"tray");
+    SettingsWorkspaceStyle.row(a,storageCard,"下载位置与存储","查看保存目录与可清理旧临时文件","folder",()->storage(a));
+    polishRowIcon(storageCard,"folder");
     LinearLayout.LayoutParams storageParams=new LinearLayout.LayoutParams(-1,-2);
     storageParams.topMargin=a.dp(10);
     preferences.addView(storageCard,storageParams);
@@ -524,11 +539,30 @@ final class EnvironmentEditorUi {
     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
     root.requestFocus();
     dialog.show();
-    window.setBackgroundDrawableResource(android.R.color.transparent);
-    window.setLayout(-1,-1);
-    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-    window.setStatusBarColor(DesignUi.BG);
-    window.setNavigationBarColor(DesignUi.BG);
+    if(window!=null){
+      window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+      window.setDimAmount(0f);
+      if(Build.VERSION.SDK_INT>=30){
+        window.setDecorFitsSystemWindows(false);
+        root.setOnApplyWindowInsetsListener((v,ins)->{
+          android.graphics.Insets safe=ins.getInsets(
+              android.view.WindowInsets.Type.systemBars()
+                  |android.view.WindowInsets.Type.displayCutout()
+                  |android.view.WindowInsets.Type.ime());
+          v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+          return ins;
+        });
+        root.requestApplyInsets();
+      }else{
+        root.setFitsSystemWindows(true);
+      }
+      window.setLayout(-1,-1);
+      AppAppearance.window(window);
+      window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ReferenceUi.canvasBg()));
+      window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+      window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+      window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+    }
     AppAppearance.shown(dialog);
     for(Switch option:options.values())styleAppleSwitch(option);
   }
@@ -537,35 +571,7 @@ final class EnvironmentEditorUi {
     host.page(current);
     NativeControls.form(host);
     tabs.removeAllViews();
-    LinearLayout track=DesignUi.row(a);
-    track.setBackground(new ReferenceSurfaces.SegmentedTrackDrawable(a));
-    int inset=a.dp(3);
-    track.setPadding(inset,inset,inset,inset);
-    for(int i=0;i<SECTIONS.length;i++){
-      int index=i;
-      boolean active=index==current;
-      Button control=ReferenceUi.link(a,SECTIONS[index],()->{ReferenceUi.hapticTick(track);updateTabs(a,tabs,host,index);});
-      control.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13f);
-      control.setSingleLine(true);
-      control.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
-      control.setLetterSpacing(0.005f);ReferenceUi.crisp(control);
-      control.setTextColor(active?ReferenceUi.inkPrimary():appleSecondary());
-      control.setSelected(active);
-      control.setMinWidth(0);control.setMinimumWidth(0);
-      control.setMinHeight(a.dp(36));control.setMinimumHeight(a.dp(36));
-      control.setPadding(a.dp(4),a.dp(6),a.dp(4),a.dp(6));
-      if(active){
-        control.setBackground(new ReferenceUi.SegmentedThumbDrawable(a));
-        control.setElevation(0f);
-      }else{
-        control.setBackground(Ui.ripple(a,Color.TRANSPARENT,10));
-        control.setElevation(0f);
-      }
-      ReferenceUi.attachPressScale(control,0.95f);
-      LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,-2,1);
-      if(i>0)slot.setMarginStart(a.dp(2));
-      track.addView(control,slot);
-    }
+    LinearLayout track=ReferenceUi.tabs(a,SECTIONS,current,index->updateTabs(a,tabs,host,index));
     LinearLayout.LayoutParams trackLayout=new LinearLayout.LayoutParams(-1,-2);
     trackLayout.topMargin=a.dp(2);
     trackLayout.bottomMargin=a.dp(12);
@@ -632,7 +638,7 @@ final class EnvironmentEditorUi {
     EnvironmentSpec.Identity identity=editorIdentity(a);
     if(identity==null)return;
     JSONObject scan=AppPrefs.temporaryCache(a,System.currentTimeMillis(),false);
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"数据与存储 · "+Profiles.display(a,Profiles.slot(a)));
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"数据与存储").subtitle(Profiles.display(a,Profiles.slot(a))).asSheet();
     LinearLayout summary=ReferenceUi.modalGroup(a);
     LinearLayout strip=ReferenceUi.specStrip(a,new String[][]{
         {"旧临时文件",DownloadTasks.amount(scan.optLong("bytes"))},
@@ -658,7 +664,27 @@ final class EnvironmentEditorUi {
     dialog.show();
   }
   static final class FrameLayoutHost extends android.widget.FrameLayout {
-    final LinearLayout[] pages;FrameLayoutHost(MainActivity a,LinearLayout... views){super(a);pages=views;for(LinearLayout v:views)addView(v);}
-    void page(int n){for(int i=0;i<pages.length;i++)pages[i].setVisibility(i==n?android.view.View.VISIBLE:android.view.View.GONE);}
+    final LinearLayout[] pages;int current=-1;
+    FrameLayoutHost(MainActivity a,LinearLayout... views){super(a);pages=views;for(LinearLayout v:views)addView(v);}
+    void page(int n){
+      int prev=current;current=n;
+      for(int i=0;i<pages.length;i++){
+        LinearLayout p=pages[i];
+        p.animate().cancel();
+        if(i==n){
+          p.setVisibility(android.view.View.VISIBLE);
+          if(prev>=0&&prev!=n&&ReferenceUi.animationsEnabled()){
+            float dx=ReferenceUi.dpF(getContext(),n>prev?10f:-10f);
+            p.setAlpha(0f);p.setTranslationX(dx);
+            p.animate().alpha(1f).translationX(0f).setDuration(155).setInterpolator(ReferenceUi.DAMPED).start();
+          }else{
+            p.setAlpha(1f);p.setTranslationX(0f);
+          }
+        }else{
+          p.setVisibility(android.view.View.GONE);
+          p.setAlpha(1f);p.setTranslationX(0f);
+        }
+      }
+    }
   }
 }
