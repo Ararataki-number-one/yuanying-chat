@@ -101,7 +101,7 @@ public class BrowserActivity extends ThemedActivity {
     boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied,googleAuthCompatActive,rendererUnresponsive,surfaceResumed;
     Boolean lastSyncedDarkMode;
     float lastAppliedZoom=Float.NaN;
-    Runnable pendingThumbCapture;
+    Runnable pendingThumbCapture,pendingAuthTransition;
     final java.util.concurrent.atomic.AtomicInteger blockedCount=new java.util.concurrent.atomic.AtomicInteger();
     volatile Bitmap thumbnail;
     long thumbnailCapturedAt,lastUsedMono;
@@ -331,6 +331,9 @@ public class BrowserActivity extends ThemedActivity {
     });
     FrameLayout stage=new FrameLayout(this);
     content=new FrameLayout(this);
+    content.setFocusable(true);
+    content.setFocusableInTouchMode(true);
+    content.requestFocus();
     stage.addView(content,new FrameLayout.LayoutParams(-1,-1));
     startStage=buildStartStage();
     stage.addView(startStage,new FrameLayout.LayoutParams(-1,-1));
@@ -390,7 +393,6 @@ public class BrowserActivity extends ThemedActivity {
     browserBar.attachBarSwipeGestures(()->switchTabBy(-1,true),()->switchTabBy(1,true));
     root.addView(browserBar,new LinearLayout.LayoutParams(-1,-2));
     applyResponsiveChrome();
-    root.setFocusableInTouchMode(true);root.requestFocus();
     setContentView(root);ReferenceUi.insets(this,root,viewport::onKeyboardVisibilityChanged,new ReferenceUi.ImeAnimationListener(){
       @Override public void onImeAnimationStart(){viewport.onImeAnimationStart();}
       @Override public void onImeAnimationEnd(boolean visible){viewport.onImeAnimationEnd(visible);}
@@ -579,6 +581,43 @@ public class BrowserActivity extends ThemedActivity {
 
   private void syncDesktopViewport(Tab tab,CefriumBrowser view){viewport.syncDesktopViewport(tab,view);}
 
+  private void cancelPendingAuthTransition(Tab tab){
+    if(tab!=null&&tab.pendingAuthTransition!=null){
+      fingerprintMain.removeCallbacks(tab.pendingAuthTransition);
+      tab.pendingAuthTransition=null;
+    }
+  }
+
+  /**
+   * Executes Google Auth UA/Client-Hints switching asynchronously on the main looper so
+   * CefriumBrowser.setUserAgentOverride is never called synchronously inside Chromium's
+   * NavigationThrottle (onBeforeNavigate) or navigation-commit callbacks.
+   */
+  private void scheduleDeferredGoogleAuthNavigation(Tab tab,CefriumBrowser source,String url,boolean reloadUrl){
+    if(destroyed||tab==null||source==null||url==null||url.isEmpty())return;
+    cancelPendingAuthTransition(tab);
+    final long navGen=tab.generation;
+    final Runnable task=new Runnable(){
+      @Override public void run(){
+        if(tab.pendingAuthTransition==this)tab.pendingAuthTransition=null;
+        if(destroyed||!live(tab,source)||tab.generation!=navGen)return;
+        syncGoogleAuthCompat(tab,source,url);
+        if(!reloadUrl){
+          if(!tab.googleAuthCompatActive)syncDesktopViewport(tab,source);
+          return;
+        }
+        if(!fingerprintTraffic(tab,source)||!BrowserAddressPolicy.allowed(url))return;
+        tab.url=url;
+        tab.loading=true;
+        tab.failed=false;
+        try{source.loadUrl(url);}catch(RuntimeException ignored){}
+        if(tab==selected)updateChrome();
+      }
+    };
+    tab.pendingAuthTransition=task;
+    fingerprintMain.post(task);
+  }
+
   void syncGoogleAuthCompat(Tab tab,CefriumBrowser view,String url){
     if(destroyed||tab==null||view==null||view.isClosed()||fp==null||fp.spec==null||fp.state==null)return;
     boolean want=GoogleAuthCompatPolicy.isGoogleAuthUrl(url);
@@ -747,6 +786,7 @@ public class BrowserActivity extends ThemedActivity {
 
   boolean beginPageNavigation(Tab tab,CefriumBrowser view){
     if(!live(tab,view))return false;
+    cancelPendingAuthTransition(tab);
     Tab selection=selected;
     beforeFingerprintNavigation(tab);
     long navigation=tab.generation;
@@ -1149,6 +1189,37 @@ public class BrowserActivity extends ThemedActivity {
     if(createdNow||newlyAttached)enforceTabHotWindow();
   }
 
+  private static View findFocusableSurfaceChild(ViewGroup group){
+    for(int i=group.getChildCount()-1;i>=0;i--){
+      View child=group.getChildAt(i);
+      if(child==null||child.getVisibility()!=View.VISIBLE)continue;
+      if(child.isFocusable())return child;
+      if(child instanceof ViewGroup){
+        View nested=findFocusableSurfaceChild((ViewGroup)child);
+        if(nested!=null)return nested;
+      }
+    }
+    return null;
+  }
+
+  private void focusWebSurface(CefriumBrowser view){
+    if(destroyed||view==null||view.isClosed())return;
+    if(findBar!=null&&findBar.getVisibility()==View.VISIBLE)return;
+    try{
+      if(findText!=null&&findText.hasFocus())findText.clearFocus();
+      FrameLayout container=view.getSurfaceContainer();
+      if(container!=null){
+        View target=findFocusableSurfaceChild(container);
+        if(target!=null){
+          if(!target.hasFocus())target.requestFocus();
+        }else if(container.isFocusable()&&!container.hasFocus()){
+          container.requestFocus();
+        }
+      }
+      view.setFocus(true);
+    }catch(RuntimeException ignored){}
+  }
+
   private void resumeTabSurface(Tab tab,CefriumBrowser view){
     if(destroyed||tab==null||view==null||view.isClosed())return;
     try{
@@ -1156,10 +1227,7 @@ public class BrowserActivity extends ThemedActivity {
         tab.surfaceResumed=true;
         view.onResume();
       }
-      if(findBar==null||findBar.getVisibility()!=View.VISIBLE){
-        if(root!=null&&root.hasFocus())root.clearFocus();
-        view.setFocus(true);
-      }
+      focusWebSurface(view);
       ChromiumFingerprintRuntime.nudgeSurfaceComposite(view);
     }catch(RuntimeException ignored){}
   }
@@ -1180,12 +1248,7 @@ public class BrowserActivity extends ThemedActivity {
   private void restoreWebSurfaceFocus(){
     if(destroyed||!foreground||selected==null)return;
     if(findBar!=null&&findBar.getVisibility()==View.VISIBLE)return;
-    CefriumBrowser view=selected.web;
-    if(view==null||view.isClosed())return;
-    try{
-      if(root!=null&&root.hasFocus())root.clearFocus();
-      view.setFocus(true);
-    }catch(RuntimeException ignored){}
+    focusWebSurface(selected.web);
   }
 
   /** Hibernates excess cold background tabs beyond the hot LRU window, preserving saved navigation & thumbnails. */
@@ -1335,8 +1398,18 @@ public class BrowserActivity extends ThemedActivity {
           if(!fingerprintTraffic(tab,source))return true;
           if(request.isForMainFrame()){
             files.cancelFor(source);
-            syncGoogleAuthCompat(tab,source,url);
-            if(!tab.googleAuthCompatActive)syncDesktopViewport(tab,source);
+            GoogleAuthCompatPolicy.NavigationTransition transition=
+                GoogleAuthCompatPolicy.planBeforeNavigateTransition(
+                    tab.googleAuthCompatActive,url,request.getMethod(),true);
+            if(transition==GoogleAuthCompatPolicy.NavigationTransition.DEFER_RELOAD_GET){
+              scheduleDeferredGoogleAuthNavigation(tab,source,url,true);
+              return true;
+            }
+            if(transition==GoogleAuthCompatPolicy.NavigationTransition.DEFER_IN_PLACE){
+              scheduleDeferredGoogleAuthNavigation(tab,source,url,false);
+            }else if(!tab.googleAuthCompatActive){
+              syncDesktopViewport(tab,source);
+            }
           }
           return false;
         }
@@ -1376,8 +1449,12 @@ public class BrowserActivity extends ThemedActivity {
         if(!live(tab,source))return;
         String curUrl=safeUrl(source);
         if(BrowserAddressPolicy.allowed(curUrl))tab.committedPage=true;
-        syncGoogleAuthCompat(tab,source,curUrl);
-        if(!tab.googleAuthCompatActive)syncDesktopViewport(tab,source);
+        if(GoogleAuthCompatPolicy.isGoogleAuthUrl(curUrl)!=tab.googleAuthCompatActive){
+          scheduleDeferredGoogleAuthNavigation(tab,source,curUrl,false);
+        }else if(!tab.googleAuthCompatActive){
+          syncDesktopViewport(tab,source);
+        }
+        if(tab==selected&&foreground&&hasWindowFocus())focusWebSurface(source);
       }
       @Override public void onLoadingStateChanged(CefriumBrowser source,boolean isLoading,boolean canGoBack,boolean canGoForward){
         if(!live(tab,source))return;
@@ -1595,6 +1672,7 @@ public class BrowserActivity extends ThemedActivity {
         tab.fingerprintNavigation=null;
         tab.fingerprintStarted=true;
         tab.loading=true;
+        syncGoogleAuthCompat(tab,view,url);
         view.loadUrl(url);
       }else{
         tab.fingerprintNavigation=url;
@@ -1786,6 +1864,7 @@ public class BrowserActivity extends ThemedActivity {
 
   void retire(Tab tab){
     if(tab.pendingThumbCapture!=null){fingerprintMain.removeCallbacks(tab.pendingThumbCapture);tab.pendingThumbCapture=null;}
+    cancelPendingAuthTransition(tab);
     if(fp!=null)fp.clearTabOnRetire(tab);
     ChromiumFingerprintRuntime.Prepared prepared=tab.fingerprint;tab.fingerprint=null;tab.fingerprintPolicy=null;
     CefriumBrowser view=tab.web;ChromiumRouteLease.Handle lease=tab.routeLease;tab.routeLease=null;
@@ -1796,7 +1875,7 @@ public class BrowserActivity extends ThemedActivity {
     }
     try{
       boolean canSerialize=!tab.loading&&!tab.failed&&tab.committedPage&&(tab.canGoBack||tab.canGoForward)&&BrowserAddressPolicy.allowed(safeUrl(view));
-      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.desktopMetricsApplied=false;tab.rendererUnresponsive=false;tab.surfaceResumed=false;tab.bindingRetryCount=0;tab.lastSyncedDarkMode=null;tab.lastViewportSignature="";tab.generation++;
+      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.desktopMetricsApplied=false;tab.lastDesktopOrigin="";tab.rendererUnresponsive=false;tab.surfaceResumed=false;tab.bindingRetryCount=0;tab.lastSyncedDarkMode=null;tab.lastViewportSignature="";tab.generation++;
       files.unbind(view);permissions.onNavigation(view);
       if(!view.isClosed()){
         if(canSerialize){

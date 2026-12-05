@@ -1513,6 +1513,31 @@ public final class PocketCoreFeaturesTest {
         ua.contains("Linux; Android 10; K")
             && ua.contains("Chrome/158.0.8127.18 Mobile Safari/537.36")
             && !ua.contains("; wv"));
+    check("entering Google Auth via main-frame GET defers and reloads outside NavigationThrottle",
+        GoogleAuthCompatPolicy.planBeforeNavigateTransition(
+            false, "https://accounts.google.com/ServiceLogin?continue=https://antigravity.google.com/", "GET", true)
+            == GoogleAuthCompatPolicy.NavigationTransition.DEFER_RELOAD_GET);
+    check("leaving Google Auth via main-frame GET defers and reloads outside NavigationThrottle",
+        GoogleAuthCompatPolicy.planBeforeNavigateTransition(
+            true, "https://antigravity.google.com/remote", "GET", true)
+            == GoogleAuthCompatPolicy.NavigationTransition.DEFER_RELOAD_GET);
+    check("non-GET boundary transition defers in-place without dropping POST body",
+        GoogleAuthCompatPolicy.planBeforeNavigateTransition(
+            true, "https://antigravity.google.com/callback", "POST", true)
+            == GoogleAuthCompatPolicy.NavigationTransition.DEFER_IN_PLACE
+            && GoogleAuthCompatPolicy.planBeforeNavigateTransition(
+                false, "https://accounts.google.com/signin", "POST", true)
+                == GoogleAuthCompatPolicy.NavigationTransition.DEFER_IN_PLACE);
+    check("same-side navigation or subframes require no throttle transition",
+        GoogleAuthCompatPolicy.planBeforeNavigateTransition(
+            true, "https://accounts.google.com/v3/signin/challenge", "GET", true)
+            == GoogleAuthCompatPolicy.NavigationTransition.NONE
+            && GoogleAuthCompatPolicy.planBeforeNavigateTransition(
+                false, "https://antigravity.google.com/", "GET", true)
+                == GoogleAuthCompatPolicy.NavigationTransition.NONE
+            && GoogleAuthCompatPolicy.planBeforeNavigateTransition(
+                false, "https://ogs.google.com/widget/app", "GET", false)
+                == GoogleAuthCompatPolicy.NavigationTransition.NONE);
   }
 
   private static void testBrowserHomePresets() {

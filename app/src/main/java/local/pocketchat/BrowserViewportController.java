@@ -151,7 +151,11 @@ final class BrowserViewportController {
           return;
         }
         tab.lastViewportSignature=sig;
-        ChromiumFingerprintRuntime.updateDesktopViewport(cur,pxW/density,pxH/density,density,pageZoom,seed,profileId,()->{
+        ChromiumFingerprintRuntime.updateDesktopViewportWithResult(cur,pxW/density,pxH/density,density,pageZoom,seed,profileId,applied->{
+          if(!applied&&!activity.destroyed&&activity.live(tab,cur)){
+            tab.desktopMetricsApplied=false;
+            tab.lastViewportSignature="";
+          }
           if(scrollInput&&!imeAnimating&&!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)){
             scheduleInputScrollNudge(tab,cur,30);
           }
@@ -188,20 +192,34 @@ final class BrowserViewportController {
     String origin="";
     try{Uri u=tab.url==null?null:Uri.parse(tab.url);if(u!=null&&u.getHost()!=null)origin=u.getScheme()+"://"+u.getHost();}catch(RuntimeException ignored){}
     boolean dimsChanged=w!=tab.lastDesktopW||h!=tab.lastDesktopH;
-    if(tab.desktopMetricsApplied&&!dimsChanged&&tab.lastDesktopOrigin.isEmpty()&&!origin.isEmpty()){
-      tab.lastDesktopOrigin=origin;
-    }
+    boolean firstCommittedOrigin=tab.committedPage&&tab.lastDesktopOrigin.isEmpty()&&!origin.isEmpty();
     boolean originChanged=!origin.isEmpty()&&!origin.equals(tab.lastDesktopOrigin);
     String profileId=activeDeviceProfileId();
     String nextSig=BrowserStabilityPolicy.viewportSignature(true,w,h,profileId,origin.isEmpty()?tab.lastDesktopOrigin:origin);
     if(!tab.desktopMetricsApplied||dimsChanged||originChanged||!nextSig.equals(tab.lastViewportSignature)){
       tab.lastDesktopW=w;tab.lastDesktopH=h;tab.desktopMetricsApplied=true;tab.lastAppliedZoom=pageZoom;
-      if(!origin.isEmpty())tab.lastDesktopOrigin=origin;
+      if(!origin.isEmpty()&&tab.committedPage)tab.lastDesktopOrigin=origin;
       tab.lastViewportSignature=nextSig;
       float density=activity.getResources().getDisplayMetrics().density;
       if(density<=0f)density=1f;
       String seed=tab.fingerprintPolicy!=null?tab.fingerprintPolicy.seed:"";
-      ChromiumFingerprintRuntime.updateDesktopViewport(view,w/density,h/density,density,pageZoom,seed,profileId,null);
+      if(firstCommittedOrigin){
+        String acceptLang=activity.fp!=null?activity.fp.effectiveAcceptLanguages():"";
+        ChromiumFingerprintRuntime.applyDesktopPresentationWithResult(view,true,w/density,h/density,density,pageZoom,seed,profileId,acceptLang,false,true,applied->{
+          if(!applied&&!activity.destroyed&&activity.live(tab,view)){
+            tab.desktopMetricsApplied=false;
+            tab.lastDesktopOrigin="";
+            tab.lastViewportSignature="";
+          }
+        });
+      }else{
+        ChromiumFingerprintRuntime.updateDesktopViewportWithResult(view,w/density,h/density,density,pageZoom,seed,profileId,applied->{
+          if(!applied&&!activity.destroyed&&activity.live(tab,view)){
+            tab.desktopMetricsApplied=false;
+            tab.lastViewportSignature="";
+          }
+        });
+      }
     }else if(zoomDirty){
       tab.lastAppliedZoom=pageZoom;
       ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
@@ -221,18 +239,25 @@ final class BrowserViewportController {
         tab.lastDesktopW=pxW;
         tab.lastDesktopH=pxH;
         tab.desktopMetricsApplied=true;
-        if(tab.lastDesktopOrigin.isEmpty()&&tab.url!=null){
+        if(tab.committedPage&&tab.lastDesktopOrigin.isEmpty()&&tab.url!=null){
           try{Uri u=Uri.parse(tab.url);if(u!=null&&u.getHost()!=null)tab.lastDesktopOrigin=u.getScheme()+"://"+u.getHost();}catch(RuntimeException ignored){}
         }
         tab.lastViewportSignature=BrowserStabilityPolicy.viewportSignature(true,pxW,pxH,profileId,tab.lastDesktopOrigin);
       }else if(!desktop){
         tab.desktopMetricsApplied=false;
+        tab.lastDesktopOrigin="";
         tab.lastViewportSignature=BrowserStabilityPolicy.viewportSignature(false,pxW,pxH,profileId,"");
       }
     }
     String seed=activity.fp!=null&&activity.fp.state!=null?activity.fp.state.seed:"";
     String acceptLang=activity.fp!=null?activity.fp.effectiveAcceptLanguages():"";
-    ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,pageZoom,seed,profileId,acceptLang,resetZoom,forceReapply,onReady);
+    ChromiumFingerprintRuntime.applyDesktopPresentationWithResult(view,desktop,pxW/density,pxH/density,density,pageZoom,seed,profileId,acceptLang,resetZoom,forceReapply,applied->{
+      if(desktop&&!applied&&tab!=null&&!activity.destroyed&&activity.live(tab,view)){
+        tab.desktopMetricsApplied=false;
+        tab.lastViewportSignature="";
+      }
+      if(onReady!=null)onReady.run();
+    });
   }
 
   private String activeDeviceProfileId(){

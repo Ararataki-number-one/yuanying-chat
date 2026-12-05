@@ -366,19 +366,23 @@ final class ChromiumFingerprintRuntime {
   }
 
   static void updateDesktopViewport(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String deviceProfileId,Runnable onReady){
-    if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
+    updateDesktopViewportWithResult(browser,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,seed,deviceProfileId,onReady==null?null:ok->onReady.run());
+  }
+
+  static void updateDesktopViewportWithResult(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String deviceProfileId,java.util.function.Consumer<Boolean> onResult){
+    if(browser==null||browser.isClosed()){if(onResult!=null)onResult.accept(false);return;}
     final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
     final JSONObject metrics;
     try{metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed,deviceProfileId);}
-    catch(RuntimeException ignored){if(onReady!=null)onReady.run();return;}
+    catch(RuntimeException ignored){if(onResult!=null)onResult.accept(false);return;}
     try{
       browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->{
         if(Math.abs(effectiveZoom-1.0f)>0.001f)applyZoom(browser,effectiveZoom);
         nudgeSurfaceComposite(browser);
-        if(onReady!=null)onReady.run();
+        if(onResult!=null)onResult.accept(ok);
       });
     }catch(RuntimeException ignored){
-      if(onReady!=null)onReady.run();
+      if(onResult!=null)onResult.accept(false);
     }
   }
 
@@ -387,18 +391,22 @@ final class ChromiumFingerprintRuntime {
   }
 
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String deviceProfileId,String acceptLanguage,boolean resetZoom,boolean forceReapply,Runnable onReady){
-    if(browser==null||browser.isClosed()){if(onReady!=null)onReady.run();return;}
+    applyDesktopPresentationWithResult(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,seed,deviceProfileId,acceptLanguage,resetZoom,forceReapply,onReady==null?null:ok->onReady.run());
+  }
+
+  static void applyDesktopPresentationWithResult(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String deviceProfileId,String acceptLanguage,boolean resetZoom,boolean forceReapply,java.util.function.Consumer<Boolean> onResult){
+    if(browser==null||browser.isClosed()){if(onResult!=null)onResult.accept(false);return;}
     final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
     if(!desktop){
       try{
         browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->{
           applyZoom(browser,effectiveZoom);
           nudgeSurfaceComposite(browser);
-          if(onReady!=null)onReady.run();
+          if(onResult!=null)onResult.accept(ok);
         });
       }catch(RuntimeException ignored){
         applyZoom(browser,effectiveZoom);
-        if(onReady!=null)onReady.run();
+        if(onResult!=null)onResult.accept(false);
       }
       return;
     }
@@ -406,20 +414,20 @@ final class ChromiumFingerprintRuntime {
     try{
       metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed,deviceProfileId);
     }catch(RuntimeException ignored){
-      if(onReady!=null)onReady.run();
+      if(onResult!=null)onResult.accept(false);
       return;
     }
-    final Runnable applyZoomOnly=()->{
+    final java.util.function.Consumer<Boolean> applyZoomOnly=applied->{
       applyZoom(browser,effectiveZoom);
       nudgeSurfaceComposite(browser);
-      if(onReady!=null)onReady.run();
+      if(onResult!=null)onResult.accept(applied);
     };
     final Runnable applyMetrics=()->{
-      if(browser.isClosed()){if(onReady!=null)onReady.run();return;}
+      if(browser.isClosed()){if(onResult!=null)onResult.accept(false);return;}
       try{
-        browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->applyZoomOnly.run());
+        browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->applyZoomOnly.accept(ok));
       }catch(RuntimeException ignored){
-        applyZoomOnly.run();
+        applyZoomOnly.accept(false);
       }
     };
     if(forceReapply){

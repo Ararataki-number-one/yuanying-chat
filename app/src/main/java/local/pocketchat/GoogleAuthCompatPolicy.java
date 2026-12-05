@@ -54,6 +54,29 @@ final class GoogleAuthCompatPolicy {
     return isGoogleAuthHost(BrowserTrackerBlocker.extractHost(url));
   }
 
+  enum NavigationTransition {
+    NONE,
+    DEFER_RELOAD_GET,
+    DEFER_IN_PLACE
+  }
+
+  /**
+   * Plans how BrowserActivity should cross a Google Auth identity boundary from Chromium's
+   * synchronous NavigationThrottle (onBeforeNavigate) without calling setUserAgentOverride
+   * re-entrantly inside the throttle callback (which triggers a native SIGTRAP in libcef.so).
+   */
+  static NavigationTransition planBeforeNavigateTransition(
+      boolean currentActive, String url, String method, boolean isMainFrame) {
+    if (!isMainFrame || url == null || url.isEmpty()) return NavigationTransition.NONE;
+    boolean want = isGoogleAuthUrl(url);
+    if (want == currentActive) return NavigationTransition.NONE;
+    String normalizedMethod = method == null ? "" : method.trim();
+    if (normalizedMethod.isEmpty() || "GET".equalsIgnoreCase(normalizedMethod)) {
+      return NavigationTransition.DEFER_RELOAD_GET;
+    }
+    return NavigationTransition.DEFER_IN_PLACE;
+  }
+
   /** Authentic reduced Android Chrome User-Agent matching the bundled Chromium version. */
   static String nativeAndroidChromeUserAgent(String chromiumVersion) {
     String ver = (chromiumVersion == null || chromiumVersion.trim().isEmpty())
