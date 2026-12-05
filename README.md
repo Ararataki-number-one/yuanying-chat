@@ -84,7 +84,7 @@
 .
 ├── app/                   # Android 应用源码、资源、Chromium 指纹注入脚本与 Mihomo 校验清单
 ├── docs/                  # 架构文档、实机截图 (screenshots/)、构建指南与正式发布说明 (RELEASE-v*.md)
-├── tests/                 # 纯 JVM 主机回归测试（246 项检查，无需 Android 模拟器即可秒级运行）
+├── tests/                 # 纯 JVM 主机回归测试（259 项检查，无需 Android 模拟器即可秒级运行）
 ├── tools/                 # 一键核心冒烟脚本 (run-core-smoke.ps1) 与正式版发布流水线 (publish-chromium-release.ps1)
 ├── third-party/           # 第三方组件许可与声明
 └── .github/               # GitHub Actions CI 工作流与 Issue 模板
@@ -94,7 +94,7 @@
 
 ### 1. 运行纯 JVM 核心回归（无需 Android SDK）
 
-本地或 CI 可直接执行 [host-regression.yml](.github/workflows/host-regression.yml) 中的纯 JVM 回归测试（`AppUpdate 67 + PocketCoreFeaturesTest 179 = 246 项检查`），或使用一键冒烟脚本：
+本地或 CI 可直接执行 [host-regression.yml](.github/workflows/host-regression.yml) 中的纯 JVM 回归测试（`AppUpdate 67 + PocketCoreFeaturesTest 192 = 259 项检查`），或使用一键冒烟脚本：
 
 ```powershell
 # 全量回归 + Debug/Release (R8) 构建 + Lint + 发布契约 DryRun
@@ -119,6 +119,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **2.4.2** | 143 | 修复 Google 登录“此浏览器或应用可能不安全”拦截；原生支持反重力/ChatGPT/Claude/Gemini 与自定义多 AI 主页；重绘自适应启动图标、四大 AI 专属图标与全套 40+ 双色调矢量图标；全链路 60fps 弹簧微动效与二级面板原位交互精雕 | [RELEASE-v2.4.2.md](docs/RELEASE-v2.4.2.md) |
 | **2.4.1** | 142 | 全应用工业精密表盘（Industrial Horology）视觉与微动效统一、浏览器环境徽章/动态 HTTPS 锁/圆形玻璃标签计数、四工作区顶部滚动渐隐与 0px 基线对齐、语义矢量图标 + WCAG AA 对比度升级、Edge-to-Edge 沉浸与反馈页底栏修复 | [RELEASE-v2.4.1.md](docs/RELEASE-v2.4.1.md) |
 | **2.4.0** | 141 | 单环境加密密码本与内置 RFC 6238 2FA 一键填入、`.pcenv` 加密全量搬家、克隆增强与桌面快捷方式、实时 WebRTC ICE 探针 + Geolocation 坐标同步（17 项自检）、双 CI 全绿与 Fastlane 元数据 | [RELEASE-v2.4.0.md](docs/RELEASE-v2.4.0.md) |
 | **2.3.1** | 140 | 单环境实时 DNS 防泄漏检测、自定义加密 DoH 与强制代理远端 DNS（`#FixedExit`）、GPL-3.0 协议、英文 README 与 Obtainium 配置、Android 15 七维度压测 0 崩溃 | [RELEASE-v2.3.1.md](docs/RELEASE-v2.3.1.md) |
