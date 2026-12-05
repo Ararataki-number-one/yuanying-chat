@@ -11,8 +11,8 @@ android {
         applicationId 'local.pocketchat'
         minSdk 26
         targetSdk 35
-        versionCode 143
-        versionName '2.4.2'
+        versionCode 144
+        versionName '2.4.3'
         manifestPlaceholders = [
             releaseChannel: providers.gradleProperty('releaseChannel').orElse('stable').get(),
             candidateNumber: providers.gradleProperty('candidateNumber').orElse('0').get()
@@ -111,6 +111,7 @@ tasks.register('verifyMihomoBinaries') {
 
 dependencies {
     implementation 'org.yaml:snakeyaml:2.3'
+    implementation 'com.google.zxing:core:3.5.3'
     implementation 'com.cefrium:cefrium-sdk-core:0.22.0'
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
     constraints {

@@ -413,6 +413,7 @@ final class BrowserSheetsUi {
     // Section 1: Environment & Privacy
     ReferenceUi.modalSection(dialog.body,"环境与隐私");
     LinearLayout envGroup=ReferenceUi.modalGroup(a);
+    ReferenceUi.modalRowAction(envGroup,"scan","扫一扫（识别网址或 2FA）",false,()->{dialog.dismiss();a.openQrScanner();});
     ReferenceUi.modalRowAction(envGroup,"globe","此环境的网络设置",false,()->{dialog.dismiss();a.openNetworkSettings();});
     ReferenceUi.modalRowAction(envGroup,"shield","Chromium 指纹配置与当前网页自测",false,()->{dialog.dismiss();a.showFingerprintSettings();});
     String langVal=a.currentLanguageLabel();
@@ -973,6 +974,100 @@ final class BrowserSheetsUi {
     }
     if(candidate.isEmpty())candidate=url;
     return candidate.length()>18?candidate.substring(0,18)+"…":candidate;
+  }
+
+  static void showQrResultSheet(BrowserActivity a,QrScanPolicy.Result parsed){
+    if(a==null||a.destroyed||a.isFinishing()||parsed==null||parsed.kind==QrScanPolicy.Kind.EMPTY)return;
+    int slot=Profiles.slot(a);
+    String envName=Profiles.display(a,slot);
+    if(parsed.kind==QrScanPolicy.Kind.TOTP){
+      ReferenceUi.Modal d=new ReferenceUi.Modal(a,"识别到 2FA 密钥")
+          .subtitle(envName+" · 独立加密隔离")
+          .asSheet();
+      if(d.getWindow()!=null){
+        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      }
+      LinearLayout card=ReferenceUi.modalGroup(a);
+      card.setPadding(a.dp(14),a.dp(12),a.dp(14),a.dp(12));
+      String titleText=!parsed.totpIssuer.isEmpty()?parsed.totpIssuer:(!parsed.totpAccount.isEmpty()?parsed.totpAccount:"TOTP 动态验证码");
+      TextView heading=ReferenceUi.crisp(ReferenceUi.workspaceText(a,titleText,15,ReferenceUi.inkPrimary(),true));
+      heading.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+      card.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+      if(!parsed.totpAccount.isEmpty()&&!parsed.totpAccount.equals(titleText)){
+        TextView acct=ReferenceUi.crisp(ReferenceUi.workspaceText(a,parsed.totpAccount,12,ReferenceUi.secondaryInk(),false));
+        acct.setPadding(0,a.dp(3),0,0);
+        card.addView(acct,new LinearLayout.LayoutParams(-1,-2));
+      }
+      String liveCode="";
+      try{
+        TotpGenerator.Result live=TotpGenerator.generate(parsed.rawText,System.currentTimeMillis());
+        liveCode=live.code;
+        LinearLayout otpWell=DesignUi.row(a);
+        otpWell.setGravity(Gravity.CENTER_VERTICAL);
+        otpWell.setBackground(new ReferenceUi.RecessedBoxDrawable(a,12f));
+        otpWell.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(10));
+        TextView codeView=ReferenceUi.tabular(ReferenceUi.text(a,live.formattedCode,22,ReferenceUi.brandBlue(),true));
+        codeView.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+        otpWell.addView(codeView,new LinearLayout.LayoutParams(0,-2,1));
+        TextView rem=ReferenceUi.tabular(ReferenceUi.workspaceText(a,"剩余 "+live.remainingSec+"s",12,ReferenceUi.secondaryInk(),false));
+        otpWell.addView(rem,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout.LayoutParams owLp=new LinearLayout.LayoutParams(-1,-2);
+        owLp.topMargin=a.dp(10);
+        card.addView(otpWell,owLp);
+      }catch(IllegalArgumentException ignored){}
+      d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
+      ReferenceUi.modalFooterNote(d.body,"保存后仅存储在「"+envName+"」专属 AES-256 加密密码本中，可一键自动填入当前网页。");
+      final String codeToCopy=liveCode;
+      d.buttons("复制动态码",()->{
+        if(!codeToCopy.isEmpty()){
+          try{
+            ClipboardManager cm=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+            if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("2FA 验证码",codeToCopy));
+            a.showGestureHud("已复制 6 位 2FA 动态码");
+          }catch(RuntimeException ignored){}
+        }
+        d.dismiss();
+      },"存入当前环境密码本",()->{
+        d.dismiss();
+        EnvironmentVaultUi.showScannedTotpModal(a,parsed.rawText);
+      });
+      d.show();
+      return;
+    }
+
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"扫码结果").asSheet();
+    if(!parsed.safetyHint.isEmpty()){
+      LinearLayout warn=ReferenceUi.modalBanner(a,"info","已按文本安全展示",parsed.safetyHint,false);
+      LinearLayout.LayoutParams wLp=new LinearLayout.LayoutParams(-1,-2);
+      wLp.bottomMargin=a.dp(10);
+      d.body.addView(warn,wLp);
+    }
+    LinearLayout box=DesignUi.column(a);
+    box.setBackground(new ReferenceUi.RecessedBoxDrawable(a,14f));
+    box.setPadding(a.dp(14),a.dp(12),a.dp(14),a.dp(12));
+    TextView content=ReferenceUi.prose(ReferenceUi.workspaceText(a,parsed.rawText,14,ReferenceUi.inkPrimary(),false));
+    content.setTextIsSelectable(true);
+    box.addView(content,new LinearLayout.LayoutParams(-1,-2));
+    d.body.addView(box,new LinearLayout.LayoutParams(-1,-2));
+
+    LinearLayout extraGroup=ReferenceUi.modalActionCard(a);
+    ReferenceUi.modalRowAction(extraGroup,"scan","继续扫一扫",false,()->{d.dismiss();a.openQrScanner();});
+    LinearLayout.LayoutParams exLp=new LinearLayout.LayoutParams(-1,-2);
+    exLp.topMargin=a.dp(10);
+    d.body.addView(extraGroup,exLp);
+
+    d.buttons("复制文本",()->{
+      try{
+        ClipboardManager cm=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+        if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("扫码文本",parsed.rawText));
+        a.showGestureHud("已复制扫码内容");
+      }catch(RuntimeException ignored){}
+      d.dismiss();
+    },"搜索此内容",()->{
+      d.dismiss();
+      a.go(QrScanPolicy.searchUrl(parsed.rawText));
+    });
+    d.show();
   }
 
   private static String clipboardText(Context c){

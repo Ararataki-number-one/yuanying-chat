@@ -254,7 +254,7 @@ final class ChromiumFingerprintRuntime {
       if(!acceptLang.isEmpty())uaParams.put("acceptLanguage",cdpAcceptLanguage(acceptLang));
       browser.executeDevToolsMethod("Emulation.setUserAgentOverride",uaParams.toString(),(ok,res)->{});
     }catch(RuntimeException|JSONException ignored){}
-    try{browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->{});}catch(RuntimeException ignored){}
+    try{browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->nudgeSurfaceComposite(browser));}catch(RuntimeException ignored){}
     try{browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false).toString(),(ok,res)->{});}catch(RuntimeException ignored){}
   }
 
@@ -325,6 +325,15 @@ final class ChromiumFingerprintRuntime {
     applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,"","",resetZoom,forceReapply,onReady);
   }
 
+  /** Requests a gentle SurfaceContainer repaint after CDP viewport metrics change to avoid stale compositor tiles. */
+  static void nudgeSurfaceComposite(CefriumBrowser browser){
+    if(browser==null||browser.isClosed())return;
+    try{
+      android.widget.FrameLayout container=browser.getSurfaceContainer();
+      if(container!=null)container.postInvalidateOnAnimation();
+    }catch(RuntimeException ignored){}
+  }
+
   private static JSONObject desktopMetrics(float surfaceDipWidth,float surfaceDipHeight,float displayDensity,String seed,String deviceProfileId){
     float dipW=surfaceDipWidth>120f?surfaceDipWidth:390f;
     float dipH=surfaceDipHeight>120f?surfaceDipHeight:640f;
@@ -334,11 +343,12 @@ final class ChromiumFingerprintRuntime {
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(deviceProfileId,seed,true);
     int sw=dp!=null&&dp.screenWidth>=1024?dp.screenWidth:1920;
     int sh=dp!=null&&dp.screenHeight>=600?dp.screenHeight:1080;
-    double dpr=(dp!=null&&"macOS".equals(dp.platform))?2.0:1.0;
+    // CDP deviceScaleFactor=0 preserves native hardware SurfaceView DPR for crisp rasterization and prevents
+    // Blink<->Viz tile-clip mismatches on fixed/blurred layers; window.devicePixelRatio is aligned in JS.
     return J.obj(
         "width",targetW,
         "height",targetH,
-        "deviceScaleFactor",dpr,
+        "deviceScaleFactor",0,
         "mobile",false,
         "scale",scale,
         "screenWidth",sw,
@@ -363,6 +373,7 @@ final class ChromiumFingerprintRuntime {
     try{
       browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->{
         if(Math.abs(effectiveZoom-1.0f)>0.001f)applyZoom(browser,effectiveZoom);
+        nudgeSurfaceComposite(browser);
         if(onReady!=null)onReady.run();
       });
     }catch(RuntimeException ignored){
@@ -381,6 +392,7 @@ final class ChromiumFingerprintRuntime {
       try{
         browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->{
           applyZoom(browser,effectiveZoom);
+          nudgeSurfaceComposite(browser);
           if(onReady!=null)onReady.run();
         });
       }catch(RuntimeException ignored){
@@ -398,6 +410,7 @@ final class ChromiumFingerprintRuntime {
     }
     final Runnable applyZoomOnly=()->{
       applyZoom(browser,effectiveZoom);
+      nudgeSurfaceComposite(browser);
       if(onReady!=null)onReady.run();
     };
     final Runnable applyMetrics=()->{
@@ -485,6 +498,7 @@ final class ChromiumFingerprintRuntime {
         "webgpuDescription",dp==null?"":dp.webgpuDescription(),
         "screenWidth",dp==null?1920:dp.screenWidth,
         "screenHeight",dp==null?1080:dp.screenHeight,
+        "dpr",spec.desktop()?((dp!=null&&"macOS".equals(dp.platform))?2:1):0,
         "jsPlatform",dp==null?(spec.desktop()?"Linux x86_64":"Linux armv8l"):dp.jsPlatform(),
         "osPlatform",dp==null?(spec.desktop()?"Linux":"Android"):dp.platform,
         "osPlatformVersion",dp==null?"":dp.platformVersion,

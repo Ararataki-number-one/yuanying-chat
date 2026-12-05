@@ -32,6 +32,8 @@ public final class PocketCoreFeaturesTest {
     testPcenvBundleCodec();
     testGoogleAuthCompatPolicy();
     testBrowserHomePresets();
+    testBrowserStabilityPolicy();
+    testQrScanPolicy();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -1562,5 +1564,74 @@ public final class PocketCoreFeaturesTest {
     check("rejects local/private addresses in normalizeUrlOrEmpty",
         BrowserHomePresets.normalizeUrlOrEmpty("http://127.0.0.1:8080/").isEmpty()
             && BrowserHomePresets.normalizeUrlOrEmpty("not a url").isEmpty());
+  }
+
+  private static void testBrowserStabilityPolicy() {
+    String sigA = BrowserStabilityPolicy.viewportSignature(true, 1080, 2100, "win-1440", "https://antigravity.google");
+    String sigB = BrowserStabilityPolicy.viewportSignature(true, 1080, 2100, "win-1440", "https://antigravity.google");
+    String sigC = BrowserStabilityPolicy.viewportSignature(true, 1080, 1400, "win-1440", "https://antigravity.google");
+    check("viewportSignature deduplicates identical desktop metrics and detects resizes",
+        sigA.equals(sigB) && !sigA.equals(sigC)
+            && "mobile".equals(BrowserStabilityPolicy.viewportSignature(false, 1080, 2100, "win-1440", "https://antigravity.google")));
+
+    check("auto-recovers first two foreground crashes within window and stops crash loop on 3rd",
+        BrowserStabilityPolicy.shouldAutoRecoverCrash(0, -1L)
+            && BrowserStabilityPolicy.shouldAutoRecoverCrash(1, 2000L)
+            && !BrowserStabilityPolicy.shouldAutoRecoverCrash(2, 2000L)
+            && BrowserStabilityPolicy.shouldAutoRecoverCrash(2, BrowserStabilityPolicy.CRASH_RECOVERY_WINDOW_MS + 1000L));
+    check("rolling crash counter increments inside window and resets after window expires",
+        BrowserStabilityPolicy.nextCrashRecoveryCount(0, -1L) == 1
+            && BrowserStabilityPolicy.nextCrashRecoveryCount(1, 3000L) == 2
+            && BrowserStabilityPolicy.nextCrashRecoveryCount(2, BrowserStabilityPolicy.CRASH_RECOVERY_WINDOW_MS + 500L) == 1);
+
+    check("ignores benign aborted/blocked subresource errors",
+        BrowserStabilityPolicy.isIgnorableLoadError(-3)
+            && BrowserStabilityPolicy.isIgnorableLoadError(-20)
+            && !BrowserStabilityPolicy.isIgnorableLoadError(-105)
+            && !BrowserStabilityPolicy.isIgnorableLoadError(-118));
+    check("describes network, proxy, DNS, and SSL errors clearly",
+        BrowserStabilityPolicy.describeLoadError(-105, "").contains("域名")
+            && BrowserStabilityPolicy.describeLoadError(-118, "").contains("超时")
+            && BrowserStabilityPolicy.describeLoadError(-130, "").contains("代理")
+            && BrowserStabilityPolicy.describeLoadError(-106, "").contains("未连接网络")
+            && BrowserStabilityPolicy.describeLoadError(-202, "").contains("安全连接"));
+  }
+
+  private static void testQrScanPolicy() {
+    QrScanPolicy.Result empty = QrScanPolicy.classify("   ");
+    check("empty QR payload classifies as EMPTY", empty.kind == QrScanPolicy.Kind.EMPTY);
+
+    QrScanPolicy.Result https = QrScanPolicy.classify("https://antigravity.google/start?ref=qr");
+    check("https URL QR classifies as URL with normalized address",
+        https.kind == QrScanPolicy.Kind.URL
+            && "https://antigravity.google/start?ref=qr".equals(https.normalizedUrl));
+
+    QrScanPolicy.Result bare = QrScanPolicy.classify("chatgpt.com/g/g-demo");
+    check("bare public web domain QR upgrades cleanly to https URL",
+        bare.kind == QrScanPolicy.Kind.URL
+            && "https://chatgpt.com/g/g-demo".equals(bare.normalizedUrl));
+
+    QrScanPolicy.Result totp = QrScanPolicy.classify(
+        "otpauth://totp/OpenAI:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=OpenAI");
+    check("valid otpauth://totp QR routes to TOTP with parsed issuer and account",
+        totp.kind == QrScanPolicy.Kind.TOTP
+            && "OpenAI".equals(totp.totpIssuer)
+            && "alice@example.com".equals(totp.totpAccount));
+
+    QrScanPolicy.Result badScheme = QrScanPolicy.classify("javascript:alert(1)");
+    check("dangerous javascript: QR downgrades safely to TEXT with hint",
+        badScheme.kind == QrScanPolicy.Kind.TEXT && !badScheme.safetyHint.isEmpty());
+
+    QrScanPolicy.Result lanUrl = QrScanPolicy.classify("http://192.168.1.1/admin");
+    check("private LAN IP QR downgrades safely to TEXT with hint",
+        lanUrl.kind == QrScanPolicy.Kind.TEXT && !lanUrl.safetyHint.isEmpty());
+
+    QrScanPolicy.Result wifi = QrScanPolicy.classify("WIFI:T:WPA;S:StudioNet;P:secret123;;");
+    check("Wi-Fi config QR stays safe TEXT", wifi.kind == QrScanPolicy.Kind.TEXT);
+
+    QrScanPolicy.Result plain = QrScanPolicy.classify("Hello PocketChat 2026");
+    check("plain text QR classifies as TEXT and builds valid Google search URL",
+        plain.kind == QrScanPolicy.Kind.TEXT
+            && QrScanPolicy.searchUrl(plain.rawText).startsWith("https://www.google.com/search?q=Hello"));
   }
 }

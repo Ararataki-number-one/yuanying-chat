@@ -873,6 +873,8 @@
       overrideGetter(g.ScreenOrientation.prototype, 'angle', function getAngle() { return 0; });
     }
     try {
+      const dprVal = typeof policy.dpr === 'number' && policy.dpr > 0 ? policy.dpr : 1;
+      overrideGetter(g, 'devicePixelRatio', function getDevicePixelRatio() { return dprVal; });
       const origInnerW = descriptor(g, 'innerWidth')?.get;
       const origInnerH = descriptor(g, 'innerHeight')?.get;
       overrideGetter(g, 'outerWidth', function getOuterWidth() {
@@ -1133,6 +1135,10 @@
           overrideGetter(win.ScreenOrientation.prototype, 'type', function getType() { return 'landscape-primary'; });
           overrideGetter(win.ScreenOrientation.prototype, 'angle', function getAngle() { return 0; });
         }
+        try {
+          const dprVal = typeof policy.dpr === 'number' && policy.dpr > 0 ? policy.dpr : 1;
+          overrideGetter(win, 'devicePixelRatio', function getDevicePixelRatio() { return dprVal; });
+        } catch (_) {}
         if (typeof win.matchMedia === 'function') {
           const cOrigMM = win.matchMedia;
           const overrides = {

@@ -41,6 +41,18 @@ final class EnvironmentVaultUi {
     gateBiometricIfEnabled(a, Profiles.display(a, slot), open);
   }
 
+  /** Opens the credential editor pre-populated with a scanned otpauth://totp/... URI for the active environment. */
+  static void showScannedTotpModal(BrowserActivity a, String otpAuthUri) {
+    if (a == null || a.destroyed || a.isFinishing() || otpAuthUri == null || otpAuthUri.trim().isEmpty()) return;
+    int slot = Profiles.slot(a);
+    String url = a.selected != null && a.selected.url != null ? a.selected.url : "";
+    String host = EnvironmentVaultCodec.normalizeDomain(url);
+    Runnable open = () -> showEditorModal(a, slot, null, host, otpAuthUri.trim(), () -> {
+      if (!a.destroyed) a.showGestureHud("2FA 已保存到「" + Profiles.display(a, slot) + "」密码本");
+    });
+    gateBiometricIfEnabled(a, Profiles.display(a, slot), open);
+  }
+
   private static void gateBiometricIfEnabled(Activity a, String envName, Runnable onGranted) {
     if (AppLockManager.isLockEnabled(a) && AppLockManager.isDeviceSecure(a)) {
       AppLockManager.authenticate(a, "解锁密码本 · " + envName,
@@ -378,8 +390,14 @@ final class EnvironmentVaultUi {
 
   private static void showEditorModal(
       Activity a, int slot, EnvironmentVaultCodec.Entry existing, String defaultDomain, Runnable onSaved) {
+    showEditorModal(a, slot, existing, defaultDomain, "", onSaved);
+  }
+
+  private static void showEditorModal(
+      Activity a, int slot, EnvironmentVaultCodec.Entry existing, String defaultDomain, String prefillTotp, Runnable onSaved) {
     if (a == null || a.isFinishing() || a.isDestroyed()) return;
     boolean isEdit = existing != null;
+    String initialTotp = isEdit ? existing.totpSecret : (prefillTotp == null ? "" : prefillTotp);
     ReferenceUi.Modal d = new ReferenceUi.Modal(a, isEdit ? "编辑凭据" : "新增账号与 2FA").asSheet();
     if (d.getWindow() != null) {
       d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -390,7 +408,7 @@ final class EnvironmentVaultUi {
     EditText userInput = ReferenceUi.modalInput(card, "账号 / 邮箱", isEdit ? existing.username : "", "登录用户名或邮箱");
     EditText passInput = ReferenceUi.modalInput(card, "密码", isEdit ? existing.password : "", "可选（仅存本环境加密区）");
     passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-    EditText totpInput = ReferenceUi.modalInput(card, "2FA 密钥 (TOTP)", isEdit ? existing.totpSecret : "", "粘贴 otpauth://totp/... 或 Base32 密钥");
+    EditText totpInput = ReferenceUi.modalInput(card, "2FA 密钥 (TOTP)", initialTotp, "粘贴 otpauth://totp/... 或 Base32 密钥");
     EditText noteInput = ReferenceUi.modalInput(card, "备注", isEdit ? existing.note : "", "可选");
     d.body.addView(card, new LinearLayout.LayoutParams(-1, -2));
 

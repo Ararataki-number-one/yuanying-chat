@@ -15,7 +15,7 @@ final class BrowserFingerprintController {
   ChromiumFingerprintSpec spec;
   String script,error="",provider="";
   JSONObject receipt=new JSONObject();
-  volatile boolean loading,saving,stateReady;
+  volatile boolean loading,saving,stateReady,revalidating;
   boolean observing,openAfterLoad;
   long loadGeneration,surfaceGeneration,observationGeneration;
   Runnable observationTimeout;
@@ -210,8 +210,64 @@ final class BrowserFingerprintController {
     if(fileChoice!=null&&fileChoice.tab==tab)cancelFileResult(null);
   }
 
+  /**
+   * Non-disruptive resume check: keeps all live tabs, SSE streams, and WebSockets running without calling
+   * stopLoading() or blocking IO traffic unless the persisted fingerprint policy or engine version actually changed.
+   */
+  void revalidateOnResume(){
+    if(a.destroyed||loading||saving||revalidating)return;
+    if(!readyForSurface()){loadState();return;}
+    revalidating=true;
+    long generation=++loadGeneration;
+    jobs.load(script,loaded->{
+      revalidating=false;
+      if(a.destroyed||generation!=loadGeneration||loading||saving)return;
+      ChromiumFingerprintStore.State loadedState=loaded.state;
+      ChromiumFingerprintSpec loadedSpec=loaded.spec;
+      String nextProvider=providerKey();
+      boolean changed=!samePolicy(state,loadedState)||!nextProvider.equals(provider);
+      if(!changed){
+        spec=loadedSpec;script=loaded.script;error="";
+        if(a.selected!=null)ensureBinding(a.selected);
+        drainFileResult();
+        if(openAfterLoad){openAfterLoad=false;showSettings();}
+        return;
+      }
+      // Stored policy actually changed while backgrounded: transition cleanly and rebuild tabs.
+      stateReady=false;
+      invalidateObservation();
+      if(a.selected!=null)retireBinding(a.selected);
+      syncTraffic();
+      final long workerPolicy=a.runtime==null?0:a.runtime.beginWorkerPolicy();
+      if(a.files!=null)a.files.cancelActiveDownload();
+      for(BrowserActivity.Tab tab:new ArrayList<>(a.tabs)){
+        a.retire(tab);tab.savedNavigation=null;tab.fingerprintError="";tab.desktop=loadedSpec.desktop();
+      }
+      state=loadedState;spec=loadedSpec;script=loaded.script;provider=nextProvider;error="";
+      if(a.runtime==null||!a.runtime.confirmWorkerPolicy(workerPolicy,loadedState.identity,loadedState.revision,loadedSpec.restrictWorkers())){
+        stateReady=false;
+        error="Chromium 后台 Worker 策略未获内核确认，网页联网已暂停";
+        syncTraffic();
+        cancelFileResult("指纹配置未确认，未向网页交付所选文件");
+        a.message(error);return;
+      }
+      stateReady=true;
+      syncTraffic();a.showSelected();drainFileResult();a.updateChrome();
+      if(openAfterLoad){openAfterLoad=false;showSettings();}
+    },failure->{
+      revalidating=false;
+      if(a.destroyed||generation!=loadGeneration||loading||saving)return;
+      stateReady=false;
+      error="Chromium 指纹配置未确认："+problem(failure);
+      syncTraffic();
+      cancelFileResult("指纹配置未确认，未向网页交付所选文件");
+      a.message(error);
+    });
+  }
+
   void loadState(){
     if(a.destroyed||loading||saving)return;
+    revalidating=false;
     loading=true;stateReady=false;long generation=++loadGeneration;
     final long workerPolicy=a.runtime==null?0:a.runtime.beginWorkerPolicy();
     invalidateObservation();

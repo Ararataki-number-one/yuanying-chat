@@ -93,6 +93,8 @@ final class WorkspaceGlyphs {
       case "tag":clear(outline,ink,tint);tag(outline,ink,tint);return true;
       case "audio":clear(outline,ink,tint);audio(outline);return true;
       case "shortcut":clear(outline,ink,tint);shortcut(outline,tint);return true;
+      case "scan":clear(outline,ink,tint);scan(outline,tint);return true;
+      case "torch":clear(outline,ink,tint);torch(outline,ink,tint);return true;
       default:return false;
     }
   }
@@ -838,5 +840,36 @@ final class WorkspaceGlyphs {
     outline.quadTo(18.4f,19.8f,18.4f,17.3f);outline.lineTo(18.4f,11.6f);
     outline.moveTo(11.6f,12.4f);outline.lineTo(19.8f,4.2f);
     outline.moveTo(15.2f,4.2f);outline.lineTo(19.8f,4.2f);outline.lineTo(19.8f,8.8f);
+  }
+
+  /** Precision 4-corner QR viewfinder brackets with horizontal optical scan beam. */
+  private static void scan(Path outline,Path tint) {
+    if(tint!=null)tint.addRoundRect(new RectF(7.2f,7.2f,16.8f,16.8f),2.0f,2.0f,Path.Direction.CW);
+    // Top-left corner
+    outline.moveTo(4.2f,8.6f);outline.lineTo(4.2f,6.4f);outline.quadTo(4.2f,4.2f,6.4f,4.2f);outline.lineTo(8.6f,4.2f);
+    // Top-right corner
+    outline.moveTo(15.4f,4.2f);outline.lineTo(17.6f,4.2f);outline.quadTo(19.8f,4.2f,19.8f,6.4f);outline.lineTo(19.8f,8.6f);
+    // Bottom-right corner
+    outline.moveTo(19.8f,15.4f);outline.lineTo(19.8f,17.6f);outline.quadTo(19.8f,19.8f,17.6f,19.8f);outline.lineTo(15.4f,19.8f);
+    // Bottom-left corner
+    outline.moveTo(8.6f,19.8f);outline.lineTo(6.4f,19.8f);outline.quadTo(4.2f,19.8f,4.2f,17.6f);outline.lineTo(4.2f,15.4f);
+    // Horizontal scan line
+    outline.moveTo(5.6f,12.0f);outline.lineTo(18.4f,12.0f);
+  }
+
+  /** Clean vertical flashlight silhouette with twin top light beams. */
+  private static void torch(Path outline,Path ink,Path tint) {
+    Path body=new Path();
+    body.moveTo(8.4f,7.2f);body.lineTo(15.6f,7.2f);
+    body.lineTo(14.3f,10.8f);body.lineTo(14.3f,18.8f);
+    body.quadTo(14.3f,20.2f,12.9f,20.2f);body.lineTo(11.1f,20.2f);
+    body.quadTo(9.7f,20.2f,9.7f,18.8f);body.lineTo(9.7f,10.8f);
+    body.close();
+    outline.addPath(body);
+    if(tint!=null)tint.addPath(body);
+    outline.moveTo(12.0f,3.0f);outline.lineTo(12.0f,4.8f);
+    outline.moveTo(7.4f,4.0f);outline.lineTo(8.6f,5.2f);
+    outline.moveTo(16.6f,4.0f);outline.lineTo(15.4f,5.2f);
+    ink.addCircle(12.0f,13.6f,1.1f,Path.Direction.CW);
   }
 }

@@ -360,9 +360,9 @@ final class ReferenceSurfaces {
       if(accent)return 1;
       switch(glyph){
         case "globe":case "browser":case "window":case "search":case "refresh":case "node":case "brand":
-        case "ai-antigravity":case "desktop":case "network":return 1; // Cobalt
+        case "ai-antigravity":case "desktop":case "network":case "scan":return 1; // Cobalt
         case "shield":case "activity":case "check":case "battery":case "ai-chatgpt":return 2; // Jade
-        case "lock":case "star":case "backup":case "tag":case "ai-claude":case "cookie":return 3; // Warm Amber
+        case "lock":case "star":case "backup":case "tag":case "ai-claude":case "cookie":case "torch":return 3; // Warm Amber
         case "appearance":case "book":case "grid":case "cpu":case "download":case "folder":case "zoom":
         case "filter":case "ai-gemini":case "phone":case "rotate":return 4; // Royal Indigo
         case "chat":case "feedback":case "info":case "file":case "file-pdf":case "new":case "bell":

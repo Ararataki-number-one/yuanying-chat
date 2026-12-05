@@ -139,6 +139,12 @@ final class BrowserViewportController {
       if(tab.desktop&&!tab.googleAuthCompatActive){
         String seed=tab.fingerprintPolicy!=null?tab.fingerprintPolicy.seed:"";
         String profileId=activeDeviceProfileId();
+        String sig=BrowserStabilityPolicy.viewportSignature(true,pxW,pxH,profileId,tab.lastDesktopOrigin);
+        if(!immediate&&sig.equals(tab.lastViewportSignature)){
+          if(scrollInput&&!imeAnimating)scheduleInputScrollNudge(tab,cur,30);
+          return;
+        }
+        tab.lastViewportSignature=sig;
         ChromiumFingerprintRuntime.updateDesktopViewport(cur,pxW/density,pxH/density,density,pageZoom,seed,profileId,()->{
           if(scrollInput&&!imeAnimating&&!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)){
             scheduleInputScrollNudge(tab,cur,30);
@@ -176,13 +182,15 @@ final class BrowserViewportController {
       tab.lastDesktopOrigin=origin;
     }
     boolean originChanged=!origin.isEmpty()&&!origin.equals(tab.lastDesktopOrigin);
-    if(!tab.desktopMetricsApplied||dimsChanged||originChanged){
+    String profileId=activeDeviceProfileId();
+    String nextSig=BrowserStabilityPolicy.viewportSignature(true,w,h,profileId,origin.isEmpty()?tab.lastDesktopOrigin:origin);
+    if(!tab.desktopMetricsApplied||dimsChanged||originChanged||!nextSig.equals(tab.lastViewportSignature)){
       tab.lastDesktopW=w;tab.lastDesktopH=h;tab.desktopMetricsApplied=true;tab.lastAppliedZoom=pageZoom;
       if(!origin.isEmpty())tab.lastDesktopOrigin=origin;
+      tab.lastViewportSignature=nextSig;
       float density=activity.getResources().getDisplayMetrics().density;
       if(density<=0f)density=1f;
       String seed=tab.fingerprintPolicy!=null?tab.fingerprintPolicy.seed:"";
-      String profileId=activeDeviceProfileId();
       ChromiumFingerprintRuntime.updateDesktopViewport(view,w/density,h/density,density,pageZoom,seed,profileId,null);
     }else if(zoomDirty){
       tab.lastAppliedZoom=pageZoom;
@@ -196,6 +204,7 @@ final class BrowserViewportController {
     View container=view!=null&&!view.isClosed()?view.getSurfaceContainer():null;
     int pxW=container!=null&&container.getWidth()>0?container.getWidth():(activity.content!=null&&activity.content.getWidth()>0?activity.content.getWidth():activity.getResources().getDisplayMetrics().widthPixels);
     int pxH=container!=null&&container.getHeight()>0?container.getHeight():(activity.content!=null&&activity.content.getHeight()>0?activity.content.getHeight():(int)(activity.getResources().getDisplayMetrics().heightPixels*0.80f));
+    String profileId=activeDeviceProfileId();
     if(tab!=null){
       tab.lastAppliedZoom=pageZoom;
       if(desktop&&pxW>0&&pxH>0){
@@ -205,10 +214,13 @@ final class BrowserViewportController {
         if(tab.lastDesktopOrigin.isEmpty()&&tab.url!=null){
           try{Uri u=Uri.parse(tab.url);if(u!=null&&u.getHost()!=null)tab.lastDesktopOrigin=u.getScheme()+"://"+u.getHost();}catch(RuntimeException ignored){}
         }
+        tab.lastViewportSignature=BrowserStabilityPolicy.viewportSignature(true,pxW,pxH,profileId,tab.lastDesktopOrigin);
+      }else if(!desktop){
+        tab.desktopMetricsApplied=false;
+        tab.lastViewportSignature=BrowserStabilityPolicy.viewportSignature(false,pxW,pxH,profileId,"");
       }
     }
     String seed=activity.fp!=null&&activity.fp.state!=null?activity.fp.state.seed:"";
-    String profileId=activeDeviceProfileId();
     String acceptLang=activity.fp!=null?activity.fp.effectiveAcceptLanguages():"";
     ChromiumFingerprintRuntime.applyDesktopPresentation(view,desktop,pxW/density,pxH/density,density,pageZoom,seed,profileId,acceptLang,resetZoom,forceReapply,onReady);
   }
@@ -246,6 +258,7 @@ final class BrowserViewportController {
     for(BrowserActivity.Tab tab:new ArrayList<>(activity.tabs)){
       tab.lastDesktopW=0;
       tab.lastDesktopH=0;
+      tab.lastViewportSignature="";
     }
     main.postDelayed(()->{
       if(activity.destroyed||activity.selected==null||activity.content==null)return;

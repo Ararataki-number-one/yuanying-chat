@@ -102,6 +102,9 @@ final class CefriumEngine {
       throw new IOException("无法创建 Chromium 数据目录");
     }
     Cefrium.setDataDirectory(dataDir);
+    // Run Chromium Viz/Skia GPU rasterization in its dedicated :privileged_process0 (matching Android Chrome)
+    // to isolate EGL/Vulkan tile memory from App HWUI and prevent missing compositor tiles on fixed modals.
+    Cefrium.setGpuProcessEnabled(true);
     if (!Cefrium.initialize(global.getApplicationContext())) {
       throw new IOException("独立 Chromium 内核初始化失败");
     }
