@@ -23,6 +23,7 @@ class ReferenceModal extends ThemedDialog {
   final Button close;
   boolean sheet;
   Runnable cancel=this::dismiss;
+  private OnDismissListener trackedDismissListener;
 
   ReferenceModal(Activity a,String title){
     super(a);this.a=a;
@@ -213,7 +214,8 @@ class ReferenceModal extends ThemedDialog {
   Button primary(){return footer.getChildCount()==0?null:(Button)footer.getChildAt(footer.getChildCount()-1);}
 
   void resize(){
-    if(!isShowing())return;Rect visible=new Rect();getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
+    if(!isShowing()||a==null||a.isFinishing()||a.isDestroyed()||getWindow()==null)return;
+    Rect visible=new Rect();getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
     int width=Math.min(ReferenceUi.dp(a,sheet?480:420),Math.max(ReferenceUi.dp(a,200),visible.width()-ReferenceUi.dp(a,sheet?20:32))),available=visible.height();
     if(available<=0)available=a.getResources().getDisplayMetrics().heightPixels;
     int max=Math.max(ReferenceUi.dp(a,160),(int)(available*(sheet?.88:.84))),inner=width-root.getPaddingLeft()-root.getPaddingRight();
@@ -276,16 +278,41 @@ class ReferenceModal extends ThemedDialog {
     @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
   }
 
+  @Override public void setOnDismissListener(OnDismissListener listener){
+    trackedDismissListener=listener;
+    super.setOnDismissListener(listener);
+  }
+
   @Override public void show(){
+    if(a==null||a.isFinishing()||a.isDestroyed()){
+      notifyAbortedDismiss();
+      return;
+    }
     root.animate().cancel();
     root.setTranslationY(0f);root.setAlpha(1f);root.setScaleX(1f);root.setScaleY(1f);
-    super.show();
+    try{
+      super.show();
+    }catch(WindowManager.BadTokenException|IllegalStateException|IllegalArgumentException unavailable){
+      notifyAbortedDismiss();
+      return;
+    }
     if(getWindow()!=null)getWindow().setDimAmount(AppAppearance.dark()?.64f:.56f);
     ReferenceControls.restyleModalControls(root);resize();
     if(!sheet&&ReferenceUi.animationsEnabled()){
       root.setAlpha(0f);root.setScaleX(0.955f);root.setScaleY(0.955f);root.setTranslationY(ReferenceUi.dpF(a,9f));
       root.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(220).setInterpolator(ReferenceUi.SPRING_OUT).start();
     }
+  }
+
+  private void notifyAbortedDismiss(){
+    OnDismissListener listener=trackedDismissListener;
+    if(listener!=null)try{listener.onDismiss(this);}catch(RuntimeException ignored){}
+  }
+
+  @Override public void dismiss(){
+    try{
+      if(isShowing())super.dismiss();
+    }catch(IllegalArgumentException|IllegalStateException ignored){}
   }
 
   @Override public void onBackPressed(){cancel.run();}

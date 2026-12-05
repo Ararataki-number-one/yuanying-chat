@@ -20,7 +20,14 @@
         || /^accounts\.google\.(?:cat|[a-z]{2}|(?:co|com)\.[a-z]{2})$/.test(host);
   }
   function isGoogleAuthContext() {
-    try { if (isGoogleAuthHostname(g.location && g.location.hostname)) return true; } catch (_) {}
+    let selfHost = '';
+    try { selfHost = String((g.location && g.location.hostname) || '').toLowerCase(); } catch (_) {}
+    if (selfHost) {
+      if (isGoogleAuthHostname(selfHost)) return true;
+      // Never disable protection on a top-level non-auth site (e.g. gemini.google.com or OAuth redirect target)
+      // just because document.referrer came from accounts.google.com.
+      if (g.parent === g) return false;
+    }
     try {
       const ao = g.location && g.location.ancestorOrigins;
       if (ao && ao.length) {
@@ -36,32 +43,27 @@
     try {
       if (g.top && g.top !== g && isGoogleAuthHostname(g.top.location && g.top.location.hostname)) return true;
     } catch (_) {}
-    try {
-      const ref = g.document && g.document.referrer;
-      if (ref) {
-        const m = String(ref).match(/^https?:\/\/([^/:]+)/i);
-        if (m && isGoogleAuthHostname(m[1])) return true;
-      }
-    } catch (_) {}
+    if (!selfHost) {
+      try {
+        const ref = g.document && g.document.referrer;
+        if (ref) {
+          const m = String(ref).match(/^https?:\/\/([^/:]+)/i);
+          if (m && isGoogleAuthHostname(m[1])) return true;
+        }
+      } catch (_) {}
+    }
     return false;
   }
   if (isGoogleAuthContext()) return;
   function hash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; }
   const salt = hash(policy.seed + '|' + origin);
 
-  // Non-blocking high-entropy UA-CH warm cache inside closure so synchronous live self-test can inspect model/platformVersion/arch/bitness.
+  // Non-blocking high-entropy UA-CH & hardware caches populated ONLY on-demand via startLiveProbes()
+  // (never at document-start, avoiding unnecessary Worker threads, WebGL contexts, and Dawn WebGPU spin-ups on every page/iframe).
   let cachedUaChHigh = null;
   let cachedWebGpuInfo = null, cachedWebGpuChecked = false;
   let cachedBatteryClean = false, cachedBatteryChecked = false;
   let cachedWorkerChecked = false, cachedWorkerOk = false, cachedWorkerStatus = '', cachedWorkerSample = '';
-  try {
-    const uadInit = g.navigator && g.navigator.userAgentData;
-    if (uadInit && typeof uadInit.getHighEntropyValues === 'function') {
-      uadInit.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness', 'uaFullVersion'])
-        .then(vals => { if (vals && typeof vals === 'object') cachedUaChHigh = vals; })
-        .catch(() => {});
-    }
-  } catch (_) {}
 
   // Native Function.prototype.toString stealth masking using non-constructible ES6 concise methods (no .prototype, passes V8 & CreepJS/BrowserScan checks).
   const nativeNames = new WeakMap();
@@ -198,6 +200,7 @@
   const canvases = new WeakMap();
   const richDrawCanvases = new WeakSet();
   let photoCanvases = null;
+  let guardedBlobHits = 0;
   function width(canvas) { return apply(widthGetter.get, canvas, []); }
   function height(canvas) { return apply(heightGetter.get, canvas, []); }
   function canvasOf(context) { return canvasGetter && canvasGetter.get ? apply(canvasGetter.get, context, []) : context.canvas; }
@@ -216,16 +219,16 @@
     const objectURL = g.URL?.createObjectURL, then = g.Promise?.prototype.then;
     const filter = descriptor(Context.prototype, 'filter')?.get, shadow = descriptor(Context.prototype, 'shadowColor')?.get;
     if (!draw || !filesGetter || !fileItem || !fileLength || !typeGetter || !sourceGetter || !inputType || !readerResult || !readData || !add || !remove || !objectURL || !then || !filter || !shadow) return null;
-    let files = new WeakSet(), bitmaps = new WeakSet(), states = new WeakMap(), urls = new Map(), dataURLs = new Set(), dataBytes = 0, generation = 0, live = true;
+    let files = new WeakSet(), bitmaps = new WeakSet(), states = new WeakMap(), urls = new Map(), dataURLs = new Set(), dataBytes = 0, generation = 0, live = true, hasSelectedFiles = false;
     const raster = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/avif', 'image/heic', 'image/heif', 'image/tiff']);
     const state = canvas => {
       const w = width(canvas), h = height(canvas); let value = states.get(canvas);
       if (!value || value.width !== w || value.height !== h) { value = {width: w, height: h, kind: 'blank', clip: false}; states.set(canvas, value); }
       return value;
     };
-    const imageOnly = canvas => live && canvases.has(canvas) && state(canvas).kind === 'photo';
+    const imageOnly = canvas => live && hasSelectedFiles && canvases.has(canvas) && state(canvas).kind === 'photo';
     const selectedSource = source => {
-      if (!live || !source) return false;
+      if (!live || !hasSelectedFiles || !source) return false;
       if (bitmaps.has(source) || files.has(source)) return true;
       if (canvases.has(source)) return imageOnly(source);
       try { const url = apply(sourceGetter, source, []); return urls.has(url) || dataURLs.has(url); } catch (_) { return false; }
@@ -236,11 +239,11 @@
         const input = event.target; if (apply(inputType, input, []) !== 'file') return;
         const chosen = apply(filesGetter, input, []);
         for (let i = 0; i < Math.min(apply(fileLength, chosen, []), 32); i++) {
-          const file = apply(fileItem, chosen, [i]); if (file && raster.has(apply(typeGetter, file, []))) files.add(file);
+          const file = apply(fileItem, chosen, [i]); if (file && raster.has(apply(typeGetter, file, []))) { files.add(file); hasSelectedFiles = true; }
         }
       } catch (_) {}
     }, true]);
-    apply(add, g, ['pagehide', () => { live = false; generation++; files = new WeakSet(); bitmaps = new WeakSet(); states = new WeakMap(); urls.clear(); dataURLs.clear(); dataBytes = 0; }]);
+    apply(add, g, ['pagehide', () => { live = false; hasSelectedFiles = false; generation++; files = new WeakSet(); bitmaps = new WeakSet(); states = new WeakMap(); urls.clear(); dataURLs.clear(); dataBytes = 0; }]);
     apply(add, g, ['pageshow', () => { live = true; }]);
     replace(g.URL, 'createObjectURL', function (blob) {
       const url = apply(objectURL, this, arguments);
@@ -273,24 +276,37 @@
     for (const name of Object.getOwnPropertyNames(Context.prototype)) {
       const method = descriptor(Context.prototype, name)?.value;
       if (typeof method !== 'function' || harmless.has(name)) continue;
+      const isRichOp = richOps.has(name);
+      const isReset = name === 'reset';
       replace(Context.prototype, name, function () {
+        if (!hasSelectedFiles) {
+          if (isRichOp) {
+            const canvas = canvasOf(this);
+            if (canvas && !richDrawCanvases.has(canvas)) richDrawCanvases.add(canvas);
+          } else if (isReset) {
+            const canvas = canvasOf(this);
+            if (canvas) richDrawCanvases.delete(canvas);
+          }
+          return apply(method, this, arguments);
+        }
         const canvas = canvasOf(this), value = state(canvas);
         if (name === 'clip') value.clip = true;
         else if (name !== 'clearRect') value.kind = 'other';
-        if (richOps.has(name)) richDrawCanvases.add(canvas);
+        if (isRichOp && !richDrawCanvases.has(canvas)) richDrawCanvases.add(canvas);
         const result = apply(method, this, arguments);
-        if (name === 'reset') { value.kind = 'blank'; value.clip = false; richDrawCanvases.delete(canvas); }
+        if (isReset) { value.kind = 'blank'; value.clip = false; richDrawCanvases.delete(canvas); }
         return result;
       });
     }
     replace(Context.prototype, 'drawImage', function (source) {
+      if (!hasSelectedFiles) return apply(draw, this, arguments);
       const value = state(canvasOf(this)), args = Array.prototype.slice.call(arguments);
       const eligible = (value.kind === 'blank' || value.kind === 'photo') && !value.clip && selectedSource(source) &&
         [3, 5, 9].includes(args.length) && args.slice(1).every(number => typeof number === 'number' && Number.isFinite(number)) &&
         apply(filter, this, []) === 'none' && /^rgba\(0,\s*0,\s*0,\s*0\)$/.test(apply(shadow, this, []));
       value.kind = 'other'; const result = apply(draw, this, args); if (eligible) value.kind = 'photo'; return result;
     });
-    return {track: context => state(canvasOf(context)), imageOnly};
+    return {track: context => { if (hasSelectedFiles) state(canvasOf(context)); }, imageOnly};
   }
 
   function shouldPerturbCanvas(canvas) {
@@ -383,6 +399,7 @@
           return apply(toDataURL, cloneWithNoise(this), args);
         }
         function guardedBlob(callback) {
+          guardedBlobHits++;
           if (typeof callback !== 'function' || !tracked(this)) return apply(toBlob, this, arguments);
           const args = exportArguments(arguments, 1);
           if (!width(this) || !height(this)) return apply(toBlob, this, args);
@@ -658,21 +675,25 @@
       const DOMRectCtor = g.DOMRect;
       function shiftRect(r) {
         if (!r || typeof r.x !== 'number') return r;
+        // Preserve collapsed/hidden 0x0 rects so React/Radix/FloatingUI visibility checks stay exact.
+        if (r.width === 0 && r.height === 0) return r;
         if (typeof DOMRectCtor === 'function') {
           try { return new DOMRectCtor(r.x + rectNoiseX, r.y + rectNoiseY, r.width + rectNoiseX, r.height + rectNoiseY); } catch (_) {}
         }
         return r;
       }
       function shiftRectList(list) {
-        if (!list || typeof list.length !== 'number') return list;
+        if (!list || typeof list.length !== 'number' || list.length === 0) return list;
         const shifted = [];
         for (let i = 0; i < list.length; i++) shifted.push(shiftRect(list[i]));
+        const itemFn = maskNative(function item(idx) { return shifted[idx >>> 0] || null; }, 'item', 1);
+        const iterFn = function () { return shifted[Symbol.iterator](); };
         try {
           return new Proxy(list, {
             get(target, prop) {
               if (prop === 'length') return shifted.length;
-              if (prop === 'item') return maskNative(function item(idx) { return shifted[idx >>> 0] || null; }, 'item', 1);
-              if (prop === Symbol.iterator) return function () { return shifted[Symbol.iterator](); };
+              if (prop === 'item') return itemFn;
+              if (prop === Symbol.iterator) return iterFn;
               if (typeof prop === 'string' && /^\d+$/.test(prop)) return shifted[Number(prop)];
               const v = Reflect.get(target, prop, target);
               return typeof v === 'function' ? v.bind(target) : v;
@@ -1028,33 +1049,48 @@
     } catch (_) {}
   }
 
-  // Warm non-blocking live caches for WebGPU & Battery AFTER wrappers are installed so synchronous self-test reads the real wrapped outcome.
-  try {
-    if (g.navigator && g.navigator.gpu && typeof g.navigator.gpu.requestAdapter === 'function') {
-      g.navigator.gpu.requestAdapter().then(adapter => {
+  // Defer WebGPU / Battery probing until manual self-test (startLiveProbes) to keep page loads zero-overhead.
+  function runDeferredHardwareProbes() {
+    let asyncStarted = false;
+    try {
+      const uad = g.navigator && g.navigator.userAgentData;
+      if (!cachedUaChHigh && uad && typeof uad.getHighEntropyValues === 'function') {
+        asyncStarted = true;
+        uad.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness', 'uaFullVersion'])
+          .then(vals => { if (vals && typeof vals === 'object') cachedUaChHigh = vals; })
+          .catch(() => {});
+      }
+    } catch (_) {}
+    try {
+      if (!cachedWebGpuChecked && g.navigator && g.navigator.gpu && typeof g.navigator.gpu.requestAdapter === 'function') {
+        asyncStarted = true;
+        g.navigator.gpu.requestAdapter().then(adapter => {
+          cachedWebGpuChecked = true;
+          if (adapter && adapter.info) {
+            cachedWebGpuInfo = {
+              vendor: String(adapter.info.vendor || ''),
+              architecture: String(adapter.info.architecture || ''),
+              description: String(adapter.info.description || '')
+            };
+          }
+        }).catch(() => { cachedWebGpuChecked = true; });
+      } else if (!cachedWebGpuChecked) {
         cachedWebGpuChecked = true;
-        if (adapter && adapter.info) {
-          cachedWebGpuInfo = {
-            vendor: String(adapter.info.vendor || ''),
-            architecture: String(adapter.info.architecture || ''),
-            description: String(adapter.info.description || '')
-          };
-        }
-      }).catch(() => { cachedWebGpuChecked = true; });
-    } else {
-      cachedWebGpuChecked = true;
-    }
-  } catch (_) { cachedWebGpuChecked = true; }
-  try {
-    if (g.navigator && typeof g.navigator.getBattery === 'function') {
-      g.navigator.getBattery().then(b => {
+      }
+    } catch (_) { cachedWebGpuChecked = true; }
+    try {
+      if (!cachedBatteryChecked && g.navigator && typeof g.navigator.getBattery === 'function') {
+        asyncStarted = true;
+        g.navigator.getBattery().then(b => {
+          cachedBatteryChecked = true;
+          cachedBatteryClean = !!(b && b.charging === true && b.level === 1 && b.chargingTime === 0);
+        }).catch(() => { cachedBatteryChecked = true; });
+      } else if (!cachedBatteryChecked) {
         cachedBatteryChecked = true;
-        cachedBatteryClean = !!(b && b.charging === true && b.level === 1 && b.chargingTime === 0);
-      }).catch(() => { cachedBatteryChecked = true; });
-    } else {
-      cachedBatteryChecked = true;
-    }
-  } catch (_) { cachedBatteryChecked = true; }
+      }
+    } catch (_) { cachedBatteryChecked = true; }
+    return asyncStarted;
+  }
 
   const webrtcMode = policy.webrtcMode || (policy.webrtc ? 'block' : 'proxy');
 
@@ -1634,8 +1670,9 @@
             const rawUrl = String(scriptURL);
             const baseHref = (targetWin.location && targetWin.location.href) || (g.location && g.location.href) || undefined;
             const resolved = new URL(rawUrl, baseHref);
-            const sameOriginOrBlob = resolved.protocol === 'blob:' || (origin && origin !== 'null' && resolved.origin === origin);
-            if (sameOriginOrBlob) {
+            // Only wrap blob: Workers (guaranteed CSP-allowed because the page already uses blob: workers);
+            // leave https:/http: app workers intact so strict worker-src 'self' CSP, relative imports, and Transferables never break.
+            if (resolved.protocol === 'blob:') {
               const preamble = buildWorkerPreamble();
               const isModule = !!(options && typeof options === 'object' && options.type === 'module');
               let wrapperSource;
@@ -1677,13 +1714,19 @@
 
   const workerProxyInstalled = workerMode === 'allow' ? installWorkerProxy(g) : false;
 
-  // Warm non-blocking live Worker consistency probe (runs through the wrapped g.Worker so live self-test verifies real Worker parity).
-  if (workerMode === 'restrict') {
-    cachedWorkerChecked = true;
-    cachedWorkerOk = true;
-    cachedWorkerStatus = 'restricted';
-    cachedWorkerSample = '已禁止新建 Worker · 无线程穿帮风险';
-  } else if (workerProxyInstalled && typeof g.Worker === 'function' && NativeBlob && typeof NativeCreateObjectURL === 'function') {
+  // On-demand Worker parity probe (invoked ONLY from startLiveProbes during manual self-test, never at document-start).
+  function runDeferredWorkerProbe() {
+    if (cachedWorkerChecked) return false;
+    if (workerMode === 'restrict') {
+      cachedWorkerChecked = true;
+      cachedWorkerOk = true;
+      cachedWorkerStatus = 'restricted';
+      cachedWorkerSample = '已禁止新建 Worker · 无线程穿帮风险';
+      return false;
+    }
+    if (!(workerProxyInstalled && typeof g.Worker === 'function' && NativeBlob && typeof NativeCreateObjectURL === 'function')) {
+      return false;
+    }
     try {
       const probeSrc = 'try{'
         + 'var glR="",glOk=false;'
@@ -1708,7 +1751,7 @@
           try { apply(NativeRevokeObjectURL, NativeURL, [probeUrl]); } catch (_) {}
         }
       };
-      const probeTimer = g.setTimeout(() => finishProbe(true, 'csp-blocked', '页面 CSP 或沙箱限制 Blob Worker · 无泄露'), 1500);
+      const probeTimer = g.setTimeout(() => finishProbe(true, 'csp-blocked', '页面 CSP 或沙箱限制 Blob Worker · 无泄露'), 1100);
       probeW.onmessage = ev => {
         g.clearTimeout(probeTimer);
         const d = ev && ev.data;
@@ -1732,11 +1775,13 @@
         g.clearTimeout(probeTimer);
         finishProbe(true, 'csp-blocked', '页面 CSP 拒绝 Blob Worker · 无泄露');
       };
+      return true;
     } catch (_) {
       cachedWorkerChecked = true;
       cachedWorkerOk = true;
       cachedWorkerStatus = 'csp-blocked';
       cachedWorkerSample = '页面 CSP 限制新建 Blob Worker · 无泄露';
+      return false;
     }
   }
 
@@ -1832,6 +1877,8 @@
     liveIceProbed = false; liveIceStatus = ''; liveIceIps = ''; liveIceMdnsCount = 0;
     liveGeoChecked = false; liveGeoState = ''; liveGeoLat = null; liveGeoLon = null;
     let startedAsync = false;
+    if (runDeferredHardwareProbes()) startedAsync = true;
+    if (runDeferredWorkerProbe()) startedAsync = true;
 
     // 1. Live WebRTC STUN/ICE candidate leak probe
     if (webrtcMode === 'block') {
@@ -1937,11 +1984,28 @@
       try {
         const methods = installed.canvas, canvas = createCanvas('canvas'); canvas.width = 48; canvas.height = 24;
         const context = canvas.getContext('2d');
-        context.fillStyle = '#517399'; context.fillRect(0, 0, 48, 24);
+        context.fillStyle = '#517399'; context.fillRect(0, 0, 24, 12);
+        context.fillStyle = '#2f5d8c'; context.fillRect(24, 0, 24, 12);
+        context.fillStyle = '#7fa3c4'; context.fillRect(0, 12, 24, 12);
+        context.fillStyle = '#1e3a5f'; context.fillRect(24, 12, 24, 12);
         context.fillStyle = '#ffffff'; context.font = '14px sans-serif'; context.fillText('PC', 6, 17);
         const baseline = apply(getImageData, context, [0, 0, 48, 24]), observed = context.getImageData(0, 0, 48, 24);
         const preserved = apply(getImageData, context, [0, 0, 48, 24]);
-        if (Context.prototype.getImageData === methods.guardedImageData && Canvas.prototype.toDataURL === methods.guardedURL && Canvas.prototype.toBlob === methods.guardedBlob && different(baseline.data, observed.data) && !different(baseline.data, preserved.data)) fields.canvas.state = 'page-observed';
+        let toBlobOk = Canvas.prototype.toBlob === methods.guardedBlob;
+        if (!toBlobOk && typeof canvas.toBlob === 'function') {
+          // Frameworks like Angular Zone.js wrap async prototype methods around our already-installed guard;
+          // verify delegation behaviorally so genuine bypasses still fail while Zone.js pages never false-fail.
+          const beforeHits = guardedBlobHits;
+          try { canvas.toBlob(() => {}); } catch (_) {}
+          toBlobOk = guardedBlobHits > beforeHits;
+        }
+        if (Context.prototype.getImageData === methods.guardedImageData
+            && Canvas.prototype.toDataURL === methods.guardedURL
+            && toBlobOk
+            && different(baseline.data, observed.data)
+            && !different(baseline.data, preserved.data)) {
+          fields.canvas.state = 'page-observed';
+        }
       } catch (_) {}
     }
     if (statuses.offscreenCanvas === 'installed' && installed.offscreenCanvas) {

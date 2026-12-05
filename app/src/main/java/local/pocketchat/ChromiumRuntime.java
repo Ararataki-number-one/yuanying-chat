@@ -27,7 +27,7 @@ final class ChromiumRuntime implements AutoCloseable {
   final ChromiumRoutePolicy policy=new ChromiumRoutePolicy();
   final ConnectivityManager connectivity;
   final NativeNetwork network; // Non-null only for slot 0 (which shares the main process).
-  final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener=(p,key)->{if("networkMode".equals(key)||"proxy".equals(key)||"requireExternalVpn".equals(key)||"networkConfigured".equals(key))changedRoute();};
+  final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener=(p,key)->{if("networkMode".equals(key)||"proxy".equals(key)||"requireExternalVpn".equals(key)||"networkConfigured".equals(key))changedRoute(true);};
   final Runnable nativeListener=this::nativeChanged;
   final Runnable leaseListener=this::leaseChanged;
   final ConnectivityManager.NetworkCallback networkListener=new ConnectivityManager.NetworkCallback(){
@@ -40,6 +40,10 @@ final class ChromiumRuntime implements AutoCloseable {
   volatile Route route;volatile CefriumProfile activeProfile;
   volatile boolean closed,observing;volatile String message="浏览器网络尚未就绪";
   boolean refreshQueued,protectionReady,surfaceDeferred;int leaseChanges;String observedNetworkKey="";
+  volatile boolean lastRouteLossConfigChanged;
+  private int autoReconnectAttempts;
+  private Runnable pendingAutoReconnect;
+  private long lastProxyErrorMono;
   volatile EnvironmentSpec.Identity identity;
   volatile WorkerPolicy workerPolicy;volatile long workerPolicyGeneration;
   volatile Boolean workerNativeBlocked;volatile boolean workerNativeObserved,workerNativeMatches;volatile String workerNativeProblem="";
@@ -160,7 +164,7 @@ final class ChromiumRuntime implements AutoCloseable {
             if(!policy.pending(ticket)||closed)return;
             network.start((ok,text)->{
               if(!policy.pending(ticket)||closed)return;
-              if(!ok){block(text);return;}
+              if(!ok){fail(ticket,new IOException(text==null||text.isEmpty()?"内置网络启动失败，正在重试…":text));return;}
               try{reader.execute(()->prepareLocalInternal(ticket,expected,mode,proxy,required));}catch(RejectedExecutionException ignored){}
             });
           });
@@ -215,7 +219,7 @@ final class ChromiumRuntime implements AutoCloseable {
 
   void apply(Route selected){main.post(()->{
     if(closed||OWNERS[slot]!=this||!policy.pending(selected.ticket))return;
-    if(!selected.evidenceCurrent()){block("线路已变化，请重新连接");return;}
+    if(!selected.evidenceCurrent()){fail(selected.ticket,new IOException("线路已变化，正在重新连接…"));return;}
     applyCefriumProfile(selected);
   });}
 
@@ -230,7 +234,11 @@ final class ChromiumRuntime implements AutoCloseable {
           :profile.setProxy(CefriumProxyMode.FIXED,rule);
       if(!proxyOk)throw new IllegalStateException("Chromium 独立环境代理应用失败");
       installProfileInterceptor(profile,selected.ticket);
+      installProxyErrorListener(profile);
       if(!selected.evidenceCurrent()||!policy.admit(selected.ticket,true)){block("线路已变化，请重新连接");return;}
+      cancelAutoReconnect();
+      autoReconnectAttempts=0;
+      lastRouteLossConfigChanged=false;
       activeProfile=profile;
       identity=selected.identity;route=selected;
       WorkerPolicy workers=workerPolicy;
@@ -246,6 +254,24 @@ final class ChromiumRuntime implements AutoCloseable {
       String reason=unavailable.getMessage();
       block(reason==null||reason.isEmpty()?"独立 Chromium 启动或线路配置失败，联网已暂停":reason);
     }
+  }
+
+  private void installProxyErrorListener(CefriumProfile profile){
+    try{
+      profile.setProxyErrorListener((browser,proxyUrl,errorCode,isDirect)->{
+        if(closed||isDirect||OWNERS[slot]!=this)return;
+        long now=SystemClock.elapsedRealtime();
+        if(now-lastProxyErrorMono<8000L)return;
+        lastProxyErrorMono=now;
+        main.post(()->{
+          if(closed||OWNERS[slot]!=this)return;
+          Route current=route;
+          if(current!=null&&current.hasInternal()&&current.evidenceCurrent()){
+            probeAfterWake();
+          }
+        });
+      });
+    }catch(RuntimeException|LinkageError ignored){}
   }
 
   private void installProfileInterceptor(CefriumProfile profile,ChromiumRoutePolicy.Ticket ticket){
@@ -265,7 +291,7 @@ final class ChromiumRuntime implements AutoCloseable {
           if(url.startsWith("blob:"))return BrowserFiles.downloadAddress(request.documentUrl,url)==null;
           if(url.regionMatches(true,0,"wss://",0,6))url="https://"+url.substring(6);
           else if(url.regionMatches(true,0,"ws://",0,5))url="http://"+url.substring(5);
-          return !BrowserAddressPolicy.allowed(url);
+          return !BrowserAddressPolicy.allowedResourceFast(url);
         }catch(Throwable t){return true;}
       }
     });
@@ -296,8 +322,14 @@ final class ChromiumRuntime implements AutoCloseable {
 
   boolean allowed(){
     Route selected=route;
-    boolean valid=!closed&&OWNERS[slot]==this&&selected!=null&&policy.current(selected.ticket)&&selected.evidenceCurrent();
-    if(!valid&&selected!=null)onMain(()->{if(route==selected)block("浏览器线路已中断，已暂停联网");});
+    boolean valid=!closed&&OWNERS[slot]==this&&selected!=null&&policy.current(selected.ticket)&&selected.evidenceCurrentFast();
+    if(!valid&&selected!=null)onMain(()->{
+      if(route==selected){
+        lastRouteLossConfigChanged=false;
+        block("浏览器线路已中断，正在尝试重连…");
+        scheduleAutoReconnect();
+      }
+    });
     return valid;
   }
 
@@ -320,13 +352,21 @@ final class ChromiumRuntime implements AutoCloseable {
     observedNetworkKey=key;
     Route selected=route;
     if(selected!=null){
-      if(!selected.evidenceCurrent()){changedRoute();return;}
+      // Ignore noisy signal-strength / RSSI capability ticks when the active network key & route evidence are unchanged.
+      if(key.equals(previousKey)&&selected.vpn==null&&selected.evidenceCurrent()){
+        return;
+      }
+      if(!selected.evidenceCurrent()){
+        selected.invalidateEvidenceCache();
+        changedRoute(false);
+        return;
+      }
       if(selected.hasInternal()&&!"unavailable".equals(key)&&!previousKey.isEmpty()&&!key.equals(previousKey)){
         probeAfterNetworkChange(selected);
       }
       return;
     }
-    if(!"unavailable".equals(key)&&(!key.equals(previousKey)||!policy.hasPending()))changedRoute();
+    if(!"unavailable".equals(key)&&(!key.equals(previousKey)||!policy.hasPending()))changedRoute(false);
   });}
 
   void probeAfterWake(){onMain(()->{
@@ -353,13 +393,39 @@ final class ChromiumRuntime implements AutoCloseable {
     }
   }
 
-  void changedRoute(){onMain(()->{
+  void changedRoute(){changedRoute(true);}
+  void changedRoute(boolean configChanged){onMain(()->{
     if(closed||OWNERS[slot]!=this)return;
+    if(configChanged)lastRouteLossConfigChanged=true;
+    cancelAutoReconnect();
     ProfileChatPrefs.invalidate(slot);
-    block("网络设置或默认线路已变化，正在重新连接…");
+    Route existing=route;
+    if(existing!=null)existing.invalidateEvidenceCache();
+    block(configChanged?"网络设置已变化，正在重新连接…":"网络切换中，正在自动重连…");
     if(refreshQueued)return;refreshQueued=true;
     main.post(()->{refreshQueued=false;if(!closed)refresh(true);});
   });}
+
+  private void cancelAutoReconnect(){
+    if(pendingAutoReconnect!=null){
+      main.removeCallbacks(pendingAutoReconnect);
+      pendingAutoReconnect=null;
+    }
+  }
+
+  private void scheduleAutoReconnect(){
+    if(closed||OWNERS[slot]!=this||pendingAutoReconnect!=null||lastRouteLossConfigChanged)return;
+    long delay=BrowserStabilityPolicy.routeReconnectDelayMs(autoReconnectAttempts);
+    if(delay<0L)return;
+    autoReconnectAttempts++;
+    Runnable task=()->{
+      pendingAutoReconnect=null;
+      if(closed||OWNERS[slot]!=this||route!=null)return;
+      refresh(true);
+    };
+    pendingAutoReconnect=task;
+    main.postDelayed(task,delay);
+  }
 
   void nativeChanged(){onMain(()->{
     if(closed||OWNERS[slot]!=this)return;
@@ -373,9 +439,14 @@ final class ChromiumRuntime implements AutoCloseable {
           return;
         }
       }
-      if(!selected.evidenceCurrent())block("应用内线路已变化，浏览器已暂停");
+      if(!selected.evidenceCurrent()){
+        selected.invalidateEvidenceCache();
+        lastRouteLossConfigChanged=false;
+        block("应用内线路暂不可用，正在等待恢复…");
+        scheduleAutoReconnect();
+      }
     }
-    if(route==null&&"internal".equals(prefs.getString("networkMode","external"))&&network!=null&&network.ready&&!network.starting&&!network.recoveryBlocked)changedRoute();
+    if(route==null&&"internal".equals(prefs.getString("networkMode","external"))&&network!=null&&network.ready&&!network.starting&&!network.recoveryBlocked)changedRoute(false);
   });}
 
   private void notifyRemoteRouteReady(){
@@ -454,7 +525,11 @@ final class ChromiumRuntime implements AutoCloseable {
   }
 
   void checkIdentity(){try{reader.execute(()->{try{EnvironmentSpec.Identity expected=identity;if(expected!=null&&!expected.equals(ProfileCatalog.get(context).identity(slot)))onMain(()->close());}catch(Exception removed){onMain(()->close());}});}catch(RejectedExecutionException ignored){}}
-  void fail(ChromiumRoutePolicy.Ticket ticket,Exception error){main.post(()->{if(policy.pending(ticket))block(error.getMessage()==null?"浏览器线路尚未就绪":error.getMessage());});}
+  void fail(ChromiumRoutePolicy.Ticket ticket,Exception error){main.post(()->{
+    if(!policy.pending(ticket))return;
+    block(error.getMessage()==null?"浏览器线路尚未就绪":error.getMessage());
+    if(!lastRouteLossConfigChanged&&identity!=null&&!"unavailable".equals(observedNetworkKey))scheduleAutoReconnect();
+  });}
   void block(String reason){policy.block();route=null;message=reason==null?"浏览器线路尚未就绪":reason;updateWorkerNetwork();if(!closed)listener.changed(false,message);}
 
   long beginWorkerPolicy(){
@@ -505,7 +580,7 @@ final class ChromiumRuntime implements AutoCloseable {
   static void stopProcess(){for(int i=0;i<Profiles.MAX;i++){ChromiumRuntime active=OWNERS[i];if(active!=null)active.close();}}
 
   @Override public void close(){onMain(()->{
-    if(closed)return;block("浏览器已停止联网");closed=true;policy.close();
+    if(closed)return;cancelAutoReconnect();lastRouteLossConfigChanged=true;block("浏览器已停止联网");closed=true;policy.close();
     if(OWNERS[slot]==this)OWNERS[slot]=null;
     if(owner==this)owner=null;
     CefriumProfile p=activeProfile;activeProfile=null;
@@ -525,6 +600,9 @@ final class ChromiumRuntime implements AutoCloseable {
   final class Route {
     final ChromiumRoutePolicy.Ticket ticket;final EnvironmentSpec.Identity identity;final String mode,proxyAddress;final boolean requireVpn;
     final NativeNetwork.ExitRouteReceipt receipt;final RemoteInternalReceipt remoteInternal;final Network vpn;
+    volatile boolean cachedEvidenceValid=true;
+    volatile long cachedEvidenceMono=SystemClock.elapsedRealtime();
+    final java.util.concurrent.atomic.AtomicBoolean revalidatingEvidence=new java.util.concurrent.atomic.AtomicBoolean(false);
     Route(ChromiumRoutePolicy.Ticket ticket,EnvironmentSpec.Identity identity,String mode,String proxy,boolean required,
           NativeNetwork.ExitRouteReceipt receipt,RemoteInternalReceipt remoteInternal,Network vpn){
       this.ticket=ticket;this.identity=identity;this.mode=mode;proxyAddress=proxy;requireVpn=required;
@@ -533,13 +611,45 @@ final class ChromiumRuntime implements AutoCloseable {
     boolean hasInternal(){return receipt!=null||remoteInternal!=null;}
     Route withReceipt(NativeNetwork.ExitRouteReceipt next){return new Route(ticket,identity,mode,proxyAddress,requireVpn,next,remoteInternal,vpn);}
     int internalProxyPort(){return receipt!=null?receipt.proxy:remoteInternal!=null?remoteInternal.proxyPort:0;}
+    void invalidateEvidenceCache(){cachedEvidenceValid=false;cachedEvidenceMono=0L;}
+    /**
+     * Lock-free IO-thread route evidence check: evaluates volatile internal core liveness immediately,
+     * caches prefs/VPN Binder checks within a 400ms TTL, and refreshes asynchronously off the IO thread.
+     */
+    boolean evidenceCurrentFast(){
+      if(closed||!policy.pending(ticket)||!cachedEvidenceValid)return false;
+      if(receipt!=null&&!internalCurrent(receipt)){cachedEvidenceValid=false;return false;}
+      if(remoteInternal!=null&&remoteInternal.proxyPort<=0){cachedEvidenceValid=false;return false;}
+      long now=SystemClock.elapsedRealtime();
+      if(now-cachedEvidenceMono<=BrowserStabilityPolicy.EVIDENCE_CACHE_TTL_MS)return true;
+      if(revalidatingEvidence.compareAndSet(false,true)){
+        try{
+          reader.execute(()->{
+            try{
+              boolean ok=evidenceCurrent();
+              if(!ok)onMain(()->{if(route==Route.this&&!closed){lastRouteLossConfigChanged=false;block("浏览器线路已中断，正在尝试重连…");scheduleAutoReconnect();}});
+            }finally{
+              revalidatingEvidence.set(false);
+            }
+          });
+        }catch(RejectedExecutionException gone){
+          revalidatingEvidence.set(false);
+        }
+      }
+      return cachedEvidenceValid;
+    }
     boolean evidenceCurrent(){
       ProfileChatPrefs currentPrefs=ProfileChatPrefs.read(context,slot);
-      if(closed||!policy.pending(ticket)||!mode.equals(currentPrefs.networkMode)||!proxyAddress.equals(currentPrefs.proxy)||requireVpn!=currentPrefs.requireExternalVpn||!currentPrefs.networkConfigured)return false;
-      if(receipt!=null)return internalCurrent(receipt);
-      if(remoteInternal!=null)return remoteInternal.proxyPort>0;
-      if(vpn!=null)return vpn.equals(connectivity.getActiveNetwork())&&BrowserNetworkGuard.vpnDefaultRouteIssue(context).isEmpty();
-      return !BrowserNetworkGuard.needsVpn(false,proxyAddress,requireVpn);
+      boolean ok=!closed&&policy.pending(ticket)&&mode.equals(currentPrefs.networkMode)&&proxyAddress.equals(currentPrefs.proxy)&&requireVpn==currentPrefs.requireExternalVpn&&currentPrefs.networkConfigured;
+      if(ok){
+        if(receipt!=null)ok=internalCurrent(receipt);
+        else if(remoteInternal!=null)ok=remoteInternal.proxyPort>0;
+        else if(vpn!=null)ok=vpn.equals(connectivity.getActiveNetwork())&&BrowserNetworkGuard.vpnDefaultRouteIssue(context).isEmpty();
+        else ok=!BrowserNetworkGuard.needsVpn(false,proxyAddress,requireVpn);
+      }
+      cachedEvidenceValid=ok;
+      cachedEvidenceMono=SystemClock.elapsedRealtime();
+      return ok;
     }
     String proxyRule(){
       int port=internalProxyPort();

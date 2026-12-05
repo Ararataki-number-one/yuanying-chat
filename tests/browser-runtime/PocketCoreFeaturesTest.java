@@ -1595,6 +1595,59 @@ public final class PocketCoreFeaturesTest {
             && BrowserStabilityPolicy.describeLoadError(-130, "").contains("代理")
             && BrowserStabilityPolicy.describeLoadError(-106, "").contains("未连接网络")
             && BrowserStabilityPolicy.describeLoadError(-202, "").contains("安全连接"));
+
+    check("sameOrigin matches SPA routes and explicit default ports while rejecting cross-origin or malformed URLs",
+        BrowserStabilityPolicy.sameOrigin("https://chatgpt.com/c/123", "https://CHATGPT.COM:443/c/456?model=o3#top")
+            && BrowserStabilityPolicy.sameOrigin("http://example.com:80/a", "http://example.com/b")
+            && !BrowserStabilityPolicy.sameOrigin("https://chatgpt.com/a", "http://chatgpt.com/a")
+            && !BrowserStabilityPolicy.sameOrigin("https://chatgpt.com/a", "https://chatgpt.com:8443/a")
+            && !BrowserStabilityPolicy.sameOrigin("https://chatgpt.com/a", "https://claude.ai/a")
+            && !BrowserStabilityPolicy.sameOrigin("about:blank", "about:blank")
+            && !BrowserStabilityPolicy.sameOrigin("", "https://chatgpt.com/"));
+
+    check("routeReconnectDelayMs enforces bounded exponential backoff and stops after 3 attempts",
+        BrowserStabilityPolicy.routeReconnectDelayMs(0) == 800L
+            && BrowserStabilityPolicy.routeReconnectDelayMs(1) == 2000L
+            && BrowserStabilityPolicy.routeReconnectDelayMs(2) == 4000L
+            && BrowserStabilityPolicy.routeReconnectDelayMs(3) == -1L
+            && BrowserStabilityPolicy.routeReconnectDelayMs(-1) == -1L);
+
+    check("shouldPreserveTabsOnRouteLoss keeps tabs only across transient blips with active surfaces",
+        BrowserStabilityPolicy.shouldPreserveTabsOnRouteLoss(true, false, true, false)
+            && !BrowserStabilityPolicy.shouldPreserveTabsOnRouteLoss(false, false, true, false)
+            && !BrowserStabilityPolicy.shouldPreserveTabsOnRouteLoss(true, true, true, false)
+            && !BrowserStabilityPolicy.shouldPreserveTabsOnRouteLoss(true, false, false, false)
+            && !BrowserStabilityPolicy.shouldPreserveTabsOnRouteLoss(true, false, true, true));
+
+    check("IO-thread evidence cache TTL remains strictly sub-second",
+        BrowserStabilityPolicy.EVIDENCE_CACHE_TTL_MS >= 100L
+            && BrowserStabilityPolicy.EVIDENCE_CACHE_TTL_MS <= 1000L);
+
+    check("OOM recovery trims background tabs to 1 and uses a slightly longer reclaim delay",
+        BrowserStabilityPolicy.maxHotTabsAfterCrash(true) == 1
+            && BrowserStabilityPolicy.maxHotTabsAfterCrash(false) == TabHibernationPolicy.MAX_HOT_TABS
+            && BrowserStabilityPolicy.crashRecoveryDelayMs(true) > BrowserStabilityPolicy.crashRecoveryDelayMs(false)
+            && BrowserStabilityPolicy.crashRecoveryDelayMs(false) >= 100L);
+
+    check("shouldFlagUnresponsive only surfaces notice once for active foreground tab",
+        BrowserStabilityPolicy.shouldFlagUnresponsive(true, true, false)
+            && !BrowserStabilityPolicy.shouldFlagUnresponsive(true, true, true)
+            && !BrowserStabilityPolicy.shouldFlagUnresponsive(false, true, false)
+            && !BrowserStabilityPolicy.shouldFlagUnresponsive(true, false, false));
+
+    check("viewport resize debounce and background hibernation budgets stay within safe bounds",
+        BrowserStabilityPolicy.VIEWPORT_RESIZE_DEBOUNCE_MS >= 30L
+            && BrowserStabilityPolicy.VIEWPORT_RESIZE_DEBOUNCE_MS <= 100L
+            && BrowserStabilityPolicy.BACKGROUND_HIBERNATION_DELAY_MS >= 5_000L
+            && TabHibernationPolicy.BACKGROUND_IDLE_MAX_HOT_TABS >= 1
+            && TabHibernationPolicy.BACKGROUND_IDLE_MAX_HOT_TABS < TabHibernationPolicy.MAX_HOT_TABS);
+
+    check("TabHibernationPolicy background idle budget hibernates oldest cold tab when 3 tabs live",
+        TabHibernationPolicy.selectForHibernation(Arrays.asList(
+            new TabHibernationPolicy.Entry(0, false, true, false, 100L),
+            new TabHibernationPolicy.Entry(1, false, true, false, 300L),
+            new TabHibernationPolicy.Entry(2, true, true, false, 500L)
+        ), TabHibernationPolicy.BACKGROUND_IDLE_MAX_HOT_TABS).equals(Collections.singletonList(0)));
   }
 
   private static void testQrScanPolicy() {

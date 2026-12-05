@@ -105,6 +105,7 @@ final class CefriumEngine {
     // Run Chromium Viz/Skia GPU rasterization in its dedicated :privileged_process0 (matching Android Chrome)
     // to isolate EGL/Vulkan tile memory from App HWUI and prevent missing compositor tiles on fixed modals.
     Cefrium.setGpuProcessEnabled(true);
+    Cefrium.setLibraryPrefetchEnabled(true);
     if (!Cefrium.initialize(global.getApplicationContext())) {
       throw new IOException("独立 Chromium 内核初始化失败");
     }

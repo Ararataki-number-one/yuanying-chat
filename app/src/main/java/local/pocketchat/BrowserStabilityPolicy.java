@@ -4,6 +4,12 @@ package local.pocketchat;
 final class BrowserStabilityPolicy {
   static final long CRASH_RECOVERY_WINDOW_MS = 15_000L;
   static final int MAX_AUTO_RECOVERIES_IN_WINDOW = 2;
+  static final long EVIDENCE_CACHE_TTL_MS = 400L;
+  static final long VIEWPORT_RESIZE_DEBOUNCE_MS = 48L;
+  static final long BACKGROUND_HIBERNATION_DELAY_MS = 12_000L;
+  static final long CRASH_RECOVERY_DELAY_MS = 180L;
+  static final long OOM_RECOVERY_DELAY_MS = 280L;
+  private static final long[] ROUTE_RECONNECT_BACKOFF_MS = {800L, 2000L, 4000L};
 
   private static final int ERR_ABORTED = -3;
   private static final int ERR_TIMED_OUT = -7;
@@ -100,5 +106,80 @@ final class BrowserStabilityPolicy {
       }
     }
     return "网页暂时无法打开，检查网络后可刷新重试";
+  }
+
+  /**
+   * Returns true when two HTTP(S) URLs share the exact same scheme, lowercase host, and effective port.
+   * Used to avoid tearing down fingerprint bindings or cancelling file uploads on SPA pushState/hash changes.
+   */
+  static boolean sameOrigin(String firstUrl, String secondUrl) {
+    String a = originKey(firstUrl);
+    String b = originKey(secondUrl);
+    return !a.isEmpty() && a.equals(b);
+  }
+
+  private static String originKey(String url) {
+    if (url == null) return "";
+    int sep = url.indexOf("://");
+    if (sep <= 0) return "";
+    String scheme = url.substring(0, sep).toLowerCase(java.util.Locale.ROOT);
+    if (!"http".equals(scheme) && !"https".equals(scheme)) return "";
+    int start = sep + 3;
+    int end = url.length();
+    for (int i = start; i < url.length(); i++) {
+      char c = url.charAt(i);
+      if (c == '/' || c == '?' || c == '#') { end = i; break; }
+    }
+    if (end <= start) return "";
+    String authority = url.substring(start, end).toLowerCase(java.util.Locale.ROOT);
+    int at = authority.lastIndexOf('@');
+    if (at >= 0) authority = authority.substring(at + 1);
+    if (authority.isEmpty()) return "";
+    String host = authority;
+    int port = "https".equals(scheme) ? 443 : 80;
+    if (authority.startsWith("[")) {
+      int close = authority.indexOf(']');
+      if (close <= 1) return "";
+      host = authority.substring(0, close + 1);
+      if (close + 1 < authority.length() && authority.charAt(close + 1) == ':') {
+        try { port = Integer.parseInt(authority.substring(close + 2)); } catch (NumberFormatException bad) { return ""; }
+      }
+    } else {
+      int colon = authority.lastIndexOf(':');
+      if (colon > 0) {
+        host = authority.substring(0, colon);
+        try { port = Integer.parseInt(authority.substring(colon + 1)); } catch (NumberFormatException bad) { return ""; }
+      }
+    }
+    return scheme + "://" + host + ":" + port;
+  }
+
+  /** Bounded backoff delay (ms) for automatic transient route recovery, or -1 when retries are exhausted. */
+  static long routeReconnectDelayMs(int attempt) {
+    if (attempt < 0 || attempt >= ROUTE_RECONNECT_BACKOFF_MS.length) return -1L;
+    return ROUTE_RECONNECT_BACKOFF_MS[attempt];
+  }
+
+  /**
+   * Returns true when rendered tabs should stay intact on screen (with IO traffic fail-closed blocked)
+   * across a transient network/proxy interruption instead of wiping WebContents and losing user drafts.
+   */
+  static boolean shouldPreserveTabsOnRouteLoss(boolean createdSurface, boolean closingBrowser, boolean hasLiveTabs, boolean configChanged) {
+    return createdSurface && !closingBrowser && hasLiveTabs && !configChanged;
+  }
+
+  /** Delay before recreating a terminated foreground renderer; OOM waits slightly longer for OS RSS reclaim. */
+  static long crashRecoveryDelayMs(boolean oom) {
+    return oom ? OOM_RECOVERY_DELAY_MS : CRASH_RECOVERY_DELAY_MS;
+  }
+
+  /** Hot-tab ceiling immediately after a renderer crash: OOM trims background tabs down to 1 before reload. */
+  static int maxHotTabsAfterCrash(boolean oom) {
+    return oom ? 1 : TabHibernationPolicy.MAX_HOT_TABS;
+  }
+
+  /** Returns true when a foreground renderer hang notice should be shown or updated. */
+  static boolean shouldFlagUnresponsive(boolean isSelectedTab, boolean foreground, boolean alreadyFlagged) {
+    return isSelectedTab && foreground && !alreadyFlagged;
   }
 }

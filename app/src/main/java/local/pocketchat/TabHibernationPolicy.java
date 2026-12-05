@@ -5,6 +5,7 @@ import java.util.*;
 /** Pure-Java LRU policy selecting excess cold background tabs to hibernate while keeping hot tabs instant. */
 final class TabHibernationPolicy {
   static final int MAX_HOT_TABS = 3;
+  static final int BACKGROUND_IDLE_MAX_HOT_TABS = 2;
 
   private TabHibernationPolicy() {}
 

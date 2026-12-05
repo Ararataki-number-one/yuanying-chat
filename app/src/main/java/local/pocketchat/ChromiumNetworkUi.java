@@ -394,6 +394,12 @@ final class ChromiumNetworkUi {
     applyPoolCongestionCheck(entry,delay,delay<=0,network.entryPoolSnapshot());
   }
 
+  private boolean runProbe(Runnable task){
+    if(activity.destroyed||probeWorker.isShutdown())return false;
+    try{probeWorker.execute(task);return true;}
+    catch(java.util.concurrent.RejectedExecutionException ignored){return false;}
+  }
+
   private void evaluateRemoteCongestion(ChromiumRuntime runtime,RemoteSnapshot snap,long now){
     String entry=snap.entry==null?"":snap.entry;
     boolean fresh=snap.delayAt>0&&LatencyRefreshPolicy.fresh(snap.delayAt,now)&&snap.delayCurrent;
@@ -407,7 +413,7 @@ final class ChromiumNetworkUi {
     if(pool==null||mono-lastRemotePoolFetchMono>=10000L){
       lastRemotePoolFetchMono=mono;
       final int targetSlot=runtime.slot;
-      probeWorker.execute(()->{
+      runProbe(()->{
         JSONObject fetched=null;
         try{
           Bundle res=Profiles.global(activity).getContentResolver().call(NetworkBridge.uri(activity,targetSlot),"entryPool",null,null);
@@ -533,7 +539,7 @@ final class ChromiumNetworkUi {
     final Object ticket=route.ticket;
     final android.net.Network net=route.vpn;
     final java.net.Proxy proxy=route.javaProxy();
-    probeWorker.execute(()->{
+    if(!runProbe(()->{
       NetworkRegion.GeoInfo info=NetworkRegion.lookupExternal(net,proxy);
       activity.fingerprintMain.post(()->{
         externalGeoFetching=false;
@@ -548,7 +554,7 @@ final class ChromiumNetworkUi {
           update();
         }
       });
-    });
+    }))externalGeoFetching=false;
   }
 
   private void scheduleRemotePoll(ChromiumRuntime runtime,ChromiumRuntime.Route route){
@@ -562,7 +568,7 @@ final class ChromiumNetworkUi {
     remotePolling=true;
     final Object ticket=route.ticket;
     final int slot=runtime.slot;
-    probeWorker.execute(()->{
+    if(!runProbe(()->{
       RemoteSnapshot next=null;
       try{
         Bundle args=new Bundle();args.putBoolean("refresh",true);
@@ -592,7 +598,7 @@ final class ChromiumNetworkUi {
         if(result!=null&&remoteTicket==ticket)remoteSnapshot=result;
         update();
       });
-    });
+    }))remotePolling=false;
   }
 
   private void scheduleExternalProbe(ChromiumRuntime runtime,ChromiumRuntime.Route route,boolean force){
@@ -606,7 +612,7 @@ final class ChromiumNetworkUi {
     externalMeasuring=true;
     final Object ticket=route.ticket;
     final EnvironmentSpec.Identity id=activity.openedEnvironment;
-    probeWorker.execute(()->{
+    if(!runProbe(()->{
       int delay=-1;String err="";
       try{
         ExternalRouteProbe.Reading r=ExternalRouteProbe.measureReading(activity,id);
@@ -637,7 +643,7 @@ final class ChromiumNetworkUi {
         }
         update();
       });
-    });
+    }))externalMeasuring=false;
   }
 
   private long externalRemaining(long now){
@@ -856,7 +862,7 @@ final class ChromiumNetworkUi {
         applyEntryPoolSnapshot(sheet,snap,allEntries,latencies,currentEntry,status,rebuildOrder,syncControls,list);
       }else{
         final int targetSlot=runtime.slot;
-        probeWorker.execute(()->{
+        runProbe(()->{
           JSONObject snap=new JSONObject();
           try{
             Bundle res=Profiles.global(activity).getContentResolver().call(NetworkBridge.uri(activity,targetSlot),"entryPool",null,null);
@@ -1180,8 +1186,8 @@ final class ChromiumNetworkUi {
   }
 
   void close(){
-    if(dialog!=null)dialog.dismiss();
-    if(switcherDialog!=null)switcherDialog.dismiss();
+    if(dialog!=null)try{dialog.dismiss();}catch(RuntimeException ignored){}
+    if(switcherDialog!=null)try{switcherDialog.dismiss();}catch(RuntimeException ignored){}
     dialog=null;switcherDialog=null;details=null;verification=null;checking=false;measuringManual=false;rescanningManual=false;
     probeWorker.shutdownNow();
   }

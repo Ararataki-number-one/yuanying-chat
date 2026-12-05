@@ -22,6 +22,7 @@ final class BrowserViewportController {
   private Runnable pendingViewportResize;
   private Runnable pendingInputScroll;
   private Runnable pendingImeWatchdog;
+  private Runnable pendingImeFallback;
   private boolean deferredDesktopResizeDuringIme;
   private boolean imeScrolledThisOpen;
   boolean keyboardVisible;
@@ -56,15 +57,19 @@ final class BrowserViewportController {
     keyboardVisible=visible;
     activity.keyboardVisible=visible;
     activity.updateBrowserBar();
+    if(!visible&&pendingImeFallback!=null){main.removeCallbacks(pendingImeFallback);pendingImeFallback=null;}
     if(opened&&!imeAnimating&&activity.selected!=null&&activity.selected.web!=null&&!activity.selected.web.isClosed()){
       final BrowserActivity.Tab tab=activity.selected;
       final CefriumBrowser cur=tab.web;
       scheduleInputScrollNudge(tab,cur,90);
-      main.postDelayed(()->{
+      if(pendingImeFallback!=null)main.removeCallbacks(pendingImeFallback);
+      pendingImeFallback=()->{
+        pendingImeFallback=null;
         if(!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)&&keyboardVisible&&!imeAnimating&&!imeScrolledThisOpen){
           syncCurrentViewportAfterIme(tab,cur,true);
         }
-      },240);
+      };
+      main.postDelayed(pendingImeFallback,240);
     }
   }
 
@@ -83,6 +88,7 @@ final class BrowserViewportController {
 
   void onImeAnimationEnd(boolean visible){
     if(pendingImeWatchdog!=null){main.removeCallbacks(pendingImeWatchdog);pendingImeWatchdog=null;}
+    if(pendingImeFallback!=null){main.removeCallbacks(pendingImeFallback);pendingImeFallback=null;}
     boolean hadDeferredDesktop=deferredDesktopResizeDuringIme;
     deferredDesktopResizeDuringIme=false;
     imeAnimating=false;
@@ -154,7 +160,11 @@ final class BrowserViewportController {
         scheduleInputScrollNudge(tab,cur,30);
       }
     };
-    main.post(pendingViewportResize);
+    if(immediate){
+      main.post(pendingViewportResize);
+    }else{
+      main.postDelayed(pendingViewportResize,BrowserStabilityPolicy.VIEWPORT_RESIZE_DEBOUNCE_MS);
+    }
   }
 
   void scrollFocusedInputIntoView(CefriumBrowser view){
@@ -255,6 +265,7 @@ final class BrowserViewportController {
 
   void onOrientationChanged(){
     if(activity.destroyed)return;
+    if(pendingViewportResize!=null){main.removeCallbacks(pendingViewportResize);pendingViewportResize=null;}
     for(BrowserActivity.Tab tab:new ArrayList<>(activity.tabs)){
       tab.lastDesktopW=0;
       tab.lastDesktopH=0;
@@ -271,5 +282,6 @@ final class BrowserViewportController {
     if(pendingViewportResize!=null){main.removeCallbacks(pendingViewportResize);pendingViewportResize=null;}
     if(pendingInputScroll!=null){main.removeCallbacks(pendingInputScroll);pendingInputScroll=null;}
     if(pendingImeWatchdog!=null){main.removeCallbacks(pendingImeWatchdog);pendingImeWatchdog=null;}
+    if(pendingImeFallback!=null){main.removeCallbacks(pendingImeFallback);pendingImeFallback=null;}
   }
 }

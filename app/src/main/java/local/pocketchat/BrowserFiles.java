@@ -359,7 +359,7 @@ final class BrowserFiles {
       try{rows=store.rows();}catch(RuntimeException unavailable){main.post(()->message("下载索引暂时无法读取，请稍后重试"));return;}
       JSONArray saved=rows;
       main.post(()->{
-        if(destroyed)return;
+        if(destroyed||activity.isFinishing()||activity.isDestroyed())return;
         if(downloadsDialog!=null)downloadsDialog.dismiss();
         ReferenceUi.Modal d=new ReferenceUi.Modal(activity,"浏览器下载").asSheet();
         if(saved.length()==0){
@@ -449,31 +449,37 @@ final class BrowserFiles {
         }
         final File sourceFile=produced;
         final long bytes=sourceFile.length();
-        publishing.execute(()->{
-          JSONObject saved=null;String err=null;
-          try{
-            BrowserDownloadTransfer.Result res=new BrowserDownloadTransfer.Result(
-                sourceFile,pageUrl==null?"":pageUrl,"","application/pdf",bytes);
-            saved=store.save(res,fileName,()->!destroyed,UUID.randomUUID().toString(),owner);
-          }catch(Exception failure){
-            err=failure.getMessage()==null?"PDF 保存失败":failure.getMessage();
-          }finally{
-            sourceFile.delete();
-            if(tempPdf!=sourceFile)tempPdf.delete();
-          }
-          final JSONObject committed=saved;final String failMsg=err;
-          onMain(()->{
-            exportingPdf=false;
-            if(destroyed||activity.isFinishing()||activity.isDestroyed())return;
-            if(committed==null){
-              message("导出 PDF 未完成："+(failMsg==null?"未知错误":failMsg));
-              return;
+        try{
+          publishing.execute(()->{
+            JSONObject saved=null;String err=null;
+            try{
+              BrowserDownloadTransfer.Result res=new BrowserDownloadTransfer.Result(
+                  sourceFile,pageUrl==null?"":pageUrl,"","application/pdf",bytes);
+              saved=store.save(res,fileName,()->!destroyed,UUID.randomUUID().toString(),owner);
+            }catch(Exception failure){
+              err=failure.getMessage()==null?"PDF 保存失败":failure.getMessage();
+            }finally{
+              sourceFile.delete();
+              if(tempPdf!=sourceFile)tempPdf.delete();
             }
-            DownloadNotifications.completed(activity,committed);
-            message("已保存 PDF："+DownloadMetadataValues.name(committed));
-            showSavedSheet("网页 PDF 已保存",committed,"打开 PDF","分享 PDF");
+            final JSONObject committed=saved;final String failMsg=err;
+            onMain(()->{
+              exportingPdf=false;
+              if(destroyed||activity.isFinishing()||activity.isDestroyed())return;
+              if(committed==null){
+                message("导出 PDF 未完成："+(failMsg==null?"未知错误":failMsg));
+                return;
+              }
+              DownloadNotifications.completed(activity,committed);
+              message("已保存 PDF："+DownloadMetadataValues.name(committed));
+              showSavedSheet("网页 PDF 已保存",committed,"打开 PDF","分享 PDF");
+            });
           });
-        });
+        }catch(RejectedExecutionException closed){
+          exportingPdf=false;
+          sourceFile.delete();
+          if(tempPdf!=sourceFile)tempPdf.delete();
+        }
       }));
     }catch(RuntimeException failure){
       exportingPdf=false;
@@ -501,6 +507,7 @@ final class BrowserFiles {
     if(current!=null)cancelTransfer(current,null);
     if(externalDialog!=null)try{externalDialog.dismiss();}catch(RuntimeException ignored){}
     if(downloadsDialog!=null)try{downloadsDialog.dismiss();}catch(RuntimeException ignored){}
+    main.removeCallbacksAndMessages(null);
     publishing.shutdown();
     metadata.shutdown();
   }

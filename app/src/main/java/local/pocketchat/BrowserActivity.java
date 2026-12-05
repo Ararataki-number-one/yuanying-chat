@@ -55,6 +55,8 @@ public class BrowserActivity extends ThemedActivity {
   private long lastHeartbeat=-60000;
   private long pausedAtMono;
   private boolean closingBrowser;
+  private boolean routeSuspendedShowing;
+  private Boolean lastSyncedDarkMode;
   private Runnable untrackSession;
   private String lastSavedTabsSignature="";
   private String cachedEnvironmentName="";
@@ -68,6 +70,12 @@ public class BrowserActivity extends ThemedActivity {
   });
   private final Runnable reapRenderersTask=()->{
     if(!this.destroyed)CefriumEngine.reapIdleRenderers();
+  };
+  private final Runnable backgroundTrimTask=()->{
+    if(this.destroyed||this.foreground)return;
+    if(files!=null&&(files.hasActiveDownload()||files.pending!=null))return;
+    enforceTabHotWindow(TabHibernationPolicy.BACKGROUND_IDLE_MAX_HOT_TABS);
+    CefriumEngine.reapIdleRenderers();
   };
   final Runnable networkTick=new Runnable(){public void run(){
     if(!foreground||destroyed)return;
@@ -90,7 +98,8 @@ public class BrowserActivity extends ThemedActivity {
     int lastDesktopW,lastDesktopH,crashRecoveryCount;
     long lastCrashRecoveryMono;
     Tab openerTab;
-    boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied,googleAuthCompatActive;
+    boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied,googleAuthCompatActive,rendererUnresponsive;
+    Boolean lastSyncedDarkMode;
     float lastAppliedZoom=Float.NaN;
     Runnable pendingThumbCapture;
     final java.util.concurrent.atomic.AtomicInteger blockedCount=new java.util.concurrent.atomic.AtomicInteger();
@@ -342,6 +351,11 @@ public class BrowserActivity extends ThemedActivity {
       ReferenceUi.hapticTick(v);
       String cur=notice.getText()==null?"":notice.getText().toString();
       if(isTransientNotice(cur)){message("");return;}
+      if(routeSuspendedShowing&&runtime!=null){runtime.refresh(true);return;}
+      if(selected!=null&&selected.rendererUnresponsive&&fp!=null&&fp.readyForSurface()&&runtime!=null&&runtime.allowed()){
+        selected.rendererUnresponsive=false;selected.failed=false;selected.crashRecoveryCount=0;
+        message("");retire(selected);selected.savedNavigation=null;showSelected();updateChrome();return;
+      }
       if(selected!=null&&selected.failed&&fp!=null&&fp.readyForSurface()&&runtime!=null&&runtime.allowed()){
         selected.failed=false;selected.crashRecoveryCount=0;message("");reloadOrStop();return;
       }
@@ -641,37 +655,42 @@ public class BrowserActivity extends ThemedActivity {
   void syncDarkMode(){
     if(destroyed)return;
     boolean dark=AppAppearance.dark();
-    if(root!=null)root.setBackgroundColor(ReferenceUi.canvasBg());
-    if(networkDivider!=null)networkDivider.setBackgroundColor(ReferenceUi.dividerColor());
-    syncEnvironmentIcon();
-    lastAddressScheme=-1;
-    showCurrentAddress();
-    if(windows!=null)windows.invalidate();
-    if(networkUi!=null)networkUi.update();
-    if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
-    if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
-    if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.brandBlue(),16,android.graphics.Color.TRANSPARENT));
-    if(findBar!=null)findBar.setBackgroundColor(ReferenceUi.frostBg());
-    if(findText!=null){findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));}
-    if(findCount!=null)findCount.setTextColor(ReferenceUi.secondaryInk());
-    if(progress!=null)ReferenceUi.styleProgressBar(progress,ReferenceUi.brandAccent());
-    if(notice!=null){
-      notice.setTextColor(ReferenceUi.inkPrimary());
-      notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf2171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
-    }
-    if(startStageTitle!=null)startStageTitle.setTextColor(ReferenceUi.inkPrimary());
-    if(startStageReason!=null)startStageReason.setTextColor(ReferenceUi.inkPrimary());
-    if(startStageConfigBtn!=null)ReferenceUi.stylePill(startStageConfigBtn,true,false);
-    if(startStageRetryBtn!=null)ReferenceUi.stylePill(startStageRetryBtn,false,false);
-    if(startStage!=null)startStage.setBackgroundColor(ReferenceUi.canvasBg());
-    if(address!=null){BrowserToolbarUi.address(address);address.setPadding(dp(12),dp(8),dp(14),dp(8));GlassMotion.press(address,false);}
-    if(gestureHud!=null){
-      gestureHud.setTextColor(ReferenceUi.inkPrimary());
-      gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf0171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
+    boolean changed=lastSyncedDarkMode==null||lastSyncedDarkMode!=dark;
+    if(changed){
+      lastSyncedDarkMode=dark;
+      if(root!=null)root.setBackgroundColor(ReferenceUi.canvasBg());
+      if(networkDivider!=null)networkDivider.setBackgroundColor(ReferenceUi.dividerColor());
+      syncEnvironmentIcon();
+      lastAddressScheme=-1;
+      showCurrentAddress();
+      if(windows!=null)windows.invalidate();
+      if(networkUi!=null)networkUi.update();
+      if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
+      if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
+      if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.brandBlue(),16,android.graphics.Color.TRANSPARENT));
+      if(findBar!=null)findBar.setBackgroundColor(ReferenceUi.frostBg());
+      if(findText!=null){findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));}
+      if(findCount!=null)findCount.setTextColor(ReferenceUi.secondaryInk());
+      if(progress!=null)ReferenceUi.styleProgressBar(progress,ReferenceUi.brandAccent());
+      if(notice!=null){
+        notice.setTextColor(ReferenceUi.inkPrimary());
+        notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf2171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
+      }
+      if(startStageTitle!=null)startStageTitle.setTextColor(ReferenceUi.inkPrimary());
+      if(startStageReason!=null)startStageReason.setTextColor(ReferenceUi.inkPrimary());
+      if(startStageConfigBtn!=null)ReferenceUi.stylePill(startStageConfigBtn,true,false);
+      if(startStageRetryBtn!=null)ReferenceUi.stylePill(startStageRetryBtn,false,false);
+      if(startStage!=null)startStage.setBackgroundColor(ReferenceUi.canvasBg());
+      if(address!=null){BrowserToolbarUi.address(address);address.setPadding(dp(12),dp(8),dp(14),dp(8));GlassMotion.press(address,false);}
+      if(gestureHud!=null){
+        gestureHud.setTextColor(ReferenceUi.inkPrimary());
+        gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf0171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
+      }
     }
     for(Tab tab:new ArrayList<>(tabs)){
       CefriumBrowser view=tab.web;
-      if(view!=null&&!view.isClosed()){
+      if(view!=null&&!view.isClosed()&&(changed||tab.lastSyncedDarkMode==null||tab.lastSyncedDarkMode!=dark)){
+        tab.lastSyncedDarkMode=dark;
         try{view.setDarkMode(dark);view.setBackgroundColor(ReferenceUi.canvasBg());}catch(RuntimeException ignored){}
       }
     }
@@ -774,13 +793,41 @@ public class BrowserActivity extends ThemedActivity {
     if(tab==selected)updateChrome();
   }
 
+  private boolean hasLiveTabSurface(){
+    for(Tab tab:tabs){
+      if(tab.web!=null&&!tab.web.isClosed())return true;
+    }
+    return false;
+  }
+
   void routeChanged(boolean ready,String reason){
     publishHeartbeat(ready,reason,true);
     if(destroyed)return;
-    syncStartStage(ready,reason);
-    message(ready?"":"");
-    if(!ready){if(files!=null)files.cancelActiveDownload();exitFullscreenMode();for(Tab tab:tabs)retire(tab);content.removeAllViews();}
-    else if(selected!=null)showSelected();
+    boolean configChanged=runtime==null||runtime.lastRouteLossConfigChanged;
+    boolean preserveTabs=!ready&&BrowserStabilityPolicy.shouldPreserveTabsOnRouteLoss(createdSurface,closingBrowser,hasLiveTabSurface(),configChanged);
+    if(preserveTabs){
+      routeReady=false;
+      routeSuspendedShowing=true;
+      if(files!=null)files.cancelActiveDownload();
+      String banner=(reason!=null&&!reason.trim().isEmpty())?reason.trim()+"（已保留当前页，点此重试）":"线路重连中，已暂停联网并保留当前页";
+      message(banner);
+    }else{
+      syncStartStage(ready,reason);
+      if(ready){
+        boolean recovered=routeSuspendedShowing;
+        routeSuspendedShowing=false;
+        message("");
+        if(recovered)showGestureHud("线路已恢复");
+        if(selected!=null)showSelected();
+      }else{
+        routeSuspendedShowing=false;
+        message("");
+        if(files!=null)files.cancelActiveDownload();
+        exitFullscreenMode();
+        for(Tab tab:tabs)retire(tab);
+        content.removeAllViews();
+      }
+    }
     if(networkUi!=null)networkUi.update();
     updateChrome();
   }
@@ -967,7 +1014,7 @@ public class BrowserActivity extends ThemedActivity {
       if(leaving.web!=null&&!leaving.web.isClosed()){
         files.cancelFor(leaving.web);permissions.onNavigation(leaving.web);
         try{
-          leaving.web.setPageVisible(false);
+          leaving.web.setFocus(false);
           leaving.web.onPause();
           FrameLayout prevContainer=leaving.web.getSurfaceContainer();
           if(prevContainer!=null&&prevContainer.getVisibility()!=View.GONE)prevContainer.setVisibility(View.GONE);
@@ -1087,11 +1134,14 @@ public class BrowserActivity extends ThemedActivity {
     if(container.getVisibility()!=View.VISIBLE)container.setVisibility(View.VISIBLE);
     container.bringToFront();
     try{
-      view.setPageVisible(foreground);
       if(foreground){
         view.onResume();
+        view.setFocus(true);
         ChromiumFingerprintRuntime.nudgeSurfaceComposite(view);
-      }else view.onPause();
+      }else{
+        view.setFocus(false);
+        view.onPause();
+      }
     }catch(RuntimeException ignored){}
     if(tab.fingerprintReady){ensureFingerprintBinding(tab);startFingerprintSurface(tab,view);}
     else validateFingerprintSurface(tab,view);
@@ -1118,6 +1168,20 @@ public class BrowserActivity extends ThemedActivity {
     fingerprintMain.postDelayed(reapRenderersTask,600L);
   }
 
+  private void recycleTabThumbnail(Tab tab){
+    if(tab==null||tab.thumbnail==null)return;
+    Bitmap bmp=tab.thumbnail;
+    tab.thumbnail=null;
+    tab.thumbnailCapturedAt=0;
+    if(!bmp.isRecycled())try{bmp.recycle();}catch(RuntimeException ignored){}
+  }
+
+  private void recycleBackgroundThumbnails(){
+    for(Tab tab:tabs){
+      if(tab!=selected)recycleTabThumbnail(tab);
+    }
+  }
+
   @Override public void onTrimMemory(int level){
     super.onTrimMemory(level);
     if(destroyed)return;
@@ -1126,14 +1190,14 @@ public class BrowserActivity extends ThemedActivity {
       enforceTabHotWindow(budget);
     }
     if(TabHibernationPolicy.shouldRecycleBackgroundThumbnails(level)){
-      for(Tab tab:tabs){
-        if(tab!=selected&&tab.thumbnail!=null){
-          Bitmap bmp=tab.thumbnail;tab.thumbnail=null;tab.thumbnailCapturedAt=0;
-          if(!bmp.isRecycled())try{bmp.recycle();}catch(RuntimeException ignored){}
-        }
-      }
+      recycleBackgroundThumbnails();
       CefriumEngine.reapIdleRenderers();
     }
+  }
+
+  @Override public void onLowMemory(){
+    super.onLowMemory();
+    onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE);
   }
 
   private boolean stagedCookiesChecked;
@@ -1170,8 +1234,10 @@ public class BrowserActivity extends ThemedActivity {
     tab.lastDesktopOrigin="";
     tab.lastViewportSignature="";
     try{
-      view.setDarkMode(AppAppearance.dark());
+      boolean dark=AppAppearance.dark();
+      view.setDarkMode(dark);
       view.setBackgroundColor(ReferenceUi.canvasBg());
+      tab.lastSyncedDarkMode=dark;
       view.setMediaPlaybackRequiresUserGesture(true);
       view.setPullToRefreshEnabled(pullToRefreshEnabled);
       view.setDialogActivity(this);
@@ -1239,12 +1305,19 @@ public class BrowserActivity extends ThemedActivity {
       }
       @Override public void onUrlChanged(CefriumBrowser source,String url){
         if(!live(tab,source)||!BrowserAddressPolicy.allowed(url))return;
-        if(!url.equals(tab.url)){beforeFingerprintNavigation(tab);tab.url=url;ensureFingerprintBinding(tab);}
+        if(!url.equals(tab.url)){
+          boolean crossOrigin=!BrowserStabilityPolicy.sameOrigin(tab.url,url);
+          tab.url=url;
+          if(crossOrigin){
+            beforeFingerprintNavigation(tab);
+            ensureFingerprintBinding(tab);
+          }
+        }
         if(tab==selected)updateChrome();
       }
       @Override public void onLoadStart(CefriumBrowser source,String url){
         if(!beginPageNavigation(tab,source))return;
-        tab.loading=true;tab.failed=false;tab.blockedCount.set(0);
+        tab.loading=true;tab.failed=false;tab.rendererUnresponsive=false;tab.blockedCount.set(0);
         if(BrowserAddressPolicy.allowed(url)){
           if(!url.equals(tab.url))tab.title="";
           tab.url=url;
@@ -1292,8 +1365,14 @@ public class BrowserActivity extends ThemedActivity {
       @Override public void onRenderProcessTerminated(CefriumBrowser source,CefriumRendererTerminationStatus status,int exitCode){
         if(!live(tab,source))return;
         boolean wasSelected=(tab==selected);
+        boolean oom=status==CefriumRendererTerminationStatus.OOM;
         retire(tab);
         tab.savedNavigation=null;
+        if(oom){
+          enforceTabHotWindow(BrowserStabilityPolicy.maxHotTabsAfterCrash(true));
+          recycleBackgroundThumbnails();
+          CefriumEngine.reapIdleRenderers();
+        }
         if(!wasSelected){
           tab.failed=false;
           return;
@@ -1309,15 +1388,37 @@ public class BrowserActivity extends ThemedActivity {
           fingerprintMain.postDelayed(()->{
             if(!destroyed&&foreground&&selected==tab&&tabs.contains(tab)&&tab.web==null){
               showSelected();
-              showGestureHud("页面渲染已自动恢复");
+              showGestureHud(oom?"内存已整理，页面已自动恢复":"页面渲染已自动恢复");
             }
-          },180L);
+          },BrowserStabilityPolicy.crashRecoveryDelayMs(oom));
         }else{
           tab.failed=true;
           content.removeAllViews();
-          message("网页渲染多次异常，点击此处重新加载");
+          message(oom?"设备可用内存不足导致页面中断，点击此处重新加载":"网页渲染多次异常，点击此处重新加载");
           updateChrome();
         }
+      }
+      @Override public void onRenderProcessUnresponsive(CefriumBrowser source){
+        if(!live(tab,source))return;
+        boolean showNotice=BrowserStabilityPolicy.shouldFlagUnresponsive(tab==selected,foreground,tab.rendererUnresponsive);
+        tab.rendererUnresponsive=true;
+        if(showNotice){
+          message("页面暂时无响应，点击此处重新加载");
+          updateChrome();
+        }
+      }
+      @Override public void onRenderProcessResponsive(CefriumBrowser source){
+        if(!live(tab,source)||!tab.rendererUnresponsive)return;
+        tab.rendererUnresponsive=false;
+        if(tab==selected&&notice!=null&&"页面暂时无响应，点击此处重新加载".contentEquals(notice.getText())){
+          message("");
+        }
+      }
+      @Override public void onHttpAuthRequest(CefriumBrowser source,String host,String realm,int port,boolean isProxy,CefriumBrowser.HttpAuthCallback callback){
+        if(callback!=null)try{callback.cancel();}catch(RuntimeException ignored){}
+      }
+      @Override public void onSelectClientCertificate(CefriumBrowser source,boolean isProxy,String host,int port,List<String> certs,com.cefrium.CefriumClientCertificateCallback callback){
+        if(callback!=null)try{callback.cancel();}catch(RuntimeException ignored){}
       }
     });
 
@@ -1479,6 +1580,10 @@ public class BrowserActivity extends ThemedActivity {
     Tab tab=selected;
     if(tab==null)return;
     CefriumBrowser view=tab.web;
+    if(tab.rendererUnresponsive){
+      tab.rendererUnresponsive=false;tab.failed=false;tab.crashRecoveryCount=0;
+      message("");retire(tab);tab.savedNavigation=null;showSelected();updateChrome();return;
+    }
     if(tab.loading&&view!=null&&!view.isClosed()){
       beforeFingerprintNavigation(tab);
       long navigation=tab.generation;
@@ -1649,7 +1754,7 @@ public class BrowserActivity extends ThemedActivity {
     }
     try{
       boolean canSerialize=!tab.loading&&!tab.failed&&tab.committedPage&&(tab.canGoBack||tab.canGoForward)&&BrowserAddressPolicy.allowed(safeUrl(view));
-      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.desktopMetricsApplied=false;tab.lastViewportSignature="";tab.generation++;
+      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.desktopMetricsApplied=false;tab.rendererUnresponsive=false;tab.lastSyncedDarkMode=null;tab.lastViewportSignature="";tab.generation++;
       files.unbind(view);permissions.onNavigation(view);
       if(!view.isClosed()){
         if(canSerialize){
@@ -1673,7 +1778,7 @@ public class BrowserActivity extends ThemedActivity {
   void closeTab(Tab tab){
     if(!tabs.contains(tab))return;
     int index=tabs.indexOf(tab);boolean active=tab==selected;Tab parent=tab.openerTab;
-    tab.thumbnail=null;
+    recycleTabThumbnail(tab);
     retire(tab);tabs.remove(tab);
     if(active){
       selected=null;
@@ -2028,6 +2133,7 @@ public class BrowserActivity extends ThemedActivity {
     if(openedEnvironment==null||!openedEnvironment.equals(environmentIdentity())){leaveBrowser();return;}
     CefriumEngine.enforceSingleActiveSlot(openedEnvironment.slot);
     ProfileChatPrefs.invalidate(openedEnvironment.slot);
+    fingerprintMain.removeCallbacks(backgroundTrimTask);
     foreground=true;
     try{
       final Context appCtx=getApplicationContext();
@@ -2044,8 +2150,8 @@ public class BrowserActivity extends ThemedActivity {
     CefriumBrowser activeView=web();
     if(activeView!=null&&!activeView.isClosed()){
       try{
-        activeView.setPageVisible(true);
         activeView.onResume();
+        activeView.setFocus(true);
         ChromiumFingerprintRuntime.nudgeSurfaceComposite(activeView);
       }catch(RuntimeException ignored){}
     }
@@ -2057,7 +2163,11 @@ public class BrowserActivity extends ThemedActivity {
 
   @Override protected void onStop(){
     if(permissions!=null)permissions.stopped();
-    if(files==null||!files.hasActiveDownload())CefriumEngine.reapIdleRenderers();
+    if(files==null||!files.hasActiveDownload()){
+      CefriumEngine.reapIdleRenderers();
+      fingerprintMain.removeCallbacks(backgroundTrimTask);
+      fingerprintMain.postDelayed(backgroundTrimTask,BrowserStabilityPolicy.BACKGROUND_HIBERNATION_DELAY_MS);
+    }
     super.onStop();
   }
 
@@ -2075,7 +2185,10 @@ public class BrowserActivity extends ThemedActivity {
     if(selected!=null)retireFingerprintBinding(selected);
     exitFullscreenMode();
     boolean choosingFile=files!=null&&files.pending!=null;
-    if(!choosingFile&&web()!=null&&!web().isClosed())try{web().setPageVisible(false);web().onPause();}catch(RuntimeException ignored){}
+    CefriumBrowser activeView=web();
+    if(!choosingFile&&activeView!=null&&!activeView.isClosed()){
+      try{activeView.setFocus(false);activeView.onPause();}catch(RuntimeException ignored){}
+    }
     saveCookies();
     super.onPause();
   }
@@ -2132,20 +2245,22 @@ public class BrowserActivity extends ThemedActivity {
 
   @Override protected void onDestroy(){
     clearHeartbeat();destroyed=true;
+    fingerprintMain.removeCallbacks(backgroundTrimTask);
     if(progressAnimator!=null){progressAnimator.cancel();progressAnimator=null;}
     if(progress!=null)progress.animate().cancel();
     if(notice!=null)notice.animate().cancel();
     if(gestureHud!=null)gestureHud.animate().cancel();
+    if(startStage!=null)startStage.animate().cancel();
     if(untrackSession!=null){untrackSession.run();untrackSession=null;}
     dismissAddressDialog();
     if(zoomDialog!=null){try{zoomDialog.dismiss();}catch(RuntimeException ignored){}zoomDialog=null;}
-    if(toolsPanel!=null)toolsPanel.panel.dismiss();
+    if(toolsPanel!=null){try{toolsPanel.panel.dismiss();}catch(RuntimeException ignored){}toolsPanel=null;}
     if(networkUi!=null)networkUi.close();
     if(fp!=null)fp.onDestroy();
     exitFullscreenMode();
     saveCookies();
     if(runtime!=null)runtime.close();
-    for(Tab tab:tabs){tab.thumbnail=null;retire(tab);}
+    for(Tab tab:tabs){recycleTabThumbnail(tab);retire(tab);}
     if(permissions!=null)permissions.close();
     if(files!=null)files.destroy();
     if(viewport!=null)viewport.clearPending();

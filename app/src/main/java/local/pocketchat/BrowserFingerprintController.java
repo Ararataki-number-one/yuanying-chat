@@ -315,7 +315,7 @@ final class BrowserFingerprintController {
     return J.obj("nativeSetup",J.obj("state","native-readback","value",nativeReceipt),
       "documentStart",J.obj("state",nativeReceipt.optBoolean("documentStartRegistered")?"requested":"saved","registered",nativeReceipt.optBoolean("documentStartRegistered"),"scope","document-start-frames"),
       "workerNetwork",J.obj("state",workerReadback?"native-readback":"requested","value",workerNetwork,"workerCoverageVerified",false),
-      "workers",J.obj("state","unsupported","detail","同源/Blob Worker 已自动补注指纹；Service Worker、系统字体、AudioWorklet 与 TLS/HTTP2 协议栈以原生边界为准"));
+      "workers",J.obj("state","unsupported","detail","Blob Worker 已自动补注指纹，同源 Worker 复用原生 Chromium 策略；Service Worker、系统字体、AudioWorklet 与 TLS/HTTP2 协议栈以原生边界为准"));
   }
 
   ChromiumFingerprintStore.Binding binding(BrowserActivity.Tab tab){
@@ -368,8 +368,12 @@ final class BrowserFingerprintController {
       drainFileResult();
     },failure->{
       if(!current(tab,view,currentState,b))return;
-      tab.fingerprintBindingPending=false;failSurface(tab,view,failure);
-      stateReady=false;syncTraffic();loadState();
+      tab.fingerprintBindingPending=false;
+      if(tab.fingerprintBinding==b)tab.fingerprintBinding=null;
+      if(state!=currentState){
+        failSurface(tab,view,failure);
+        stateReady=false;syncTraffic();loadState();
+      }
     });
   }
 

@@ -325,9 +325,10 @@ final class ChromiumFingerprintRuntime {
     applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,"","",resetZoom,forceReapply,onReady);
   }
 
-  /** Requests a gentle SurfaceContainer repaint after CDP viewport metrics change to avoid stale compositor tiles. */
+  /** Triggers native Chromium compositor invalidation + SurfaceContainer repaint after viewport/visibility transitions. */
   static void nudgeSurfaceComposite(CefriumBrowser browser){
     if(browser==null||browser.isClosed())return;
+    try{browser.invalidate();}catch(RuntimeException ignored){}
     try{
       android.widget.FrameLayout container=browser.getSurfaceContainer();
       if(container!=null)container.postInvalidateOnAnimation();
