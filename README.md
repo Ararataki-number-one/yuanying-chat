@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.3（144）
+## 最新正式版 2.4.4（145）
 
-启用 Chromium 独立 GPU 特权进程并重构桌面视口光栅化管线，彻底修复复杂弹窗右下角分块缺渲染；重构切回前台静默复验（消除断流与页面中止）、移除切屏同步截帧卡顿并新增渲染崩溃自动恢复；新增原生 Camera2 + ZXing「扫一扫」（支持网址直达、2FA 一键存入当前环境密码本、相册识图与手电筒），通过 272 项纯 JVM 回归测试与 Android 15 硬件 GPU 实机核验。
+全面深度加固 Chromium 158 浏览器稳定性与抗压能力：延迟 document-start 重型 GPU/Worker 探针并启用原生库预取与合成器刷新，新增渲染无响应一键重建、OOM 防死循环与 48ms 视口防抖；重构请求拦截热路径与 400ms 无锁异步证据缓存，支持网络瞬断保活当前页与草稿及指数退避自动重连；新增 12 秒后台延迟休眠回收内存与弹窗 BadToken 防崩守卫；根治 Google Gemini（Zone.js）自测误报与 OAuth referrer 边界问题，通过 280 项纯 JVM 回归测试与 Android 15 硬件 GPU 实机压测。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.3 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.3-chromium/PocketChat-2.4.3-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.3-chromium)
-- [2.4.3 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.3-chromium)
+- [下载 2.4.4 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.4-chromium/PocketChat-2.4.4-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.4-chromium)
+- [2.4.4 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.4-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
