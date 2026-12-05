@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.4.4",
-    "versionCode":  145,
+    "version":  "2.4.5",
+    "versionCode":  146,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133895492,
-    "sha256":  "9e3aff6ea74128ce75cccbd0f0efac20d99934814a1e6c4a692f72a3023603cd",
+    "bytes":  133899588,
+    "sha256":  "6413c91d1b48013202a015b6920c6a8b0f657b2823e111158ae915f9ea78ddec",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.4-chromium/PocketChat-2.4.4-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **深度加固渲染稳定性与流畅度（渲染防卡死 / OOM 防循环 / 视口防抖）**：\n  - 将 `document-start` 反指纹脚本中的 4 项重型硬件与 GPU 探针（WebGPU、Blob Worker + OffscreenCanvas WebGL、Battery、UA-CH HighEntropy）改为按需延迟执行，避免每个页面与子 iframe 启屏时并发触发 GPU 分配抖动；启用原生 Chromium 库预取（`setLibraryPrefetchEnabled(true)`）与显式合成器刷新（`browser.invalidate()`），显著降低切标签与冷启卡顿。\n  - 新增渲染进程无响应检测（`onRenderProcessUnresponsive` / `onRenderProcessResponsive`），页面卡死时悬浮横幅支持一键重建，恢复后自动消隐；完善 `OOM` 崩溃防死循环机制，内存不足中断时先自动休眠后台冷标签并回收缩略图再安全重建当前页；对非即时视口变更与横竖屏旋转增加 `48ms` 防抖合并。\n- **网络 IO 线程无锁减压与瞬断无损保活**：\n  - 重构请求拦截热路径为 `allowedResourceFast()` 与 `400ms` 无锁异步路线证据缓存（配置或网络变更立即失效），消除页面并发请求期间的锁竞争与磁盘读取开销。\n  - 过滤 Android 信号强度抖动引起的无谓断线重置，接入 Chromium 代理错误回调与指数退避自动重连（`800ms → 2s → 4s`）；Wi-Fi / 5G 切换或线路短暂波动时保留当前标签页与未发送草稿，不再清空重来，线路恢复即刻继续；同源 SPA 路由切换跳过无谓磁盘落盘与上传中断。\n- **后台内存治理与界面生命周期防崩**：\n  - 新增退入后台 `12` 秒延迟休眠策略与 `onLowMemory()` 联动回收，自动休眠后台冷标签、释放缩略图并清理零帧空闲渲染进程，切回前台秒级恢复；为异步 PDF 导出与测速线程池补充关闭态安全防护。\n  - 为原生弹窗、底部表单与下载弹窗统一加入 Activity 销毁态及 `BadTokenException` 安全拦截，防止页面关闭瞬间弹窗失败导致 Chromium 回调挂起；精确同步标签焦点与深色模式（脏值过滤），消除多余重绘。\n- **提升 Google Gemini / OAuth 与主流重型 AI 网页兼容性**：\n  - 修复 Google Gemini 页面因 Angular `Zone.js` 包装 `HTMLCanvasElement.prototype.toBlob` 引发指纹自测误报与暂停联网的问题，并修复经由 `accounts.google.com` OAuth 跳转后 `document.referrer` 误跳过顶层页面反指纹防护的边界问题。\n  - 为 Canvas2D 拦截增加零开销快路径、`getClientRects()` 保留 `0×0` 隐藏浮层尺寸以兼容 React / Radix / FloatingUI，并将 Worker 代理限定于 `blob:` 来源以适配严格 `worker-src \u0027self\u0027` CSP 站点。\n  - 通过 **280 项纯 JVM 回归测试**、Release R8、Lint 0 错误校验、16KB 页对齐与 Android 15 硬件 GPU 多标签实机压测（零崩溃）。\n\n## 从 2.4.3 / 2.4.2 / 2.4.1 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.3 / 2.4.2，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e92%），实际仅需下载增量即可完成整包拼装与 SHA-256 校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.5-chromium/PocketChat-2.4.5-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **浏览器内核生命周期、焦点与代理自愈深度加固**：\n  - 修复 `BrowserActivity.onDestroy()` 先关闭反指纹执行器再退休标签页可能引发的 `RejectedExecutionException` 与资源泄漏，统一先释放所有标签页与 `dialogActivity` 引用再清理执行器，并为 `ensureBinding()` 补充单次自动重建自愈机制。\n  - 修复标签页 `onResume()` / `onPause()` 重复触发与横竖屏旋转后切换标签时桌面端视口未同步的问题；修复收起输入法时焦点回落至隐藏容器导致网页失焦与点击无响应的缺陷，窗口重新获焦自动恢复网页渲染焦点。\n  - 接入主文档代理/隧道失败错误码（`ERR_PROXY_CONNECTION_FAILED` / `ERR_TUNNEL_CONNECTION_FAILED`）的后台回环端口自检与冷却防抖恢复（`8s`），主进程及 `:profile1..7` 独立槽位端口异常时无损自愈线路，保留当前标签页与输入草稿；顶部网络状态刷新改用无锁快路径，下载看门狗与 `30s` PDF 导出超时保护全部卸载离主线程；安全回绕 Activity 请求码防止长会话耗尽。\n- **反指纹脚本内存减压与主流站点兼容性提升**：\n  - 优化 `getClientRects()` 为共享单实例 `Proxy` + `WeakMap` 缓存，`matchMedia` 复用常量 getter 消除重复闭包；`Geolocation.watchPosition` 精确追踪并由 `clearWatch()` 正确回收定时器；为模块 `Blob Worker` 增加 `try/finally` 安全边界；超大 Canvas（`\u003e 4194304 px`）平滑绕过克隆噪声避免触发异常。\n- **扫码器 Camera2 并发状态机与外围核心交互零泄漏加固**：\n  - 重构扫一扫 `QrScanActivity` 的 Camera2 线程状态机（`cameraLock` + 代次计数防重入与死锁）、显式回收原生 `Surface` 并在 `onSurfaceTextureDestroyed` 提前关闭相机杜绝 `BufferQueue abandoned`，暂停时立即停用扫描动画；相册二维码解码统一按 `≤ 1280px` 守护线程降采样防 OOM；扫描取景框着色器缓存零帧分配。\n  - 加固 DNS 泄露检测（有界守护线程池 + 关闭弹窗即时取消在途探针并断开底层 Socket）；密码本与 2FA 弹窗的 AES-256 读写全链路串行异步化至 `VAULT_IO`，刷新/关闭自动清理 TOTP 倒计时动画，并强化自动填充脚本的 `\\u2028`/`\\u2029` 转义、异常隔离与 `composed:true` 事件兼容。\n  - 修复底部地址栏胶囊横滑/上滑手势与父级工具栏拦截冲突，消除宽屏/横屏下 `NavigationBar.onMeasure` 重复布局；合并软键盘 Insets 动画期间弹窗频繁重排；在 `PocketApplication` 接入全局 `onTrimMemory` / `onLowMemory` 自动回收主进程零帧闲置 Chromium 渲染进程。\n  - 通过 **289 项纯 JVM 回归测试**、Release R8、Lint 0 错误校验、16KB 页对齐与 Android 15 硬件 GPU 全链路实机压测（零崩溃）。\n\n## 从 2.4.4 / 2.4.3 / 2.4.2 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.4 / 2.4.3，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e92%），实际仅需下载增量即可完成整包拼装与 SHA-256 校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "2d64df0537997eb342f9899e3605064e6645b7f5",
+    "sourceCommit":  "0dda2a1536c061fd908c4130d39f0a27c795b3e2",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.4.4-chromium",
-    "publishedAt":  "2026-12-05T09:59:34Z"
+    "releaseTag":  "v2.4.5-chromium",
+    "publishedAt":  "2026-12-05T10:57:15Z"
 }
