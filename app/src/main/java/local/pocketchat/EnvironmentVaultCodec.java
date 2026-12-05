@@ -173,11 +173,11 @@ final class EnvironmentVaultCodec {
     return "(()=>{"
         + "const U=\"" + u + "\",P=\"" + p + "\",T=\"" + t + "\";"
         + "const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;"
-        + "const vis=(el)=>{if(!el||el.disabled||el.readOnly)return false;const r=el.getBoundingClientRect();return r.width>4&&r.height>4&&getComputedStyle(el).visibility!=='hidden';};"
+        + "const vis=(el)=>{try{if(!el||el.disabled||el.readOnly)return false;const r=el.getBoundingClientRect();return r.width>4&&r.height>4&&getComputedStyle(el).visibility!=='hidden';}catch(_){return false;}};"
         + "const fill=(el,val)=>{if(!el||!val)return false;try{el.focus();}catch(_){}"
-        + "if(setter)setter.call(el,val);else el.value=val;"
-        + "el.dispatchEvent(new Event('input',{bubbles:true}));"
-        + "el.dispatchEvent(new Event('change',{bubbles:true}));return true;};"
+        + "try{if(setter)setter.call(el,val);else el.value=val;}catch(_){try{el.value=val;}catch(__){return false;}}"
+        + "try{el.dispatchEvent(new Event('input',{bubbles:true,composed:true}));"
+        + "el.dispatchEvent(new Event('change',{bubbles:true,composed:true}));}catch(_){}return true;};"
         + "const inputs=Array.from(document.querySelectorAll('input')).filter(vis);"
         + "let fu=false,fp=false,ft=false;"
         + "if(P){const pw=inputs.find(i=>(i.type||'').toLowerCase()==='password');if(pw){fp=fill(pw,P);"
@@ -218,6 +218,8 @@ final class EnvironmentVaultCodec {
       else if (c == '\n') sb.append("\\n");
       else if (c == '\r') sb.append("\\r");
       else if (c == '\t') sb.append("\\t");
+      else if (c == '\u2028') sb.append("\\u2028");
+      else if (c == '\u2029') sb.append("\\u2029");
       else if (c < 0x20) sb.append(String.format(Locale.US, "\\u%04x", (int) c));
       else sb.append(c);
     }

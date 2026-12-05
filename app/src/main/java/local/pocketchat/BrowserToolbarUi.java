@@ -157,6 +157,7 @@ final class BrowserToolbarUi {
     final float dragCurveY=ReferenceUi.dp(view.getContext(),42);
     final float[] down={0f,0f};
     final boolean[] gestured={false};
+    final boolean[] claimedParent={false};
     final Runnable settle=()->{
       if(Math.abs(view.getTranslationX())>0.5f||Math.abs(view.getTranslationY())>0.5f||Math.abs(view.getScaleX()-1f)>0.002f){
         view.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
@@ -175,12 +176,18 @@ final class BrowserToolbarUi {
       switch(event.getActionMasked()){
         case android.view.MotionEvent.ACTION_DOWN:
           v.animate().cancel();
-          down[0]=event.getRawX();down[1]=event.getRawY();gestured[0]=false;
+          down[0]=event.getRawX();down[1]=event.getRawY();gestured[0]=false;claimedParent[0]=false;
           return false;
         case android.view.MotionEvent.ACTION_MOVE:
           if(gestured[0])return true;
           float dx=event.getRawX()-down[0],dy=event.getRawY()-down[1];
           if(Math.abs(dx)>Math.abs(dy)*1.2f&&Math.abs(dx)>6f){
+            if(!claimedParent[0]){
+              claimedParent[0]=true;
+              v.cancelLongPress();
+              android.view.ViewParent parent=v.getParent();
+              if(parent!=null)parent.requestDisallowInterceptTouchEvent(true);
+            }
             float dampedX=(float)(Math.signum(dx)*maxDragX*(1.0-Math.exp(-Math.abs(dx)/dragCurveX)));
             float pullRatio=Math.min(1f,Math.abs(dx)/horizThreshold);
             float sc=1f-0.018f*pullRatio;
@@ -188,6 +195,12 @@ final class BrowserToolbarUi {
             v.setTranslationY(0f);
             v.setScaleX(sc);v.setScaleY(sc);
           }else if(dy<-6f&&Math.abs(dy)>Math.abs(dx)*1.2f){
+            if(!claimedParent[0]){
+              claimedParent[0]=true;
+              v.cancelLongPress();
+              android.view.ViewParent parent=v.getParent();
+              if(parent!=null)parent.requestDisallowInterceptTouchEvent(true);
+            }
             float dampedY=(float)(-maxDragY*(1.0-Math.exp(-Math.abs(dy)/dragCurveY)));
             float pullRatio=Math.min(1f,Math.abs(dy)/upThreshold);
             float sc=1f-0.018f*pullRatio;
@@ -216,6 +229,11 @@ final class BrowserToolbarUi {
           return false;
         case android.view.MotionEvent.ACTION_UP:
         case android.view.MotionEvent.ACTION_CANCEL:
+          if(claimedParent[0]){
+            claimedParent[0]=false;
+            android.view.ViewParent parent=v.getParent();
+            if(parent!=null)parent.requestDisallowInterceptTouchEvent(false);
+          }
           settle.run();
           if(gestured[0]){
             gestured[0]=false;
@@ -240,6 +258,7 @@ final class BrowserToolbarUi {
     private float downX,downY;
     private boolean interceptingSwipe,swipeFired;
     private final int touchSlop;
+    private int extraSidePad;
     NavigationBar(Context context,TextView address,Button home,Button windows,Button tools,Button menu){
       super(context);this.address=address;actions=new Button[]{home,windows,tools,menu};
       touchSlop=android.view.ViewConfiguration.get(context).getScaledTouchSlop();
@@ -310,9 +329,8 @@ final class BrowserToolbarUi {
     @Override protected void onMeasure(int widthSpec,int heightSpec){
       int action=dp(48),gap=dp(4),minimum=dp(88);
       int width=resolveSize(getPaddingLeft()+getPaddingRight()+4*action+2*gap+minimum,widthSpec);
-      int sidePad=width>=dp(600)?dp(16):dp(6);
-      if(getPaddingLeft()!=sidePad)setPadding(sidePad,dp(3),sidePad,dp(4));
-      int available=Math.max(0,width-getPaddingLeft()-getPaddingRight());
+      extraSidePad=width>=dp(600)?dp(10):0;
+      int available=Math.max(0,width-getPaddingLeft()-getPaddingRight()-extraSidePad*2);
       stacked=available<4*action+2*gap+minimum;
       int addressWidth=stacked?available:available-4*action-2*gap;
       address.measure(MeasureSpec.makeMeasureSpec(addressWidth,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
@@ -322,7 +340,7 @@ final class BrowserToolbarUi {
       setMeasuredDimension(width,resolveSize(getPaddingTop()+content+getPaddingBottom(),heightSpec));
     }
     @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
-      int start=getPaddingLeft(),end=right-left-getPaddingRight(),y=getPaddingTop();
+      int start=getPaddingLeft()+extraSidePad,end=right-left-getPaddingRight()-extraSidePad,y=getPaddingTop();
       int action=actions[0].getMeasuredWidth(),gap=dp(4),addressHeight=address.getMeasuredHeight();
       int content=stacked?addressHeight:Math.max(addressHeight,action);
       int addressTop=y+(content-addressHeight)/2;

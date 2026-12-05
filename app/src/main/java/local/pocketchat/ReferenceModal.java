@@ -24,6 +24,8 @@ class ReferenceModal extends ThemedDialog {
   boolean sheet;
   Runnable cancel=this::dismiss;
   private OnDismissListener trackedDismissListener;
+  private final Runnable pendingResizeTask=this::resize;
+  private final Runnable pendingScrimsTask=this::updateScrollScrims;
 
   ReferenceModal(Activity a,String title){
     super(a);this.a=a;
@@ -84,7 +86,11 @@ class ReferenceModal extends ThemedDialog {
     getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));getWindow().setDimAmount(AppAppearance.dark()?.64f:.56f);getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     AppAppearance.dialogBlur(getWindow(),a);
     getWindow().setGravity(Gravity.CENTER);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-    if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,in)->{v.post(this::resize);return in;});
+    if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,in)->{
+      v.removeCallbacks(pendingResizeTask);
+      v.post(pendingResizeTask);
+      return in;
+    });
   }
 
   ReferenceModal hideClose(){close.setVisibility(View.GONE);return this;}
@@ -170,6 +176,7 @@ class ReferenceModal extends ThemedDialog {
               root.animate().translationY(drop).scaleX(0.975f).scaleY(0.975f).alpha(0f).setDuration(145).setInterpolator(ReferenceUi.DAMPED).withEndAction(()->{
                 root.setTranslationY(0f);root.setScaleX(1f);root.setScaleY(1f);root.setAlpha(1f);
                 if(getWindow()!=null)getWindow().setDimAmount(baseDim);
+                if(a==null||a.isFinishing()||a.isDestroyed())return;
                 cancel.run();
               }).start();
             }else{
@@ -231,7 +238,8 @@ class ReferenceModal extends ThemedDialog {
     int scrollH=Math.min(cap,body.getMeasuredHeight());
     scrollFrame.getLayoutParams().height=scrollH;scrollFrame.requestLayout();
     getWindow().setLayout(width,-2);
-    scroll.post(this::updateScrollScrims);
+    scroll.removeCallbacks(pendingScrimsTask);
+    scroll.post(pendingScrimsTask);
   }
 
   private void updateScrollScrims(){
@@ -310,6 +318,9 @@ class ReferenceModal extends ThemedDialog {
   }
 
   @Override public void dismiss(){
+    root.removeCallbacks(pendingResizeTask);
+    scroll.removeCallbacks(pendingScrimsTask);
+    root.animate().cancel();
     try{
       if(isShowing())super.dismiss();
     }catch(IllegalArgumentException|IllegalStateException ignored){}

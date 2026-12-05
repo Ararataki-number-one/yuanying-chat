@@ -40,6 +40,9 @@ final class BrowserFiles {
   Pending pending;long choiceGeneration;volatile boolean destroyed;
   volatile Transfer transfer;
   volatile boolean exportingPdf;
+  private volatile CefriumBrowser exportingPdfOwner;
+  private long exportPdfGeneration,exportPdfStartedMono;
+  private Runnable exportPdfTimeoutTask;
   AlertDialog externalDialog;ReferenceUi.Modal downloadsDialog;
 
   void setDownloadLifecycle(DownloadLifecycle lifecycle){this.lifecycle=lifecycle;}
@@ -73,8 +76,19 @@ final class BrowserFiles {
     if(browser==null)return;
     browsers.remove(browser);
     cancelFor(browser);
+    if(exportingPdf&&exportingPdfOwner==browser){
+      resetPdfExportState();
+    }
     Transfer current=transfer;
     if(current!=null&&current.source==browser)cancelTransfer(current,"网页已关闭，下载未完成");
+  }
+
+  private void resetPdfExportState(){
+    exportPdfGeneration++;
+    exportingPdf=false;
+    exportingPdfOwner=null;
+    exportPdfStartedMono=0L;
+    if(exportPdfTimeoutTask!=null){main.removeCallbacks(exportPdfTimeoutTask);exportPdfTimeoutTask=null;}
   }
 
   void message(String text){if(!destroyed&&text!=null)status.accept(text);}
@@ -96,7 +110,7 @@ final class BrowserFiles {
     if(!webAddress(page)){cancelCallback(callback);message("请等待网页加载后再选择文件");return true;}
     boolean multiple=mode==CefriumFileChooserParams.Mode.OPEN_MULTIPLE;
     if(!multiple&&mode!=CefriumFileChooserParams.Mode.OPEN){cancelCallback(callback);message("此网页请求的文件选择模式暂不支持");return true;}
-    int request=NEXT_REQUEST.getAndIncrement();if(request>LAST_REQUEST){cancelCallback(callback);message("本次浏览已打开过多文件选择器，请重新打开浏览器");return true;}
+    int request=BrowserStabilityPolicy.nextRequestCode(NEXT_REQUEST.getAndIncrement(),FIRST_REQUEST,LAST_REQUEST);
     Pending selected=new Pending(source,callback,request,page,multiple);pending=selected;
     String[] accepts=params.getAcceptTypes()==null?new String[0]:params.getAcceptTypes().toArray(new String[0]);
     try{activity.startActivityForResult(chooserIntent(accepts,multiple),request);}
@@ -428,20 +442,40 @@ final class BrowserFiles {
   void exportPagePdf(CefriumBrowser view,String pageTitle,String pageUrl,EnvironmentSpec.Identity owner){
     if(destroyed||activity.isFinishing()||activity.isDestroyed())return;
     if(view==null||view.isClosed()){message("请先等待网页加载完成后再导出 PDF");return;}
+    long nowMono=SystemClock.elapsedRealtime();
+    if(exportingPdf&&BrowserStabilityPolicy.isPdfExportTimedOut(exportingPdf,exportPdfStartedMono,nowMono)){
+      resetPdfExportState();
+    }
     if(exportingPdf){message("正在生成上一份 PDF，请稍候…");return;}
     exportingPdf=true;
+    exportingPdfOwner=view;
+    exportPdfStartedMono=nowMono;
+    final long gen=++exportPdfGeneration;
     String stamp=new java.text.SimpleDateFormat("yyyyMMdd_HHmm",Locale.US).format(new Date());
     String fileName=DownloadFileFormat.pdfExportName(pageTitle,pageUrl,stamp);
     File stagingDir=new File(activity.getCacheDir(),"pdf-exports");
     if(!stagingDir.exists())stagingDir.mkdirs();
     File tempPdf=new File(stagingDir,"export-"+UUID.randomUUID()+".pdf");
+    if(exportPdfTimeoutTask!=null)main.removeCallbacks(exportPdfTimeoutTask);
+    exportPdfTimeoutTask=()->{
+      if(destroyed||exportPdfGeneration!=gen||!exportingPdf)return;
+      resetPdfExportState();
+      tempPdf.delete();
+      message("导出 PDF 超时，请等待页面稳定后重试");
+    };
+    main.postDelayed(exportPdfTimeoutTask,BrowserStabilityPolicy.PDF_EXPORT_TIMEOUT_MS);
     message("正在生成网页 PDF…");
     try{
       view.printToPdf(tempPdf.getAbsolutePath(),(printedPath,ok)->onMain(()->{
-        if(destroyed){exportingPdf=false;tempPdf.delete();return;}
+        if(destroyed||exportPdfGeneration!=gen){
+          tempPdf.delete();
+          if(printedPath!=null&&!printedPath.isEmpty()){File p=new File(printedPath);if(!p.equals(tempPdf))p.delete();}
+          return;
+        }
+        if(exportPdfTimeoutTask!=null){main.removeCallbacks(exportPdfTimeoutTask);exportPdfTimeoutTask=null;}
         File produced=(printedPath!=null&&!printedPath.isEmpty())?new File(printedPath):tempPdf;
         if(!ok||!produced.isFile()||produced.length()<=0L){
-          exportingPdf=false;
+          resetPdfExportState();
           tempPdf.delete();
           if(produced!=tempPdf)produced.delete();
           message("导出 PDF 失败，请等待页面完全加载后重试");
@@ -464,7 +498,7 @@ final class BrowserFiles {
             }
             final JSONObject committed=saved;final String failMsg=err;
             onMain(()->{
-              exportingPdf=false;
+              if(exportPdfGeneration==gen)resetPdfExportState();
               if(destroyed||activity.isFinishing()||activity.isDestroyed())return;
               if(committed==null){
                 message("导出 PDF 未完成："+(failMsg==null?"未知错误":failMsg));
@@ -476,13 +510,13 @@ final class BrowserFiles {
             });
           });
         }catch(RejectedExecutionException closed){
-          exportingPdf=false;
+          if(exportPdfGeneration==gen)resetPdfExportState();
           sourceFile.delete();
           if(tempPdf!=sourceFile)tempPdf.delete();
         }
       }));
     }catch(RuntimeException failure){
-      exportingPdf=false;
+      if(exportPdfGeneration==gen)resetPdfExportState();
       tempPdf.delete();
       message("当前页面暂不支持导出 PDF");
     }
@@ -501,6 +535,7 @@ final class BrowserFiles {
 
   void destroy(){
     destroyed=true;
+    resetPdfExportState();
     browsers.clear();
     cancel();
     Transfer current=transfer;
@@ -532,14 +567,28 @@ final class BrowserFiles {
       payload=new File(directory,"payload.part");
     }
     private void watch(){
-      if(transfer!=this||saving||cancelled)return;
-      if(!downloadCurrent(this)){failTransfer(this,"下载连接已变化，文件未保存",false);return;}
-      File[] files=directory.listFiles();long staged=0;
-      if(files!=null)for(File file:files)staged+=file.length();
-      if(staged>BrowserDownloadTransfer.MAX_BYTES||directory.getUsableSpace()<BrowserDownloadTransfer.RESERVE_BYTES){
-        failTransfer(this,"文件超过下载限额或可用存储空间不足",false);return;
-      }
-      main.postDelayed(monitor,500);
+      if(destroyed||transfer!=this||saving||cancelled)return;
+      try{
+        metadata.execute(()->{
+          if(destroyed||transfer!=this||saving||cancelled)return;
+          String failReason=null;
+          if(!downloadCurrent(this)){
+            failReason="下载连接已变化，文件未保存";
+          }else{
+            File[] files=directory.listFiles();long staged=0;
+            if(files!=null)for(File file:files)staged+=file.length();
+            if(staged>BrowserDownloadTransfer.MAX_BYTES||directory.getUsableSpace()<BrowserDownloadTransfer.RESERVE_BYTES){
+              failReason="文件超过下载限额或可用存储空间不足";
+            }
+          }
+          final String reason=failReason;
+          main.post(()->{
+            if(destroyed||transfer!=this||saving||cancelled)return;
+            if(reason!=null){failTransfer(this,reason,false);return;}
+            main.postDelayed(monitor,500);
+          });
+        });
+      }catch(RejectedExecutionException ignored){}
     }
   }
 }

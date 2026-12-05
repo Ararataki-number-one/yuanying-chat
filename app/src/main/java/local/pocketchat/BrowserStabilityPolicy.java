@@ -9,6 +9,9 @@ final class BrowserStabilityPolicy {
   static final long BACKGROUND_HIBERNATION_DELAY_MS = 12_000L;
   static final long CRASH_RECOVERY_DELAY_MS = 180L;
   static final long OOM_RECOVERY_DELAY_MS = 280L;
+  static final long PROXY_ERROR_COOLDOWN_MS = 8_000L;
+  static final long PDF_EXPORT_TIMEOUT_MS = 30_000L;
+  static final int QR_GALLERY_MAX_EDGE_PX = 1280;
   private static final long[] ROUTE_RECONNECT_BACKOFF_MS = {800L, 2000L, 4000L};
 
   private static final int ERR_ABORTED = -3;
@@ -181,5 +184,54 @@ final class BrowserStabilityPolicy {
   /** Returns true when a foreground renderer hang notice should be shown or updated. */
   static boolean shouldFlagUnresponsive(boolean isSelectedTab, boolean foreground, boolean alreadyFlagged) {
     return isSelectedTab && foreground && !alreadyFlagged;
+  }
+
+  /** Returns true for Chromium network errors that point specifically to a broken/restarted proxy tunnel. */
+  static boolean isProxyRouteError(int errorCode) {
+    return errorCode == ERR_PROXY_CONNECTION_FAILED || errorCode == ERR_TUNNEL_CONNECTION_FAILED;
+  }
+
+  /** Throttles proxy-error recovery probes so burst sub-resource failures trigger at most one check per window. */
+  static boolean shouldTriggerProxyRecovery(long lastAttemptMono, long nowMono, boolean isDirect) {
+    if (isDirect) return false;
+    return lastAttemptMono <= 0L || nowMono < lastAttemptMono || (nowMono - lastAttemptMono) >= PROXY_ERROR_COOLDOWN_MS;
+  }
+
+  /** Wraps a monotonic Activity request counter cleanly inside [first, last] so long sessions never exhaust codes. */
+  static int nextRequestCode(int rawSequence, int first, int last) {
+    if (last < first) return first;
+    int span = (last - first) + 1;
+    return first + Math.floorMod(rawSequence - first, span);
+  }
+
+  /** Deduplicates redundant CefriumBrowser.onResume() transitions (which unmute/resume media and toggle visibility). */
+  static boolean shouldResumeSurface(boolean currentlyResumed, boolean foreground) {
+    return foreground && !currentlyResumed;
+  }
+
+  /** Deduplicates redundant CefriumBrowser.onPause() transitions. */
+  static boolean shouldPauseSurface(boolean currentlyResumed, boolean foreground) {
+    return !foreground && currentlyResumed;
+  }
+
+  /** Returns true when an in-flight PDF print callback has exceeded its safety timeout. */
+  static boolean isPdfExportTimedOut(boolean exporting, long startedMono, long nowMono) {
+    return exporting && startedMono > 0L && nowMono >= startedMono && (nowMono - startedMono) >= PDF_EXPORT_TIMEOUT_MS;
+  }
+
+  /** Computes a power-of-2 BitmapFactory inSampleSize capping the decoded gallery image longest edge at <= maxEdgePx. */
+  static int galleryDecodeSampleSize(int width, int height, int maxEdgePx) {
+    if (width <= 0 || height <= 0 || maxEdgePx <= 0) return 1;
+    int maxDim = Math.max(width, height);
+    int sample = 1;
+    while (maxDim / sample > maxEdgePx && sample < 1024) {
+      sample *= 2;
+    }
+    return sample;
+  }
+
+  /** Returns true when Process-level trim memory should reap zero-frame idle Chromium renderer processes. */
+  static boolean shouldReapRenderersOnAppTrim(int trimLevel) {
+    return trimLevel == 10 || trimLevel == 15 || trimLevel >= 20;
   }
 }

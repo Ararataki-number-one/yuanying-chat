@@ -21,13 +21,35 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import com.cefrium.CefriumBrowser;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Per-environment encrypted Password Vault & live RFC 6238 TOTP (2FA) bottom sheet with 1-tap Chromium autofill. */
 final class EnvironmentVaultUi {
+  private static final ExecutorService VAULT_IO = Executors.newSingleThreadExecutor(r -> {
+    Thread t = new Thread(r, "pocketchat-vault-io");
+    t.setDaemon(true);
+    t.setPriority(Thread.NORM_PRIORITY - 1);
+    return t;
+  });
+
   private EnvironmentVaultUi() {}
 
+  private static void clearTotpSlots(List<TotpSlot> slots) {
+    for (TotpSlot item : slots) {
+      if (item.barAnim != null) {
+        item.barAnim.cancel();
+        item.barAnim = null;
+      }
+      if (item.codeView != null) {
+        item.codeView.animate().cancel();
+      }
+    }
+    slots.clear();
+  }
+
   static void showForBrowser(BrowserActivity a) {
-    if (a == null || a.destroyed || a.isFinishing()) return;
+    if (a == null || a.destroyed || a.isFinishing() || a.isDestroyed()) return;
     int slot = Profiles.slot(a);
     String url = a.selected != null && a.selected.url != null ? a.selected.url : "";
     String host = EnvironmentVaultCodec.normalizeDomain(url);
@@ -43,12 +65,14 @@ final class EnvironmentVaultUi {
 
   /** Opens the credential editor pre-populated with a scanned otpauth://totp/... URI for the active environment. */
   static void showScannedTotpModal(BrowserActivity a, String otpAuthUri) {
-    if (a == null || a.destroyed || a.isFinishing() || otpAuthUri == null || otpAuthUri.trim().isEmpty()) return;
+    if (a == null || a.destroyed || a.isFinishing() || a.isDestroyed() || otpAuthUri == null || otpAuthUri.trim().isEmpty()) return;
     int slot = Profiles.slot(a);
     String url = a.selected != null && a.selected.url != null ? a.selected.url : "";
     String host = EnvironmentVaultCodec.normalizeDomain(url);
     Runnable open = () -> showEditorModal(a, slot, null, host, otpAuthUri.trim(), () -> {
-      if (!a.destroyed) a.showGestureHud("2FA 已保存到「" + Profiles.display(a, slot) + "」密码本");
+      if (!a.destroyed && !a.isFinishing() && !a.isDestroyed()) {
+        a.showGestureHud("2FA 已保存到「" + Profiles.display(a, slot) + "」密码本");
+      }
     });
     gateBiometricIfEnabled(a, Profiles.display(a, slot), open);
   }
@@ -130,19 +154,20 @@ final class EnvironmentVaultUi {
       }
     };
 
+    final int[] loadGen = {0};
+    final Context appCtx = a.getApplicationContext();
+
     dialog.setOnDismissListener(ignored -> {
       alive[0] = false;
+      loadGen[0]++;
       ticker.removeCallbacksAndMessages(null);
-      for (TotpSlot item : liveTotpViews) {
-        if (item.barAnim != null) { item.barAnim.cancel(); item.barAnim = null; }
-      }
+      clearTotpSlots(liveTotpViews);
     });
 
     final Runnable[] renderRef = {null};
-    Runnable render = () -> {
-      liveTotpViews.clear();
-      List<EnvironmentVaultCodec.Entry> all = EnvironmentVaultCodec.sortForHost(
-          EnvironmentVaultStore.load(a, slot), currentHost);
+    java.util.function.Consumer<List<EnvironmentVaultCodec.Entry>> applyEntries = all -> {
+      if (!alive[0] || a.isFinishing() || a.isDestroyed()) return;
+      clearTotpSlots(liveTotpViews);
       int totpCount = 0;
       int matchCount = 0;
       for (EnvironmentVaultCodec.Entry e : all) {
@@ -180,12 +205,36 @@ final class EnvironmentVaultUi {
           listHost.addView(card, cp);
         }
       }
-      dialog.resize();
+      if (dialog.isShowing()) {
+        dialog.resize();
+        ReferenceUi.staggerReveal(listHost, 28, 160);
+      }
       ticker.removeCallbacks(tickTask);
       if (!liveTotpViews.isEmpty()) ticker.postDelayed(tickTask, 1000L);
     };
+
+    Runnable render = () -> {
+      if (!alive[0] || a.isFinishing() || a.isDestroyed()) return;
+      final int gen = ++loadGen[0];
+      if (stripHost.getChildCount() == 0) {
+        LinearLayout loadingStrip = ReferenceUi.specStrip(a, new String[][]{
+            {"本环境凭据", "读取中…"},
+            {"内置 2FA", "—"},
+            {currentHost.isEmpty() ? "加密隔离" : "当前站匹配", "AES-256"}
+        });
+        loadingStrip.setBackground(new ReferenceUi.CardSurfaceDrawable(a, 16f));
+        stripHost.addView(loadingStrip, new LinearLayout.LayoutParams(-1, -2));
+      }
+      VAULT_IO.execute(() -> {
+        List<EnvironmentVaultCodec.Entry> loaded = EnvironmentVaultCodec.sortForHost(
+            EnvironmentVaultStore.load(appCtx, slot), currentHost);
+        ticker.post(() -> {
+          if (!alive[0] || loadGen[0] != gen || a.isFinishing() || a.isDestroyed() || !dialog.isShowing()) return;
+          applyEntries.accept(loaded);
+        });
+      });
+    };
     renderRef[0] = render;
-    render.run();
 
     String foot = AppLockManager.isLockEnabled(a)
         ? "已启用防截屏与生物识别保护；所有凭据仅留存在当前隔离环境本地。"
@@ -196,7 +245,7 @@ final class EnvironmentVaultUi {
           if (renderRef[0] != null) renderRef[0].run();
         }));
     dialog.show();
-    ReferenceUi.staggerReveal(listHost, 28, 160);
+    render.run();
   }
 
   private static int totpToneColor(int remainingSec) {
@@ -327,7 +376,7 @@ final class EnvironmentVaultUi {
         parentDialog.dismiss();
         try {
           web.evaluateJavaScript(js, res -> browserActivity.fingerprintMain.post(() -> {
-            if (browserActivity.destroyed) return;
+            if (browserActivity.destroyed || browserActivity.isFinishing() || browserActivity.isDestroyed()) return;
             boolean any = res != null && res.contains("true");
             browserActivity.showGestureHud(any ? "已安全填入本环境凭据" : "未检测到可填写的输入框，已保留在密码本");
           }));
@@ -446,15 +495,31 @@ final class EnvironmentVaultUi {
     refreshTotpPreview.run();
 
     TextView errBanner = ReferenceUi.modalErrorBanner(d.body);
+    final Handler main = new Handler(Looper.getMainLooper());
+    final Context appCtx = a.getApplicationContext();
+    final boolean[] mutating = {false};
 
     if (isEdit) {
       LinearLayout delCard = ReferenceUi.modalActionCard(a);
       ReferenceUi.modalRowAction(delCard, "trash", "删除此条凭据", true, () -> {
-        try {
-          EnvironmentVaultStore.delete(a, slot, existing.id);
-          d.dismiss();
-          if (onSaved != null) onSaved.run();
-        } catch (Exception ignored) {}
+        if (mutating[0]) return;
+        mutating[0] = true;
+        VAULT_IO.execute(() -> {
+          boolean ok = false;
+          try {
+            EnvironmentVaultStore.delete(appCtx, slot, existing.id);
+            ok = true;
+          } catch (Exception ignored) {}
+          final boolean deleted = ok;
+          main.post(() -> {
+            mutating[0] = false;
+            if (a.isFinishing() || a.isDestroyed()) return;
+            if (deleted) {
+              d.dismiss();
+              if (onSaved != null) onSaved.run();
+            }
+          });
+        });
       });
       LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
       dlp.topMargin = DesignUi.dp(a, 10);
@@ -462,6 +527,7 @@ final class EnvironmentVaultUi {
     }
 
     d.buttons("取消", d::dismiss, "保存凭据", () -> {
+      if (mutating[0]) return;
       String title = titleInput.getText().toString().trim();
       String domain = EnvironmentVaultCodec.normalizeDomain(domainInput.getText().toString());
       String user = userInput.getText().toString().trim();
@@ -480,15 +546,31 @@ final class EnvironmentVaultUi {
       }
       EnvironmentVaultCodec.Entry entry = new EnvironmentVaultCodec.Entry(
           isEdit ? existing.id : "", title, domain, user, pass, totp, note, System.currentTimeMillis());
-      try {
-        EnvironmentVaultStore.upsert(a, slot, entry);
-        ReferenceUi.hapticConfirm(d.root);
-        d.dismiss();
-        if (onSaved != null) onSaved.run();
-      } catch (Exception fail) {
-        ReferenceUi.fieldError(titleInput, errBanner, "加密保存失败：" + fail.getMessage());
-        d.resize();
-      }
+      mutating[0] = true;
+      Button saveBtn = d.primary();
+      if (saveBtn != null) saveBtn.setEnabled(false);
+      VAULT_IO.execute(() -> {
+        String errMsg = null;
+        try {
+          EnvironmentVaultStore.upsert(appCtx, slot, entry);
+        } catch (Exception fail) {
+          errMsg = fail.getMessage();
+        }
+        final String finalErr = errMsg;
+        main.post(() -> {
+          mutating[0] = false;
+          if (a.isFinishing() || a.isDestroyed()) return;
+          if (saveBtn != null) saveBtn.setEnabled(true);
+          if (finalErr == null) {
+            ReferenceUi.hapticConfirm(d.root);
+            d.dismiss();
+            if (onSaved != null) onSaved.run();
+          } else if (d.isShowing()) {
+            ReferenceUi.fieldError(titleInput, errBanner, "加密保存失败：" + finalErr);
+            d.resize();
+          }
+        });
+      });
     });
     d.show();
   }

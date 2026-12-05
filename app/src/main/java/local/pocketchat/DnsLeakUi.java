@@ -28,6 +28,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Per-environment DNS Leak Detector and encrypted DoH / Force-Remote-Proxy-DNS configuration sheet.
@@ -36,8 +38,9 @@ import java.util.concurrent.Executors;
 final class DnsLeakUi {
   private DnsLeakUi() {}
 
-  private static final ExecutorService WORKER = Executors.newCachedThreadPool(r -> {
+  private static final ExecutorService WORKER = Executors.newFixedThreadPool(2, r -> {
     Thread t = new Thread(r, "pocketchat-dns-leak");
+    t.setDaemon(true);
     t.setPriority(Thread.MIN_PRIORITY);
     return t;
   });
@@ -45,7 +48,7 @@ final class DnsLeakUi {
   private static final SecureRandom RNG = new SecureRandom();
 
   static void showForBrowser(BrowserActivity a) {
-    if (a == null || a.destroyed || a.isFinishing()) return;
+    if (a == null || a.destroyed || a.isFinishing() || a.isDestroyed()) return;
     int slot = Profiles.slot(a);
     ChromiumRuntime.Route route = a.runtime != null ? a.runtime.route : null;
     Proxy proxy = route != null ? route.javaProxy() : Proxy.NO_PROXY;
@@ -53,11 +56,13 @@ final class DnsLeakUi {
     String exitCountry = a.networkUi != null ? a.networkUi.currentExitCountryCode() : "";
     String exitIp = a.networkUi != null ? a.networkUi.currentExitIp() : "";
     boolean isInternal = route != null && route.hasInternal();
-    show(a, slot, exitIp, exitCountry, proxy, vpnNet, isInternal, () -> a.showGestureHud("DNS 防泄露配置已保存"));
+    show(a, slot, exitIp, exitCountry, proxy, vpnNet, isInternal, () -> {
+      if (!a.destroyed && !a.isFinishing() && !a.isDestroyed()) a.showGestureHud("DNS 防泄露配置已保存");
+    });
   }
 
   static void showForWindow(Activity a, WindowNetworkState state) {
-    if (a == null || a.isFinishing() || state == null) return;
+    if (a == null || a.isFinishing() || a.isDestroyed() || state == null) return;
     Proxy proxy = Proxy.NO_PROXY;
     if (state.internal) {
       int port = state.runtime != null ? state.runtime.optInt("proxyPort", 0) : 0;
@@ -72,7 +77,7 @@ final class DnsLeakUi {
 
   static void show(Activity a, int slot, String exitIp, String exitCountry,
                    Proxy activeProxy, Network vpnNet, boolean internalCore, Runnable onSaved) {
-    if (a == null || a.isFinishing()) return;
+    if (a == null || a.isFinishing() || a.isDestroyed()) return;
     final String envName = Profiles.display(a, slot);
     NetworkDns.UserPolicy initial = NetworkDns.loadPolicy(a, slot);
 
@@ -81,10 +86,23 @@ final class DnsLeakUi {
     final boolean[] draftForceRemote = {initial.forceRemote};
     final DnsProtectionPolicy.LeakReport[] lastReport = {null};
     final boolean[] testing = {false};
+    final AtomicBoolean cancelled = new AtomicBoolean(false);
+    final AtomicReference<HttpURLConnection> activeConn = new AtomicReference<>();
 
     ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "DNS 防泄露与 DoH 设置")
         .subtitle(envName + " · 独立线路 DNS 防泄露")
         .asSheet();
+    dialog.setOnDismissListener(ignored -> {
+      cancelled.set(true);
+      HttpURLConnection conn = activeConn.getAndSet(null);
+      if (conn != null) {
+        Thread killer = new Thread(() -> {
+          try { conn.disconnect(); } catch (RuntimeException ignored2) {}
+        }, "pocketchat-dns-cancel");
+        killer.setDaemon(true);
+        killer.start();
+      }
+    });
     LinearLayout body = dialog.body;
 
     LinearLayout summaryCard = ReferenceUi.modalGroup(a);
@@ -178,7 +196,9 @@ final class DnsLeakUi {
           try {
             ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("DNS Leak Report", rep.toSanitizedText()));
-            if (a instanceof BrowserActivity) ((BrowserActivity) a).showGestureHud("已复制脱敏 DNS 检测报告");
+            if (a instanceof BrowserActivity && !((BrowserActivity) a).destroyed) {
+              ((BrowserActivity) a).showGestureHud("已复制脱敏 DNS 检测报告");
+            }
           } catch (RuntimeException ignored) {}
         });
         ReferenceControls.stylePill(copyBtn, false, false);
@@ -192,19 +212,21 @@ final class DnsLeakUi {
     };
 
     Runnable startProbe = () -> {
-      if (testing[0]) return;
+      if (testing[0] || cancelled.get()) return;
       testing[0] = true;
       renderProbe.accept(false);
       final String dohToCheck = DnsProtectionPolicy.primaryDohUrl(draftMode[0], draftCustom[0]);
       final boolean forceRem = draftForceRemote[0];
       WORKER.execute(() -> {
-        DnsProtectionPolicy.LeakReport report = runLiveLeakTest(exitIp, exitCountry, activeProxy, vpnNet, dohToCheck, forceRem);
+        if (cancelled.get()) return;
+        DnsProtectionPolicy.LeakReport report = runLiveLeakTest(
+            exitIp, exitCountry, activeProxy, vpnNet, dohToCheck, forceRem, cancelled, activeConn);
+        if (report == null || cancelled.get()) return;
         MAIN.post(() -> {
           testing[0] = false;
+          if (cancelled.get() || a.isFinishing() || a.isDestroyed() || !dialog.isShowing()) return;
           lastReport[0] = report;
-          if (!a.isFinishing() && dialog.isShowing()) {
-            renderProbe.accept(true);
-          }
+          renderProbe.accept(true);
         });
       });
     };
@@ -313,7 +335,9 @@ final class DnsLeakUi {
     dialog.buttons("取消", dialog::dismiss, "保存 DNS 设置", () -> {
       if (DnsProtectionPolicy.MODE_CUSTOM.equals(draftMode[0]) && !DnsProtectionPolicy.isValidCustomDohUrl(draftCustom[0])) {
         ReferenceUi.hapticReject(dialog.root);
-        if (a instanceof BrowserActivity) ((BrowserActivity) a).message("请输入有效的公网 HTTPS DoH 服务器地址");
+        if (a instanceof BrowserActivity && !((BrowserActivity) a).destroyed) {
+          ((BrowserActivity) a).message("请输入有效的公网 HTTPS DoH 服务器地址");
+        }
         return;
       }
       ReferenceUi.hapticConfirm(dialog.root);
@@ -344,45 +368,58 @@ final class DnsLeakUi {
     return (HttpURLConnection) u.openConnection(Proxy.NO_PROXY);
   }
 
-  private static String fetchSmallText(String url, Proxy proxy, Network vpnNet, int timeoutMs) {
+  private static String fetchSmallText(String url, Proxy proxy, Network vpnNet, int timeoutMs,
+                                       AtomicBoolean cancelled, AtomicReference<HttpURLConnection> activeConn) {
+    if (cancelled != null && cancelled.get()) return "";
     HttpURLConnection c = null;
     try {
       c = openConn(url, proxy, vpnNet);
+      if (activeConn != null) activeConn.set(c);
+      if (cancelled != null && cancelled.get()) return "";
       c.setConnectTimeout(timeoutMs);
       c.setReadTimeout(timeoutMs);
       c.setUseCaches(false);
       c.setInstanceFollowRedirects(true);
       c.setRequestProperty("Accept", "application/json");
       int code = c.getResponseCode();
-      if (code < 200 || code >= 300) return "";
+      if (code < 200 || code >= 300 || (cancelled != null && cancelled.get())) return "";
       try (InputStream in = c.getInputStream()) {
         return new String(J.read(in, 65536), StandardCharsets.UTF_8);
       }
     } catch (Exception ignored) {
       return "";
     } finally {
+      if (activeConn != null) activeConn.compareAndSet(c, null);
       if (c != null) try { c.disconnect(); } catch (RuntimeException ignored) {}
     }
   }
 
   private static DnsProtectionPolicy.LeakReport runLiveLeakTest(
-      String exitIp, String exitCountry, Proxy proxy, Network vpnNet, String activeDohUrl, boolean forceRemote) {
+      String exitIp, String exitCountry, Proxy proxy, Network vpnNet, String activeDohUrl, boolean forceRemote,
+      AtomicBoolean cancelled, AtomicReference<HttpURLConnection> activeConn) {
+    if (cancelled != null && cancelled.get()) return null;
     // 1. Measure real RFC-8484 encrypted DoH round-trip latency through the environment route
     int dohMs = NetworkDns.measureDohUrl(activeDohUrl, proxy);
+    if (cancelled != null && cancelled.get()) return null;
 
     // 2. Primary live DNS leak test via bash.ws random-subdomain authoritative probes
     List<DnsProtectionPolicy.Resolver> resolvers = Collections.emptyList();
     String id = randomHex(6);
     for (int seq = 1; seq <= 3; seq++) {
+      if (cancelled != null && cancelled.get()) return null;
       // Trigger DNS resolution for <seq>.<id>.bash.ws through the exact same proxy/network
-      fetchSmallText("https://" + seq + "." + id + ".bash.ws/", proxy, vpnNet, 1800);
+      fetchSmallText("https://" + seq + "." + id + ".bash.ws/", proxy, vpnNet, 1800, cancelled, activeConn);
     }
-    String bashJson = fetchSmallText("https://bash.ws/dnsleak/test/" + id + "?json", proxy, vpnNet, 4500);
+    if (cancelled != null && cancelled.get()) return null;
+    String bashJson = fetchSmallText("https://bash.ws/dnsleak/test/" + id + "?json", proxy, vpnNet, 4500, cancelled, activeConn);
+    if (cancelled != null && cancelled.get()) return null;
     resolvers = DnsProtectionPolicy.parseBashWsJson(bashJson);
 
     // 3. Resilient fallback via edns.ip-api.com/json if bash.ws returned empty
     if (resolvers.isEmpty()) {
-      String ednsJson = fetchSmallText("https://edns.ip-api.com/json", proxy, vpnNet, 4000);
+      if (cancelled != null && cancelled.get()) return null;
+      String ednsJson = fetchSmallText("https://edns.ip-api.com/json", proxy, vpnNet, 4000, cancelled, activeConn);
+      if (cancelled != null && cancelled.get()) return null;
       resolvers = DnsProtectionPolicy.parseEdnsIpApiJson(ednsJson);
     }
 

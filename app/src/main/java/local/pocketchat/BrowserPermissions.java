@@ -97,9 +97,10 @@ final class BrowserPermissions {
     for(String permission:value.permissions)
       if(activity.checkSelfPermission(permission)!=PackageManager.PERMISSION_GRANTED)missing.add(permission);
     if(missing.isEmpty()){finish(value,true);return;}
-    int code=NEXT_REQUEST.getAndIncrement();
-    if(code>LAST_REQUEST){message("权限请求次数过多，请重新打开浏览器");finish(value,false);return;}
+    int code=BrowserStabilityPolicy.nextRequestCode(NEXT_REQUEST.getAndIncrement(),FIRST_REQUEST,LAST_REQUEST);
     value.awaitingRuntime=true;value.requestCode=code;value.runtimePermissions=missing.toArray(new String[0]);
+    ReferenceUi.Modal dialog=value.dialog;value.dialog=null;
+    if(dialog!=null)try{dialog.dismiss();}catch(RuntimeException ignored){}
     try{activity.requestPermissions(value.runtimePermissions.clone(),code);}
     catch(RuntimeException unavailable){message("系统权限窗口无法打开，请在系统设置中检查权限");finish(value,false);}
   }

@@ -148,7 +148,7 @@ final class ChromiumNetworkUi {
     ChromiumRuntime.Route route=runtime==null?null:runtime.route;
     boolean owned=ChromiumRuntime.isOwner(runtime)&&!runtime.closed;
     boolean ticketCurrent=owned&&route!=null&&runtime.policy.current(route.ticket),evidenceCurrent=false;
-    if(ticketCurrent)try{evidenceCurrent=route.evidenceCurrent();}catch(RuntimeException unavailable){}
+    if(ticketCurrent)try{evidenceCurrent=route.evidenceCurrentFast();}catch(RuntimeException unavailable){}
     boolean admitted=ticketCurrent&&evidenceCurrent,degraded=false;
     long now=System.currentTimeMillis();
 

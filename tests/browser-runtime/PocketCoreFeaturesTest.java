@@ -1402,9 +1402,11 @@ public final class PocketCoreFeaturesTest {
     check("sortForHost pins matching site entry ahead of newer non-matching entries",
         "e1".equals(sorted.get(0).id) && "e2".equals(sorted.get(1).id));
 
-    String js = EnvironmentVaultCodec.buildAutofillJs("alice\"test", "pw\\line\n2", "287 082");
-    check("buildAutofillJs escapes quotes/backslashes/newlines and strips spaces in OTP",
-        js.contains("alice\\\"test") && js.contains("pw\\\\line\\n2") && js.contains("287082"));
+    String js = EnvironmentVaultCodec.buildAutofillJs("alice\"test\u2028x", "pw\\line\n2\u2029y", "287 082");
+    check("buildAutofillJs escapes quotes/backslashes/newlines/JS line separators and strips spaces in OTP",
+        js.contains("alice\\\"test\\u2028x") && js.contains("pw\\\\line\\n2\\u2029y") && js.contains("287082"));
+    check("buildAutofillJs isolates hostile setters with try/catch and emits composed input/change events",
+        js.contains("composed:true") && js.contains("try{if(setter)setter.call(el,val);"));
   }
 
   private static void testPcenvBundleCodec() {
@@ -1648,6 +1650,62 @@ public final class PocketCoreFeaturesTest {
             new TabHibernationPolicy.Entry(1, false, true, false, 300L),
             new TabHibernationPolicy.Entry(2, true, true, false, 500L)
         ), TabHibernationPolicy.BACKGROUND_IDLE_MAX_HOT_TABS).equals(Collections.singletonList(0)));
+
+    check("isProxyRouteError recognizes Chromium proxy and tunnel failure codes only",
+        BrowserStabilityPolicy.isProxyRouteError(-130)
+            && BrowserStabilityPolicy.isProxyRouteError(-111)
+            && !BrowserStabilityPolicy.isProxyRouteError(-105)
+            && !BrowserStabilityPolicy.isProxyRouteError(-106)
+            && !BrowserStabilityPolicy.isProxyRouteError(-3));
+
+    check("shouldTriggerProxyRecovery enforces cooldown and skips direct connections",
+        BrowserStabilityPolicy.shouldTriggerProxyRecovery(0L, 1000L, false)
+            && !BrowserStabilityPolicy.shouldTriggerProxyRecovery(1000L, 5000L, false)
+            && BrowserStabilityPolicy.shouldTriggerProxyRecovery(1000L, 9000L, false)
+            && !BrowserStabilityPolicy.shouldTriggerProxyRecovery(0L, 10000L, true));
+
+    check("nextRequestCode wraps cleanly within [first, last] across overflow boundaries",
+        BrowserStabilityPolicy.nextRequestCode(0x5000, 0x5000, 0x7fff) == 0x5000
+            && BrowserStabilityPolicy.nextRequestCode(0x7fff, 0x5000, 0x7fff) == 0x7fff
+            && BrowserStabilityPolicy.nextRequestCode(0x8000, 0x5000, 0x7fff) == 0x5000
+            && BrowserStabilityPolicy.nextRequestCode(0x8001, 0x5000, 0x7fff) == 0x5001
+            && BrowserStabilityPolicy.nextRequestCode(0x5000, 0x3000, 0x4fff) == 0x3000);
+
+    check("surface lifecycle deduplicators prevent double onResume and double onPause",
+        BrowserStabilityPolicy.shouldResumeSurface(false, true)
+            && !BrowserStabilityPolicy.shouldResumeSurface(true, true)
+            && !BrowserStabilityPolicy.shouldResumeSurface(false, false)
+            && BrowserStabilityPolicy.shouldPauseSurface(true, false)
+            && !BrowserStabilityPolicy.shouldPauseSurface(false, false)
+            && !BrowserStabilityPolicy.shouldPauseSurface(true, true));
+
+    check("PDF export timeout detects wedged printToPdf callbacks after 30s budget",
+        !BrowserStabilityPolicy.isPdfExportTimedOut(false, 1000L, 40_000L)
+            && !BrowserStabilityPolicy.isPdfExportTimedOut(true, 1000L, 30_999L)
+            && BrowserStabilityPolicy.isPdfExportTimedOut(true, 1000L, 31_000L)
+            && !BrowserStabilityPolicy.isPdfExportTimedOut(true, 0L, 40_000L));
+
+    check("proxy error cooldown and PDF timeout constants stay within safe bounds",
+        BrowserStabilityPolicy.PROXY_ERROR_COOLDOWN_MS >= 3_000L
+            && BrowserStabilityPolicy.PROXY_ERROR_COOLDOWN_MS <= 15_000L
+            && BrowserStabilityPolicy.PDF_EXPORT_TIMEOUT_MS >= 15_000L
+            && BrowserStabilityPolicy.PDF_EXPORT_TIMEOUT_MS <= 60_000L);
+
+    check("galleryDecodeSampleSize caps large photos at <=1280px power-of-2 without overflow",
+        BrowserStabilityPolicy.galleryDecodeSampleSize(800, 600, 1280) == 1
+            && BrowserStabilityPolicy.galleryDecodeSampleSize(1080, 1920, 1280) == 2
+            && BrowserStabilityPolicy.galleryDecodeSampleSize(2399, 2399, 1280) == 2
+            && BrowserStabilityPolicy.galleryDecodeSampleSize(4000, 3000, 1280) == 4
+            && BrowserStabilityPolicy.galleryDecodeSampleSize(0, 1000, 1280) == 1
+            && BrowserStabilityPolicy.galleryDecodeSampleSize(2000000, 2000000, 1280) == 1024);
+
+    check("shouldReapRenderersOnAppTrim skips mild foreground trim and reaps low/critical/background trims",
+        !BrowserStabilityPolicy.shouldReapRenderersOnAppTrim(5)
+            && BrowserStabilityPolicy.shouldReapRenderersOnAppTrim(10)
+            && BrowserStabilityPolicy.shouldReapRenderersOnAppTrim(15)
+            && BrowserStabilityPolicy.shouldReapRenderersOnAppTrim(20)
+            && BrowserStabilityPolicy.shouldReapRenderersOnAppTrim(40)
+            && BrowserStabilityPolicy.shouldReapRenderersOnAppTrim(80));
   }
 
   private static void testQrScanPolicy() {

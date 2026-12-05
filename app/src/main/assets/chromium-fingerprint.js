@@ -394,7 +394,8 @@
         function guardedURL() {
           if (!tracked(this)) return apply(toDataURL, this, arguments);
           const args = exportArguments(arguments, 0);
-          if (!width(this) || !height(this)) return apply(toDataURL, this, args);
+          const w = width(this), h = height(this);
+          if (!w || !h || w * h > 4194304) return apply(toDataURL, this, args);
           if (photoCanvases?.imageOnly(this) || !shouldPerturbCanvas(this)) return apply(toDataURL, this, args);
           return apply(toDataURL, cloneWithNoise(this), args);
         }
@@ -402,7 +403,8 @@
           guardedBlobHits++;
           if (typeof callback !== 'function' || !tracked(this)) return apply(toBlob, this, arguments);
           const args = exportArguments(arguments, 1);
-          if (!width(this) || !height(this)) return apply(toBlob, this, args);
+          const w = width(this), h = height(this);
+          if (!w || !h || w * h > 4194304) return apply(toBlob, this, args);
           if (photoCanvases?.imageOnly(this) || !shouldPerturbCanvas(this)) return apply(toBlob, this, args);
           return apply(toBlob, cloneWithNoise(this), args);
         }
@@ -682,23 +684,38 @@
         }
         return r;
       }
+      const shiftedLists = new WeakMap();
+      const sharedRectItem = maskNative(function item(idx) {
+        const arr = shiftedLists.get(this);
+        return arr ? (arr[idx >>> 0] || null) : null;
+      }, 'item', 1);
+      const sharedRectIter = function () {
+        const arr = shiftedLists.get(this);
+        return (arr || [])[Symbol.iterator]();
+      };
+      const rectListHandler = {
+        get(target, prop, receiver) {
+          const shifted = shiftedLists.get(receiver);
+          if (shifted) {
+            if (prop === 'length') return shifted.length;
+            if (prop === 'item') return sharedRectItem;
+            if (prop === Symbol.iterator) return sharedRectIter;
+            if (typeof prop === 'string' && prop.length > 0 && prop.charCodeAt(0) >= 48 && prop.charCodeAt(0) <= 57 && /^\d+$/.test(prop)) {
+              return shifted[Number(prop)];
+            }
+          }
+          const v = Reflect.get(target, prop, target);
+          return typeof v === 'function' ? v.bind(target) : v;
+        }
+      };
       function shiftRectList(list) {
         if (!list || typeof list.length !== 'number' || list.length === 0) return list;
-        const shifted = [];
-        for (let i = 0; i < list.length; i++) shifted.push(shiftRect(list[i]));
-        const itemFn = maskNative(function item(idx) { return shifted[idx >>> 0] || null; }, 'item', 1);
-        const iterFn = function () { return shifted[Symbol.iterator](); };
+        const shifted = new Array(list.length);
+        for (let i = 0; i < list.length; i++) shifted[i] = shiftRect(list[i]);
         try {
-          return new Proxy(list, {
-            get(target, prop) {
-              if (prop === 'length') return shifted.length;
-              if (prop === 'item') return itemFn;
-              if (prop === Symbol.iterator) return iterFn;
-              if (typeof prop === 'string' && /^\d+$/.test(prop)) return shifted[Number(prop)];
-              const v = Reflect.get(target, prop, target);
-              return typeof v === 'function' ? v.bind(target) : v;
-            }
-          });
+          const proxy = new Proxy(list, rectListHandler);
+          shiftedLists.set(proxy, shifted);
+          return proxy;
         } catch (_) { return list; }
       }
       const Elem = g.Element, RangeCtor = g.Range;
@@ -874,6 +891,10 @@
     }
   }
 
+  // Reusable constant native getters for MediaQueryList.matches overrides (zero per-call allocation).
+  const forcedMatchTrueGetter = makeNativeGetter('matches', function () { return true; });
+  const forcedMatchFalseGetter = makeNativeGetter('matches', function () { return false; });
+
   // Coherent desktop screen geometry, landscape orientation, outer window dimensions, and pointer/hover media queries.
   if (policy.desktop) {
     const sw = typeof policy.screenWidth === 'number' && policy.screenWidth >= 1024 ? policy.screenWidth : 1920;
@@ -931,7 +952,7 @@
           if (Object.prototype.hasOwnProperty.call(desktopQueryOverrides, norm)) {
             const forced = desktopQueryOverrides[norm];
             try {
-              define(mql, 'matches', {get: makeNativeGetter('matches', () => forced), enumerable: true, configurable: true});
+              define(mql, 'matches', {get: forced ? forcedMatchTrueGetter : forcedMatchFalseGetter, enumerable: true, configurable: true});
             } catch (_) {}
           }
           return mql;
@@ -1191,7 +1212,7 @@
             if (Object.prototype.hasOwnProperty.call(overrides, norm)) {
               const forced = overrides[norm];
               try {
-                define(mql, 'matches', {get: makeNativeGetter('matches', () => forced), enumerable: true, configurable: true});
+                define(mql, 'matches', {get: forced ? forcedMatchTrueGetter : forcedMatchFalseGetter, enumerable: true, configurable: true});
               } catch (_) {}
             }
             return mql;
@@ -1678,8 +1699,7 @@
               let wrapperSource;
               if (isModule) {
                 wrapperSource = preamble + '\nconst __pcPending=[];const __pcBuf=(e)=>__pcPending.push(e);self.addEventListener("message",__pcBuf);'
-                  + 'await import(' + JSON.stringify(resolved.href) + ');'
-                  + 'self.removeEventListener("message",__pcBuf);'
+                  + 'try{await import(' + JSON.stringify(resolved.href) + ');}finally{self.removeEventListener("message",__pcBuf);}'
                   + 'for(const __e of __pcPending){try{self.dispatchEvent(new MessageEvent("message",{data:__e.data,origin:__e.origin,lastEventId:__e.lastEventId,ports:__e.ports}));}catch(_){}}\n';
               } else {
                 wrapperSource = preamble + '\nimportScripts(' + JSON.stringify(resolved.href) + ');\n';
@@ -1812,6 +1832,7 @@
   const geoLon = geoHasCoords ? policy.geoLon : NaN;
   const geoAcc = typeof policy.geoAccuracy === 'number' && policy.geoAccuracy > 0 ? policy.geoAccuracy : 40;
   let geoWatchSeq = 1;
+  const geoWatchTimers = new Map();
   if (geoMode === 'block' || geoHasCoords) {
     try {
       const geoProto = g.Geolocation && g.Geolocation.prototype;
@@ -1848,14 +1869,26 @@
           watchPosition(success, error) {
             const id = geoWatchSeq++;
             if (geoMode === 'block') {
-              if (typeof error === 'function') g.setTimeout(() => { try { error(makeErr()); } catch (_) {} }, 12);
+              if (typeof error === 'function') {
+                const tid = g.setTimeout(() => { geoWatchTimers.delete(id); try { error(makeErr()); } catch (_) {} }, 12);
+                geoWatchTimers.set(id, tid);
+              }
             } else if (typeof success === 'function') {
-              g.setTimeout(() => { try { success(makePos()); } catch (_) {} }, 15);
+              const tid = g.setTimeout(() => { geoWatchTimers.delete(id); try { success(makePos()); } catch (_) {} }, 15);
+              geoWatchTimers.set(id, tid);
             }
             return id;
           }
         }.watchPosition;
-        const gClear = { clearWatch() {} }.clearWatch;
+        const gClear = {
+          clearWatch(id) {
+            const tid = geoWatchTimers.get(id);
+            if (tid !== undefined) {
+              geoWatchTimers.delete(id);
+              try { g.clearTimeout(tid); } catch (_) {}
+            }
+          }
+        }.clearWatch;
         maskNative(gGet, 'getCurrentPosition', 1);
         maskNative(gWatch, 'watchPosition', 1);
         maskNative(gClear, 'clearWatch', 1);

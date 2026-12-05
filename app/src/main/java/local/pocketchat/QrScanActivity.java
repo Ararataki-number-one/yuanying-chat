@@ -100,18 +100,22 @@ public final class QrScanActivity extends Activity {
   private ImageView torchIcon;
   private TextView torchLabel;
 
+  private final Object cameraLock = new Object();
   private HandlerThread bgThread;
   private Handler bgHandler;
   private CameraDevice cameraDevice;
   private CameraCaptureSession captureSession;
   private CaptureRequest.Builder previewBuilder;
   private ImageReader imageReader;
+  private Surface previewSurface;
   private Size previewSize = new Size(1280, 720);
   private String cameraId;
-  private boolean flashSupported;
-  private boolean torchOn;
+  private volatile boolean flashSupported;
+  private volatile boolean torchOn;
   private boolean cameraPermissionRequested;
-  private boolean resumed;
+  private volatile boolean resumed;
+  private boolean cameraOpening;
+  private int cameraGeneration;
   private long lastDecodeMono;
   private int frameCounter;
   private MultiFormatReader qrReader;
@@ -386,16 +390,33 @@ public final class QrScanActivity extends Activity {
   }
 
   private void toggleTorch() {
-    if (!flashSupported || captureSession == null || previewBuilder == null || bgHandler == null) return;
-    torchOn = !torchOn;
+    final boolean nextTorch;
+    final int gen;
+    final Handler handler;
+    synchronized (cameraLock) {
+      if (!flashSupported || captureSession == null || previewBuilder == null || bgHandler == null) return;
+      nextTorch = !torchOn;
+      torchOn = nextTorch;
+      gen = cameraGeneration;
+      handler = bgHandler;
+    }
     syncTorchUi();
-    bgHandler.post(() -> {
-      if (captureSession == null || previewBuilder == null) return;
+    handler.post(() -> {
+      final CameraCaptureSession session;
+      final CaptureRequest.Builder builder;
+      final Handler h;
+      synchronized (cameraLock) {
+        if (!resumed || cameraGeneration != gen || captureSession == null || previewBuilder == null) return;
+        session = captureSession;
+        builder = previewBuilder;
+        h = bgHandler;
+      }
+      if (h == null) return;
       try {
-        previewBuilder.set(CaptureRequest.FLASH_MODE,
-            torchOn ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
-        captureSession.setRepeatingRequest(previewBuilder.build(), null, bgHandler);
-      } catch (CameraAccessException | IllegalStateException ignored) {}
+        builder.set(CaptureRequest.FLASH_MODE,
+            nextTorch ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
+        session.setRepeatingRequest(builder.build(), null, h);
+      } catch (CameraAccessException | IllegalStateException | SecurityException ignored) {}
     });
   }
 
@@ -445,6 +466,7 @@ public final class QrScanActivity extends Activity {
     super.onResume();
     resumed = true;
     AppLockManager.enforceOnResume(this);
+    syncTorchUi();
     startBackgroundThread();
     if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
       hideFallback();
@@ -460,9 +482,21 @@ public final class QrScanActivity extends Activity {
 
   @Override protected void onPause() {
     resumed = false;
+    if (overlayView != null) overlayView.setLaserActive(false);
     closeCamera();
     stopBackgroundThread();
     super.onPause();
+  }
+
+  @Override protected void onDestroy() {
+    resumed = false;
+    main.removeCallbacksAndMessages(null);
+    if (overlayView != null) overlayView.setLaserActive(false);
+    closeCamera();
+    stopBackgroundThread();
+    yScratch = null;
+    rotScratch = null;
+    super.onDestroy();
   }
 
   @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
@@ -489,22 +523,27 @@ public final class QrScanActivity extends Activity {
   }
 
   private void decodeGalleryUri(Uri uri) {
-    if (uri == null || delivered.get() || !decodingGallery.compareAndSet(false, true)) return;
+    if (uri == null || delivered.get() || isFinishing() || isDestroyed() || !decodingGallery.compareAndSet(false, true)) return;
     showTransientHint("正在识别图片中的二维码…");
-    new Thread(() -> {
+    Thread worker = new Thread(() -> {
       String found = null;
       try {
-        found = decodeQrFromUri(uri);
+        if (!isFinishing() && !isDestroyed() && !delivered.get()) {
+          found = decodeQrFromUri(uri);
+        }
       } catch (Exception | OutOfMemoryError ignored) {
       } finally {
         decodingGallery.set(false);
       }
+      if (isFinishing() || isDestroyed() || delivered.get()) return;
       if (found != null && !found.trim().isEmpty()) {
         deliverScanResult(found);
       } else {
         showTransientHint("未在所选图片中识别到二维码，请换一张清晰截图");
       }
-    }, "qr-gallery-decode").start();
+    }, "qr-gallery-decode");
+    worker.setDaemon(true);
+    worker.start();
   }
 
   private String decodeQrFromUri(Uri uri) throws Exception {
@@ -515,9 +554,8 @@ public final class QrScanActivity extends Activity {
       BitmapFactory.decodeStream(in, null, bounds);
     }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
-    int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
-    int sample = 1;
-    while (maxDim / (sample * 2) >= 1200) sample *= 2;
+    int sample = BrowserStabilityPolicy.galleryDecodeSampleSize(
+        bounds.outWidth, bounds.outHeight, BrowserStabilityPolicy.QR_GALLERY_MAX_EDGE_PX);
 
     BitmapFactory.Options opts = new BitmapFactory.Options();
     opts.inSampleSize = sample;
@@ -573,22 +611,28 @@ public final class QrScanActivity extends Activity {
   }
 
   private void startBackgroundThread() {
-    if (bgThread != null) return;
-    bgThread = new HandlerThread("qr-camera-bg");
-    bgThread.start();
-    bgHandler = new Handler(bgThread.getLooper());
+    synchronized (cameraLock) {
+      if (bgThread != null) return;
+      bgThread = new HandlerThread("qr-camera-bg");
+      bgThread.start();
+      bgHandler = new Handler(bgThread.getLooper());
+    }
   }
 
   private void stopBackgroundThread() {
-    if (bgThread == null) return;
-    bgThread.quitSafely();
+    final HandlerThread thread;
+    synchronized (cameraLock) {
+      thread = bgThread;
+      bgThread = null;
+      bgHandler = null;
+    }
+    if (thread == null) return;
+    thread.quitSafely();
     try {
-      bgThread.join(400L);
+      thread.join(400L);
     } catch (InterruptedException ignored) {
       Thread.currentThread().interrupt();
     }
-    bgThread = null;
-    bgHandler = null;
   }
 
   private final TextureView.SurfaceTextureListener surfaceListener = new TextureView.SurfaceTextureListener() {
@@ -600,22 +644,39 @@ public final class QrScanActivity extends Activity {
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
       configurePreviewTransform(width, height);
     }
-    @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) { return true; }
+    @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+      closeCamera();
+      return true;
+    }
     @Override public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
   };
 
   @SuppressLint("MissingPermission")
   private void openCamera(int viewWidth, int viewHeight) {
-    if (cameraDevice != null || bgHandler == null) return;
     if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return;
+    final int gen;
+    final Handler handler;
+    synchronized (cameraLock) {
+      if (!resumed || cameraOpening || cameraDevice != null || bgHandler == null) return;
+      cameraOpening = true;
+      gen = ++cameraGeneration;
+      handler = bgHandler;
+    }
     CameraManager manager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
     if (manager == null) {
+      synchronized (cameraLock) {
+        if (cameraGeneration == gen) cameraOpening = false;
+      }
       showFallback("当前设备不支持相机服务，请从相册选择二维码图片识别。", false);
       return;
     }
+    ImageReader createdReader = null;
     try {
       cameraId = selectCameraId(manager);
       if (cameraId == null) {
+        synchronized (cameraLock) {
+          if (cameraGeneration == gen) cameraOpening = false;
+        }
         showFallback("未检测到可用摄像头，可直接从相册选择二维码截图识别。", false);
         return;
       }
@@ -630,29 +691,85 @@ public final class QrScanActivity extends Activity {
       }
       configurePreviewTransform(viewWidth, viewHeight);
 
-      imageReader = ImageReader.newInstance(previewSize.getWidth(), previewSize.getHeight(), ImageFormat.YUV_420_888, 2);
-      imageReader.setOnImageAvailableListener(this::onCameraFrameAvailable, bgHandler);
+      createdReader = ImageReader.newInstance(previewSize.getWidth(), previewSize.getHeight(), ImageFormat.YUV_420_888, 2);
+      createdReader.setOnImageAvailableListener(this::onCameraFrameAvailable, handler);
+      ImageReader staleReader = null;
+      boolean stillCurrent;
+      synchronized (cameraLock) {
+        stillCurrent = resumed && !isFinishing() && !isDestroyed() && cameraGeneration == gen && bgHandler == handler;
+        if (stillCurrent) {
+          staleReader = imageReader;
+          imageReader = createdReader;
+        } else if (cameraGeneration == gen) {
+          cameraOpening = false;
+        }
+      }
+      if (staleReader != null) {
+        try { staleReader.close(); } catch (RuntimeException ignored) {}
+      }
+      if (!stillCurrent) {
+        try { createdReader.close(); } catch (RuntimeException ignored) {}
+        return;
+      }
 
       manager.openCamera(cameraId, new CameraDevice.StateCallback() {
         @Override public void onOpened(CameraDevice camera) {
-          if (!resumed || isFinishing()) {
-            camera.close();
+          boolean valid;
+          synchronized (cameraLock) {
+            if (cameraGeneration == gen) cameraOpening = false;
+            valid = resumed && !isFinishing() && !isDestroyed() && cameraGeneration == gen;
+            if (valid) cameraDevice = camera;
+          }
+          if (!valid) {
+            try { camera.close(); } catch (RuntimeException ignored) {}
             return;
           }
-          cameraDevice = camera;
-          startPreviewSession();
+          startPreviewSession(gen);
         }
         @Override public void onDisconnected(CameraDevice camera) {
-          camera.close();
-          if (cameraDevice == camera) cameraDevice = null;
+          synchronized (cameraLock) {
+            if (cameraGeneration == gen) cameraOpening = false;
+            if (cameraDevice == camera) {
+              cameraDevice = null;
+              captureSession = null;
+              previewBuilder = null;
+            }
+          }
+          try { camera.close(); } catch (RuntimeException ignored) {}
         }
         @Override public void onError(CameraDevice camera, int error) {
-          camera.close();
-          if (cameraDevice == camera) cameraDevice = null;
-          showFallback("相机初始化异常，仍可直接从相册识别二维码图片。", false);
+          boolean activeGen;
+          synchronized (cameraLock) {
+            activeGen = cameraGeneration == gen;
+            if (activeGen) cameraOpening = false;
+            if (cameraDevice == camera) {
+              cameraDevice = null;
+              captureSession = null;
+              previewBuilder = null;
+            }
+          }
+          try { camera.close(); } catch (RuntimeException ignored) {}
+          if (activeGen && resumed) {
+            showFallback("相机初始化异常，仍可直接从相册识别二维码图片。", false);
+          }
         }
-      }, bgHandler);
-    } catch (CameraAccessException | SecurityException | IllegalArgumentException unavailable) {
+      }, handler);
+    } catch (CameraAccessException | SecurityException | IllegalArgumentException | IllegalStateException unavailable) {
+      ImageReader toClose = null;
+      synchronized (cameraLock) {
+        if (cameraGeneration == gen) {
+          cameraOpening = false;
+          if (imageReader == createdReader) {
+            toClose = imageReader;
+            imageReader = null;
+          }
+        }
+      }
+      if (toClose != null) {
+        try { toClose.close(); } catch (RuntimeException ignored) {}
+      } else if (createdReader != null) {
+        try { createdReader.close(); } catch (RuntimeException ignored) {}
+      }
       showFallback("无法打开相机，仍可直接从相册识别二维码图片。", false);
     }
   }
@@ -701,37 +818,93 @@ public final class QrScanActivity extends Activity {
     });
   }
 
-  private void startPreviewSession() {
-    if (cameraDevice == null || imageReader == null || previewView == null) return;
-    SurfaceTexture texture = previewView.getSurfaceTexture();
+  private void startPreviewSession(int gen) {
+    final CameraDevice dev;
+    final ImageReader reader;
+    final Handler handler;
+    synchronized (cameraLock) {
+      if (!resumed || cameraGeneration != gen || cameraDevice == null || imageReader == null || bgHandler == null) return;
+      dev = cameraDevice;
+      reader = imageReader;
+      handler = bgHandler;
+    }
+    TextureView pv = previewView;
+    if (pv == null) return;
+    SurfaceTexture texture = pv.getSurfaceTexture();
     if (texture == null) return;
     texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
-    Surface previewSurface = new Surface(texture);
-    Surface readerSurface = imageReader.getSurface();
+    Surface surface = new Surface(texture);
+    Surface readerSurface;
     try {
-      previewBuilder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-      previewBuilder.addTarget(previewSurface);
-      previewBuilder.addTarget(readerSurface);
-      previewBuilder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-      previewBuilder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-      if (torchOn && flashSupported) {
-        previewBuilder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH);
+      readerSurface = reader.getSurface();
+    } catch (IllegalStateException closed) {
+      try { surface.release(); } catch (RuntimeException ignored) {}
+      return;
+    }
+    Surface oldSurface = null;
+    boolean valid;
+    synchronized (cameraLock) {
+      valid = resumed && cameraGeneration == gen && cameraDevice == dev && imageReader == reader;
+      if (valid) {
+        oldSurface = previewSurface;
+        previewSurface = surface;
       }
-      cameraDevice.createCaptureSession(Arrays.asList(previewSurface, readerSurface),
+    }
+    if (oldSurface != null) {
+      try { oldSurface.release(); } catch (RuntimeException ignored) {}
+    }
+    if (!valid) {
+      try { surface.release(); } catch (RuntimeException ignored) {}
+      return;
+    }
+    try {
+      CaptureRequest.Builder builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+      builder.addTarget(surface);
+      builder.addTarget(readerSurface);
+      builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+      builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+      if (torchOn && flashSupported) {
+        builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_TORCH);
+      }
+      synchronized (cameraLock) {
+        if (!resumed || cameraGeneration != gen || cameraDevice != dev) return;
+        previewBuilder = builder;
+      }
+      dev.createCaptureSession(Arrays.asList(surface, readerSurface),
           new CameraCaptureSession.StateCallback() {
             @Override public void onConfigured(CameraCaptureSession session) {
-              if (cameraDevice == null || !resumed) return;
-              captureSession = session;
+              final CaptureRequest.Builder reqBuilder;
+              final Handler h;
+              final boolean active;
+              synchronized (cameraLock) {
+                active = resumed && cameraGeneration == gen && cameraDevice == dev && previewBuilder != null;
+                if (active) captureSession = session;
+                reqBuilder = previewBuilder;
+                h = bgHandler;
+              }
+              if (!active || h == null) {
+                try { session.close(); } catch (RuntimeException ignored) {}
+                return;
+              }
               try {
-                captureSession.setRepeatingRequest(previewBuilder.build(), null, bgHandler);
-              } catch (CameraAccessException | IllegalStateException ignored) {}
+                session.setRepeatingRequest(reqBuilder.build(), null, h);
+              } catch (CameraAccessException | IllegalStateException | SecurityException ignored) {}
             }
             @Override public void onConfigureFailed(CameraCaptureSession session) {
-              showFallback("相机预览启动失败，仍可直接从相册识别二维码。", false);
+              boolean activeGen;
+              synchronized (cameraLock) { activeGen = cameraGeneration == gen; }
+              try { session.close(); } catch (RuntimeException ignored) {}
+              if (activeGen && resumed) {
+                showFallback("相机预览启动失败，仍可直接从相册识别二维码。", false);
+              }
             }
-          }, bgHandler);
-    } catch (CameraAccessException | IllegalStateException ignored) {
-      showFallback("相机预览启动失败，仍可直接从相册识别二维码。", false);
+          }, handler);
+    } catch (CameraAccessException | IllegalStateException | IllegalArgumentException | SecurityException ignored) {
+      boolean activeGen;
+      synchronized (cameraLock) { activeGen = cameraGeneration == gen; }
+      if (activeGen && resumed) {
+        showFallback("相机预览启动失败，仍可直接从相册识别二维码。", false);
+      }
     }
   }
 
@@ -799,20 +972,37 @@ public final class QrScanActivity extends Activity {
   }
 
   private void closeCamera() {
-    torchOn = false;
-    if (captureSession != null) {
-      try { captureSession.close(); } catch (RuntimeException ignored) {}
+    final CameraCaptureSession session;
+    final CameraDevice dev;
+    final ImageReader reader;
+    final Surface surface;
+    synchronized (cameraLock) {
+      cameraGeneration++;
+      cameraOpening = false;
+      torchOn = false;
+      session = captureSession;
       captureSession = null;
-    }
-    if (cameraDevice != null) {
-      try { cameraDevice.close(); } catch (RuntimeException ignored) {}
+      dev = cameraDevice;
       cameraDevice = null;
-    }
-    if (imageReader != null) {
-      try { imageReader.close(); } catch (RuntimeException ignored) {}
+      reader = imageReader;
       imageReader = null;
+      surface = previewSurface;
+      previewSurface = null;
+      previewBuilder = null;
     }
-    previewBuilder = null;
+    if (session != null) {
+      try { session.stopRepeating(); } catch (CameraAccessException | IllegalStateException | SecurityException ignored) {}
+      try { session.close(); } catch (RuntimeException ignored) {}
+    }
+    if (dev != null) {
+      try { dev.close(); } catch (RuntimeException ignored) {}
+    }
+    if (reader != null) {
+      try { reader.close(); } catch (RuntimeException ignored) {}
+    }
+    if (surface != null) {
+      try { surface.release(); } catch (RuntimeException ignored) {}
+    }
   }
 
   /** Fullscreen dark scrim with precision rounded viewfinder cutout and smooth cobalt optical scan beam. */
@@ -825,7 +1015,12 @@ public final class QrScanActivity extends Activity {
     private final Paint laserGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF box = new RectF();
     private final RectF glowRect = new RectF();
+    private final Matrix glowMatrix = new Matrix();
     private final float d;
+    private float cachedW = -1f;
+    private float cachedH = -1f;
+    private LinearGradient cachedCoreShader;
+    private LinearGradient cachedGlowShader;
     private float laserFrac = 0.15f;
     private boolean laserActive = true;
     private android.animation.ValueAnimator anim;
@@ -849,6 +1044,9 @@ public final class QrScanActivity extends Activity {
       laserCorePaint.setStrokeWidth(2.0f * d);
       laserCorePaint.setStrokeCap(Paint.Cap.ROUND);
       laserGlowPaint.setStyle(Paint.Style.FILL);
+      cachedGlowShader = new LinearGradient(0f, 0f, 0f, 1f,
+          0x004da3ff, 0x444da3ff, Shader.TileMode.CLAMP);
+      laserGlowPaint.setShader(cachedGlowShader);
     }
 
     void setLaserActive(boolean active) {
@@ -858,7 +1056,7 @@ public final class QrScanActivity extends Activity {
     }
 
     private void syncAnim() {
-      if (laserActive && isAttachedToWindow() && ReferenceUi.animationsEnabled()) {
+      if (laserActive && isAttachedToWindow() && getVisibility() == VISIBLE && ReferenceUi.animationsEnabled()) {
         if (anim != null && anim.isRunning()) return;
         anim = android.animation.ValueAnimator.ofFloat(0.06f, 0.94f);
         anim.setDuration(2200L);
@@ -886,9 +1084,17 @@ public final class QrScanActivity extends Activity {
       float w = getWidth(), h = getHeight();
       if (w <= 0 || h <= 0) return;
       float size = Math.min(w * 0.68f, 252f * d);
-      float cx = w * 0.5f;
-      float cy = h * 0.44f;
-      box.set(cx - size * 0.5f, cy - size * 0.5f, cx + size * 0.5f, cy + size * 0.5f);
+      if (w != cachedW || h != cachedH || cachedCoreShader == null) {
+        cachedW = w;
+        cachedH = h;
+        float cx = w * 0.5f;
+        float cy = h * 0.44f;
+        box.set(cx - size * 0.5f, cy - size * 0.5f, cx + size * 0.5f, cy + size * 0.5f);
+        cachedCoreShader = new LinearGradient(box.left + 10f * d, 0f, box.right - 10f * d, 0f,
+            new int[]{0x004da3ff, 0xff84c5ff, 0xffffffff, 0xff84c5ff, 0x004da3ff},
+            new float[]{0f, 0.22f, 0.5f, 0.78f, 1f}, Shader.TileMode.CLAMP);
+        laserCorePaint.setShader(cachedCoreShader);
+      }
       float r = 20f * d;
 
       canvas.drawRect(0, 0, w, h, scrimPaint);
@@ -920,16 +1126,12 @@ public final class QrScanActivity extends Activity {
         float trailH = Math.min(34f * d, ly - box.top);
         if (trailH > 2f) {
           glowRect.set(box.left + 12f * d, ly - trailH, box.right - 12f * d, ly);
-          laserGlowPaint.setShader(new LinearGradient(0, ly - trailH, 0, ly,
-              0x004da3ff, 0x444da3ff, Shader.TileMode.CLAMP));
+          glowMatrix.setScale(1f, trailH);
+          glowMatrix.postTranslate(0f, ly - trailH);
+          cachedGlowShader.setLocalMatrix(glowMatrix);
           canvas.drawRect(glowRect, laserGlowPaint);
-          laserGlowPaint.setShader(null);
         }
-        laserCorePaint.setShader(new LinearGradient(box.left + 10f * d, ly, box.right - 10f * d, ly,
-            new int[]{0x004da3ff, 0xff84c5ff, 0xffffffff, 0xff84c5ff, 0x004da3ff},
-            new float[]{0f, 0.22f, 0.5f, 0.78f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawLine(box.left + 12f * d, ly, box.right - 12f * d, ly, laserCorePaint);
-        laserCorePaint.setShader(null);
       }
     }
   }

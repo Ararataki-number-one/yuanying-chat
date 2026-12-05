@@ -436,7 +436,8 @@ final class BrowserSheetsUi {
     ReferenceUi.modalRowAction(wsGroup,"window","环境管理",false,()->{dialog.dismiss();a.showEnvironments();});
     ReferenceUi.modalRowAction(wsGroup,"download","下载中心",false,()->{
       dialog.dismiss();
-      a.startActivity(new Intent(a,DownloadCenterActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+      try{a.startActivity(new Intent(a,DownloadCenterActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
+      catch(RuntimeException ignored){}
     });
     dialog.body.addView(wsGroup,new LinearLayout.LayoutParams(-1,-2));
 
@@ -627,7 +628,14 @@ final class BrowserSheetsUi {
     dialog.body.addView(urlCard,new LinearLayout.LayoutParams(-1,-2));
     a.action(dialog,"在新标签页打开",()->a.newTab(url));
     a.action(dialog,"在当前标签页打开",()->a.go(url));
-    a.action(dialog,"复制链接",()->{ReferenceUi.hapticConfirm(dialog.root);((ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("链接",url));});
+    a.action(dialog,"复制链接",()->{
+      ReferenceUi.hapticConfirm(dialog.root);
+      try{
+        ClipboardManager cm=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+        if(cm!=null){cm.setPrimaryClip(ClipData.newPlainText("链接",url));a.message("已复制链接");}
+        else a.message("系统剪贴板暂不可用");
+      }catch(RuntimeException ignored){a.message("系统剪贴板暂不可用");}
+    });
     dialog.show();
   }
 

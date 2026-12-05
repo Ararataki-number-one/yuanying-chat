@@ -328,7 +328,7 @@ final class BrowserFingerprintController {
     tab.fingerprintBinding=null;tab.fingerprintBindingPending=false;tab.fingerprintBindingReady=false;
     if(tab==a.selected)receipt=new JSONObject();
     if(b==null||policy==null)return;
-    jobs.retire(policy,b,failure->{});
+    try{jobs.retire(policy,b,failure->{});}catch(java.util.concurrent.RejectedExecutionException ignored){}
   }
 
   void validateSurface(BrowserActivity.Tab tab,CefriumBrowser view){
@@ -364,15 +364,20 @@ final class BrowserFingerprintController {
     JSONObject fields=nativeFields(tab.fingerprint.receipt());
     jobs.activate(currentState,b,fields,savedReceipt->{
       if(!current(tab,view,currentState,b))return;
+      tab.bindingRetryCount=0;
       tab.fingerprintBindingPending=false;tab.fingerprintBindingReady=true;receipt=savedReceipt;
       drainFileResult();
     },failure->{
       if(!current(tab,view,currentState,b))return;
       tab.fingerprintBindingPending=false;
       if(tab.fingerprintBinding==b)tab.fingerprintBinding=null;
-      if(state!=currentState){
-        failSurface(tab,view,failure);
-        stateReady=false;syncTraffic();loadState();
+      // Retry once if storage revision moved underneath or disk write failed transiently,
+      // preventing file-chooser delivery and self-test from wedging indefinitely without looping.
+      if(tab.bindingRetryCount<1&&!a.destroyed&&a.selected==tab&&a.foreground&&!loading&&!saving){
+        tab.bindingRetryCount++;
+        revalidateOnResume();
+      }else if(!a.destroyed&&a.selected==tab){
+        cancelFileResult("指纹状态写入未完成，未向网页交付所选文件");
       }
     });
   }

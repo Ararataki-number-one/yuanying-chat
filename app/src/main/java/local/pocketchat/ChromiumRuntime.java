@@ -43,7 +43,7 @@ final class ChromiumRuntime implements AutoCloseable {
   volatile boolean lastRouteLossConfigChanged;
   private int autoReconnectAttempts;
   private Runnable pendingAutoReconnect;
-  private long lastProxyErrorMono;
+  private volatile long lastProxyErrorMono;
   volatile EnvironmentSpec.Identity identity;
   volatile WorkerPolicy workerPolicy;volatile long workerPolicyGeneration;
   volatile Boolean workerNativeBlocked;volatile boolean workerNativeObserved,workerNativeMatches;volatile String workerNativeProblem="";
@@ -260,18 +260,56 @@ final class ChromiumRuntime implements AutoCloseable {
     try{
       profile.setProxyErrorListener((browser,proxyUrl,errorCode,isDirect)->{
         if(closed||isDirect||OWNERS[slot]!=this)return;
-        long now=SystemClock.elapsedRealtime();
-        if(now-lastProxyErrorMono<8000L)return;
-        lastProxyErrorMono=now;
-        main.post(()->{
-          if(closed||OWNERS[slot]!=this)return;
-          Route current=route;
-          if(current!=null&&current.hasInternal()&&current.evidenceCurrent()){
-            probeAfterWake();
-          }
-        });
+        onProxyErrorReported();
       });
     }catch(RuntimeException|LinkageError ignored){}
+  }
+
+  /**
+   * Self-heals internal proxy tunnels when Chromium reports ERR_PROXY_CONNECTION_FAILED / ERR_TUNNEL_CONNECTION_FAILED:
+   * probes 127.0.0.1:port off the main thread; if the local/remote Mihomo port died or rotated, triggers non-destructive
+   * route re-acquisition (preserving live tabs & drafts); if the local port is alive, nudges upstream verification.
+   */
+  void onProxyErrorReported(){
+    if(closed||OWNERS[slot]!=this)return;
+    long now=SystemClock.elapsedRealtime();
+    if(!BrowserStabilityPolicy.shouldTriggerProxyRecovery(lastProxyErrorMono,now,false))return;
+    lastProxyErrorMono=now;
+    main.post(()->{
+      if(closed||OWNERS[slot]!=this)return;
+      final Route current=route;
+      if(current==null||!current.hasInternal())return;
+      final int localPort=current.internalProxyPort();
+      if(localPort<=0){
+        current.invalidateEvidenceCache();
+        changedRoute(false);
+        return;
+      }
+      try{
+        reader.execute(()->{
+          if(closed||route!=current)return;
+          boolean portAlive=isLoopbackPortReachable(localPort,500);
+          main.post(()->{
+            if(closed||OWNERS[slot]!=this||route!=current)return;
+            if(!portAlive){
+              current.invalidateEvidenceCache();
+              changedRoute(false);
+            }else if(current.evidenceCurrentFast()){
+              probeAfterWake();
+            }
+          });
+        });
+      }catch(RejectedExecutionException ignored){}
+    });
+  }
+
+  private static boolean isLoopbackPortReachable(int port,int timeoutMs){
+    try(Socket socket=new Socket()){
+      socket.connect(new InetSocketAddress("127.0.0.1",port),timeoutMs);
+      return true;
+    }catch(IOException|RuntimeException unreachable){
+      return false;
+    }
   }
 
   private void installProfileInterceptor(CefriumProfile profile,ChromiumRoutePolicy.Ticket ticket){
