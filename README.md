@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.1（142）
+## 最新正式版 2.4.2（143）
 
-全应用工业精密表盘（Industrial Horology）视觉与微动效统一，升级独立浏览器专属环境徽章、动态 HTTPS 锁与实时圆形玻璃标签计数徽章；贯通四工作区顶部滚动渐隐与 0px 标题基线对齐、语义矢量图标与 WCAG AA 高对比度语义绿，全面统一次级面板与 Edge-to-Edge 沉浸体验并修复反馈页底栏遮挡，通过 40 张 Android 15 浅色/深色实机视觉验收。
+修复 Google 账号登录“此浏览器或应用可能不安全”拦截；原生支持反重力、ChatGPT、Claude、Gemini 与自定义多 AI 主页（启动台/菜单/向导/地址栏全链路联动）；重绘桌面自适应启动图标、四大 AI 专属图标与全应用 40+ 双色调矢量图标；全链路 60fps 弹簧微动效与二级面板原位交互精雕，通过 259 项纯 JVM 回归测试与 Android 15 双主题实机核验。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.1 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.1-chromium/PocketChat-2.4.1-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.1-chromium)
-- [2.4.1 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.1-chromium)
+- [下载 2.4.2 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.2-chromium/PocketChat-2.4.2-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.2-chromium)
+- [2.4.2 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.2-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
