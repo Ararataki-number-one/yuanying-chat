@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.4.2",
-    "versionCode":  143,
+    "version":  "2.4.3",
+    "versionCode":  144,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133780804,
-    "sha256":  "b09f60825eb380415f17090608fa99d92be1fc24978fe9a565fa666599927515",
+    "bytes":  133891396,
+    "sha256":  "ae91b34f14f37adba313146301e307e92dbe3ac25a8eb016824e5ed19ba463b2",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.2-chromium/PocketChat-2.4.2-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **Google 账号登录兼容修复**：\n  - 新增 `GoogleAuthCompatPolicy` 并精细收敛 `accounts.google.com` 认证页的指纹与 UA 策略，消除 Google 登录触发“此浏览器或应用可能不安全”的阻断，同时在非认证站点完整保留全部 17 项反指纹防护。\n- **多 AI 主页原生支持与自定义**：\n  - 默认主页不再仅限 ChatGPT：内置 **反重力（`antigravity.google`）**、**ChatGPT（`chatgpt.com`）**、**Claude（`claude.ai`）** 与 **Gemini（`gemini.google.com`）** 四大旗舰 AI 主页预设，并支持自由填写任意自定义网址与收藏常用自定义主页快捷入口。\n  - 全链路贯通首页环境卡片微标与菜单、新建环境向导、浏览器启动台、地址栏快捷胶囊与长按主页快捷面板，跨进程修改主页即时同步生效。\n- **桌面自适应图标 \u0026 全应用 40+ 双色调矢量图标重绘**：\n  - 全新升级 Android 自适应启动图标（支持 Android 13–15 Material You 单色主题图标）与品牌悬浮光锥主徽标；为反重力、ChatGPT、Claude、Gemini 打造专属辨识度矢量图标与独立语义色族。\n  - 新增 `Cookie`、`网页语言（文/A）`、`电脑版显示器 / 手机版`、`导出 PDF`、`45° 屏幕旋转` 与 `高速测速` 专属图标（同步修复网络诊断页原空白图标），升级默认环境为双交叉量子轨道徽标；全套 24dp 图标迁入零每帧分配预缓存路径并引入双色调（Duotone）柔雾层次与光学线宽。\n- **全链路 60fps 弹簧微动效与二级细节精雕**：\n  - 保留备受喜爱的纯正白/黑瓷质深曜石配色、分离式液态玻璃底栏与双行实时出口顶栏，全面升级 `FieldWell` 渐进焦点光晕、180ms 渐变色轨道与按压弹性形变开关、底部弹窗橡皮筋回弹拖拽、工作区切换淡入淡出、密码本 2FA 60fps 连续倒计时条与换码弹跳。\n  - 重构缩放、网页语言、DNS 防泄露与下载筛选面板为原位无重建状态同步（彻底杜绝点击时截断开关滑动与涟漪反馈），修复品牌启动页与全屏应用锁深色画布、缩放弹窗深色单色高对比胶囊以及子页返回按钮按压触感，环境详情看板补齐专属徽标与默认主页信息。\n  - 通过 **259 项纯 JVM 回归测试**、Release R8、Lint 0 错误校验及 Android 15 1.0× 实机动效白/黑双主题逐屏视觉核验（零崩溃、零 ANR）。\n\n## 从 2.4.1 / 2.4.0 / 2.3.x 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.1 / 2.4.0，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e92%），实际仅需下载增量即可完成整包拼装与 SHA-256 校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.3-chromium/PocketChat-2.4.3-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **修复复杂网页弹窗分块缺渲染问题（独立 GPU 特权进程）**：\n  - 正式开启独立 Chromium GPU 特权进程（`Cefrium.setGpuProcessEnabled(true)`，运行于隔离的 `:privileged_process0`），将 Skia / Viz 合成光栅化与 App 界面渲染彻底分离（与 Chrome for Android 同架构），根治多标签与 `position: fixed` / 毛玻璃弹窗叠加时的右下角分块丢失问题。\n  - 优化桌面模式视口渲染管线：CDP 视口覆盖改用原生硬件 DPR（`deviceScaleFactor: 0`）消除高分屏缩放模糊与瓦片裁剪错位，同时在文档与同源 iframe 中隐身对齐 `window.devicePixelRatio` 保持反指纹一致性；对导航期重复视口覆盖实施签名去重，减少无谓重绘。\n- **全面提升浏览器稳定性、切屏连续性与跟手度**：\n  - 重构切回前台核对逻辑：切出应用、下拉通知栏或扫码返回时采用静默后台复验，只要指纹配置未变就不再中断正在进行的页面加载、ChatGPT / Claude / Gemini / 反重力流式对话（SSE / WebSocket）与异步请求。\n  - 移除切换标签页与退入后台时的同步 GPU 截帧（`captureBitmap`），避免 SurfaceView 切换期间引发 Viz 管线阻塞与花屏；加载完成后的预览缩略图采集延后至页面稳定且避开输入法动画期。\n  - 新增渲染进程异常自动恢复与精细化网络错误识别：后台标签页渲染进程被系统回收时静默释放、切回自动重建；前台标签页崩溃时自动重建恢复（防死循环保护），点击错误横幅即可一键重载，并将常见 DNS、代理隧道、连接超时与 TLS 握手错误转译为直观中文提示。\n- **新增原生浏览器「扫一扫」功能**：\n  - 基于原生 Camera2 与轻量 ZXing 引擎打造（无额外 `.so` 负担，仅增约 110 KB DEX），支持实时二维码 / 条码识别、暗色屏幕反相二维码兼容、手电筒切换、相册选图识码以及无相机权限时的平滑降级卡片。\n  - 完整保留原有 5 键液态玻璃底栏，在 **地址栏弹窗输入框右侧**、**网页工具面板首位** 与 **浏览器菜单「环境与隐私」首位** 同步提供「扫一扫」入口。\n  - 内置智能安全路由：公网网址与裸域名自动直达打开；`otpauth://totp/...` 二维码支持实时预览 6 位动态码并一键存入当前隔离环境的 AES-256 密码本；普通文本、内网地址及 `javascript:` 等非网页协议安全降级展示，支持复制、搜索或继续扫码。\n  - 通过 **272 项纯 JVM 回归测试**、Release R8、Lint 0 错误校验与 Android 15 硬件 GPU 实机逐屏核验（零崩溃）。\n\n## 从 2.4.2 / 2.4.1 / 2.4.0 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.2 / 2.4.1，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e92%），实际仅需下载增量即可完成整包拼装与 SHA-256 校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "039c4123045672c4f3cd2fbf7b9d947b48083849",
+    "sourceCommit":  "6197c659e38f72025ede2089fcdc4dc38d157a03",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.4.2-chromium",
-    "publishedAt":  "2026-12-05T02:29:47Z"
+    "releaseTag":  "v2.4.3-chromium",
+    "publishedAt":  "2026-12-05T08:13:25Z"
 }
