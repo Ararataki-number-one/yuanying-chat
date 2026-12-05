@@ -38,9 +38,9 @@ public class BrowserActivity extends ThemedActivity {
   private static final String NETWORK_CHECK="network", FINGERPRINT_CHECK="fingerprint";
   EnvironmentSpec.Identity openedEnvironment;
   final ArrayList<Tab> tabs=new ArrayList<>();
-  LinearLayout root,findBar,topBar;FrameLayout content;EditText findText;TextView environmentName,notice,findCount,gestureHud;View networkLine;Button address,home,windows,tools,menu;
+  LinearLayout root,findBar,topBar;FrameLayout content;LinearLayout startStage;TextView startStageTitle,startStageReason,startStageHomeVal;ImageView startStageHomeIcon;Button startStageConfigBtn,startStageRetryBtn;EditText findText;TextView environmentName,notice,findCount,gestureHud;View networkLine;Button address,home,windows,tools,menu;
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
-  BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand,networkDivider;boolean keyboardVisible,fullscreenMode;
+  BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand,networkDivider;boolean keyboardVisible,fullscreenMode,routeReady;
   String orientationMode=BrowserOrientationPolicy.MODE_AUTO;
   boolean pullToRefreshEnabled=true;
   private Runnable hideGestureHudTask;
@@ -89,7 +89,7 @@ public class BrowserActivity extends ThemedActivity {
     volatile String url;String title="",lastDesktopOrigin="";boolean loading,desktop,failed,canGoBack,canGoForward;long generation;
     int lastDesktopW,lastDesktopH;
     Tab openerTab;
-    boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied;
+    boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied,googleAuthCompatActive;
     float lastAppliedZoom=Float.NaN;
     Runnable pendingThumbCapture;
     final java.util.concurrent.atomic.AtomicInteger blockedCount=new java.util.concurrent.atomic.AtomicInteger();
@@ -259,8 +259,9 @@ public class BrowserActivity extends ThemedActivity {
     GlassMotion.press(address,false);
     BrowserToolbarUi.attachAddressGestures(address,()->switchTabBy(-1,true),()->switchTabBy(1,true),this::showTabs,()->BrowserSheetsUi.showAddressLongPress(this));
     LinearLayout topHeader=DesignUi.column(this);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
-    topBar=DesignUi.row(this);topBar.setPadding(dp(12),dp(3),dp(12),dp(5));topBar.setMinimumHeight(dp(46));topBar.setClipChildren(false);topBar.setClipToPadding(false);
+    topBar=DesignUi.row(this);topBar.setGravity(Gravity.CENTER_VERTICAL);topBar.setPadding(dp(12),dp(3),dp(12),dp(5));topBar.setMinimumHeight(dp(46));topBar.setClipChildren(false);topBar.setClipToPadding(false);
     environmentName=ReferenceUi.text(this,Profiles.display(this,Profiles.slot(this)),14,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
+    environmentName.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
     environmentName.setMinWidth(dp(84));environmentName.setMaxWidth(dp(164));environmentName.setMinHeight(dp(36));environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);environmentName.setPadding(dp(12),dp(5),dp(13),dp(5));
     syncEnvironmentIcon();
     environmentName.setBackground(DesignUi.glass(this,18));GlassMotion.press(environmentName,false);
@@ -321,6 +322,8 @@ public class BrowserActivity extends ThemedActivity {
     FrameLayout stage=new FrameLayout(this);
     content=new FrameLayout(this);
     stage.addView(content,new FrameLayout.LayoutParams(-1,-1));
+    startStage=buildStartStage();
+    stage.addView(startStage,new FrameLayout.LayoutParams(-1,-1));
     progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);ReferenceUi.styleProgressBar(progress,ReferenceUi.brandAccent());progress.setVisibility(View.GONE);
     stage.addView(progress,new FrameLayout.LayoutParams(-1,Math.max(dp(2),Math.round(ReferenceUi.dpF(this,2.5f))),Gravity.TOP));
     notice=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在准备独立 Chromium 引擎与网络…",12,ReferenceUi.inkPrimary(),true));
@@ -330,8 +333,9 @@ public class BrowserActivity extends ThemedActivity {
     notice.setGravity(Gravity.CENTER_VERTICAL);
     notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     notice.setPadding(dp(14),dp(8),dp(14),dp(8));
-    notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf21c202a,0x22111827,0x28ffffff,Math.max(1,dp(1))));
+    notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf2171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
     notice.setElevation(dp(4));
+    notice.setVisibility(View.GONE);
     ReferenceUi.attachPressScale(notice,0.975f);
     notice.setOnClickListener(v->{
       ReferenceUi.hapticTick(v);
@@ -347,7 +351,7 @@ public class BrowserActivity extends ThemedActivity {
     gestureHud.setSingleLine(true);gestureHud.setEllipsize(TextUtils.TruncateAt.END);
     gestureHud.setMaxWidth(dp(280));
     gestureHud.setPadding(dp(14),dp(8),dp(14),dp(8));
-    gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf01c202a,0x1f111827,0x26ffffff,Math.max(1,dp(1))));
+    gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf0171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
     gestureHud.setElevation(dp(6));
     gestureHud.setClickable(false);gestureHud.setFocusable(false);
     gestureHud.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -357,7 +361,10 @@ public class BrowserActivity extends ThemedActivity {
     stage.addView(gestureHud,hudLp);
     root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
     content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->viewport.onContentLayoutChanged(r-l,b-t));
-    home=BrowserToolbarUi.action(this,"home","打开当前环境主页",()->go(BrowserPreferences.home(this)));
+    home=BrowserToolbarUi.action(this,"home","打开当前环境主页，长按切换反重力、ChatGPT、Claude、Gemini 或自定义主页",()->go(BrowserPreferences.home(this)));
+    home.setLongClickable(true);
+    home.setOnLongClickListener(v->{ReferenceUi.hapticClick(v);BrowserSheetsUi.showHomeQuickSheet(this);return true;});
+    home.setTooltipText("主页 · 长按快速切换网站");
     windows=BrowserToolbarUi.tabCountAction(this,"网页窗口",this::showTabs);
     tools=BrowserToolbarUi.action(this,"grid","网页工具",this::toolsSheet);
     menu=BrowserToolbarUi.action(this,"more","浏览器菜单",this::menu);
@@ -372,7 +379,206 @@ public class BrowserActivity extends ThemedActivity {
     });
   }
 
+  private LinearLayout buildStartStage(){
+    LinearLayout wrap=DesignUi.column(this);
+    wrap.setGravity(Gravity.CENTER);
+    wrap.setBackgroundColor(ReferenceUi.canvasBg());
+    wrap.setPadding(dp(22),dp(24),dp(22),dp(24));
+    LinearLayout card=DesignUi.column(this);
+    card.setGravity(Gravity.CENTER_HORIZONTAL);
+    card.setPadding(dp(22),dp(28),dp(22),dp(22));
+    card.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(this,24f));
+
+    int slot=openedEnvironment!=null?openedEnvironment.slot:Profiles.slot(this);
+    EnvironmentWorkspaceStyle.Emblem emblem=new EnvironmentWorkspaceStyle.Emblem(this,true);
+    emblem.bind(slot);
+    card.addView(emblem,new LinearLayout.LayoutParams(dp(60),dp(60)));
+
+    startStageTitle=ReferenceUi.heroTitle(this,Profiles.display(this,slot));
+    startStageTitle.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams tLp=new LinearLayout.LayoutParams(-1,-2);tLp.topMargin=dp(14);
+    card.addView(startStageTitle,tLp);
+
+    LinearLayout pills=DesignUi.row(this);
+    pills.setGravity(Gravity.CENTER);
+    String rawVer=CefriumEngine.chromiumVersion();
+    String major=rawVer!=null&&rawVer.contains(".")?rawVer.substring(0,rawVer.indexOf('.')):"158";
+    TextView p1=ReferenceUi.microTag(this,"Chromium "+major,2);
+    TextView p2=ReferenceUi.microTag(this,"17 项反指纹",1);
+    TextView p3=ReferenceUi.microTag(this,"隔离槽 "+String.format(Locale.ROOT,"%02d",slot+1),0);
+    LinearLayout.LayoutParams p2Lp=new LinearLayout.LayoutParams(-2,-2);p2Lp.setMarginStart(dp(6));
+    LinearLayout.LayoutParams p3Lp=new LinearLayout.LayoutParams(-2,-2);p3Lp.setMarginStart(dp(6));
+    pills.addView(p1);pills.addView(p2,p2Lp);pills.addView(p3,p3Lp);
+    LinearLayout.LayoutParams pillsLp=new LinearLayout.LayoutParams(-1,-2);pillsLp.topMargin=dp(10);
+    card.addView(pills,pillsLp);
+
+    LinearLayout homeRow=DesignUi.row(this);
+    homeRow.setGravity(Gravity.CENTER_VERTICAL);
+    homeRow.setPadding(dp(14),dp(10),dp(12),dp(10));
+    homeRow.setMinimumHeight(dp(44));
+    homeRow.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
+        new ReferenceSurfaces.RecessedBoxDrawable(this,14f),
+        new ReferenceSurfaces.AdaptiveSurface(this,14,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
+    startStageHomeIcon=new ImageView(this);
+    startStageHomeIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams hiLp=new LinearLayout.LayoutParams(dp(24),dp(24));hiLp.setMarginEnd(dp(9));
+    homeRow.addView(startStageHomeIcon,hiLp);
+    syncStartStageHomeIcon(false);
+    TextView hKey=ReferenceUi.crisp(ReferenceUi.workspaceText(this,"默认主页",12,ReferenceUi.secondaryInk(),false));
+    homeRow.addView(hKey,new LinearLayout.LayoutParams(-2,-2));
+    startStageHomeVal=ReferenceUi.crisp(ReferenceUi.workspaceText(this,BrowserPreferences.homeLabel(this),13,ReferenceUi.inkPrimary(),true));
+    startStageHomeVal.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    startStageHomeVal.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+    startStageHomeVal.setSingleLine(true);startStageHomeVal.setEllipsize(TextUtils.TruncateAt.END);
+    startStageHomeVal.setPadding(dp(8),0,dp(4),0);
+    homeRow.addView(startStageHomeVal,new LinearLayout.LayoutParams(0,-2,1));
+    ImageView hChev=new ImageView(this);
+    hChev.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
+    hChev.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    homeRow.addView(hChev,new LinearLayout.LayoutParams(dp(13),dp(13)));
+    homeRow.setClickable(true);homeRow.setFocusable(true);
+    homeRow.setContentDescription("切换默认主页，支持反重力、ChatGPT、Claude、Gemini 与自定义");
+    ReferenceUi.attachPressScale(homeRow,0.975f);
+    homeRow.setOnClickListener(v->{ReferenceUi.hapticTick(v);BrowserSettingsUi.show(this,this::onHomePreferenceChanged);});
+    LinearLayout.LayoutParams hrLp=new LinearLayout.LayoutParams(-1,-2);hrLp.topMargin=dp(16);
+    card.addView(homeRow,hrLp);
+
+    LinearLayout banner=DesignUi.row(this);
+    banner.setGravity(Gravity.CENTER_VERTICAL);
+    banner.setBackground(new ReferenceSurfaces.RecessedBoxDrawable(this,14f));
+    banner.setPadding(dp(14),dp(12),dp(14),dp(12));
+    ImageView bDot=new ImageView(this);
+    bDot.setImageDrawable(new ReferenceSurfaces.HaloDotDrawable(this,ReferenceUi.amberAccent()));
+    bDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams biLp=new LinearLayout.LayoutParams(dp(10),dp(10));biLp.setMarginEnd(dp(10));
+    banner.addView(bDot,biLp);
+    startStageReason=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在准备独立 Chromium 引擎与网络…",13,ReferenceUi.inkPrimary(),false));
+    startStageReason.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    banner.addView(startStageReason,new LinearLayout.LayoutParams(0,-2,1));
+    LinearLayout.LayoutParams bnLp=new LinearLayout.LayoutParams(-1,-2);bnLp.topMargin=dp(10);
+    card.addView(banner,bnLp);
+
+    startStageConfigBtn=DesignUi.button(this,"配置当前环境线路",true,()->{
+      ReferenceUi.hapticClick(startStageConfigBtn);
+      openNetworkSettings();
+    });
+    ReferenceUi.stylePill(startStageConfigBtn,true,false);
+    LinearLayout.LayoutParams cLp=new LinearLayout.LayoutParams(-1,dp(48));cLp.topMargin=dp(18);
+    card.addView(startStageConfigBtn,cLp);
+
+    startStageRetryBtn=DesignUi.button(this,"重新检测连接",false,()->{
+      ReferenceUi.hapticTick(startStageRetryBtn);
+      if(selected!=null)selected.fingerprintError="";
+      loadFingerprintState();
+      if(runtime!=null)runtime.refresh(true);
+    });
+    ReferenceUi.stylePill(startStageRetryBtn,false,false);
+    LinearLayout.LayoutParams rLp=new LinearLayout.LayoutParams(-1,dp(46));rLp.topMargin=dp(10);
+    card.addView(startStageRetryBtn,rLp);
+
+    LinearLayout.LayoutParams cardLp=new LinearLayout.LayoutParams(-1,-2);
+    card.setLayoutParams(cardLp);
+    wrap.addView(card,cardLp);
+    return wrap;
+  }
+
+  private void syncStartStageHomeIcon(boolean animate){
+    if(startStageHomeIcon==null)return;
+    BrowserHomePresets.Preset p=BrowserHomePresets.match(BrowserPreferences.home(this));
+    String glyph=p!=null?p.glyph:"home";
+    startStageHomeIcon.setImageDrawable(new ReferenceSurfaces.IconTileDrawable(this,glyph,24,false,false));
+    if(animate&&ReferenceUi.animationsEnabled()){
+      startStageHomeIcon.animate().cancel();
+      startStageHomeIcon.setScaleX(0.82f);startStageHomeIcon.setScaleY(0.82f);
+      startStageHomeIcon.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
+    }
+  }
+
+  void onHomePreferenceChanged(){
+    if(destroyed||isFinishing())return;
+    String nextHome=BrowserPreferences.home(this);
+    if(startStageHomeVal!=null){
+      startStageHomeVal.setText(BrowserPreferences.homeLabel(this));
+      startStageHomeVal.setTextColor(ReferenceUi.inkPrimary());
+      ReferenceUi.animateContentReveal(startStageHomeVal,0);
+    }
+    syncStartStageHomeIcon(true);
+    if(selected!=null&&!selected.committedPage&&!routeReady){
+      selected.url=nextHome;
+      updateChrome();
+    }
+  }
+
+  private void syncStartStage(boolean ready,String reason){
+    routeReady=ready;
+    if(startStage==null)return;
+    if(ready){
+      if(startStage.getVisibility()==View.VISIBLE){
+        startStage.animate().cancel();
+        if(ReferenceUi.animationsEnabled()){
+          startStage.animate().alpha(0f).scaleX(0.98f).scaleY(0.98f).setDuration(180).setInterpolator(ReferenceUi.SPRING_OUT).withEndAction(()->{
+            if(routeReady&&startStage!=null){
+              startStage.setVisibility(View.GONE);
+              startStage.setAlpha(1f);startStage.setScaleX(1f);startStage.setScaleY(1f);
+            }
+          }).start();
+        }else{
+          startStage.setVisibility(View.GONE);
+        }
+      }
+      return;
+    }
+    startStage.animate().cancel();
+    startStage.setScaleX(1f);startStage.setScaleY(1f);
+    if(startStageHomeVal!=null){
+      startStageHomeVal.setText(BrowserPreferences.homeLabel(this));
+      startStageHomeVal.setTextColor(ReferenceUi.inkPrimary());
+    }
+    syncStartStageHomeIcon(false);
+    if(startStageTitle!=null){
+      int slot=openedEnvironment!=null?openedEnvironment.slot:Profiles.slot(this);
+      startStageTitle.setText(Profiles.display(this,slot));
+      startStageTitle.setTextColor(ReferenceUi.inkPrimary());
+    }
+    if(startStageReason!=null){
+      String text=reason==null||reason.trim().isEmpty()?"请先为当前环境配置浏览器线路":reason.trim();
+      startStageReason.setText(text);
+      startStageReason.setTextColor(ReferenceUi.inkPrimary());
+    }
+    if(startStage.getVisibility()!=View.VISIBLE){
+      startStage.setVisibility(View.VISIBLE);
+      if(ReferenceUi.animationsEnabled()){
+        startStage.setAlpha(0f);startStage.setTranslationY(dp(10));startStage.setScaleX(0.985f);startStage.setScaleY(0.985f);
+        startStage.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(235).setInterpolator(ReferenceUi.SPRING_OUT).start();
+      }else{
+        startStage.setAlpha(1f);startStage.setTranslationY(0f);
+      }
+    }else if(startStage.getAlpha()<0.99f){
+      startStage.animate().alpha(1f).setDuration(150).setInterpolator(ReferenceUi.SPRING_OUT).start();
+    }
+  }
+
   private void syncDesktopViewport(Tab tab,CefriumBrowser view){viewport.syncDesktopViewport(tab,view);}
+
+  void syncGoogleAuthCompat(Tab tab,CefriumBrowser view,String url){
+    if(destroyed||tab==null||view==null||view.isClosed()||fp==null||fp.spec==null||fp.state==null)return;
+    boolean want=GoogleAuthCompatPolicy.isGoogleAuthUrl(url);
+    if(want==tab.googleAuthCompatActive)return;
+    tab.googleAuthCompatActive=want;
+    if(want){
+      tab.desktopMetricsApplied=false;
+      tab.lastDesktopOrigin="";
+      ChromiumFingerprintRuntime.applyGoogleAuthIdentity(view,fp.spec,fp.currentExitCountryCode());
+    }else{
+      double[] coords=fp.currentExitCoordinates();
+      ChromiumFingerprintRuntime.restoreEnvironmentIdentity(
+          view,runtime==null?null:runtime.profile(),fp.spec,fp.state.seed,
+          fp.currentExitCountryCode(),fp.currentExitTimezone(),
+          coords!=null?coords[0]:Double.NaN,coords!=null?coords[1]:Double.NaN);
+      if(tab.desktop)applyDesktopPresentation(tab,view,true,false,true,null);
+    }
+  }
 
   void updateBrowserBar(){
     if(fullscreenMode){
@@ -380,6 +586,7 @@ public class BrowserActivity extends ThemedActivity {
       if(networkBand!=null)networkBand.setVisibility(View.GONE);
       if(browserBar!=null)browserBar.setVisibility(View.GONE);
       if(notice!=null)notice.setVisibility(View.GONE);
+      if(startStage!=null)startStage.setVisibility(View.GONE);
       if(congestionBar!=null)congestionBar.setVisibility(View.GONE);
       if(findBar!=null)findBar.setVisibility(View.GONE);
       if(progress!=null)progress.setVisibility(View.GONE);
@@ -435,6 +642,7 @@ public class BrowserActivity extends ThemedActivity {
     lastAddressScheme=-1;
     showCurrentAddress();
     if(windows!=null)windows.invalidate();
+    if(networkUi!=null)networkUi.update();
     if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
     if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
     if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.brandBlue(),16,android.graphics.Color.TRANSPARENT));
@@ -444,11 +652,17 @@ public class BrowserActivity extends ThemedActivity {
     if(progress!=null)ReferenceUi.styleProgressBar(progress,ReferenceUi.brandAccent());
     if(notice!=null){
       notice.setTextColor(ReferenceUi.inkPrimary());
-      notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf21c202a,0x22111827,0x28ffffff,Math.max(1,dp(1))));
+      notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf2171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
     }
+    if(startStageTitle!=null)startStageTitle.setTextColor(ReferenceUi.inkPrimary());
+    if(startStageReason!=null)startStageReason.setTextColor(ReferenceUi.inkPrimary());
+    if(startStageConfigBtn!=null)ReferenceUi.stylePill(startStageConfigBtn,true,false);
+    if(startStageRetryBtn!=null)ReferenceUi.stylePill(startStageRetryBtn,false,false);
+    if(startStage!=null)startStage.setBackgroundColor(ReferenceUi.canvasBg());
+    if(address!=null){BrowserToolbarUi.address(address);address.setPadding(dp(12),dp(8),dp(14),dp(8));GlassMotion.press(address,false);}
     if(gestureHud!=null){
       gestureHud.setTextColor(ReferenceUi.inkPrimary());
-      gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf01c202a,0x1f111827,0x26ffffff,Math.max(1,dp(1))));
+      gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf0171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
     }
     for(Tab tab:new ArrayList<>(tabs)){
       CefriumBrowser view=tab.web;
@@ -556,7 +770,9 @@ public class BrowserActivity extends ThemedActivity {
 
   void routeChanged(boolean ready,String reason){
     publishHeartbeat(ready,reason,true);
-    if(destroyed)return;message(ready?"":reason);
+    if(destroyed)return;
+    syncStartStage(ready,reason);
+    message(ready?"":"");
     if(!ready){if(files!=null)files.cancelActiveDownload();exitFullscreenMode();for(Tab tab:tabs)retire(tab);content.removeAllViews();}
     else if(selected!=null)showSelected();
     if(networkUi!=null)networkUi.update();
@@ -607,6 +823,12 @@ public class BrowserActivity extends ThemedActivity {
     int next=(idx+delta+tabs.size())%tabs.size();
     Tab target=tabs.get(next);
     select(target);
+    if(address!=null&&ReferenceUi.animationsEnabled()){
+      address.animate().cancel();
+      float nudge=delta<0?-dp(8):dp(8);
+      address.setTranslationX(nudge);
+      address.animate().translationX(0f).setDuration(210).setInterpolator(ReferenceUi.SPRING_OUT).start();
+    }
     if(showHud){
       String host=BrowserTrackerBlocker.normalizeSiteHost(target.url);
       String lbl=!host.isEmpty()?host:(target.title!=null&&!target.title.isEmpty()?target.title:"新标签页");
@@ -627,9 +849,9 @@ public class BrowserActivity extends ThemedActivity {
       float dx=direction==0?0f:(direction<0?-dp(10):dp(10));
       gestureHud.setAlpha(0f);
       gestureHud.setTranslationX(dx);
-      gestureHud.setTranslationY(dp(6));
-      gestureHud.setScaleX(0.96f);gestureHud.setScaleY(0.96f);
-      gestureHud.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(155).setInterpolator(ReferenceUi.DAMPED).start();
+      gestureHud.setTranslationY(dp(8));
+      gestureHud.setScaleX(0.92f);gestureHud.setScaleY(0.92f);
+      gestureHud.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(215).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
     }else{
       gestureHud.setAlpha(1f);gestureHud.setTranslationX(0f);gestureHud.setTranslationY(0f);gestureHud.setScaleX(1f);gestureHud.setScaleY(1f);
     }
@@ -637,14 +859,14 @@ public class BrowserActivity extends ThemedActivity {
       hideGestureHudTask=null;
       if(destroyed||gestureHud==null)return;
       if(ReferenceUi.animationsEnabled()){
-        gestureHud.animate().alpha(0f).translationY(dp(4)).scaleX(0.97f).scaleY(0.97f).setDuration(180).setInterpolator(ReferenceUi.DAMPED).withEndAction(()->{
+        gestureHud.animate().alpha(0f).translationY(dp(5)).scaleX(0.96f).scaleY(0.96f).setDuration(185).setInterpolator(ReferenceUi.SPRING_OUT).withEndAction(()->{
           if(!destroyed&&gestureHud!=null&&hideGestureHudTask==null)gestureHud.setVisibility(View.GONE);
         }).start();
       }else{
         gestureHud.setVisibility(View.GONE);
       }
     };
-    fingerprintMain.postDelayed(hideGestureHudTask,1050L);
+    fingerprintMain.postDelayed(hideGestureHudTask,1100L);
   }
 
   @Override protected boolean supportsAdaptiveOrientation(){return true;}
@@ -946,7 +1168,13 @@ public class BrowserActivity extends ThemedActivity {
       view.setDialogActivity(this);
       files.bind(view);
       fp.prepareSurface(tab,view,adoptedPopup);
-      applyDesktopPresentation(tab,view,tab.desktop,true,false,null);
+      boolean googleAuth=GoogleAuthCompatPolicy.isGoogleAuthUrl(tab.url);
+      tab.googleAuthCompatActive=googleAuth;
+      if(googleAuth){
+        ChromiumFingerprintRuntime.applyGoogleAuthIdentity(view,fp.spec,fp.currentExitCountryCode());
+      }else{
+        applyDesktopPresentation(tab,view,tab.desktop,true,false,null);
+      }
     }catch(Exception failure){failFingerprintSurface(tab,view,failure);return false;}
 
     view.setResourceInterceptor(new CefriumResourceInterceptor(){
@@ -967,7 +1195,8 @@ public class BrowserActivity extends ThemedActivity {
           if(adBlockEnabled){
             String pageUrl=(request.topLevelUrl!=null&&!request.topLevelUrl.isEmpty())?request.topLevelUrl
                 :(request.documentUrl!=null&&!request.documentUrl.isEmpty()?request.documentUrl:tab.url);
-            if(BrowserTrackerBlocker.shouldBlock(true,target,pageUrl,request.isMainFrame,adBlockWhitelist)){
+            if(!GoogleAuthCompatPolicy.isGoogleAuthUrl(pageUrl)&&!GoogleAuthCompatPolicy.isGoogleAuthUrl(target)
+                &&BrowserTrackerBlocker.shouldBlock(true,target,pageUrl,request.isMainFrame,adBlockWhitelist)){
               tab.blockedCount.incrementAndGet();
               return true;
             }
@@ -991,7 +1220,8 @@ public class BrowserActivity extends ThemedActivity {
           if(!fingerprintTraffic(tab,source))return true;
           if(request.isForMainFrame()){
             files.cancelFor(source);
-            syncDesktopViewport(tab,source);
+            syncGoogleAuthCompat(tab,source,url);
+            if(!tab.googleAuthCompatActive)syncDesktopViewport(tab,source);
           }
           return false;
         }
@@ -1022,8 +1252,10 @@ public class BrowserActivity extends ThemedActivity {
       }
       @Override public void onDocumentAvailable(CefriumBrowser source){
         if(!live(tab,source))return;
-        if(BrowserAddressPolicy.allowed(safeUrl(source)))tab.committedPage=true;
-        syncDesktopViewport(tab,source);
+        String curUrl=safeUrl(source);
+        if(BrowserAddressPolicy.allowed(curUrl))tab.committedPage=true;
+        syncGoogleAuthCompat(tab,source,curUrl);
+        if(!tab.googleAuthCompatActive)syncDesktopViewport(tab,source);
       }
       @Override public void onLoadingStateChanged(CefriumBrowser source,boolean isLoading,boolean canGoBack,boolean canGoForward){
         if(!live(tab,source))return;
@@ -1137,7 +1369,7 @@ public class BrowserActivity extends ThemedActivity {
         if(!wireSurface(popupTab,popup,popupLease,true))return false;
         tabs.add(popupTab);
         select(popupTab);
-        if(popupTab.desktop)applyDesktopPresentation(popup,true,false,false);
+        if(popupTab.desktop&&!popupTab.googleAuthCompatActive)applyDesktopPresentation(popup,true,false,false);
         return true;
       }
       @Override public void onCloseWindow(CefriumBrowser opener,CefriumBrowser popup){
@@ -1265,15 +1497,33 @@ public class BrowserActivity extends ThemedActivity {
     }else{
       if(progressAnimator!=null){progressAnimator.cancel();progressAnimator=null;}
       if(progress.getVisibility()==View.VISIBLE&&ReferenceUi.animationsEnabled()){
-        progress.setProgress(100);
-        progress.animate().cancel();
-        progress.animate().alpha(0f).setDuration(200).setInterpolator(ReferenceUi.DAMPED).withEndAction(()->{
-          if(!destroyed&&progress!=null&&lastProgressValue>=100){
-            progress.setVisibility(View.GONE);
-            progress.setAlpha(1f);
-            progress.setProgress(0);
-          }
-        }).start();
+        int cur=progress.getProgress();
+        Runnable fadeOut=()->{
+          if(destroyed||progress==null||lastProgressValue<100)return;
+          progress.animate().cancel();
+          progress.animate().alpha(0f).setDuration(190).setInterpolator(ReferenceUi.SPRING_OUT).withEndAction(()->{
+            if(!destroyed&&progress!=null&&lastProgressValue>=100){
+              progress.setVisibility(View.GONE);
+              progress.setAlpha(1f);
+              progress.setProgress(0);
+            }
+          }).start();
+        };
+        if(cur<98){
+          progressAnimator=android.animation.ObjectAnimator.ofInt(progress,"progress",cur,100);
+          progressAnimator.setDuration(135);
+          progressAnimator.setInterpolator(ReferenceUi.SPRING_OUT);
+          progressAnimator.addListener(new android.animation.AnimatorListenerAdapter(){
+            @Override public void onAnimationEnd(android.animation.Animator animation){
+              if(progressAnimator==animation)progressAnimator=null;
+              fadeOut.run();
+            }
+          });
+          progressAnimator.start();
+        }else{
+          progress.setProgress(100);
+          fadeOut.run();
+        }
       }else{
         progress.setVisibility(View.GONE);
         progress.setAlpha(1f);
@@ -1423,10 +1673,10 @@ public class BrowserActivity extends ThemedActivity {
     sheet.action("search","页内查找",()->{ReferenceUi.animateSlideVisibility(findBar,true,-8f);findText.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(findText,InputMethodManager.SHOW_IMPLICIT);});
     sheet.action("zoom","网页缩放",curZoom+"%",curZoom!=100,this::showZoomSheet);
     sheet.action("star",isBookmarked?"已收藏":"收藏此页",isBookmarked?"点按取消":"",isBookmarked,()->{if(library.bookmarked(selected.url))library.remove("bookmarks",selected.url);else library.remember("bookmarks",selected.url,selected.title,100);message(library.bookmarked(selected.url)?"已收藏此页":"已取消收藏");});
-    sheet.action("download","导出 PDF",this::exportPagePdf);
+    sheet.action("file-pdf","导出 PDF",this::exportPagePdf);
     sheet.action("refresh","下拉刷新",pullToRefreshEnabled?"已开启":"已关闭",pullToRefreshEnabled,this::togglePullToRefresh);
     sheet.action("rotate","屏幕方向",BrowserOrientationPolicy.label(orientationMode),!BrowserOrientationPolicy.MODE_AUTO.equals(orientationMode),this::showOrientationSheet);
-    sheet.action("browser","网页模式",selected.desktop?"电脑版":"手机版",selected.desktop,()->requestFingerprintDesktop(!selected.desktop));
+    sheet.action(selected.desktop?"desktop":"phone","网页模式",selected.desktop?"电脑版":"手机版",selected.desktop,()->requestFingerprintDesktop(!selected.desktop));
     sheet.action("shield","网站权限",this::sitePermissions);sheet.show();
   }
 

@@ -38,13 +38,12 @@ half4 main(float2 coord) {
     float aa = max(0.7, density * 0.28);
     float cover = 1.0 - smoothstep(-aa, aa, d);
 
-    // A light floating shadow separates the lens without making its clear
-    // center read as raised, opaque plastic. Both tails fit the 18 dp overscan.
+    // Crisp, airy floating shadow: ultra-light contact edge without muddy dark rings.
     float shadowD = surfaceDistance(p - float2(0.0, 1.0 * density));
-    float ambientD = roundedBox(p - size * 0.5 - float2(0.0, 2.5 * density), halfSize, radius);
-    float ambient = exp(-square(max(ambientD, 0.0) / (6.0 * density))) * 0.028 * (1.0 - darkTheme);
-    float contactShadow = exp(-max(shadowD, 0.0) / (mix(1.05, 1.8, darkTheme) * density))
-        * mix(0.014, 0.12, darkTheme);
+    float ambientD = roundedBox(p - size * 0.5 - float2(0.0, 2.2 * density), halfSize, radius);
+    float ambient = exp(-square(max(ambientD, 0.0) / (5.5 * density))) * 0.020 * (1.0 - darkTheme);
+    float contactShadow = exp(-max(shadowD, 0.0) / (mix(1.0, 1.65, darkTheme) * density))
+        * mix(0.012, 0.10, darkTheme);
     float shadow = (ambient + contactShadow) * (1.0 - cover);
     if (cover < 0.001) return half4(float3(0.0), shadow * opacity);
 
@@ -71,15 +70,14 @@ half4 main(float2 coord) {
     float3 reflected = mix(float3(0.99, 0.995, 1.0), sideReflection, side * 0.55);
     reflected = mix(reflected, float3(1.0), clamp(key + returnLight * 0.8, 0.0, 1.0));
     float reflectance = clamp(fresnel * 0.72 + pow(edge, 5.0) * (0.015 + side * 0.045), 0.0, 0.32);
-    float veil = mix(0.16, 0.15, darkTheme);
-    float3 tint = mix(float3(0.995, 0.998, 1.0), float3(0.12, 0.15, 0.20), darkTheme);
+    float veil = mix(0.24, 0.20, darkTheme);
+    float3 tint = mix(float3(0.996, 0.998, 1.0), float3(0.11, 0.135, 0.185), darkTheme);
     float a = reflectance + (1.0 - reflectance) * veil;
     float3 premul = reflectance * reflected + (1.0 - reflectance) * veil * tint;
 
-    // A very narrow neutral return just inside the rim separates the bright
-    // edge from the clear face. It follows the normal, not a uniform gray ring.
-    float shoulder = exp(-square((d + 1.65 * density) / (1.0 * density)))
-        * (0.010 + side * 0.020 + returnLight * 0.050) * (1.0 - darkTheme);
+    // Subtle crisp inner optical edge without dark gray banding.
+    float shoulder = exp(-square((d + 1.55 * density) / (0.95 * density)))
+        * (0.006 + side * 0.014 + returnLight * 0.032) * (1.0 - darkTheme);
     premul = shoulder * float3(0.36, 0.43, 0.53) + (1.0 - shoulder) * premul;
     a = shoulder + (1.0 - shoulder) * a;
 

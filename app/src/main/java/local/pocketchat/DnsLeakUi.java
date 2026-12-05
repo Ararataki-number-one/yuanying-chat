@@ -82,7 +82,9 @@ final class DnsLeakUi {
     final DnsProtectionPolicy.LeakReport[] lastReport = {null};
     final boolean[] testing = {false};
 
-    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "DNS 防泄露与 DoH 设置").asSheet();
+    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "DNS 防泄露与 DoH 设置")
+        .subtitle(envName + " · 独立线路 DNS 防泄露")
+        .asSheet();
     LinearLayout body = dialog.body;
 
     LinearLayout summaryCard = ReferenceUi.modalGroup(a);
@@ -98,30 +100,11 @@ final class DnsLeakUi {
     probeCard.addView(probeInner, new LinearLayout.LayoutParams(-1, -2));
     body.addView(probeCard, new LinearLayout.LayoutParams(-1, -2));
 
-    // Policy configuration section
+    // Static policy configuration section (kept in place so switches & choice rows animate without rebuilding)
     LinearLayout configHost = DesignUi.column(a);
     body.addView(configHost, new LinearLayout.LayoutParams(-1, -2));
 
-    final Runnable[] renderRef = {null};
-    Runnable startProbe = () -> {
-      if (testing[0]) return;
-      testing[0] = true;
-      if (renderRef[0] != null) renderRef[0].run();
-      final String dohToCheck = DnsProtectionPolicy.primaryDohUrl(draftMode[0], draftCustom[0]);
-      final boolean forceRem = draftForceRemote[0];
-      WORKER.execute(() -> {
-        DnsProtectionPolicy.LeakReport report = runLiveLeakTest(exitIp, exitCountry, activeProxy, vpnNet, dohToCheck, forceRem);
-        MAIN.post(() -> {
-          testing[0] = false;
-          lastReport[0] = report;
-          if (!a.isFinishing() && dialog.isShowing() && renderRef[0] != null) {
-            renderRef[0].run();
-          }
-        });
-      });
-    };
-
-    Runnable render = () -> {
+    Runnable syncStrip = () -> {
       stripHost.removeAllViews();
       String checkBadge = testing[0] ? "检测中…"
           : lastReport[0] == null ? "待检测"
@@ -137,8 +120,11 @@ final class DnsLeakUi {
       LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-1, -2);
       stp.setMargins(DesignUi.dp(a, 12), DesignUi.dp(a, 12), DesignUi.dp(a, 12), DesignUi.dp(a, 12));
       stripHost.addView(strip, stp);
+    };
 
-      // Render probe card
+    final Runnable[] startProbeRef = {null};
+    java.util.function.Consumer<Boolean> renderProbe = revealResult -> {
+      syncStrip.run();
       probeInner.removeAllViews();
       DnsProtectionPolicy.LeakReport rep = lastReport[0];
       if (rep == null) {
@@ -181,7 +167,8 @@ final class DnsLeakUi {
       btnRow.setGravity(Gravity.CENTER_VERTICAL);
       LinearLayout.LayoutParams brp = new LinearLayout.LayoutParams(-1, -2);
       brp.topMargin = DesignUi.dp(a, 12);
-      Button runBtn = ReferenceUi.button(a, testing[0] ? "正在探测解析器…" : (rep == null ? "立即检测出口 DNS 泄露" : "重新检测 DNS 泄露"), false, startProbe);
+      Button runBtn = ReferenceUi.button(a, testing[0] ? "正在探测解析器…" : (rep == null ? "立即检测出口 DNS 泄露" : "重新检测 DNS 泄露"), false,
+          () -> { if (startProbeRef[0] != null) startProbeRef[0].run(); });
       runBtn.setEnabled(!testing[0]);
       ReferenceControls.stylePill(runBtn, false, false);
       btnRow.addView(runBtn, new LinearLayout.LayoutParams(0, -2, 1));
@@ -200,102 +187,122 @@ final class DnsLeakUi {
         btnRow.addView(copyBtn, cp);
       }
       probeInner.addView(btnRow, brp);
-
-      // Render policy controls
-      configHost.removeAllViews();
-      ReferenceUi.modalSection(configHost, "远端代理解析保护（" + envName + "）");
-      LinearLayout switchCard = ReferenceUi.modalGroup(a);
-      Switch remoteSw = ReferenceUi.modalSwitchRow(switchCard, "强制经由代理远端解析 DNS", draftForceRemote[0]);
-      remoteSw.setOnCheckedChangeListener((btn, checked) -> {
-        draftForceRemote[0] = checked;
-        if (renderRef[0] != null) renderRef[0].run();
-      });
-      configHost.addView(switchCard, new LinearLayout.LayoutParams(-1, -2));
-
-      ReferenceUi.modalSection(configHost, "加密 DoH 上游服务器");
-      LinearLayout modeCard = ReferenceUi.modalGroup(a);
-      ReferenceUi.modalChoice(modeCard,
-          "自动优选国际加密 DoH（推荐）",
-          "优先使用 Cloudflare / Google 加密 DoH，避免默认路由到国内公共 DNS",
-          DnsProtectionPolicy.MODE_AUTO.equals(draftMode[0]), () -> {
-            draftMode[0] = DnsProtectionPolicy.MODE_AUTO;
-            if (renderRef[0] != null) renderRef[0].run();
-          });
-      ReferenceUi.modalChoice(modeCard,
-          "Cloudflare 加密 DoH（1.1.1.1）",
-          "https://cloudflare-dns.com/dns-query · 全球 Anycast 低延迟",
-          DnsProtectionPolicy.MODE_CLOUDFLARE.equals(draftMode[0]), () -> {
-            draftMode[0] = DnsProtectionPolicy.MODE_CLOUDFLARE;
-            if (renderRef[0] != null) renderRef[0].run();
-          });
-      ReferenceUi.modalChoice(modeCard,
-          "Google 加密 DoH（8.8.8.8）",
-          "https://dns.google/dns-query · EDNS 地域兼容性高",
-          DnsProtectionPolicy.MODE_GOOGLE.equals(draftMode[0]), () -> {
-            draftMode[0] = DnsProtectionPolicy.MODE_GOOGLE;
-            if (renderRef[0] != null) renderRef[0].run();
-          });
-      ReferenceUi.modalChoice(modeCard,
-          "Quad9 隐私安全 DoH（9.9.9.9）",
-          "https://dns.quad9.net/dns-query · 瑞士隐私管辖与恶意域名拦截",
-          DnsProtectionPolicy.MODE_QUAD9.equals(draftMode[0]), () -> {
-            draftMode[0] = DnsProtectionPolicy.MODE_QUAD9;
-            if (renderRef[0] != null) renderRef[0].run();
-          });
-      ReferenceUi.modalChoice(modeCard,
-          "自定义 DoH 服务器（HTTPS）",
-          draftCustom[0].isEmpty() ? "支持填写自建或第三方 RFC-8484 HTTPS DoH 地址" : draftCustom[0],
-          DnsProtectionPolicy.MODE_CUSTOM.equals(draftMode[0]), () -> {
-            draftMode[0] = DnsProtectionPolicy.MODE_CUSTOM;
-            if (renderRef[0] != null) renderRef[0].run();
-          });
-      configHost.addView(modeCard, new LinearLayout.LayoutParams(-1, -2));
-
-      if (DnsProtectionPolicy.MODE_CUSTOM.equals(draftMode[0])) {
-        LinearLayout customCard = ReferenceUi.modalGroup(a);
-        customCard.setPadding(DesignUi.dp(a, 14), DesignUi.dp(a, 12), DesignUi.dp(a, 14), DesignUi.dp(a, 12));
-        LinearLayout.LayoutParams ccp = new LinearLayout.LayoutParams(-1, -2);
-        ccp.topMargin = DesignUi.dp(a, 10);
-
-        EditText urlInput = new EditText(a);
-        urlInput.setHint("https://dns.example.com/dns-query");
-        urlInput.setText(draftCustom[0]);
-        urlInput.setSingleLine(true);
-        urlInput.setTextSize(13f);
-        ReferenceUi.mono(urlInput);
-        urlInput.setTextColor(ReferenceUi.inkPrimary());
-        urlInput.setHintTextColor(ReferenceUi.secondaryInk());
-        urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        urlInput.setBackground(new ReferenceUi.FieldWell(a));
-        urlInput.setPadding(DesignUi.dp(a, 12), DesignUi.dp(a, 10), DesignUi.dp(a, 12), DesignUi.dp(a, 10));
-        customCard.addView(urlInput, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView validHint = ReferenceUi.workspaceText(a,
-            DnsProtectionPolicy.isValidCustomDohUrl(draftCustom[0]) ? "HTTPS DoH 地址格式有效" : "仅支持公网 HTTPS DoH 地址（禁止内网/凭据）",
-            ReferenceUi.SECONDARY_SIZE,
-            DnsProtectionPolicy.isValidCustomDohUrl(draftCustom[0]) ? ReferenceUi.greenInk() : ReferenceUi.secondaryInk(),
-            false);
-        validHint.setPadding(DesignUi.dp(a, 2), DesignUi.dp(a, 6), 0, 0);
-        customCard.addView(validHint, new LinearLayout.LayoutParams(-1, -2));
-
-        urlInput.addTextChangedListener(new TextWatcher() {
-          @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-          @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-            String raw = s == null ? "" : s.toString().trim();
-            draftCustom[0] = raw;
-            boolean ok = DnsProtectionPolicy.isValidCustomDohUrl(raw);
-            validHint.setText(raw.isEmpty() ? "请输入公网 HTTPS DoH 地址" : ok ? "HTTPS DoH 地址格式有效" : "格式无效：需以 https:// 开头且为公网域名");
-            validHint.setTextColor(ok ? ReferenceUi.greenInk() : DesignUi.RED);
-          }
-          @Override public void afterTextChanged(Editable s) {}
-        });
-        configHost.addView(customCard, ccp);
-      }
-
-      dialog.resize();
+      if (revealResult) ReferenceUi.animateContentReveal(probeInner, 0);
+      if (dialog.isShowing()) dialog.resize();
     };
-    renderRef[0] = render;
-    render.run();
+
+    Runnable startProbe = () -> {
+      if (testing[0]) return;
+      testing[0] = true;
+      renderProbe.accept(false);
+      final String dohToCheck = DnsProtectionPolicy.primaryDohUrl(draftMode[0], draftCustom[0]);
+      final boolean forceRem = draftForceRemote[0];
+      WORKER.execute(() -> {
+        DnsProtectionPolicy.LeakReport report = runLiveLeakTest(exitIp, exitCountry, activeProxy, vpnNet, dohToCheck, forceRem);
+        MAIN.post(() -> {
+          testing[0] = false;
+          lastReport[0] = report;
+          if (!a.isFinishing() && dialog.isShowing()) {
+            renderProbe.accept(true);
+          }
+        });
+      });
+    };
+    startProbeRef[0] = startProbe;
+
+    // Build static policy controls once
+    ReferenceUi.modalSection(configHost, "远端代理解析保护（" + envName + "）");
+    LinearLayout switchCard = ReferenceUi.modalGroup(a);
+    Switch remoteSw = ReferenceUi.modalSwitchRow(switchCard, "强制经由代理远端解析 DNS", draftForceRemote[0]);
+    remoteSw.setOnCheckedChangeListener((btn, checked) -> {
+      draftForceRemote[0] = checked;
+      syncStrip.run();
+    });
+    configHost.addView(switchCard, new LinearLayout.LayoutParams(-1, -2));
+
+    ReferenceUi.modalSection(configHost, "加密 DoH 上游服务器");
+    LinearLayout modeCard = ReferenceUi.modalGroup(a);
+    final String[] modeKeys = {
+        DnsProtectionPolicy.MODE_AUTO,
+        DnsProtectionPolicy.MODE_CLOUDFLARE,
+        DnsProtectionPolicy.MODE_GOOGLE,
+        DnsProtectionPolicy.MODE_QUAD9,
+        DnsProtectionPolicy.MODE_CUSTOM
+    };
+    final String[][] modeMeta = {
+        {"自动优选国际加密 DoH（推荐）", "优先使用 Cloudflare / Google 加密 DoH，避免默认路由到国内公共 DNS"},
+        {"Cloudflare 加密 DoH（1.1.1.1）", "https://cloudflare-dns.com/dns-query · 全球 Anycast 低延迟"},
+        {"Google 加密 DoH（8.8.8.8）", "https://dns.google/dns-query · EDNS 地域兼容性高"},
+        {"Quad9 隐私安全 DoH（9.9.9.9）", "https://dns.quad9.net/dns-query · 瑞士隐私管辖与恶意域名拦截"},
+        {"自定义 DoH 服务器（HTTPS）", draftCustom[0].isEmpty() ? "支持填写自建或第三方 RFC-8484 HTTPS DoH 地址" : draftCustom[0]}
+    };
+    final LinearLayout[] modeRows = new LinearLayout[modeKeys.length];
+
+    LinearLayout customCard = ReferenceUi.modalGroup(a);
+    customCard.setPadding(DesignUi.dp(a, 14), DesignUi.dp(a, 12), DesignUi.dp(a, 14), DesignUi.dp(a, 12));
+    LinearLayout.LayoutParams ccp = new LinearLayout.LayoutParams(-1, -2);
+    ccp.topMargin = DesignUi.dp(a, 10);
+
+    EditText urlInput = new EditText(a);
+    urlInput.setHint("https://dns.example.com/dns-query");
+    urlInput.setText(draftCustom[0]);
+    urlInput.setSingleLine(true);
+    urlInput.setTextSize(13f);
+    ReferenceUi.mono(urlInput);
+    urlInput.setTextColor(ReferenceUi.inkPrimary());
+    urlInput.setHintTextColor(ReferenceUi.secondaryInk());
+    urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    urlInput.setBackground(new ReferenceUi.FieldWell(a));
+    urlInput.setPadding(DesignUi.dp(a, 12), DesignUi.dp(a, 10), DesignUi.dp(a, 12), DesignUi.dp(a, 10));
+    customCard.addView(urlInput, new LinearLayout.LayoutParams(-1, -2));
+
+    TextView validHint = ReferenceUi.workspaceText(a,
+        DnsProtectionPolicy.isValidCustomDohUrl(draftCustom[0]) ? "HTTPS DoH 地址格式有效" : "仅支持公网 HTTPS DoH 地址（禁止内网/凭据）",
+        ReferenceUi.SECONDARY_SIZE,
+        DnsProtectionPolicy.isValidCustomDohUrl(draftCustom[0]) ? ReferenceUi.greenInk() : ReferenceUi.secondaryInk(),
+        false);
+    validHint.setPadding(DesignUi.dp(a, 2), DesignUi.dp(a, 6), 0, 0);
+    customCard.addView(validHint, new LinearLayout.LayoutParams(-1, -2));
+
+    urlInput.addTextChangedListener(new TextWatcher() {
+      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+      @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+        String raw = s == null ? "" : s.toString().trim();
+        draftCustom[0] = raw;
+        boolean ok = DnsProtectionPolicy.isValidCustomDohUrl(raw);
+        validHint.setText(raw.isEmpty() ? "请输入公网 HTTPS DoH 地址" : ok ? "HTTPS DoH 地址格式有效" : "格式无效：需以 https:// 开头且为公网域名");
+        validHint.setTextColor(ok ? ReferenceUi.greenInk() : DesignUi.RED);
+      }
+      @Override public void afterTextChanged(Editable s) {}
+    });
+
+    java.util.function.Consumer<Boolean> syncPolicy = animate -> {
+      for (int i = 0; i < modeKeys.length; i++) {
+        ReferenceUi.setModalChoiceSelected(modeRows[i], modeKeys[i].equals(draftMode[0]), animate);
+      }
+      boolean isCustom = DnsProtectionPolicy.MODE_CUSTOM.equals(draftMode[0]);
+      if (animate) ReferenceUi.animateSlideVisibility(customCard, isCustom, -8f);
+      else customCard.setVisibility(isCustom ? View.VISIBLE : View.GONE);
+      syncStrip.run();
+      if (animate && dialog.isShowing()) {
+        dialog.resize();
+        customCard.post(dialog::resize);
+      }
+    };
+
+    for (int i = 0; i < modeKeys.length; i++) {
+      final String modeKey = modeKeys[i];
+      modeRows[i] = ReferenceUi.modalChoice(modeCard, modeMeta[i][0], modeMeta[i][1],
+          modeKey.equals(draftMode[0]), () -> {
+            draftMode[0] = modeKey;
+            syncPolicy.accept(true);
+          });
+    }
+    configHost.addView(modeCard, new LinearLayout.LayoutParams(-1, -2));
+    configHost.addView(customCard, ccp);
+
+    syncPolicy.accept(false);
+    renderProbe.accept(false);
 
     String note = internalCore
         ? "内置 Mihomo 代理模式会将全部目标域名经由所选加密 DoH + #FixedExit 远端解析；保存后重新连接内置网络即刻生效。"
@@ -315,6 +322,7 @@ final class DnsLeakUi {
       if (onSaved != null) onSaved.run();
     });
     dialog.show();
+    ReferenceUi.staggerReveal(configHost, 24, 120);
   }
 
   private static String randomHex(int bytes) {

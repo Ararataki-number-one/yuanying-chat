@@ -215,7 +215,7 @@ final class ChromiumFingerprintUi {
     ReferenceUi.modalSection(form,"设备与地区画像");
     LinearLayout profileGroup=ReferenceUi.modalGroup(activity);
     final ReferenceControls.SelectorRow[] displayRow={null};
-    displayRow[0]=ReferenceUi.modalSelectorRow(profileGroup,"browser","网页显示模式",displayLabs[displayIdx[0]],displayIdx[0]==1,()->
+    displayRow[0]=ReferenceUi.modalSelectorRow(profileGroup,displayIdx[0]==1?"desktop":"phone","网页显示模式",displayLabs[displayIdx[0]],displayIdx[0]==1,()->
         showChoiceSheet(activity,"网页显示模式",Arrays.asList(displayLabs),displayIdx[0],picked->{
           displayIdx[0]=picked;displayRow[0].setValue(displayLabs[picked],picked==1);
         }));
@@ -230,12 +230,12 @@ final class ChromiumFingerprintUi {
           tzIdx[0]=picked;tzRow[0].setValue(tzLabs.get(picked),picked!=0);
         }));
     final ReferenceControls.SelectorRow[] locRow={null};
-    locRow[0]=ReferenceUi.modalSelectorRow(profileGroup,"chat","语言与 Accept-Language",locLabs.get(locIdx[0]),locIdx[0]!=0,()->
+    locRow[0]=ReferenceUi.modalSelectorRow(profileGroup,"language","语言与 Accept-Language",locLabs.get(locIdx[0]),locIdx[0]!=0,()->
         showChoiceSheet(activity,"语言与 Accept-Language",locLabs,locIdx[0],picked->{
           locIdx[0]=picked;locRow[0].setValue(locLabs.get(picked),picked!=0);
         },"自定义多语言优先级列表",()->{dialog.dismiss();callback.openLanguageSheet();}));
     final ReferenceControls.SelectorRow[] hwRow={null};
-    hwRow[0]=ReferenceUi.modalSelectorRow(profileGroup,"settings","硬件并发数（CPU 核数）",HW_LABELS[hwIdx[0]],hwIdx[0]!=0,()->
+    hwRow[0]=ReferenceUi.modalSelectorRow(profileGroup,"cpu","硬件并发数（CPU 核数）",HW_LABELS[hwIdx[0]],hwIdx[0]!=0,()->
         showChoiceSheet(activity,"硬件并发数",Arrays.asList(HW_LABELS),hwIdx[0],picked->{
           hwIdx[0]=picked;hwRow[0].setValue(HW_LABELS[picked],picked!=0);
         }));
@@ -332,6 +332,7 @@ final class ChromiumFingerprintUi {
       confirm(activity,dialog,"应用指纹设置？","此环境所有 Chromium 标签页将重新加载，未提交的网页内容可能丢失。",()->callback.save(specification,false));
     });
     dialog.show();
+    ReferenceUi.staggerReveal(form,20,110);
   }
 
   private static LinearLayout buildCompactTelemetryStrip(Activity activity,JSONObject receipt,ChromiumFingerprintSpec spec){
@@ -381,18 +382,17 @@ final class ChromiumFingerprintUi {
       picker.body.addView(extraCard,ep);
     }
     picker.show();
+    ReferenceUi.staggerReveal(group,14,110);
   }
 
   /** Renders the WYSIWYG structured live fingerprint diagnostic report modal with green/amber/red verdicts vs exit IP. */
   static void showLiveReport(Activity activity,String envName,FingerprintLiveReport.Report report,Runnable retest,Runnable alignExit){
     if(activity==null||activity.isFinishing()||activity.isDestroyed()||report==null)return;
-    ReferenceUi.Modal modal=new ReferenceUi.Modal(activity,"指纹实时检测报告").asSheet();
-    LinearLayout body=modal.body;
-    int dp=DesignUi.dp(activity,1);
-
     String caption=(envName==null||envName.isEmpty()?"当前环境":envName)
         +(report.pageUrl.isEmpty()?"":" · "+report.pageUrl);
-    modal.note(caption);
+    ReferenceUi.Modal modal=new ReferenceUi.Modal(activity,"指纹实时检测报告").subtitle(caption).asSheet();
+    LinearLayout body=modal.body;
+    int dp=DesignUi.dp(activity,1);
 
     boolean allGood=report.failCount==0&&report.score>=85;
     String bannerTitle="实时评分 "+report.score+"/100 · "+report.headline;

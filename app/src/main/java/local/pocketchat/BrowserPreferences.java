@@ -119,10 +119,23 @@ final class BrowserPreferences {
       try{
         android.os.Bundle reply=Profiles.global(context).getContentResolver()
             .call(NetworkBridge.uri(context,slot),"saveBrowserHome",normalized,null);
+        ProfileChatPrefs.invalidate(slot);
         return reply!=null&&reply.getBoolean("ok");
       }catch(RuntimeException unavailable){return false;}
     }
-    return preferences(context).edit().putString(KEY_HOME,normalized).commit();
+    boolean ok=preferences(context).edit().putString(KEY_HOME,normalized).commit();
+    ProfileChatPrefs.invalidate(slot);
+    return ok;
+  }
+  static java.util.List<BrowserHomePresets.CustomSite> customHomeSites(Context context){
+    try{return BrowserHomePresets.parseCustomSites(AppSettings.get(context,BrowserHomePresets.SETTING_CUSTOM_SITES,""));}
+    catch(RuntimeException ignored){return new java.util.ArrayList<>();}
+  }
+  static void saveCustomHomeSites(Context context,java.util.List<BrowserHomePresets.CustomSite> sites){
+    AppSettings.put(context,BrowserHomePresets.SETTING_CUSTOM_SITES,BrowserHomePresets.serializeCustomSites(sites));
+  }
+  static String homeLabel(Context context){
+    return BrowserHomePresets.label(home(context),customHomeSites(context));
   }
   static boolean nativeOpening(Intent intent){
     if(intent==null||Intent.ACTION_VIEW.equals(intent.getAction()))return false;

@@ -144,7 +144,7 @@ final class AppLockManager {
     LinearLayout box = DesignUi.column(a);
     box.setGravity(Gravity.CENTER);
     box.setPadding(DesignUi.dp(a, 28), DesignUi.dp(a, 28), DesignUi.dp(a, 28), DesignUi.dp(a, 28));
-    box.setBackgroundColor(ReferenceUi.CHAT_BG);
+    box.setBackgroundColor(ReferenceUi.canvasBg());
 
     ImageView emblem = new ImageView(a);
     emblem.setImageDrawable(new ReferenceUi.IconTileDrawable(a, "shield", 64, false, true));
@@ -167,12 +167,17 @@ final class AppLockManager {
     shield.setContentView(box);
     Window w = shield.getWindow();
     if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(ReferenceUi.CHAT_BG));
+      w.setBackgroundDrawable(new ColorDrawable(ReferenceUi.canvasBg()));
       w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
       w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+      AppAppearance.window(w);
     }
     activeShieldRef = new WeakReference<>(shield);
     try { shield.show(); } catch (RuntimeException ignored) { return; }
+    if (ReferenceUi.animationsEnabled()) {
+      emblem.setScaleX(0.82f); emblem.setScaleY(0.82f); emblem.setAlpha(0f);
+      emblem.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
+    }
     promptForShield(a);
   }
 

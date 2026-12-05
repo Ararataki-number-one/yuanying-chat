@@ -86,9 +86,9 @@ final class EnvironmentVaultUi {
             item.codeView.setText(res.formattedCode);
             if (rolled && ReferenceUi.animationsEnabled()) {
               item.codeView.animate().cancel();
-              item.codeView.setAlpha(0.55f);
-              item.codeView.setScaleX(1.045f);item.codeView.setScaleY(1.045f);
-              item.codeView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(ReferenceUi.DAMPED).start();
+              item.codeView.setAlpha(0.45f);
+              item.codeView.setScaleX(1.06f);item.codeView.setScaleY(1.06f);
+              item.codeView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
             }
             int tone = totpToneColor(res.remainingSec);
             item.timerView.setText(res.remainingSec + "s");
@@ -97,7 +97,21 @@ final class EnvironmentVaultUi {
               item.lastTone = tone;
               ReferenceUi.styleProgressBar(item.countdownBar, tone);
             }
-            item.countdownBar.setProgress(Math.max(0, Math.min(30, res.remainingSec)));
+            int targetProg = Math.max(0, Math.min(3000, res.remainingSec * 100));
+            int nextStepProg = Math.max(0, Math.min(3000, (res.remainingSec - 1) * 100));
+            if (item.barAnim != null) { item.barAnim.cancel(); item.barAnim = null; }
+            if (ReferenceUi.animationsEnabled()) {
+              if (rolled || targetProg > item.countdownBar.getProgress() + 200) {
+                item.countdownBar.setProgress(targetProg);
+              }
+              item.barAnim = android.animation.ObjectAnimator.ofInt(item.countdownBar, "progress",
+                  item.countdownBar.getProgress(), nextStepProg);
+              item.barAnim.setDuration(980L);
+              item.barAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+              item.barAnim.start();
+            } else {
+              item.countdownBar.setProgress(targetProg);
+            }
           } catch (Exception ignored) {}
         }
         ticker.postDelayed(this, 1000L);
@@ -107,6 +121,9 @@ final class EnvironmentVaultUi {
     dialog.setOnDismissListener(ignored -> {
       alive[0] = false;
       ticker.removeCallbacksAndMessages(null);
+      for (TotpSlot item : liveTotpViews) {
+        if (item.barAnim != null) { item.barAnim.cancel(); item.barAnim = null; }
+      }
     });
 
     final Runnable[] renderRef = {null};
@@ -182,6 +199,7 @@ final class EnvironmentVaultUi {
     final String secret;
     String lastCode;
     int lastTone;
+    android.animation.ObjectAnimator barAnim;
     TotpSlot(TextView codeView, TextView timerView, ProgressBar countdownBar, String secret, String initialCode, int initialTone) {
       this.codeView = codeView; this.timerView = timerView; this.countdownBar = countdownBar;
       this.secret = secret; this.lastCode = initialCode; this.lastTone = initialTone;
@@ -251,8 +269,8 @@ final class EnvironmentVaultUi {
         otpWell.addView(otpRow, new LinearLayout.LayoutParams(-1, -2));
 
         ProgressBar bar = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(30);
-        bar.setProgress(Math.max(0, Math.min(30, live.remainingSec)));
+        bar.setMax(3000);
+        bar.setProgress(Math.max(0, Math.min(3000, live.remainingSec * 100)));
         ReferenceUi.styleProgressBar(bar, tone);
         bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, Math.max(dp * 2, Math.round(ReferenceUi.dpF(a, 2.5f))));

@@ -1,7 +1,9 @@
 package local.pocketchat;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.drawable.RippleDrawable;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextWatcher;
@@ -58,35 +60,36 @@ final class BrowserLanguageUi {
     LinearLayout quickGroup = ReferenceUi.modalGroup(activity);
     final EditText[] customInputRef = {null};
     final Runnable[] refreshPreviewRef = {null};
-    final Runnable[] rebuildQuickRef = {null};
+    final LinearLayout[] quickRows = new LinearLayout[QUICK_MODES.length];
+    final boolean[] initialized = {false};
 
-    Runnable rebuildQuick = () -> {
-      quickGroup.removeAllViews();
+    Runnable syncQuickChoices = () -> {
       String typed = customInputRef[0] == null ? "" : customInputRef[0].getText().toString().trim();
       String activeCode = typed.isEmpty() ? selectedMode[0] : typed;
       for (int i = 0; i < QUICK_MODES.length; i++) {
-        final String code = QUICK_MODES[i][0];
-        final String title = QUICK_MODES[i][1];
-        final String subtitle = QUICK_MODES[i][2];
-        boolean checked = code.equalsIgnoreCase(activeCode);
-        ReferenceUi.modalChoice(quickGroup, title, subtitle, checked, () -> {
-          ReferenceUi.hapticTick(dialog.root);
-          selectedMode[0] = code;
-          if (customInputRef[0] != null) {
-            if (FingerprintEnvironmentPolicy.isCustomLocaleMode(code)) {
-              customInputRef[0].setText(code);
-              customInputRef[0].setSelection(code.length());
-            } else {
-              customInputRef[0].setText("");
-            }
-          }
-          if (rebuildQuickRef[0] != null) rebuildQuickRef[0].run();
-          if (refreshPreviewRef[0] != null) refreshPreviewRef[0].run();
-        });
+        boolean checked = QUICK_MODES[i][0].equalsIgnoreCase(activeCode);
+        ReferenceUi.setModalChoiceSelected(quickRows[i], checked, initialized[0]);
       }
     };
-    rebuildQuickRef[0] = rebuildQuick;
-    rebuildQuick.run();
+    for (int i = 0; i < QUICK_MODES.length; i++) {
+      final String code = QUICK_MODES[i][0];
+      final String title = QUICK_MODES[i][1];
+      final String subtitle = QUICK_MODES[i][2];
+      boolean checked = code.equalsIgnoreCase(initialMode);
+      quickRows[i] = ReferenceUi.modalChoice(quickGroup, title, subtitle, checked, () -> {
+        selectedMode[0] = code;
+        if (customInputRef[0] != null) {
+          if (FingerprintEnvironmentPolicy.isCustomLocaleMode(code)) {
+            customInputRef[0].setText(code);
+            customInputRef[0].setSelection(code.length());
+          } else {
+            customInputRef[0].setText("");
+          }
+        }
+        syncQuickChoices.run();
+        if (refreshPreviewRef[0] != null) refreshPreviewRef[0].run();
+      });
+    }
     body.addView(quickGroup, new LinearLayout.LayoutParams(-1, -2));
 
     // All 28 country/region language presets button
@@ -131,7 +134,10 @@ final class BrowserLanguageUi {
       chip.setMinWidth(0);
       chip.setMinimumWidth(0);
       chip.setPadding(dp * 10, dp * 4, dp * 10, dp * 4);
-      chip.setBackground(new ReferenceUi.AdaptiveSurface(activity, 16, 0x140067d8, 0x246da4ff, 0x240067d8, 0x386da4ff));
+      chip.setBackground(new RippleDrawable(
+          ColorStateList.valueOf(ReferenceUi.tone(0x1e0067d8, 0x3082b3ff)),
+          new ReferenceUi.AdaptiveSurface(activity, 16, 0x140067d8, 0x246da4ff, 0x240067d8, 0x386da4ff),
+          new ReferenceUi.AdaptiveSurface(activity, 16, Color.WHITE, Color.WHITE)));
       ReferenceUi.attachPressScale(chip, 0.94f);
       chip.setOnClickListener(v -> {
         ReferenceUi.hapticTick(v);
@@ -169,28 +175,32 @@ final class BrowserLanguageUi {
     Runnable refreshPreview = () -> {
       String typed = customInput.getText().toString().trim();
       String modeToEval = typed.isEmpty() ? selectedMode[0] : typed;
-      if (rebuildQuickRef[0] != null) rebuildQuickRef[0].run();
+      syncQuickChoices.run();
+      String nextPreview;
       if (!typed.isEmpty() && FingerprintEnvironmentPolicy.normalizeLocaleList(typed).isEmpty()) {
-        previewBody.setText("格式无效，请输入如 zh-CN 或 zh-CN,en-US,ja-JP");
+        nextPreview = "格式无效，请输入如 zh-CN 或 zh-CN,en-US,ja-JP";
         errBanner.setText("请输入有效的 BCP-47 语言标签（如 zh-CN、en-US、es-ES），多个请用英文逗号分隔。");
         errBanner.setVisibility(View.VISIBLE);
-        return;
-      }
-      errBanner.setVisibility(View.GONE);
-      String resolved = FingerprintEnvironmentPolicy.resolveEffectiveLocale(modeToEval, exitCountryCode);
-      if (FingerprintEnvironmentPolicy.MODE_SYSTEM.equals(modeToEval)) {
-        String sys = Locale.getDefault().toLanguageTag();
-        previewBody.setText("模式：跟随手机系统\nnavigator.language：" + sys);
-      } else if (resolved.isEmpty()) {
-        previewBody.setText("模式：自动跟随出口 IP（连网核验出口后自动生效）");
       } else {
-        String primary = FingerprintEnvironmentPolicy.primaryLocale(resolved);
-        String accept = FingerprintEnvironmentPolicy.acceptLanguagesForLocale(resolved);
-        String navLangs = ChromiumFingerprintRuntime.cdpAcceptLanguage(accept).replace(",", ", ");
-        previewBody.setText("navigator.language / Intl：" + primary
-            + "\nnavigator.languages：[" + navLangs + "]"
-            + "\nHTTP Accept-Language：" + accept);
+        errBanner.setVisibility(View.GONE);
+        String resolved = FingerprintEnvironmentPolicy.resolveEffectiveLocale(modeToEval, exitCountryCode);
+        if (FingerprintEnvironmentPolicy.MODE_SYSTEM.equals(modeToEval)) {
+          String sys = Locale.getDefault().toLanguageTag();
+          nextPreview = "模式：跟随手机系统\nnavigator.language：" + sys;
+        } else if (resolved.isEmpty()) {
+          nextPreview = "模式：自动跟随出口 IP（连网核验出口后自动生效）";
+        } else {
+          String primary = FingerprintEnvironmentPolicy.primaryLocale(resolved);
+          String accept = FingerprintEnvironmentPolicy.acceptLanguagesForLocale(resolved);
+          String navLangs = ChromiumFingerprintRuntime.cdpAcceptLanguage(accept).replace(",", ", ");
+          nextPreview = "navigator.language / Intl：" + primary
+              + "\nnavigator.languages：[" + navLangs + "]"
+              + "\nHTTP Accept-Language：" + accept;
+        }
       }
+      boolean textChanged = initialized[0] && !nextPreview.contentEquals(previewBody.getText());
+      previewBody.setText(nextPreview);
+      if (textChanged) ReferenceUi.animateContentReveal(previewBody, 0);
     };
     refreshPreviewRef[0] = refreshPreview;
 
@@ -206,6 +216,7 @@ final class BrowserLanguageUi {
 
     ReferenceUi.modalFooterNote(body, "仅作用于当前环境，保存后会重新加载当前网页以立即同步 HTTP Accept-Language、navigator.languages 与 Intl。");
     refreshPreview.run();
+    initialized[0] = true;
 
     dialog.buttons("取消", dialog::dismiss, "应用并重新加载", () -> {
       String typed = customInput.getText().toString().trim();
@@ -229,10 +240,13 @@ final class BrowserLanguageUi {
       if (onApply != null) onApply.accept(candidate);
     });
     dialog.show();
+    ReferenceUi.staggerReveal(quickGroup, 20, 120);
   }
 
   private static void showAllPresetsPicker(Activity activity, String currentCode, Consumer<String> onPicked) {
-    ReferenceUi.Modal picker = new ReferenceUi.Modal(activity, "选择国家/地区语言").asSheet();
+    ReferenceUi.Modal picker = new ReferenceUi.Modal(activity, "选择国家/地区语言")
+        .subtitle("共 " + FingerprintEnvironmentPolicy.LANGUAGE_PRESETS.size() + " 种语言预设")
+        .asSheet();
     LinearLayout group = ReferenceUi.modalGroup(activity);
     for (FingerprintEnvironmentPolicy.LanguagePreset preset : FingerprintEnvironmentPolicy.LANGUAGE_PRESETS) {
       boolean checked = preset.code.equalsIgnoreCase(currentCode);
@@ -244,5 +258,6 @@ final class BrowserLanguageUi {
     }
     picker.body.addView(group, new LinearLayout.LayoutParams(-1, -2));
     picker.show();
+    ReferenceUi.staggerReveal(group, 14, 110);
   }
 }

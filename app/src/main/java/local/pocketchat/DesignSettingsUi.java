@@ -9,11 +9,12 @@ import java.util.*;
 /** App-wide settings live here; profile options belong to the environment editor. */
 final class DesignSettingsUi {
   static void render(Activity a,LinearLayout box,Runnable refresh){
-    SettingsWorkspaceStyle.section(box,"启动与外观","全局");
+    renderIdentityHero(a,box,refresh);
+    SettingsWorkspaceStyle.section(box,"启动与外观","");
     LinearLayout appearance=SettingsWorkspaceStyle.group(a);box.addView(appearance);
     int defaultSlot=AppSettings.defaultSlot(a);
     group(a,appearance,"默认环境与启动入口","默认："+(defaultSlot<0?"暂不可用":Profiles.display(a,defaultSlot)),"window",()->defaultEntry(a,refresh));
-    group(a,appearance,"白天与黑夜",AppAppearance.label()+" · 应用外观","appearance",()->appearance(a,refresh));
+    group(a,appearance,"白天与黑夜","网页深色同步 · 品牌启动页","appearance",()->appearance(a,refresh));
     group(a,appearance,"应用锁与隐私防窥",AppLockManager.settingsSummary(a),"shield",()->AppLockManager.showSettingsSheet(a,refresh));
     SettingsWorkspaceStyle.section(box,"当前环境","仅当前环境");
     LinearLayout environment=SettingsWorkspaceStyle.group(a);box.addView(environment);
@@ -21,23 +22,123 @@ final class DesignSettingsUi {
     String browserDetail="环境暂不可用";
     if(target!=null){
       Context profile=Profiles.context(a,target.slot);
-      browserDetail=Profiles.display(a,target.slot)+" · "+BrowserPreferences.engine(profile).label;
+      browserDetail=Profiles.display(a,target.slot)+" · 主页 "+BrowserPreferences.homeLabel(profile);
     }
     group(a,environment,BrowserSettingsUi.TITLE,browserDetail,"browser",()->BrowserSettingsUi.openWorkspace(a,target,refresh));
-    SettingsWorkspaceStyle.section(box,"下载与通知","全局");
+    SettingsWorkspaceStyle.section(box,"下载与通知","");
     LinearLayout background=SettingsWorkspaceStyle.group(a);box.addView(background);
     group(a,background,"下载完成提醒",AppSettings.backgroundCompletionNotice(a)?"离开应用后提醒下载完成":"已关闭","bell",()->completionReminders(a,refresh));
     group(a,background,"通知与电池设置","下载提醒与代理连接","battery",()->FeatureDialogs.backgroundSettings(a));
-    SettingsWorkspaceStyle.section(box,"配置备份","全局");
+    SettingsWorkspaceStyle.section(box,"配置备份","");
     LinearLayout backup=SettingsWorkspaceStyle.group(a);box.addView(backup);
     group(a,backup,"环境配置备份","密码加密模板与偏好 · 恢复为新环境","backup",()->a.startActivity(new android.content.Intent(a,EnvironmentConfigBackupActivity.class)));
-    SettingsWorkspaceStyle.section(box,"帮助与应用","全局");
+    SettingsWorkspaceStyle.section(box,"帮助与应用","");
     LinearLayout help=SettingsWorkspaceStyle.group(a);box.addView(help);
     group(a,help,"问题与建议","提交反馈 · 查看处理进度","feedback",()->FeedbackUi.open(a));
     group(a,help,"导出诊断报告","已脱敏系统与线路诊断 · 一键复制或分享","activity",()->DiagnosticReport.show(a));
     group(a,help,"应用更新",AppUpdateManager.settingsSummary(a),"download",()->AppUpdates.open(a));
     group(a,help,"关于与使用帮助","版本与使用说明","info",()->about(a));
     group(a,help,"功能支持范围","查看支持的功能","shield",()->capabilities(a));
+  }
+  private static void renderIdentityHero(Activity a,LinearLayout box,Runnable refresh){
+    LinearLayout hero=DesignUi.column(a);
+    hero.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,15),DesignUi.dp(a,16),DesignUi.dp(a,15));
+    hero.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(a,22f));
+
+    // Top clickable brand identity strip
+    LinearLayout head=DesignUi.row(a);
+    head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    head.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x10111827,0x1cffffff)),null,
+        new ReferenceSurfaces.AdaptiveSurface(a,14,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
+    ImageView mark=new ImageView(a);
+    mark.setImageDrawable(new ReferenceSurfaces.IconTileDrawable(a,"brand",44,false,true));
+    mark.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    head.addView(mark,new LinearLayout.LayoutParams(DesignUi.dp(a,44),DesignUi.dp(a,44)));
+
+    LinearLayout copy=DesignUi.column(a);copy.setPadding(DesignUi.dp(a,13),0,DesignUi.dp(a,8),0);
+    TextView name=ReferenceUi.heroTitle(a,"元婴期院士");
+    copy.addView(name);
+    String rawVer=CefriumEngine.chromiumVersion();
+    String major=rawVer!=null&&rawVer.contains(".")?rawVer.substring(0,rawVer.indexOf('.')):"158";
+    TextView meta=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(a,"内置 Chromium "+major+" · 多环境独立隔离",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false)));
+    meta.setPadding(0,DesignUi.dp(a,4),0,0);
+    copy.addView(meta);
+    head.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+
+    TextView verTag=ReferenceUi.mono(ReferenceUi.microTag(a,"v"+AppVersion.name(a),0));
+    LinearLayout.LayoutParams vtLp=new LinearLayout.LayoutParams(-2,-2);vtLp.setMarginEnd(DesignUi.dp(a,6));
+    head.addView(verTag,vtLp);
+
+    ImageView chev=new ImageView(a);
+    chev.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
+    chev.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    head.addView(chev,new LinearLayout.LayoutParams(DesignUi.dp(a,14),DesignUi.dp(a,14)));
+    head.setClickable(true);head.setFocusable(true);
+    head.setContentDescription("元婴期院士，版本 "+AppVersion.name(a)+"，查看关于与使用帮助");
+    ReferenceUi.attachPressScale(head,0.985f);
+    head.setOnClickListener(v->{ReferenceUi.hapticTick(v);about(a);});
+    hero.addView(head,new LinearLayout.LayoutParams(-1,-2));
+
+    // Hairline separator inset cleanly inside card
+    android.view.View sep=new android.view.View(a);
+    sep.setBackgroundColor(ReferenceUi.dividerColor());
+    sep.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams sepLp=new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(a,0.55f))));
+    sepLp.topMargin=DesignUi.dp(a,13);sepLp.bottomMargin=DesignUi.dp(a,11);
+    sepLp.setMarginStart(DesignUi.dp(a,2));sepLp.setMarginEnd(DesignUi.dp(a,2));
+    hero.addView(sep,sepLp);
+
+    // Embedded 1-tap Appearance Segmented Switcher with smooth spring-gliding thumb
+    FrameLayout trackStage=new FrameLayout(a);
+    trackStage.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,4),DesignUi.dp(a,4),DesignUi.dp(a,4));
+    trackStage.setBackground(new ReferenceSurfaces.SegmentedTrackDrawable(a));
+    android.view.View thumb=new android.view.View(a);
+    thumb.setBackground(new ReferenceSurfaces.SegmentedThumbDrawable(a));
+    thumb.setVisibility(android.view.View.INVISIBLE);
+    thumb.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    trackStage.addView(thumb,new FrameLayout.LayoutParams(0,0));
+
+    LinearLayout track=DesignUi.row(a);
+    track.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+    String activeMode=AppAppearance.mode();
+    String[] shortLabels={"跟随系统","白天","黑夜"};
+    int activeIdx=0;
+    for(int i=0;i<AppAppearance.MODES.length;i++){
+      final String modeKey=AppAppearance.MODES[i];
+      boolean on=modeKey.equals(activeMode);
+      if(on)activeIdx=i;
+      Button seg=DesignUi.button(a,shortLabels[i],false,()->{
+        ReferenceUi.hapticTick(hero);
+        AppAppearance.choose(a,modeKey);
+        if(refresh!=null)refresh.run();
+      });
+      seg.setAllCaps(false);
+      seg.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13f);
+      seg.setTypeface(on?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
+      seg.setTextColor(on?ReferenceUi.inkPrimary():ReferenceUi.secondaryInk());
+      seg.setSingleLine(true);
+      seg.setMinHeight(DesignUi.dp(a,36));seg.setMinimumHeight(DesignUi.dp(a,36));
+      seg.setPadding(DesignUi.dp(a,8),DesignUi.dp(a,6),DesignUi.dp(a,8),DesignUi.dp(a,6));
+      seg.setBackground(new android.graphics.drawable.RippleDrawable(
+          android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x10111827,0x1cffffff)),
+          new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT),
+          new ReferenceSurfaces.AdaptiveSurface(a,11,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
+      seg.setSelected(on);
+      seg.setContentDescription("外观模式："+AppAppearance.LABELS[i]+(on?"，当前已选":""));
+      ReferenceUi.attachPressScale(seg,0.96f);
+      NativeControls.markPrepared(seg);
+      LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(0,DesignUi.dp(a,36),1);
+      if(i>0)slp.setMarginStart(DesignUi.dp(a,4));
+      track.addView(seg,slp);
+    }
+    trackStage.addView(track,new FrameLayout.LayoutParams(-1,-2));
+    ReferenceControls.attachSlidingThumb(thumb,track,"settings.appearance",activeIdx);
+    hero.addView(trackStage,new LinearLayout.LayoutParams(-1,-2));
+
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+    lp.bottomMargin=DesignUi.dp(a,12);
+    box.addView(hero,lp);
   }
   static void group(Activity a,LinearLayout box,String title,String detail,String icon,Runnable click){SettingsWorkspaceStyle.row(a,box,title,detail,icon,click);}
   private static void capabilityItem(LinearLayout group,String glyph,String title,String detail,String badge,int badgeTone){
@@ -92,7 +193,7 @@ final class DesignSettingsUi {
     d.body.addView(hero,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"使用说明");
     LinearLayout notes=ReferenceUi.modalGroup(a);
-    ReferenceUi.modalTopicItem(notes,"browser","独立 Chromium","直接内置真实 Chromium "+CefriumEngine.chromiumVersion()+" 引擎 (Cefrium "+CefriumEngine.sdkVersion()+")，不依赖手机系统 WebView。默认打开 ChatGPT，也可用地址栏访问其他网站。");
+    ReferenceUi.modalTopicItem(notes,"browser","独立 Chromium","直接内置真实 Chromium "+CefriumEngine.chromiumVersion()+" 引擎 (Cefrium "+CefriumEngine.sdkVersion()+")，不依赖手机系统 WebView。支持反重力、ChatGPT、Claude、Gemini 与自定义默认主页，也可随时访问任意网站。");
     ReferenceUi.modalTopicItem(notes,"window","独立环境","每个环境分别保存网页登录和网络配置。可在环境设置中修改首页。");
     ReferenceUi.modalTopicItem(notes,"file","下载中心","在下载中心查看和管理已保存的文件。下载完成提醒可在设置中开启。");
     d.body.addView(notes,new LinearLayout.LayoutParams(-1,-2));

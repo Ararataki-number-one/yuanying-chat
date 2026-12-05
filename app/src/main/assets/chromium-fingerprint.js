@@ -6,6 +6,46 @@
   const apply = Reflect.apply, define = Object.defineProperty, descriptor = Object.getOwnPropertyDescriptor;
   const statuses = {}, installed = {};
   const origin = String(g.location && g.location.origin || 'null');
+  // Preserve 100% untampered native Chromium prototypes across Google Sign-In / BotGuard attestation
+  // origins AND their nested about:blank / srcdoc iframes so Google OAuth never triggers "insecure browser".
+  function isGoogleAuthHostname(h) {
+    const host = String(h || '').toLowerCase();
+    if (!host) return false;
+    return host === 'accounts.google.com'
+        || host === 'accounts.youtube.com'
+        || host === 'gds.google.com'
+        || host === 'myaccount.google.com'
+        || host === 'ogs.google.com'
+        || host.endsWith('.accounts.google.com')
+        || /^accounts\.google\.(?:cat|[a-z]{2}|(?:co|com)\.[a-z]{2})$/.test(host);
+  }
+  function isGoogleAuthContext() {
+    try { if (isGoogleAuthHostname(g.location && g.location.hostname)) return true; } catch (_) {}
+    try {
+      const ao = g.location && g.location.ancestorOrigins;
+      if (ao && ao.length) {
+        for (let i = 0; i < ao.length; i++) {
+          const m = String(ao[i] || '').match(/^https?:\/\/([^/:]+)/i);
+          if (m && isGoogleAuthHostname(m[1])) return true;
+        }
+      }
+    } catch (_) {}
+    try {
+      if (g.parent && g.parent !== g && isGoogleAuthHostname(g.parent.location && g.parent.location.hostname)) return true;
+    } catch (_) {}
+    try {
+      if (g.top && g.top !== g && isGoogleAuthHostname(g.top.location && g.top.location.hostname)) return true;
+    } catch (_) {}
+    try {
+      const ref = g.document && g.document.referrer;
+      if (ref) {
+        const m = String(ref).match(/^https?:\/\/([^/:]+)/i);
+        if (m && isGoogleAuthHostname(m[1])) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+  if (isGoogleAuthContext()) return;
   function hash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; }
   const salt = hash(policy.seed + '|' + origin);
 

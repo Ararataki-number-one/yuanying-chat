@@ -16,19 +16,24 @@ final class Profiles {
   static String display(Context c,int id){return ProfileCatalog.get(c).name(id);}
   static void rename(Context c,int id,String name){String trimmed=name.trim();if(!trimmed.isEmpty()&&trimmed.length()<=24){ProfileCatalog.get(c).rename(id,trimmed);global(c).getSharedPreferences("browser-environment-names",0).edit().putString("name"+id,trimmed).apply();}}
   static void prepare(Context c,int target,boolean copyNetwork)throws Exception{
-    prepare(c,target,-1,copyNetwork,null,()->null);
+    prepare(c,target,-1,copyNetwork,null,null,()->null);
   }
   static EnvironmentSpec.Identity create(Context c,int target,int generation,EnvironmentSpec.Identity networkSource,
       String title,String group,boolean desktop,boolean makeDefault)throws Exception{
+    return create(c,target,generation,networkSource,title,group,desktop,makeDefault,BrowserPreferences.DEFAULT_URL);
+  }
+  static EnvironmentSpec.Identity create(Context c,int target,int generation,EnvironmentSpec.Identity networkSource,
+      String title,String group,boolean desktop,boolean makeDefault,String homeUrl)throws Exception{
     if(generation<0)throw new java.io.IOException("目标槽位已变化，请重新选择");
+    String normalizedHome=BrowserPreferences.normalizeHome(homeUrl);
     ProfileCatalog catalog=ProfileCatalog.get(c);
-    return prepare(c,target,generation,networkSource!=null,networkSource,()->{
+    return prepare(c,target,generation,networkSource!=null,networkSource,normalizedHome,()->{
       catalog.writeNewPresentation(target,title,group,"",desktop,makeDefault);
       return catalog.identity(target);
     });
   }
   private static <T>T prepare(Context c,int target,int generation,boolean copyNetwork,
-      EnvironmentSpec.Identity networkSource,ProfileCatalog.IdentityAction<T> stagePresentation)throws Exception{
+      EnvironmentSpec.Identity networkSource,String homeUrl,ProfileCatalog.IdentityAction<T> stagePresentation)throws Exception{
     EnvironmentResetActivity.verifyRoots(c,target);
     Context dest=context(c,target);
     ProfileCatalog catalog=ProfileCatalog.get(c);
@@ -47,12 +52,14 @@ final class Profiles {
       SecretStore vault=new SecretStore(dest);
       clearConfiguration(vault);
       SharedPreferences.Editor edit=EnvironmentEngine.stageNew(prefs.edit().clear()).putBoolean("environmentInitialized",true).putBoolean("pageMode",true);
+      if(homeUrl!=null&&!homeUrl.isEmpty())edit.putString(BrowserPreferences.KEY_HOME,homeUrl);
       if(copy!=null){
         for(java.util.Map.Entry<String,byte[]> record:copy.records.entrySet())vault.put(record.getKey(),record.getValue());
         edit.putString("networkMode",copy.mode).putString("proxy",copy.proxy).putBoolean("requireExternalVpn",copy.requireVpn)
           .putBoolean("networkConfigured",copy.configured).putString("lastGoodEntry",copy.entry);
       }
       if(!edit.commit())throw new java.io.IOException("新环境配置无法保存");
+      ProfileChatPrefs.invalidate(target);
       return result;
     });
   }

@@ -178,7 +178,7 @@ final class BrowserFingerprintController {
     com.cefrium.CefriumProfile profile=a.runtime==null?null:a.runtime.profile();
     for(BrowserActivity.Tab tab:new ArrayList<>(a.tabs)){
       CefriumBrowser view=tab.web;
-      if(view!=null&&!view.isClosed()){
+      if(view!=null&&!view.isClosed()&&!tab.googleAuthCompatActive){
         ChromiumFingerprintRuntime.applyNativeEnvironmentOverrides(view,profile,spec,state.seed,countryCode,geoTimezone,exitLat,exitLon);
       }
     }
@@ -341,7 +341,7 @@ final class BrowserFingerprintController {
           view.loadUrl(tab.url);
         }catch(RuntimeException failure){failSurface(tab,view,failure);}
       };
-      if(tab.desktop&&!tab.desktopMetricsApplied){
+      if(tab.desktop&&!tab.desktopMetricsApplied&&!tab.googleAuthCompatActive){
         final boolean[] launched={false};
         final Runnable launchOnce=()->{if(!launched[0]){launched[0]=true;startLoad.run();}};
         a.applyDesktopPresentation(tab,view,true,false,false,launchOnce);

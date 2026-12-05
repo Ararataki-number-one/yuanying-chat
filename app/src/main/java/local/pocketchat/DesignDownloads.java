@@ -2,7 +2,10 @@ package local.pocketchat;
 
 import android.app.*;
 import android.content.*;
+import android.content.res.ColorStateList;
 import android.database.ContentObserver;
+import android.graphics.Color;
+import android.graphics.drawable.RippleDrawable;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
@@ -50,7 +53,7 @@ final class DesignDownloads {
     final Map<String,Row> views=new LinkedHashMap<>();int filter=-1;String packageKey="";LinearLayout tabs;
     DownloadQuery query;final android.content.SharedPreferences preferences;final EditText search;
     final Button scopeButton,kindButton,sortButton,collectButton,basketButton;final DownloadCollection collection;final DownloadCollectionSession.State collectionSession;
-    final HorizontalScrollView scopeChipScroll;final LinearLayout scopeChipRow;String scopeChipStamp="";
+    final HorizontalScrollView scopeChipScroll;final LinearLayout scopeChipRow;String scopeChipStamp="",scopeChipStructStamp="";final List<Button> scopeChips=new ArrayList<>();final List<String> scopeChipKeys=new ArrayList<>();
     final Button toolsButton;final LinearLayout toolsPanel;final TextView toolSummary,sectionLabel;boolean toolsExpanded;
     final Map<String,String> scopes=new LinkedHashMap<>();boolean collecting;String collectionNotice="",emptyDiscoveryKey="";
     final Handler discoveryHandler=new Handler(Looper.getMainLooper());final Runnable discovery=()->refresh(this.requestedFilter);
@@ -162,38 +165,62 @@ final class DesignDownloads {
       boolean show=chips.size()>1;
       Row.visible(scopeChipScroll,show);
       if(!show)return;
-      StringBuilder sb=new StringBuilder(AppAppearance.dark()?"D|":"L|").append(query.owner).append('|');
-      for(Map.Entry<String,String> entry:chips)sb.append(entry.getKey()).append('=').append(entry.getValue()).append(';');
-      String stamp=sb.toString();
+      StringBuilder structSb=new StringBuilder(AppAppearance.dark()?"D|":"L|");
+      for(Map.Entry<String,String> entry:chips)structSb.append(entry.getKey()).append('=').append(entry.getValue()).append(';');
+      String structStamp=structSb.toString();
+      String stamp=structStamp+query.owner;
       if(stamp.equals(scopeChipStamp))return;
+      boolean rebuild=!structStamp.equals(scopeChipStructStamp)||scopeChips.size()!=chips.size();
       scopeChipStamp=stamp;
-      scopeChipRow.removeAllViews();
+      scopeChipStructStamp=structStamp;
       int padH=DesignUi.dp(a,12),padV=DesignUi.dp(a,6),gap=DesignUi.dp(a,7);
-      for(int i=0;i<chips.size();i++){
-        final String key=chips.get(i).getKey();
-        String label="historical".equals(key)?"历史环境":chips.get(i).getValue();
+      if(rebuild){
+        scopeChipRow.removeAllViews();
+        scopeChips.clear();
+        scopeChipKeys.clear();
+        for(int i=0;i<chips.size();i++){
+          final String key=chips.get(i).getKey();
+          String label="historical".equals(key)?"历史环境":chips.get(i).getValue();
+          Button chip=new Button(a);
+          chip.setAllCaps(false);
+          chip.setText(label);
+          chip.setTextSize(12.5f);
+          chip.setMinHeight(DesignUi.dp(a,34));
+          chip.setMinimumHeight(DesignUi.dp(a,34));
+          chip.setMinWidth(0);chip.setMinimumWidth(0);
+          chip.setPadding(padH,padV,padH,padV);
+          chip.setSingleLine(true);
+          ReferenceUi.crisp(chip);
+          ReferenceUi.attachPressScale(chip,0.94f);
+          chip.setOnClickListener(v->{ReferenceUi.hapticTick(v);changeQuery(query.owner(key),false);});
+          LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
+          if(i>0)lp.setMarginStart(gap);
+          scopeChipRow.addView(chip,lp);
+          scopeChips.add(chip);
+          scopeChipKeys.add(key);
+        }
+      }
+      for(int i=0;i<scopeChips.size();i++){
+        Button chip=scopeChips.get(i);
+        String key=scopeChipKeys.get(i);
+        String label=chip.getText().toString();
+        boolean wasActive=chip.isSelected();
         boolean active=key.equals(query.owner);
-        Button chip=new Button(a);
-        chip.setAllCaps(false);
-        chip.setText(label);
-        chip.setTextSize(12.5f);
         chip.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
-        chip.setTextColor(active?android.graphics.Color.WHITE:ReferenceUi.inkPrimary());
-        chip.setMinHeight(DesignUi.dp(a,34));
-        chip.setMinimumHeight(DesignUi.dp(a,34));
-        chip.setMinWidth(0);chip.setMinimumWidth(0);
-        chip.setPadding(padH,padV,padH,padV);
-        chip.setSingleLine(true);
-        chip.setBackground(active
-            ?new ReferenceUi.AdaptiveSurface(a,17,0xff0067d8,0xff1a64d4)
-            :new ReferenceUi.AdaptiveSurface(a,17,0xffffffff,0xff1b1e26,0x18111827,0x1effffff));
+        chip.setTextColor(active?ReferenceUi.primaryOnSolid():ReferenceUi.inkPrimary());
+        ReferenceUi.AdaptiveSurface face=active
+            ?new ReferenceUi.AdaptiveSurface(a,17,0xff16171a,0xfff6f7f9)
+            :new ReferenceUi.AdaptiveSurface(a,17,0xffffffff,0xff171a21,0x16111827,0x1cffffff);
+        chip.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(active?ReferenceUi.tone(0x24ffffff,0x1c111827):ReferenceUi.tone(0x140067d8,0x2482b3ff)),
+            face,new ReferenceUi.AdaptiveSurface(a,17,Color.WHITE,Color.WHITE)));
         chip.setSelected(active);
         chip.setContentDescription("按环境筛选："+label+(active?"（当前选中）":""));
-        ReferenceUi.attachPressScale(chip,0.94f);
-        chip.setOnClickListener(v->{ReferenceUi.hapticTick(v);changeQuery(query.owner(key),false);});
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
-        if(i>0)lp.setMarginStart(gap);
-        scopeChipRow.addView(chip,lp);
+        if(!rebuild&&active&&!wasActive&&ReferenceUi.animationsEnabled()){
+          chip.animate().cancel();
+          chip.setScaleX(0.94f);chip.setScaleY(0.94f);
+          chip.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
+        }
       }
     }
     void chooseScope(){

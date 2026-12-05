@@ -15,6 +15,8 @@ import android.widget.*;
 final class ReferenceControls {
   private static final String MENU_GROUP_TAG="pocketchat.modal.menuGroup",MENU_DANGER_TAG="pocketchat.modal.menuDanger";
   private static final int FIELD_ERR_WATCH_TAG=0x50434645;
+  private static final int MODAL_CHOICE_NAME_TAG=0x50434d4e;
+  private static final int MODAL_CHOICE_CHECK_TAG=0x50434d43;
   static final int HOROLOGY_PROGRESS_TAG=0x50435042;
   private static final int[] WORKSPACE_PAGES={AppHub.CHAT,AppHub.ENVIRONMENTS,AppHub.DOWNLOADS,AppHub.NETWORK,AppHub.SETTINGS};
   private static final String[] WORKSPACE_LABELS={"浏览器","环境","下载","网络","设置"},WORKSPACE_GLYPHS={"browser","window","download","globe","settings"};
@@ -47,8 +49,11 @@ final class ReferenceControls {
     if(back!=null){
       Button backBtn=ReferenceUi.iconButton(a,"back","返回",()->{ReferenceUi.hapticClick(row);back.run();});
       backBtn.setPadding(0,0,0,0);backBtn.setElevation(0f);
-      backBtn.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,22,0xfffbfcfe,0xff1c1f27,0x21111827,0x22ffffff,Math.max(1,Math.round(dpF(a,0.75f)))));
-      GlassMotion.press(backBtn,true);
+      ReferenceSurfaces.AdaptiveSurface backFace=new ReferenceSurfaces.AdaptiveSurface(a,22,0xfffbfcfe,0xff1c1f27,0x21111827,0x22ffffff,Math.max(1,Math.round(dpF(a,0.75f))));
+      backBtn.setBackground(new RippleDrawable(
+          ColorStateList.valueOf(ReferenceUi.tone(0x14111827,0x24ffffff)),
+          backFace,new ReferenceSurfaces.AdaptiveSurface(a,22,Color.WHITE,Color.WHITE)));
+      ReferenceUi.attachPressScale(backBtn,0.90f);
       LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(dp(a,44),dp(a,44));bp.setMarginEnd(dp(a,10));
       row.addView(backBtn,bp);
     }
@@ -204,6 +209,8 @@ final class ReferenceControls {
     LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(c,18),dp(c,18));cp.setMarginStart(dp(c,10));
     row.addView(check,cp);
     row.setClickable(true);row.setFocusable(true);row.setSelected(selected);
+    row.setTag(MODAL_CHOICE_NAME_TAG,name);
+    row.setTag(MODAL_CHOICE_CHECK_TAG,check);
     row.setContentDescription(title+(detail==null||detail.isEmpty()?"":"，"+detail)+(selected?"，已选择":""));
     ReferenceUi.attachPressScale(row,0.988f);
     row.setOnClickListener(v->{
@@ -214,6 +221,28 @@ final class ReferenceControls {
     });
     group.addView(row,new LinearLayout.LayoutParams(-1,-2));
     return row;
+  }
+
+  /** Updates a modalChoice row's selected visual state in-place so ripples and spring rebounds never clip. */
+  static void setModalChoiceSelected(LinearLayout row,boolean selected,boolean animate){
+    if(row==null)return;
+    boolean was=row.isSelected();
+    row.setSelected(selected);
+    Object nTag=row.getTag(MODAL_CHOICE_NAME_TAG);
+    if(nTag instanceof TextView){
+      ((TextView)nTag).setTypeface(selected?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_REGULAR);
+    }
+    Object cTag=row.getTag(MODAL_CHOICE_CHECK_TAG);
+    if(cTag instanceof ImageView){
+      ImageView check=(ImageView)cTag;
+      check.setVisibility(selected?View.VISIBLE:View.INVISIBLE);
+      if(selected&&animate&&!was)ReferenceUi.popCheck(check);
+    }
+    CharSequence desc=row.getContentDescription();
+    if(desc!=null){
+      String s=desc.toString().replace("，已选择","");
+      row.setContentDescription(selected?s+"，已选择":s);
+    }
   }
 
   static LinearLayout modalFieldRow(LinearLayout group,String key,String value,boolean selectable){
@@ -274,16 +303,14 @@ final class ReferenceControls {
   static void styleSwitch(Switch s){
     if(s==null)return;
     Context c=s.getContext();
-    StateListDrawable tracks=new StateListDrawable();
-    tracks.addState(new int[]{android.R.attr.state_checked},new ReferenceSurfaces.SwitchTrackDrawable(c,true));
-    tracks.addState(new int[]{},new ReferenceSurfaces.SwitchTrackDrawable(c,false));
+    ReferenceSurfaces.SwitchTrackDrawable track=new ReferenceSurfaces.SwitchTrackDrawable(c,s.isChecked());
     s.setShowText(false);
     s.setSwitchMinWidth(dp(c,46));
     s.setTrackTintList(null);
     s.setThumbTintList(null);
-    s.setTrackDrawable(tracks);
+    s.setTrackDrawable(track);
     s.setThumbDrawable(new ReferenceSurfaces.SwitchThumbDrawable(c));
-    tracks.setState(s.getDrawableState());
+    track.setState(s.getDrawableState());
     s.refreshDrawableState();
     s.jumpDrawablesToCurrentState();
   }
@@ -363,27 +390,28 @@ final class ReferenceControls {
     return new SelectorRow(row,val,label);
   }
 
-  /** Machined compact Horology quick-action tile for 4-column command grids. */
+  /** Luminous Glass quick-action tile for 4-column command grids with semantic jewel-tinted icons. */
   static LinearLayout quickActionTile(Context c,String glyph,String label,boolean active,Runnable click){
     LinearLayout tile=DesignUi.column(c);
     tile.setGravity(Gravity.CENTER);
-    tile.setMinimumHeight(dp(c,72));
-    tile.setPadding(dp(c,4),dp(c,10),dp(c,4),dp(c,9));
-    ReferenceSurfaces.AdaptiveSurface face=active
-        ?new ReferenceSurfaces.AdaptiveSurface(c,15,0xffeef4ff,0xff1b273c,0x2e0067d8,0x446da4ff)
-        :new ReferenceSurfaces.AdaptiveSurface(c,15,0xffffffff,0xff1b1e26,0x1a111827,0x1effffff);
+    tile.setMinimumHeight(dp(c,76));
+    tile.setPadding(dp(c,4),dp(c,11),dp(c,4),dp(c,10));
+    Drawable face=active
+        ?new ReferenceSurfaces.AdaptiveSurface(c,16,0xffedf4ff,0xff15243a,0x440067d8,0x666da4ff,Math.max(1,Math.round(dpF(c,1.0f))))
+        :new ReferenceSurfaces.CardSurfaceDrawable(c,16f);
     tile.setBackground(new RippleDrawable(
         ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),face,
-        new ReferenceSurfaces.AdaptiveSurface(c,15,Color.WHITE,Color.WHITE)));
+        new ReferenceSurfaces.AdaptiveSurface(c,16,Color.WHITE,Color.WHITE)));
     ImageView icon=new ImageView(c);
-    icon.setImageDrawable(new ReferenceSurfaces.IconTileDrawable(c,glyph,32,false,active));
+    icon.setImageDrawable(new ReferenceSurfaces.IconTileDrawable(c,glyph,34,false,active));
     icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    tile.addView(icon,new LinearLayout.LayoutParams(dp(c,32),dp(c,32)));
+    tile.addView(icon,new LinearLayout.LayoutParams(dp(c,34),dp(c,34)));
     TextView lbl=ReferenceUi.crisp(ReferenceUi.workspaceText(c,label,11,active?ReferenceUi.brandBlue():ReferenceUi.inkPrimary(),active));
+    lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP,11.5f);
     lbl.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
     lbl.setGravity(Gravity.CENTER);
     lbl.setMaxLines(1);lbl.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    lbl.setPadding(0,dp(c,6),0,0);
+    lbl.setPadding(0,dp(c,7),0,0);
     tile.addView(lbl,new LinearLayout.LayoutParams(-1,-2));
     tile.setClickable(true);tile.setFocusable(true);tile.setSelected(active);
     tile.setContentDescription(label+(active?"，已开启":""));
@@ -553,14 +581,14 @@ final class ReferenceControls {
       b.setTag(HOROLOGY_PRIMARY_PILL_TAG,destructive?null:Boolean.TRUE);
       b.setTextColor(destructive?Color.WHITE:ReferenceUi.primaryOnSolid());
       ReferenceSurfaces.AdaptiveSurface face=destructive
-          ?new ReferenceSurfaces.AdaptiveSurface(c,12,0xffdc2626,0xffd42a36,0x18ffffff,0x18ffffff)
-          :new ReferenceSurfaces.AdaptiveSurface(c,12,0xff16171a,0xfff6f7f9,0x16ffffff,0x18000000);
-      b.setBackground(new RippleDrawable(ColorStateList.valueOf(destructive?0x33ffffff:ReferenceUi.tone(0x24ffffff,0x1a000000)),face,new ReferenceSurfaces.AdaptiveSurface(c,12,Color.WHITE,Color.WHITE)));
+          ?new ReferenceSurfaces.AdaptiveSurface(c,14,0xffdc2626,0xffd42a36,0x18ffffff,0x18ffffff)
+          :new ReferenceSurfaces.AdaptiveSurface(c,14,0xff16171a,0xfff6f7f9,0x16ffffff,0x18000000);
+      b.setBackground(new RippleDrawable(ColorStateList.valueOf(destructive?0x33ffffff:ReferenceUi.tone(0x24ffffff,0x1a000000)),face,new ReferenceSurfaces.AdaptiveSurface(c,14,Color.WHITE,Color.WHITE)));
     }else{
       b.setTag(HOROLOGY_PRIMARY_PILL_TAG,null);
       b.setTextColor(destructive?ReferenceUi.redInk():ReferenceUi.inkPrimary());
-      ReferenceSurfaces.AdaptiveSurface face=new ReferenceSurfaces.AdaptiveSurface(c,12,0xffeef0f4,0xff272c37,0x18111827,0x26ffffff);
-      b.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x12111827,0x20ffffff)),face,new ReferenceSurfaces.AdaptiveSurface(c,12,Color.WHITE,Color.WHITE)));
+      ReferenceSurfaces.AdaptiveSurface face=new ReferenceSurfaces.AdaptiveSurface(c,14,0xffeef1f6,0xff242834,0x140f172a,0x22ffffff);
+      b.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x12111827,0x20ffffff)),face,new ReferenceSurfaces.AdaptiveSurface(c,14,Color.WHITE,Color.WHITE)));
     }
     ReferenceUi.attachPressScale(b,0.975f);
     NativeControls.markPrepared(b);
@@ -649,6 +677,10 @@ final class ReferenceControls {
       LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,dp(c,active?4:3),1);
       if(i>0)bp.setMarginStart(dp(c,6));
       bars.addView(seg,bp);
+      if(active&&ReferenceUi.animationsEnabled()){
+        seg.setPivotX(0f);seg.setScaleX(0.35f);
+        seg.animate().scaleX(1f).setDuration(240).setInterpolator(ReferenceUi.SPRING_OUT).start();
+      }
     }
     bars.setGravity(Gravity.CENTER_VERTICAL);
     wrap.addView(bars,new LinearLayout.LayoutParams(-1,-2));
@@ -768,6 +800,7 @@ final class ReferenceControls {
       rail.addView(seg,sp);
     }
     plate.addView(rail,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.animateCapacitySegments(rail);
     plate.setContentDescription(label+"，已用 "+clamped+" / "+safeMax);
     return plate;
   }
@@ -1061,6 +1094,12 @@ final class ReferenceControls {
     return sb.toString();
   }
 
+  static void attachSlidingThumb(View thumb,LinearLayout row,String key,int selected){
+    Integer prevObj=lastTabSelection.put(key,selected);
+    int prev=prevObj==null?-1:prevObj;
+    animateSlidingThumb(thumb,row,prev,selected,0,0);
+  }
+
   private static void animateSlidingThumb(View thumb,LinearLayout row,int prevIdx,int nextIdx,int insetH,int insetV){
     final boolean[] didSlide={false};
     final Runnable place=()->{
@@ -1084,14 +1123,18 @@ final class ReferenceControls {
         int fw=Math.max(1,from.getWidth()-insetH*2);
         thumb.setTranslationX(fx);
         thumb.setPivotX(0f);
+        thumb.setPivotY(th*.5f);
         thumb.setScaleX((float)fw/(float)tw);
+        thumb.setScaleY(0.95f);
         thumb.animate().cancel();
-        thumb.animate().translationX(tx).scaleX(1f).setDuration(210).setInterpolator(ReferenceUi.DAMPED).start();
+        thumb.animate().translationX(tx).scaleX(1f).scaleY(1f)
+            .setDuration(265).setInterpolator(ReferenceUi.SPRING_OUT).start();
       }else{
         didSlide[0]=true;
         thumb.animate().cancel();
         thumb.setTranslationX(tx);
         thumb.setScaleX(1f);
+        thumb.setScaleY(1f);
       }
     };
     row.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
@@ -1315,8 +1358,8 @@ final class ReferenceControls {
       Drawable icon=b.getCompoundDrawables()[1];if(icon instanceof Ui.Icon){((Ui.Icon)icon).color=active?activeBlue:DesignUi.GLASS_MUTED;((Ui.Icon)icon).solid=active;}b.invalidate();
       if(newlyActive&&b.isLaidOut()&&ReferenceUi.animationsEnabled()){
         b.animate().cancel();
-        b.setScaleX(0.94f);b.setScaleY(0.94f);
-        b.animate().scaleX(1f).scaleY(1f).setDuration(150).setInterpolator(ReferenceUi.DAMPED).start();
+        b.setScaleX(0.91f);b.setScaleY(0.91f);
+        b.animate().scaleX(1f).scaleY(1f).setDuration(215).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
       }
       if(b.getParent() instanceof GlassDock)dock=(GlassDock)b.getParent();
     }

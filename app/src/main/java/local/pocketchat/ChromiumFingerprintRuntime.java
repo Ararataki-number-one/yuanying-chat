@@ -47,6 +47,7 @@ final class ChromiumFingerprintRuntime {
       CefriumUserAgentMetadata meta=new CefriumUserAgentMetadata.Builder()
           .addBrand("Chromium",major)
           .addBrand("Not;A=Brand","24")
+          .addBrand("Google Chrome",major)
           .setFullVersion(version)
           .setPlatform(dp.platform)
           .setPlatformVersion(dp.platformVersion)
@@ -149,38 +150,36 @@ final class ChromiumFingerprintRuntime {
     try{
       browser.executeDevToolsMethod("Emulation.setLocaleOverride",J.obj("locale",effectiveLocale).toString(),(ok,res)->{});
     }catch(RuntimeException ignored){}
-    if(!acceptLang.isEmpty()||!DeviceProfileCatalog.PROFILE_GENERIC.equals(dp.id)){
-      try{
-        String version=CefriumEngine.chromiumVersion();
-        String major=version.split("\\.")[0];
-        JSONArray brands=new JSONArray()
-            .put(J.obj("brand","Chromium","version",major))
-            .put(J.obj("brand","Not;A=Brand","version","24"))
-            .put(J.obj("brand","Google Chrome","version",major));
-        JSONArray fullBrands=new JSONArray()
-            .put(J.obj("brand","Chromium","version",version))
-            .put(J.obj("brand","Not;A=Brand","version","24.0.0.0"))
-            .put(J.obj("brand","Google Chrome","version",version));
-        JSONObject meta=J.obj(
-            "brands",brands,
-            "fullVersionList",fullBrands,
-            "fullVersion",version,
-            "platform",dp.platform,
-            "platformVersion",dp.platformVersion,
-            "architecture",dp.architecture,
-            "model",dp.model,
-            "mobile",!dp.desktop,
-            "bitness",dp.bitness,
-            "wow64",false,
-            "formFactors",new JSONArray().put(dp.desktop?"Desktop":"Mobile"));
-        JSONObject uaParams=J.obj(
-            "userAgent",dp.buildUserAgent(version),
-            "platform",dp.jsPlatform(),
-            "userAgentMetadata",meta);
-        if(!acceptLang.isEmpty())uaParams.put("acceptLanguage",cdpAcceptLanguage(acceptLang));
-        browser.executeDevToolsMethod("Emulation.setUserAgentOverride",uaParams.toString(),(ok,res)->{});
-      }catch(RuntimeException|JSONException ignored){}
-    }
+    try{
+      String version=CefriumEngine.chromiumVersion();
+      String major=version.split("\\.")[0];
+      JSONArray brands=new JSONArray()
+          .put(J.obj("brand","Chromium","version",major))
+          .put(J.obj("brand","Not;A=Brand","version","24"))
+          .put(J.obj("brand","Google Chrome","version",major));
+      JSONArray fullBrands=new JSONArray()
+          .put(J.obj("brand","Chromium","version",version))
+          .put(J.obj("brand","Not;A=Brand","version","24.0.0.0"))
+          .put(J.obj("brand","Google Chrome","version",version));
+      JSONObject meta=J.obj(
+          "brands",brands,
+          "fullVersionList",fullBrands,
+          "fullVersion",version,
+          "platform",dp.platform,
+          "platformVersion",dp.platformVersion,
+          "architecture",dp.architecture,
+          "model",dp.model,
+          "mobile",!dp.desktop,
+          "bitness",dp.bitness,
+          "wow64",false,
+          "formFactors",new JSONArray().put(dp.desktop?"Desktop":"Mobile"));
+      JSONObject uaParams=J.obj(
+          "userAgent",dp.buildUserAgent(version),
+          "platform",dp.jsPlatform(),
+          "userAgentMetadata",meta);
+      if(!acceptLang.isEmpty())uaParams.put("acceptLanguage",cdpAcceptLanguage(acceptLang));
+      browser.executeDevToolsMethod("Emulation.setUserAgentOverride",uaParams.toString(),(ok,res)->{});
+    }catch(RuntimeException|JSONException ignored){}
     if(cores>0){
       try{
         browser.executeDevToolsMethod("Emulation.setHardwareConcurrencyOverride",J.obj("hardwareConcurrency",cores).toString(),(ok,res)->{});
@@ -200,6 +199,90 @@ final class ChromiumFingerprintRuntime {
       }
     }catch(RuntimeException ignored){}
     return acceptOk;
+  }
+
+  /**
+   * Switches a browser surface temporarily to authentic native Android Chrome identity for Google Sign-In / OAuth
+   * origins so Desktop emulation (macOS/Windows UA vs Android hardware/plugins/touch) never triggers BotGuard rrk=46.
+   */
+  static void applyGoogleAuthIdentity(CefriumBrowser browser,ChromiumFingerprintSpec spec,String exitCountryCode){
+    if(browser==null||browser.isClosed())return;
+    String version=CefriumEngine.chromiumVersion();
+    String major=version.split("\\.")[0];
+    String ua=GoogleAuthCompatPolicy.nativeAndroidChromeUserAgent(version);
+    String effectiveLocaleList=spec==null?"":FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
+    String acceptLang=effectiveLocaleList.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocaleList);
+    try{
+      CefriumUserAgentMetadata meta=new CefriumUserAgentMetadata.Builder()
+          .addBrand("Chromium",major)
+          .addBrand("Not;A=Brand","24")
+          .addBrand("Google Chrome",major)
+          .setFullVersion(version)
+          .setPlatform("Android")
+          .setPlatformVersion("15.0.0")
+          .setArchitecture("arm")
+          .setBitness("64")
+          .setModel("K")
+          .setMobile(true)
+          .addFormFactor("Mobile")
+          .build();
+      browser.setUserAgentOverride(ua,meta);
+    }catch(RuntimeException ignored){}
+    try{browser.setCookieFilterEnabled(false);}catch(RuntimeException ignored){}
+    try{
+      JSONArray brands=new JSONArray()
+          .put(J.obj("brand","Chromium","version",major))
+          .put(J.obj("brand","Not;A=Brand","version","24"))
+          .put(J.obj("brand","Google Chrome","version",major));
+      JSONArray fullBrands=new JSONArray()
+          .put(J.obj("brand","Chromium","version",version))
+          .put(J.obj("brand","Not;A=Brand","version","24.0.0.0"))
+          .put(J.obj("brand","Google Chrome","version",version));
+      JSONObject meta=J.obj(
+          "brands",brands,
+          "fullVersionList",fullBrands,
+          "fullVersion",version,
+          "platform","Android",
+          "platformVersion","15.0.0",
+          "architecture","arm",
+          "model","K",
+          "mobile",true,
+          "bitness","64",
+          "wow64",false,
+          "formFactors",new JSONArray().put("Mobile"));
+      JSONObject uaParams=J.obj("userAgent",ua,"platform","Linux armv8l","userAgentMetadata",meta);
+      if(!acceptLang.isEmpty())uaParams.put("acceptLanguage",cdpAcceptLanguage(acceptLang));
+      browser.executeDevToolsMethod("Emulation.setUserAgentOverride",uaParams.toString(),(ok,res)->{});
+    }catch(RuntimeException|JSONException ignored){}
+    try{browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->{});}catch(RuntimeException ignored){}
+    try{browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false).toString(),(ok,res)->{});}catch(RuntimeException ignored){}
+  }
+
+  /** Restores the environment's configured Desktop/Mobile UA, Client Hints, and cookie policy after leaving Google Auth. */
+  static void restoreEnvironmentIdentity(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon){
+    if(browser==null||browser.isClosed()||spec==null||seed==null)return;
+    DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
+    String version=CefriumEngine.chromiumVersion();
+    String major=version.split("\\.")[0];
+    String ua=dp.buildUserAgent(version);
+    try{
+      CefriumUserAgentMetadata meta=new CefriumUserAgentMetadata.Builder()
+          .addBrand("Chromium",major)
+          .addBrand("Not;A=Brand","24")
+          .addBrand("Google Chrome",major)
+          .setFullVersion(version)
+          .setPlatform(dp.platform)
+          .setPlatformVersion(dp.platformVersion)
+          .setArchitecture(dp.architecture)
+          .setBitness(dp.bitness)
+          .setModel(dp.model)
+          .setMobile(!dp.desktop)
+          .addFormFactor(dp.desktop?"Desktop":"Mobile")
+          .build();
+      browser.setUserAgentOverride(ua,meta);
+    }catch(RuntimeException ignored){}
+    try{browser.setCookieFilterEnabled(spec.blockThirdPartyCookies);}catch(RuntimeException ignored){}
+    applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone,exitLat,exitLon);
   }
 
   /** Strips HTTP ;q= weights so CDP Emulation.setUserAgentOverride populates clean BCP-47 tags in navigator.languages. */

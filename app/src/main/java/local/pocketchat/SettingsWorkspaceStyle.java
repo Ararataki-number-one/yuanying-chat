@@ -30,7 +30,7 @@ final class SettingsWorkspaceStyle {
     if(Build.VERSION.SDK_INT>=28)name.setAccessibilityHeading(true);
     heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));
     if(!scope.isEmpty()){
-      TextView hint=ReferenceUi.microTag(context,scope,0);
+      TextView hint=ReferenceUi.microTag(context,scope,2);
       heading.addView(hint,new LinearLayout.LayoutParams(-2,-2));
     }
     parent.addView(heading,new LinearLayout.LayoutParams(-1,-2));

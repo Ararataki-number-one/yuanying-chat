@@ -5,16 +5,11 @@ import android.app.ActivityManager;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.text.*;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.RelativeSizeSpan;
-import android.text.style.StyleSpan;
-import android.text.style.TypefaceSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -100,61 +95,80 @@ final class EnvironmentSwitcherUi {
         JSONObject row=rows.get(i);
         int slot=row.optInt("slot");String group=row.optString("group");String detail=(group.isEmpty()?"未分组":group)+" · "+EnvironmentWorkspacePolicy.task(row,running,now);
         boolean current=(activity instanceof MainActivity||activity instanceof BrowserActivity)&&Profiles.slot(activity)==slot;
-        if(i>0&&!current&&!prevCurrent)card.addView(ReferenceUi.modalDivider(activity,54));
+        if(i>0&&!current&&!prevCurrent)card.addView(ReferenceUi.modalDivider(activity,64));
         prevCurrent=current;
         String slotCode=String.format(Locale.ROOT,"%02d",slot+1);
         String name=row.optString("name");
-        String tag=current?" · 当前":"";
-        String label=slotCode+"  "+name+tag+"\n"+detail;
-        SpannableStringBuilder sb=new SpannableStringBuilder(label);
-        int slotEnd=slotCode.length();
-        int nameStart=slotEnd+2,nameEnd=nameStart+name.length();
-        int tagStart=nameEnd,tagEnd=tagStart+tag.length();
-        int detailStart=tagEnd+1;
-        sb.setSpan(new TypefaceSpan("monospace"),0,slotEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.setSpan(new StyleSpan(Typeface.BOLD),0,slotEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.setSpan(new RelativeSizeSpan(0.86f),0,slotEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.setSpan(new ForegroundColorSpan(current?ReferenceUi.brandBlue():ReferenceUi.secondaryInk()),0,slotEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.setSpan(new StyleSpan(current?Typeface.BOLD:Typeface.NORMAL),nameStart,nameEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.setSpan(new ForegroundColorSpan(current?ReferenceUi.brandBlue():ReferenceUi.inkPrimary()),nameStart,nameEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        if(current){
-          sb.setSpan(new RelativeSizeSpan(0.84f),tagStart,tagEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-          sb.setSpan(new StyleSpan(Typeface.BOLD),tagStart,tagEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-          sb.setSpan(new ForegroundColorSpan(ReferenceUi.greenInk()),tagStart,tagEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        sb.setSpan(new RelativeSizeSpan(0.82f),detailStart,label.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.setSpan(new ForegroundColorSpan(ReferenceUi.secondaryInk()),detailStart,label.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
-        Button action=ReferenceUi.link(activity,"",()->{
+        LinearLayout item=DesignUi.row(activity);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setPadding(DesignUi.dp(activity,14),DesignUi.dp(activity,11),DesignUi.dp(activity,14),DesignUi.dp(activity,11));
+        item.setMinimumHeight(DesignUi.dp(activity,60));
+        item.setSelected(current);
+        item.setClickable(true);item.setFocusable(true);
+        item.setContentDescription("切换到 "+name+"，"+detail);
+        item.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+          @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){
+            super.onInitializeAccessibilityNodeInfo(host,info);
+            info.setClassName(Button.class.getName());
+          }
+        });
+        Drawable baseBg=current
+          ?new ReferenceUi.AdaptiveSurface(activity,0,0x100067d8,0x1c6da4ff)
+          :new ColorDrawable(Color.TRANSPARENT);
+        item.setBackground(new RippleDrawable(ColorStateList.valueOf(AppAppearance.dark()?0x1cffffff:0x10111827),baseBg,new ColorDrawable(Color.WHITE)));
+
+        EnvironmentWorkspaceStyle.Emblem emblem=new EnvironmentWorkspaceStyle.Emblem(activity,false);
+        emblem.bind(slot);
+        LinearLayout.LayoutParams embLp=new LinearLayout.LayoutParams(DesignUi.dp(activity,38),DesignUi.dp(activity,38));
+        embLp.setMarginEnd(DesignUi.dp(activity,12));
+        item.addView(emblem,embLp);
+
+        LinearLayout copy=DesignUi.column(activity);
+        LinearLayout titleLine=DesignUi.row(activity);
+        titleLine.setGravity(Gravity.CENTER_VERTICAL);
+        TextView codeView=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,slotCode,12,current?ReferenceUi.brandBlue():ReferenceUi.secondaryInk(),true)));
+        codeView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,11.5f);
+        LinearLayout.LayoutParams codeLp=new LinearLayout.LayoutParams(-2,-2);codeLp.setMarginEnd(DesignUi.dp(activity,7));
+        titleLine.addView(codeView,codeLp);
+
+        TextView nameView=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,name,15,current?ReferenceUi.brandBlue():ReferenceUi.inkPrimary(),true));
+        nameView.setTypeface(current?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
+        nameView.setSingleLine(true);nameView.setEllipsize(TextUtils.TruncateAt.END);
+        titleLine.addView(nameView,new LinearLayout.LayoutParams(0,-2,1));
+
+        if(current){
+          TextView curTag=ReferenceUi.microTag(activity,"当前",1);
+          LinearLayout.LayoutParams tagLp=new LinearLayout.LayoutParams(-2,-2);tagLp.setMarginStart(DesignUi.dp(activity,6));
+          titleLine.addView(curTag,tagLp);
+        }
+        copy.addView(titleLine,new LinearLayout.LayoutParams(-1,-2));
+
+        TextView detailView=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,detail,12,ReferenceUi.secondaryInk(),false)));
+        detailView.setSingleLine(true);detailView.setEllipsize(TextUtils.TruncateAt.END);
+        detailView.setPadding(0,DesignUi.dp(activity,4),0,0);
+        copy.addView(detailView,new LinearLayout.LayoutParams(-1,-2));
+        item.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+
+        ImageView trail=new ImageView(activity);
+        trail.setImageDrawable(new Ui.Icon(current?"check":"chevron-right",current?ReferenceUi.brandBlue():ReferenceUi.chevronInk()));
+        trail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int tsz=DesignUi.dp(activity,current?16:14);
+        LinearLayout.LayoutParams trLp=new LinearLayout.LayoutParams(tsz,tsz);trLp.setMarginStart(DesignUi.dp(activity,8));
+        item.addView(trail,trLp);
+
+        ReferenceUi.attachPressScale(item,0.988f);
+        item.setOnClickListener(v->{
           ReferenceUi.hapticClick(card);
           if(current||open(activity,row,"chat",true))panel.dismiss();
           else message.setText("环境已变化或当前系统不支持，请关闭后重新选择。");
         });
-        action.setText(sb);
-        action.setSelected(current);
-        action.setTextSize(14.5f);
-        action.setTypeface(ReferenceUi.TYPE_MEDIUM);
-        action.setLineSpacing(DesignUi.dp(activity,3),1f);
-        action.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        action.setPadding(DesignUi.dp(activity,14),DesignUi.dp(activity,11),DesignUi.dp(activity,14),DesignUi.dp(activity,11));
-        action.setMinHeight(DesignUi.dp(activity,58));action.setMinimumHeight(DesignUi.dp(activity,58));
-        action.setContentDescription("切换到 "+name+"，"+detail);
-        Drawable baseBg=current
-          ?new ReferenceUi.AdaptiveSurface(activity,0,0x100067d8,0x1c6da4ff)
-          :new ColorDrawable(Color.TRANSPARENT);
-        action.setBackground(new RippleDrawable(ColorStateList.valueOf(AppAppearance.dark()?0x1cffffff:0x10111827),baseBg,new ColorDrawable(Color.WHITE)));
-        ReferenceUi.IconTileDrawable lead=new ReferenceUi.IconTileDrawable(activity,"window",28,false,current);
-        Ui.Icon trail=new Ui.Icon(current?"check":"chevron-right",current?ReferenceUi.brandBlue():ReferenceUi.chevronInk());
-        int tsz=DesignUi.dp(activity,current?16:14);trail.setBounds(0,0,tsz,tsz);
-        action.setCompoundDrawables(lead,null,trail,null);
-        action.setCompoundDrawablePadding(DesignUi.dp(activity,12));
-        ReferenceUi.attachPressScale(action,0.988f);
-        card.addView(action,new LinearLayout.LayoutParams(-1,-2));
+        card.addView(item,new LinearLayout.LayoutParams(-1,-2));
       }
       list.addView(card,new LinearLayout.LayoutParams(-1,-2));
     };
     search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){render.run();}public void afterTextChanged(Editable value){}});
-    render.run();panel.show();
+    render.run();panel.show();ReferenceUi.staggerReveal(list,18,120);
   }
   static boolean open(Activity activity,JSONObject expected,String action,boolean overview){
     if(activity.isFinishing()||activity.isDestroyed()||!EnvironmentWorkspacePolicy.eligible(expected))return false;

@@ -20,6 +20,7 @@ final class WorkspaceNavigation {
     else if(target==DOWNLOADS)intent=new Intent(a,DownloadCenterActivity.class);
     else {int slot=AppSettings.recentSlot(a);intent=slot<0?new Intent(a,WindowHomeActivity.class):new Intent(a,Profiles.activity(slot)).putExtra("openWindowAction",target==NETWORK?"network":"reading");intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);}
     a.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    ReferenceUi.applyTabCrossfade(a);
     if(!(a instanceof WindowHomeActivity))a.finish();
   }
   /** Five-item native navigation uses AppHub page IDs, never compact indices. */
@@ -29,7 +30,9 @@ final class WorkspaceNavigation {
     if(a instanceof WindowHomeActivity&&(target==AppHub.CHAT||target==AppHub.NETWORK)){
       WindowHomeActivity home=(WindowHomeActivity)a;int slot=home.lastWindow();
       if(slot<0){home.showProblem("请先创建或选择一个环境");return;}
-      home.openWindow(slot,target==AppHub.NETWORK?"network":"chat");return;
+      home.openWindow(slot,target==AppHub.NETWORK?"network":"chat");
+      ReferenceUi.applyTabCrossfade(a);
+      return;
     }
     Intent intent;
     if(target==AppHub.ENVIRONMENTS)intent=new Intent(a,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -41,6 +44,7 @@ final class WorkspaceNavigation {
       intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
     a.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    ReferenceUi.applyTabCrossfade(a);
     if(!(a instanceof WindowHomeActivity))a.finish();
   }
 }

@@ -136,7 +136,7 @@ final class BrowserViewportController {
       }
       float density=activity.getResources().getDisplayMetrics().density;
       if(density<=0f)density=1f;
-      if(tab.desktop){
+      if(tab.desktop&&!tab.googleAuthCompatActive){
         String seed=tab.fingerprintPolicy!=null?tab.fingerprintPolicy.seed:"";
         String profileId=activeDeviceProfileId();
         ChromiumFingerprintRuntime.updateDesktopViewport(cur,pxW/density,pxH/density,density,pageZoom,seed,profileId,()->{
@@ -158,6 +158,7 @@ final class BrowserViewportController {
 
   void syncDesktopViewport(BrowserActivity.Tab tab,CefriumBrowser view){
     if(activity.destroyed||tab==null||view==null||view.isClosed())return;
+    if(tab.googleAuthCompatActive)return;
     boolean zoomDirty=Float.isNaN(tab.lastAppliedZoom)||Math.abs(tab.lastAppliedZoom-pageZoom)>0.001f;
     if(!tab.desktop){
       if(zoomDirty&&(Math.abs(pageZoom-1.0f)>0.001f||!Float.isNaN(tab.lastAppliedZoom))){

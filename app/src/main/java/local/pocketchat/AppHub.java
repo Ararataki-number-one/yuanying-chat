@@ -61,21 +61,27 @@ final class AppHub {
   void updateTick(){if(!a.active||a.destroyed||page==CHAT)return;if(page==DOWNLOADS||page==NETWORK)refresh();a.handler.postDelayed(tick,2500);}
   void select(int target){
     if(target<CHAT||target>NETWORK)return;
-    if(target==ENVIRONMENTS){a.startActivity(new Intent(a,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));return;}
+    if(target==ENVIRONMENTS){a.startActivity(new Intent(a,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));ReferenceUi.applyTabCrossfade(a);return;}
     if(target==DOWNLOADS){
       a.startActivity(new Intent(a,DownloadCenterActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+      ReferenceUi.applyTabCrossfade(a);
       return;
     }
     if(target==CHAT){
-      a.openBoundBrowser();return;
+      a.openBoundBrowser();ReferenceUi.applyTabCrossfade(a);return;
     }
     show(target);
   }
   void show(int target){
+    int prev=page;
     if(target!=page||target==CHAT)feedbackBar.setVisibility(View.GONE);
     page=target;placeFeedback();downloadsVisible(a.active);
     workspaceMode();mark();a.handler.removeCallbacks(tick);
-    if(page!=CHAT){a.hideKeyboard();refresh();a.handler.postDelayed(tick,2500);}
+    if(page!=CHAT){
+      a.hideKeyboard();refresh();
+      if(prev!=target&&prev!=CHAT)ReferenceUi.animateContentReveal(panel,target>prev?1:-1);
+      a.handler.postDelayed(tick,2500);
+    }
   }
   private void workspaceMode(){
     boolean nativePage=page!=CHAT;

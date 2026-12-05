@@ -96,11 +96,11 @@ public class BrandLaunchActivity extends ThemedActivity {
     }
     int dp = DesignUi.dp(this, 1);
     LinearLayout root = DesignUi.screen(this);
-    root.setBackgroundColor(ReferenceUi.CHAT_BG);
+    root.setBackgroundColor(ReferenceUi.canvasBg());
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
     LinearLayout content = DesignUi.column(this);
-    content.setPadding(dp * 20, dp * 18, dp * 20, dp * 18);
+    content.setPadding(dp * 20, dp * 20, dp * 20, dp * 20);
 
     // Hero badge + title
     LinearLayout hero = DesignUi.column(this);
@@ -111,11 +111,11 @@ public class BrandLaunchActivity extends ThemedActivity {
 
     TextView title = ReferenceUi.displayTitle(this, "元婴期院士", true);
     title.setGravity(Gravity.CENTER);
-    title.setPadding(0, dp * 10, 0, dp * 4);
+    title.setPadding(0, dp * 12, 0, dp * 5);
     hero.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
     TextView subtitle = ReferenceUi.workspaceText(this,
-        "独立 Chromium 158 多环境隐私浏览器\n一环境一指纹一线路，开箱即用",
+        "独立 Chromium 158 多环境隐私浏览器\n支持反重力、ChatGPT、Claude、Gemini 与自定义主页",
         13, ReferenceUi.secondaryInk(), false);
     subtitle.setGravity(Gravity.CENTER);
     subtitle.setLineSpacing(dp * 2, 1f);
@@ -126,7 +126,7 @@ public class BrandLaunchActivity extends ThemedActivity {
     LinearLayout specCard = ReferenceUi.modalGroup(this);
     LinearLayout strip = ReferenceUi.specStrip(this, new String[][]{
         {"独立内核", "Chromium 158"},
-        {"实时防穿帮", "17 项自检"},
+        {"多 AI 主页", "可自由定制"},
         {"环境隔离", "独立 Profile"}
     });
     LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-1, -2);
@@ -139,7 +139,7 @@ public class BrandLaunchActivity extends ThemedActivity {
     // Feature overview card
     LinearLayout card = ReferenceUi.modalGroup(this);
     String[][] items = {
-        {"browser", "多平台成套桌面指纹", "内置 Windows 11 / macOS 14 / Linux 画像，覆盖空白 iframe 与 Worker 线程一致性，支持 Cookie 一键迁移与横屏自适应。"},
+        {"browser", "多平台成套桌面指纹与多主页", "内置反重力、ChatGPT、Claude、Gemini 与自定义主页；Windows / macOS / Linux 成套画像，覆盖 iframe 与 Worker 一致性。"},
         {"globe", "单环境防泄漏网络", "各环境独立绑定代理订阅、HTTP/SOCKS5 或手机直连；支持批量测速、一键切最快入口与广告追踪可选拦截。"},
         {"shield", "应用锁与隐私防窥", "支持系统指纹/面容应用锁、多任务防截屏模糊，以及 94%+ 内核复用增量更新。"}
     };
@@ -194,6 +194,14 @@ public class BrandLaunchActivity extends ThemedActivity {
     scroll.addView(content);
     root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     setContentView(root);
-    content.post(() -> ReferenceUi.staggerReveal(content, 38, 220));
+    ReferenceUi.insets(this, root);
+    AppAppearance.window(getWindow());
+    content.post(() -> {
+      ReferenceUi.staggerReveal(content, 36, 200);
+      if (ReferenceUi.animationsEnabled()) {
+        emblem.setScaleX(0.84f); emblem.setScaleY(0.84f);
+        emblem.animate().scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
+      }
+    });
   }
 }

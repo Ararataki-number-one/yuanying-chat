@@ -108,10 +108,10 @@ final class ChromiumNetworkUi {
     row=DesignUi.column(activity);
     row.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
     row.setMinimumHeight(activity.dp(40));
-    row.setPadding(activity.dp(8),activity.dp(2),activity.dp(4),activity.dp(2));
+    row.setPadding(activity.dp(8),activity.dp(3),activity.dp(4),activity.dp(3));
     row.setFocusable(true);
     row.setClickable(true);
-    row.setBackground(Ui.ripple(activity,Color.TRANSPARENT,10));
+    row.setBackground(Ui.ripple(activity,Color.TRANSPARENT,12));
     ReferenceUi.attachPressScale(row,0.97f);
     row.setOnClickListener(view->{ReferenceUi.hapticTick(view);show();});
     row.setAccessibilityDelegate(new View.AccessibilityDelegate(){
@@ -121,20 +121,24 @@ final class ChromiumNetworkUi {
       }
     });
 
-    nodeLine=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",12,ReferenceUi.inkPrimary(),true));
-    nodeLine.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    nodeLine=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",12,ReferenceUi.inkPrimary(),true)));
+    nodeLine.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12.5f);
+    nodeLine.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
     nodeLine.setSingleLine(true);nodeLine.setMaxLines(1);nodeLine.setEllipsize(TextUtils.TruncateAt.END);
     nodeLine.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
     nodeLine.setIncludeFontPadding(false);
     nodeLine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    row.addView(nodeLine,new LinearLayout.LayoutParams(-1,activity.dp(19)));
+    row.addView(nodeLine,new LinearLayout.LayoutParams(-1,-2));
 
-    statusLine=ReferenceUi.tabular(ReferenceUi.workspaceText(activity,"",11,ReferenceUi.MUTED,false));
+    statusLine=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",11,ReferenceUi.secondaryInk(),false)));
+    statusLine.setTypeface(ReferenceUi.TYPE_MEDIUM);
     statusLine.setSingleLine(true);statusLine.setMaxLines(1);statusLine.setEllipsize(TextUtils.TruncateAt.END);
     statusLine.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
     statusLine.setIncludeFontPadding(false);
     statusLine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    row.addView(statusLine,new LinearLayout.LayoutParams(-1,activity.dp(17)));
+    LinearLayout.LayoutParams statusLp=new LinearLayout.LayoutParams(-1,-2);
+    statusLp.topMargin=activity.dp(2);
+    row.addView(statusLine,statusLp);
     update();
   }
 
@@ -281,7 +285,7 @@ final class ChromiumNetworkUi {
       nodeLabel=admitted?address:"网络待连接";
     }
 
-    int color=admitted?(degraded?ReferenceUi.ORANGE:ReferenceUi.GREEN):ReferenceUi.MUTED;
+    int color=admitted?(degraded?ReferenceUi.amberInk():ReferenceUi.greenInk()):ReferenceUi.secondaryInk();
     if(!TextUtils.equals(nodeLine.getText(),nodeLabel)){
       nodeLine.setText(nodeLabel);
     }
@@ -293,12 +297,15 @@ final class ChromiumNetworkUi {
       bottom.append(" · ").append(latencyShort);
     }
     String bottomText=bottom.toString();
+    int secInk=ReferenceUi.secondaryInk();
+    if(statusLine.getCurrentTextColor()!=secInk)statusLine.setTextColor(secInk);
     if(renderedColor!=color||!TextUtils.equals(statusLine.getText(),bottomText)){
       SpannableString statusSpan=new SpannableString(bottomText);
       statusSpan.setSpan(new ForegroundColorSpan(color),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
       int statusStart=2,statusEnd=2+status.length();
       statusSpan.setSpan(new ForegroundColorSpan(color),statusStart,statusEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
       renderedColor=color;
+      statusLine.setCompoundDrawables(null,null,null,null);
       statusLine.setText(statusSpan);
     }
 

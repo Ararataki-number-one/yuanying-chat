@@ -43,6 +43,8 @@ final class ReferenceUi {
   static Button more(Context c,Runnable run){Button b=new Ui.IconButton(c,"more","更多",false);b.setOnClickListener(v->run.run());b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));return b;}
 
   static final PathInterpolator DAMPED=new PathInterpolator(0.2f,0f,0f,1f);
+  static final PathInterpolator SPRING_OUT=new PathInterpolator(0.18f,1f,0.32f,1f);
+  static final android.view.animation.OvershootInterpolator SPRING_BOUNCE=new android.view.animation.OvershootInterpolator(1.15f);
   static final Typeface TYPE_DISPLAY=buildType(700),TYPE_TITLE=buildType(650),TYPE_SEMIBOLD=buildType(600),
       TYPE_MEDIUM=buildType(500),TYPE_REGULAR=buildType(400),TYPE_MONO=buildMono();
   private static Typeface buildType(int weight){
@@ -124,7 +126,7 @@ final class ReferenceUi {
   private static final int STAGGER_DONE_TAG=0x50435354;
   private static final int PRESS_SCALE_TAG=0x50435053;
 
-  /** Tactile press compression respecting reduced-motion; never consumes touch events so native ripples/scroll stay intact. */
+  /** Tactile press compression with elastic spring rebound respecting reduced-motion; never consumes touch events. */
   static void attachPressScale(View v,float downScale){
     if(v==null||Boolean.TRUE.equals(v.getTag(PRESS_SCALE_TAG)))return;
     v.setTag(PRESS_SCALE_TAG,Boolean.TRUE);
@@ -133,10 +135,10 @@ final class ReferenceUi {
       int act=ev.getActionMasked();
       if(act==MotionEvent.ACTION_DOWN){
         view.animate().cancel();
-        view.animate().scaleX(downScale).scaleY(downScale).setDuration(75).setInterpolator(DAMPED).start();
+        view.animate().scaleX(downScale).scaleY(downScale).setDuration(70).setInterpolator(DAMPED).start();
       }else if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_CANCEL){
         view.animate().cancel();
-        view.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(DAMPED).start();
+        view.animate().scaleX(1f).scaleY(1f).setDuration(235).setInterpolator(SPRING_BOUNCE).start();
       }
       return false;
     });
@@ -154,14 +156,14 @@ final class ReferenceUi {
     if(v==null||!animationsEnabled())return;
     v.animate().cancel();
     v.setScaleX(0.62f);v.setScaleY(0.62f);v.setAlpha(0f);
-    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(175).setInterpolator(POP).start();
+    v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(190).setInterpolator(POP).start();
   }
 
   /** One-shot gentle entrance stagger for freshly opened sheet/card stacks; never replays on re-render. */
   static void staggerReveal(ViewGroup container,int stepMs,int maxDelayMs){
     if(container==null||!animationsEnabled()||Boolean.TRUE.equals(container.getTag(STAGGER_DONE_TAG)))return;
     container.setTag(STAGGER_DONE_TAG,Boolean.TRUE);
-    float offset=dpF(container.getContext(),9f);
+    float offset=dpF(container.getContext(),8f);
     int visibleIdx=0;
     for(int i=0;i<container.getChildCount();i++){
       View child=container.getChildAt(i);
@@ -170,8 +172,46 @@ final class ReferenceUi {
       visibleIdx++;
       child.setAlpha(0f);
       child.setTranslationY(offset);
-      child.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(200).setInterpolator(DAMPED).start();
+      child.setScaleX(0.986f);
+      child.setScaleY(0.986f);
+      child.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+          .setStartDelay(delay).setDuration(235).setInterpolator(SPRING_OUT).start();
     }
+  }
+
+  /** Silky directional micro-glide for workspace page swaps, wizard steps, and tab switches. */
+  static void animateContentReveal(View view,int direction){
+    if(view==null||!animationsEnabled())return;
+    view.animate().cancel();
+    float dx=direction==0?0f:dpF(view.getContext(),direction>0?12f:-12f);
+    float dy=direction==0?dpF(view.getContext(),5f):0f;
+    view.setAlpha(0f);
+    view.setTranslationX(dx);
+    view.setTranslationY(dy);
+    view.animate().alpha(1f).translationX(0f).translationY(0f)
+        .setDuration(205).setInterpolator(SPRING_OUT).start();
+  }
+
+  /** One-shot rhythmic fill reveal across segmented capacity bars. */
+  static void animateCapacitySegments(ViewGroup rail){
+    if(rail==null||!animationsEnabled()||Boolean.TRUE.equals(rail.getTag(STAGGER_DONE_TAG)))return;
+    rail.setTag(STAGGER_DONE_TAG,Boolean.TRUE);
+    int n=rail.getChildCount();
+    for(int i=0;i<n;i++){
+      View seg=rail.getChildAt(i);
+      seg.setAlpha(0.35f);
+      seg.setScaleY(0.45f);
+      seg.animate().alpha(1f).scaleY(1f)
+          .setStartDelay(Math.min(160,i*20)).setDuration(210).setInterpolator(SPRING_OUT).start();
+    }
+  }
+
+  /** Seamless dock-anchored crossfade when switching top-level workspace activities. */
+  @SuppressWarnings("deprecation")
+  static void applyTabCrossfade(Activity a){
+    if(a==null)return;
+    if(!animationsEnabled()){a.overridePendingTransition(0,0);return;}
+    a.overridePendingTransition(R.anim.tab_fade_in,R.anim.tab_fade_out);
   }
 
   /** Smooth slide + fade visibility toggle for collapsible toolbars (find bar, selection bar, congestion bar). */
@@ -293,6 +333,7 @@ final class ReferenceUi {
   static View monogramTile(Context c,String label,int sizeDp){return ReferenceControls.monogramTile(c,label,sizeDp);}
   static LinearLayout modalChoice(LinearLayout group,String title,String detail,boolean selected,Runnable click){return ReferenceControls.modalChoice(group,title,detail,"",false,selected,click);}
   static LinearLayout modalChoice(LinearLayout group,String title,String detail,String lead,boolean monogram,boolean selected,Runnable click){return ReferenceControls.modalChoice(group,title,detail,lead,monogram,selected,click);}
+  static void setModalChoiceSelected(LinearLayout row,boolean selected,boolean animate){ReferenceControls.setModalChoiceSelected(row,selected,animate);}
   static LinearLayout modalFieldRow(LinearLayout group,String key,String value,boolean selectable){return ReferenceControls.modalFieldRow(group,key,value,selectable);}
   static EditText modalInput(LinearLayout group,String label,String value,String hint){return ReferenceControls.modalInput(group,label,value,hint,false);}
   static EditText modalInput(LinearLayout group,String label,String value,String hint,boolean required){return ReferenceControls.modalInput(group,label,value,hint,required);}

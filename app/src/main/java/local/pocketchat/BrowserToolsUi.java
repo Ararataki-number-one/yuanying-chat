@@ -34,11 +34,7 @@ final class BrowserToolsUi {
 
   BrowserToolsUi(Activity activity,String description){
     this.activity=activity;panel=new ReferenceUi.Modal(activity,"网页工具").asSheet();
-    if(description!=null&&!description.isEmpty()){
-      TextView caption=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,description,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
-      caption.setMaxLines(2);caption.setPadding(ReferenceUi.dp(activity,2),0,ReferenceUi.dp(activity,2),ReferenceUi.dp(activity,10));
-      panel.body.addView(caption,new LinearLayout.LayoutParams(-1,-2));
-    }
+    if(description!=null&&!description.isEmpty())panel.subtitle(description);
     navigation=new ActionGrid(activity,3,68,ReferenceUi.dp(activity,8));
     tools=new ActionGrid(activity,4,74,ReferenceUi.dp(activity,8));
     navigation.setPadding(0,0,0,ReferenceUi.dp(activity,10));
@@ -85,11 +81,9 @@ final class BrowserToolsUi {
     tile.setMinimumWidth(dp*48);
     tile.setMinimumHeight(dp*(navStyle?68:82));
     tile.setPadding(dp*4,dp*(navStyle?10:11),dp*4,dp*9);
-    ReferenceUi.AdaptiveSurface face=active
-        ?new ReferenceUi.AdaptiveSurface(activity,15,0xffeef4ff,0xff1b273c,0x2e0067d8,0x446da4ff)
-        :navStyle
-            ?new ReferenceUi.AdaptiveSurface(activity,15,0xffffffff,0xff1b1e26,0x1a111827,0x1effffff)
-            :new ReferenceUi.AdaptiveSurface(activity,15,0xffffffff,0xff1b1e26,0x1a111827,0x1effffff);
+    android.graphics.drawable.Drawable face=active
+        ?new ReferenceUi.AdaptiveSurface(activity,15,0xfff0f6ff,0xff19253a,0x420067d8,0x526da4ff,Math.max(1,Math.round(ReferenceUi.dpF(activity,0.9f))))
+        :new ReferenceSurfaces.CardSurfaceDrawable(activity,15f);
     tile.setBackground(new RippleDrawable(
         ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
         face,new ReferenceUi.AdaptiveSurface(activity,15,Color.WHITE,Color.WHITE)));
@@ -124,7 +118,7 @@ final class BrowserToolsUi {
     parent.addView(tile);
     return new Tile(tile,icon,title,glyph);
   }
-  void show(){panel.show();ReferenceUi.staggerReveal(tools,22,150);}
+  void show(){panel.show();ReferenceUi.staggerReveal(navigation,22,90);ReferenceUi.staggerReveal(tools,22,150);}
 
   /** Text can grow or wrap; cell height follows native measurement, not a fixed grid. */
   static final class ActionGrid extends ViewGroup {

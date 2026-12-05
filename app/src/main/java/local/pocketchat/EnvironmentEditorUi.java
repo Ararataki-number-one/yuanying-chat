@@ -163,9 +163,9 @@ final class EnvironmentEditorUi {
     button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);button.setLetterSpacing(0.015f);ReferenceUi.crisp(button);
     button.setTag(ReferenceControls.HOROLOGY_PRIMARY_PILL_TAG,Boolean.TRUE);
     button.setTextColor(ReferenceUi.primaryOnSolid());
-    Drawable face=new AppleSurface(context,24,0xff16171a,0xfff6f7f9,0x16ffffff,0x18000000);
+    Drawable face=new AppleSurface(context,14,0xff16171a,0xfff6f7f9,0x16ffffff,0x18000000);
     button.setBackground(new RippleDrawable(
-        ColorStateList.valueOf(tone(0x24ffffff,0x1a000000)),face,DesignUi.surface(context,Color.WHITE,24,Color.TRANSPARENT)));
+        ColorStateList.valueOf(tone(0x24ffffff,0x1a000000)),face,DesignUi.surface(context,Color.WHITE,14,Color.TRANSPARENT)));
     ReferenceUi.attachPressScale(button,0.96f);
     return button;
   }
@@ -399,14 +399,14 @@ final class EnvironmentEditorUi {
 
     LinearLayout kernelCard=SettingsWorkspaceStyle.group(a);
     polishSettingsGroup(kernelCard);
+    String currentHomeLabel=BrowserPreferences.homeLabel(a);
     LinearLayout browserSpecs=ReferenceUi.specStrip(a,new String[][]{
-        {"内核","Chromium"},{"网页显示",BrowserDisplay.label(existing.optBoolean("desktopSite"))},
-        {"设备系统","API "+Build.VERSION.SDK_INT}
+        {"内核","Chromium"},{"默认主页",currentHomeLabel},{"网页显示",BrowserDisplay.label(existing.optBoolean("desktopSite"))}
     });
     LinearLayout.LayoutParams browserSpecsParams=new LinearLayout.LayoutParams(-1,-2);
     browserSpecsParams.setMargins(a.dp(12),a.dp(12),a.dp(12),a.dp(2));
     kernelCard.addView(browserSpecs,browserSpecsParams);
-    SettingsWorkspaceStyle.row(a,kernelCard,"浏览器与首页","查看 Chromium 组件，修改默认首页","browser",()->BrowserSettingsUi.show(a));
+    SettingsWorkspaceStyle.row(a,kernelCard,"浏览器与首页","当前主页："+currentHomeLabel+" · 支持反重力、ChatGPT、Claude、Gemini 与自定义","browser",()->BrowserSettingsUi.show(a));
     polishRowIcon(kernelCard,"browser");
     DesignUi.addCard(browser,kernelCard);
     appleFooterNote(browser,"网页显示与站点权限可在 Chromium 的浏览器菜单中调整。");
@@ -490,25 +490,20 @@ final class EnvironmentEditorUi {
     LinearLayout dockHost=DesignUi.column(a);
     dockHost.setClipChildren(false);dockHost.setClipToPadding(false);
     dockHost.setBackground(EnvironmentWorkspaceStyle.scrollEdge(a));
-    dockHost.setPadding(a.dp(16),a.dp(18),a.dp(16),a.dp(12));
+    dockHost.setPadding(a.dp(16),a.dp(16),a.dp(16),a.dp(12));
     LinearLayout.LayoutParams valParams=new LinearLayout.LayoutParams(-1,-2);
     valParams.setMargins(0,0,0,a.dp(8));
     dockHost.addView(validation,valParams);
-    LinearLayout actions=new LinearLayout(a){
-      @Override protected int[] onCreateDrawableState(int extraSpace){
-        return GlassMotion.childState(this,super.onCreateDrawableState(extraSpace+1));
-      }
-      @Override public void onVisibilityAggregated(boolean visible){
-        super.onVisibilityAggregated(visible);if(!visible)GlassMotion.reset(this);
-      }
-    };
-    actions.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout actions=DesignUi.row(a);
     actions.setGravity(Gravity.CENTER_VERTICAL);
-    actions.setBackground(DesignUi.glass(a,32));
-    GlassMotion.press(actions,false);
-    actions.setPadding(a.dp(12),a.dp(10),a.dp(10),a.dp(10));
-    int actionIndex=0;
-    for(Button button:new Button[]{ReferenceUi.link(a,"取消",()->exit[0].run()),ReferenceUi.link(a,"存草稿",()->{if(saveDraft(a,identity,read.get())){dialog.dismiss();a.status("环境草稿已保存，尚未应用");}}),solidPrimary(a,"保存环境",()->{
+    actions.setPadding(a.dp(6),a.dp(6),a.dp(6),a.dp(6));
+    actions.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(a,20f));
+    Button cancelBtn=DesignUi.button(a,"取消",false,()->{ReferenceUi.hapticTick(actions);exit[0].run();});
+    ReferenceUi.stylePill(cancelBtn,false,false);
+    cancelBtn.setMinWidth(0);cancelBtn.setMinimumWidth(0);
+    Button draftBtn=softPrimary(a,"存草稿",()->{if(saveDraft(a,identity,read.get())){dialog.dismiss();a.status("环境草稿已保存，尚未应用");}});
+    draftBtn.setMinWidth(0);draftBtn.setMinimumWidth(0);draftBtn.setMinHeight(a.dp(48));draftBtn.setMinimumHeight(a.dp(48));
+    Button saveBtn=solidPrimary(a,"保存环境",()->{
       if(saving[0])return;saving[0]=true;editingEnabled(root,false);validation.setText("正在保存…");validation.setTextColor(appleSecondary());validation.setBackground(new ReferenceUi.CardSurfaceDrawable(a,14f));validation.setVisibility(android.view.View.VISIBLE);
       JSONObject value=read.get();java.util.function.Consumer<Boolean> done=ok->{
         saving[0]=false;if(a.isDestroyed())return;if(ok){ReferenceUi.hapticConfirm(root);dialog.dismiss();return;}
@@ -518,16 +513,12 @@ final class EnvironmentEditorUi {
         validation.setTextColor(appleRedText());validation.setBackground(new ReferenceUi.AccentBannerDrawable(a,-1));validation.setVisibility(android.view.View.VISIBLE);
       };
       done.accept(applyNative(a,identity,value,name));
-    })}){
-      ReferenceUi.readable(button);
-      if(actionIndex==0)button.setTextColor(appleSecondary());
-      else if(actionIndex==1)button.setTextColor(appleBlue());
-      if(actionIndex<2&&button instanceof DesignUi.ActionButton)((DesignUi.ActionButton)button).pressedSurface(actions);
-      button.setMinWidth(0);button.setMinimumWidth(0);
-      button.setPadding(a.dp(8),a.dp(8),a.dp(8),a.dp(8));
-      LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,actionIndex==2?1.55f:actionIndex==1?1f:.9f);
-      p.setMargins(a.dp(2),0,a.dp(2),0);actions.addView(button,p);actionIndex++;
-    }
+    });
+    saveBtn.setMinWidth(0);saveBtn.setMinimumWidth(0);saveBtn.setMinHeight(a.dp(48));saveBtn.setMinimumHeight(a.dp(48));
+    LinearLayout.LayoutParams p0=new LinearLayout.LayoutParams(0,a.dp(48),0.88f);
+    LinearLayout.LayoutParams p1=new LinearLayout.LayoutParams(0,a.dp(48),0.96f);p1.setMarginStart(a.dp(6));
+    LinearLayout.LayoutParams p2=new LinearLayout.LayoutParams(0,a.dp(48),1.42f);p2.setMarginStart(a.dp(6));
+    actions.addView(cancelBtn,p0);actions.addView(draftBtn,p1);actions.addView(saveBtn,p2);
     dockHost.addView(actions,new LinearLayout.LayoutParams(-1,-2));
     FrameLayout stage=(FrameLayout)root.getChildAt(root.getChildCount()-1);
     FrameLayout.LayoutParams dockParams=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
@@ -674,9 +665,9 @@ final class EnvironmentEditorUi {
         if(i==n){
           p.setVisibility(android.view.View.VISIBLE);
           if(prev>=0&&prev!=n&&ReferenceUi.animationsEnabled()){
-            float dx=ReferenceUi.dpF(getContext(),n>prev?10f:-10f);
+            float dx=ReferenceUi.dpF(getContext(),n>prev?12f:-12f);
             p.setAlpha(0f);p.setTranslationX(dx);
-            p.animate().alpha(1f).translationX(0f).setDuration(155).setInterpolator(ReferenceUi.DAMPED).start();
+            p.animate().alpha(1f).translationX(0f).setDuration(210).setInterpolator(ReferenceUi.SPRING_OUT).start();
           }else{
             p.setAlpha(1f);p.setTranslationX(0f);
           }

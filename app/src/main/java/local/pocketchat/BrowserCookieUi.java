@@ -38,7 +38,9 @@ final class BrowserCookieUi {
     final String currentUrl = a.selected != null && a.selected.url != null ? a.selected.url : "";
     final String currentHost = BrowserTrackerBlocker.normalizeSiteHost(currentUrl);
 
-    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "Cookie 导入与导出").asSheet();
+    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "Cookie 导入与导出")
+        .subtitle(envName + " · 独立 CefriumProfile 隔离存储")
+        .asSheet();
     LinearLayout body = dialog.body;
 
     LinearLayout summaryCard = ReferenceUi.modalGroup(a);
@@ -47,7 +49,7 @@ final class BrowserCookieUi {
     body.addView(summaryCard, new LinearLayout.LayoutParams(-1, -2));
 
     TextView envHint = ReferenceUi.workspaceText(a,
-        "当前环境：" + envName + " · 独立 CefriumProfile 隔离存储，兼容 Chrome Cookie-Editor / AdsPower JSON 与 Netscape 格式",
+        "兼容 Chrome Cookie-Editor / AdsPower JSON 与 Netscape 格式",
         ReferenceUi.SECONDARY_SIZE, ReferenceUi.secondaryInk(), false);
     envHint.setPadding(a.dp(4), a.dp(8), a.dp(4), a.dp(2));
     body.addView(envHint, new LinearLayout.LayoutParams(-1, -2));
@@ -131,6 +133,8 @@ final class BrowserCookieUi {
       actionsHost.addView(clearCard, clp);
 
       dialog.resize();
+      ReferenceUi.animateContentReveal(stripHost, 0);
+      ReferenceUi.staggerReveal(actionsHost, 24, 120);
     };
     renderRef[0] = render;
 

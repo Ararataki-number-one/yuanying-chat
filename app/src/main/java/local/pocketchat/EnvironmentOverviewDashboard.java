@@ -14,9 +14,10 @@ import org.json.JSONObject;
 /** Native, read-only Horology dashboard. Drawing and rendering never perform network I/O. */
 final class EnvironmentOverviewDashboard extends LinearLayout {
   final MainActivity a;
-  final TextView clock,flag,connection,region,ip,source,notes,group,progress,browser,language,zone,agent;
+  final int slot;
+  final TextView clock,flag,connection,region,ip,source,homePage,notes,group,progress,browser,language,zone,agent;
   final ImageView statusDot;
-  final LinearLayout statusPill,body;
+  final LinearLayout statusPill,body,footer;
   final Button check,query,audit,enterButton;
   final List<LinearLayout> cards=new ArrayList<>();
   boolean paletteDark;
@@ -25,7 +26,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     this(a,slot,inspect,queryIp,inspectIdentity,details,enter,null);
   }
   EnvironmentOverviewDashboard(MainActivity a,int slot,Runnable inspect,Runnable queryIp,Runnable inspectIdentity,Runnable details,Runnable enter,Runnable back){
-    super(a);this.a=a;setOrientation(VERTICAL);setBackgroundColor(ReferenceUi.canvasBg());setContentDescription("环境仪表盘");
+    super(a);this.a=a;this.slot=slot;setOrientation(VERTICAL);setBackgroundColor(ReferenceUi.canvasBg());setContentDescription("环境仪表盘");
     body=new LinearLayout(a){@Override protected void onMeasure(int width,int height){super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),a.dp(760)),MeasureSpec.EXACTLY),height);}};
     body.setOrientation(VERTICAL);body.setPadding(a.dp(18),a.dp(14),a.dp(18),a.dp(24));
     FrameLayout centered=new FrameLayout(a);centered.addView(body,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
@@ -41,21 +42,26 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     if(back!=null){
       Button backBtn=ReferenceUi.iconButton(a,"back","返回",()->{ReferenceUi.hapticClick(header);back.run();});
       backBtn.setPadding(0,0,0,0);backBtn.setElevation(0f);
-      backBtn.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,21,0xfffbfcfe,0xff1c1f27,0x21111827,0x22ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,0.75f)))));
-      GlassMotion.press(backBtn,true);ReferenceUi.attachPressScale(backBtn,0.92f);
+      ReferenceSurfaces.AdaptiveSurface backFace=new ReferenceSurfaces.AdaptiveSurface(a,21,0xfffbfcfe,0xff1c1f27,0x21111827,0x22ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,0.75f))));
+      backBtn.setBackground(new android.graphics.drawable.RippleDrawable(
+          android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x14111827,0x24ffffff)),
+          backFace,new ReferenceSurfaces.AdaptiveSurface(a,21,Color.WHITE,Color.WHITE)));
+      ReferenceUi.attachPressScale(backBtn,0.90f);
       LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(a.dp(42),a.dp(42));bp.setMarginEnd(a.dp(10));
       header.addView(backBtn,bp);
     }
-    TextView badge=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(a,String.format(Locale.ROOT,"%02d",slot+1),12,ReferenceUi.brandBlue(),true)));
-    badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    badge.setPadding(a.dp(9),a.dp(4),a.dp(9),a.dp(4));
-    badge.setBackground(new ReferenceUi.AdaptiveSurface(a,8,0x160067d8,0x286da4ff));
-    header.addView(badge);
+    EnvironmentWorkspaceStyle.Emblem emblem=new EnvironmentWorkspaceStyle.Emblem(a,false);
+    emblem.bind(slot);
+    LinearLayout.LayoutParams embLp=new LinearLayout.LayoutParams(a.dp(36),a.dp(36));embLp.setMarginEnd(a.dp(10));
+    header.addView(emblem,embLp);
     TextView title=ReferenceUi.displayTitle(a,Profiles.display(a,slot),true);
-    title.setPadding(a.dp(10),0,a.dp(6),0);title.setMaxLines(2);
-    header.addView(title,new LinearLayout.LayoutParams(0,-2,1));body.addView(header);
+    title.setPadding(0,0,a.dp(8),0);title.setMaxLines(2);
+    header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+    TextView badge=ReferenceUi.mono(ReferenceUi.microTag(a,String.format(Locale.ROOT,"%02d",slot+1),0));
+    header.addView(badge,new LinearLayout.LayoutParams(-2,-2));
+    body.addView(header);
     clock=ReferenceUi.tabular(ReferenceUi.workspaceText(a,"",12,ReferenceUi.secondaryInk(),false));
-    clock.setPadding(a.dp(back!=null?52:2),a.dp(5),0,a.dp(8));body.addView(clock);
+    clock.setPadding(a.dp(back!=null?52:2),a.dp(6),0,a.dp(8));body.addView(clock);
 
     LinearLayout hero=card(body);
     FrameLayout heroHead=new FrameLayout(a);
@@ -93,7 +99,8 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     hero.addView(actions);
 
     LinearLayout window=card(body);heading(window,"窗口信息",null);
-    notes=row(window,"备注","—",false,false);group=row(window,"分组","未分组",true,false);progress=row(window,"网络状态","正在准备环境",true,false);
+    homePage=row(window,"默认主页",BrowserHomePresets.summary(BrowserPreferences.home(Profiles.context(a,slot)),BrowserPreferences.customHomeSites(a)),false,false);
+    notes=row(window,"备注","—",true,false);group=row(window,"分组","未分组",true,false);progress=row(window,"网络状态","正在准备环境",true,false);
 
     LinearLayout identity=card(body);
     audit=DesignUi.button(a,"指纹检测 ↗",false,()->{ReferenceUi.hapticClick(identity);inspectIdentity.run();});
@@ -126,7 +133,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     footerSeam.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,0,0x14111827,0x1cffffff));
     footerSeam.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     addView(footerSeam,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(a,0.5f)))));
-    LinearLayout footer=DesignUi.column(a);
+    footer=DesignUi.column(a);
     footer.setBackgroundColor(ReferenceUi.canvasBg());
     footer.setPadding(a.dp(18),a.dp(12),a.dp(18),a.dp(14));
     enterButton=DesignUi.button(a,"继续浏览",true,()->{ReferenceUi.hapticConfirm(footer);enter.run();});
@@ -191,10 +198,21 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
         pill,new ReferenceSurfaces.AdaptiveSurface(a,999,Color.WHITE,Color.WHITE)));
   }
   static void update(TextView view,String value){if(!TextUtils.equals(view.getText(),value))view.setText(value);}
+  private void updateAnimated(TextView view,String value){
+    if(TextUtils.equals(view.getText(),value))return;
+    boolean hadText=view.getText()!=null&&view.getText().length()>0;
+    view.setText(value);
+    if(hadText&&view.isLaidOut()&&ReferenceUi.animationsEnabled()){
+      view.animate().cancel();
+      view.setAlpha(0.35f);view.setTranslationY(a.dp(3));
+      view.animate().alpha(1f).translationY(0f).setDuration(200).setInterpolator(ReferenceUi.SPRING_OUT).start();
+    }
+  }
   void render(EnvironmentOverviewInfo.Snapshot v,JSONObject metadata){
     if(paletteDark!=AppAppearance.dark()){
       paletteDark=AppAppearance.dark();
       setBackgroundColor(ReferenceUi.canvasBg());
+      footer.setBackgroundColor(ReferenceUi.canvasBg());
       styleHeroActions();
       styleAuditPill();
       ReferenceUi.stylePill(enterButton,true,false);
@@ -204,10 +222,11 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     syncStatusStyle(v.connected?2:v.checking?1:0);
     update(clock,TimeZone.getDefault().getID()+"  "+new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.getDefault()).format(new Date())+" · 手机时间");
     update(connection,v.connected?"线路已连接":v.checking?"正在检测":"尚未核验");
-    update(region,v.region.isEmpty()?(v.checking?"正在检测出口地区…":"地区未取得"):v.region+(v.regionSource.isEmpty()?"":" · "+v.regionSource));
+    updateAnimated(region,v.region.isEmpty()?(v.checking?"正在检测出口地区…":"地区未取得"):v.region+(v.regionSource.isEmpty()?"":" · "+v.regionSource));
     update(flag,flag(v.regionCode,v.region));
-    update(ip,"IP："+v.ipValue);
+    updateAnimated(ip,"IP："+v.ipValue);
     update(source,v.ip.isEmpty()?(v.checking?v.connection:"尚未取得当前线路核验结果"):(v.verified?"已核验":"上次查询")+" · "+v.ipTime+(v.ipSource.isEmpty()?"":"\n"+v.ipSource));
+    update(homePage,BrowserHomePresets.summary(BrowserPreferences.home(Profiles.context(a,slot)),BrowserPreferences.customHomeSites(a)));
     update(notes,metadata.optString("notes").isEmpty()?"—":EnvironmentOverviewInfo.clean(metadata.optString("notes")));update(group,metadata.optString("group").isEmpty()?"未分组":EnvironmentOverviewInfo.clean(metadata.optString("group")));update(progress,v.connection);
     update(browser,v.browser);update(language,v.language);update(zone,v.zone);update(agent,v.agent);
   }

@@ -108,6 +108,44 @@ final class NetworkWorkspaceUi {
     else pageSummary.setText(catalog.subscriptions(NetworkCatalog.EXIT).length()+" 个出口订阅 · "+catalog.exits().length()+" 个固定出口");
   }
   void renderWindows(){
+    if(catalog!=null&&windows.length()>0&&filter==0){
+      int connectedCount=0;
+      for(int i=0;i<windows.length();i++)if(state(windows.optJSONObject(i)).connected)connectedCount++;
+      int entrySubs=catalog.subscriptions(NetworkCatalog.ENTRY).length();
+      int exitNodes=catalog.exits().length()+catalog.subscriptions(NetworkCatalog.EXIT).length();
+
+      LinearLayout hero=DesignUi.column(a);
+      hero.setPadding(dp(18),dp(14),dp(18),dp(15));
+      hero.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(a,22f));
+
+      LinearLayout topRow=DesignUi.row(a);topRow.setGravity(Gravity.CENTER_VERTICAL);
+      TextView eyebrow=ReferenceUi.crisp(NetworkWorkspaceStyle.text(a,"独立线路调度中心",12,ReferenceUi.secondaryInk(),true));
+      eyebrow.setTypeface(ReferenceUi.TYPE_SEMIBOLD);eyebrow.setLetterSpacing(0.015f);
+      topRow.addView(eyebrow,new LinearLayout.LayoutParams(0,-2,1));
+
+      int stColor=connectedCount>0?ReferenceUi.greenInk():ReferenceUi.secondaryInk();
+      TextView statusChip=ReferenceUi.tabular(ReferenceUi.crisp(NetworkWorkspaceStyle.text(a,connectedCount>0?(connectedCount+" 线路在线"):"待配置连接",11,stColor,true)));
+      statusChip.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+      statusChip.setGravity(Gravity.CENTER_VERTICAL);
+      statusChip.setPadding(dp(9),dp(4),dp(9),dp(4));
+      statusChip.setCompoundDrawables(new ReferenceSurfaces.HaloDotDrawable(a,stColor),null,null,null);
+      statusChip.setCompoundDrawablePadding(dp(5));
+      statusChip.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,999,
+          connectedCount>0?0x160f7344:0x0e0f172a,connectedCount>0?0x2634d38b:0x16ffffff));
+      topRow.addView(statusChip,new LinearLayout.LayoutParams(-2,-2));
+      hero.addView(topRow,new LinearLayout.LayoutParams(-1,-2));
+
+      LinearLayout metrics=ReferenceUi.specStrip(a,new String[][]{
+          {"在线环境",connectedCount+" / "+windows.length()},
+          {"入口订阅",entrySubs+" 个"},
+          {"出口资源",exitNodes+" 项"}
+      });
+      LinearLayout.LayoutParams mLp=new LinearLayout.LayoutParams(-1,-2);mLp.topMargin=dp(11);
+      hero.addView(metrics,mLp);
+
+      LinearLayout.LayoutParams ovLp=new LinearLayout.LayoutParams(-1,-2);ovLp.bottomMargin=dp(12);
+      box.addView(hero,ovLp);
+    }
     LinearLayout group=DesignUi.column(a);int count=0;
     for(int i=0;i<windows.length();i++){
       JSONObject item=windows.optJSONObject(i);WindowNetworkState s=state(item);if(!matches(s))continue;
@@ -137,7 +175,7 @@ final class NetworkWorkspaceUi {
         pending.setBackground(new ReferenceUi.AdaptiveSurface(a,12,0x14d97706,0x24ff9248));
         LinearLayout.LayoutParams saved=new LinearLayout.LayoutParams(-1,-2);saved.topMargin=dp(8);row.addView(pending,saved);
       }
-      row.setBackground(NetworkWorkspaceStyle.card(a,s.slot==focus));
+      row.setBackground(NetworkWorkspaceStyle.card(a,windows.length()>1&&s.slot==focus));
       ReferenceUi.attachPressScale(row,0.985f);
       row.setOnClickListener(v->{ReferenceUi.hapticTick(v);details(item);});row.setFocusable(true);
       String description=s.name+"，"+connectionLabel+"，"+s.mainline()+"，"+windowSubline(s);
@@ -150,7 +188,37 @@ final class NetworkWorkspaceUi {
       }
     }
     if(count==0)empty("没有匹配的窗口",filter==0?"创建环境后会在这里显示网络。":"调整筛选即可查看其他窗口。");
-    else box.addView(group,new LinearLayout.LayoutParams(-1,-2));
+    else{
+      box.addView(group,new LinearLayout.LayoutParams(-1,-2));
+      if(filter==0){
+        LinearLayout importCard=DesignUi.row(a);
+        importCard.setGravity(Gravity.CENTER_VERTICAL);
+        importCard.setPadding(dp(16),dp(14),dp(14),dp(14));
+        importCard.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
+            new ReferenceSurfaces.DashedGlassDrawable(a,20f),
+            new ReferenceSurfaces.AdaptiveSurface(a,20,Color.WHITE,Color.WHITE)));
+        ImageView netIcon=new ImageView(a);
+        netIcon.setImageDrawable(new ReferenceSurfaces.IconTileDrawable(a,"globe",42,false,false));
+        netIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        importCard.addView(netIcon,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        LinearLayout copy=DesignUi.column(a);copy.setPadding(dp(12),0,dp(8),0);
+        TextView h=ReferenceUi.crisp(NetworkWorkspaceStyle.text(a,"导入订阅或代理节点",15,ReferenceUi.inkPrimary(),true));
+        h.setTypeface(ReferenceUi.TYPE_SEMIBOLD);copy.addView(h);
+        TextView sub=NetworkWorkspaceStyle.text(a,"支持 Clash 订阅与 SOCKS5 / HTTP 固定出口",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
+        sub.setPadding(0,dp(3),0,0);copy.addView(sub);
+        importCard.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+        ImageView chev=new ImageView(a);chev.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
+        chev.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        importCard.addView(chev,new LinearLayout.LayoutParams(dp(14),dp(14)));
+        importCard.setClickable(true);importCard.setFocusable(true);
+        importCard.setContentDescription("导入订阅或代理节点");
+        ReferenceUi.attachPressScale(importCard,0.985f);
+        importCard.setOnClickListener(v->{ReferenceUi.hapticClick(v);a.startActivity(new Intent(a,NetworkImportActivity.class));});
+        LinearLayout.LayoutParams icLp=new LinearLayout.LayoutParams(-1,-2);icLp.topMargin=dp(12);
+        box.addView(importCard,icLp);
+      }
+    }
   }
   /** Only replace empty placeholders; observations and pending work keep their full detail. */
   static boolean setupOnly(WindowNetworkState state,JSONObject item){
@@ -191,14 +259,14 @@ final class NetworkWorkspaceUi {
       setPadding(dp(16),dp(14),dp(8),dp(14));
       identity=DesignUi.row(a);identity.setGravity(Gravity.CENTER_VERTICAL);
       EnvironmentWorkspaceStyle.Emblem emblem=new EnvironmentWorkspaceStyle.Emblem(a,false);emblem.bind(slot);
-      identity.addView(emblem,new LinearLayout.LayoutParams(dp(34),dp(34)));
+      identity.addView(emblem,new LinearLayout.LayoutParams(dp(44),dp(44)));
       LinearLayout copy=DesignUi.column(a);copy.addView(name,new LinearLayout.LayoutParams(-1,-2));
       LinearLayout meta=DesignUi.row(a);meta.setGravity(Gravity.CENTER_VERTICAL);meta.addView(status,new LinearLayout.LayoutParams(-2,-2));
       TextView separator=NetworkWorkspaceStyle.text(a,"·",11,ReferenceUi.MUTED,false);separator.setPadding(dp(5),0,dp(5),0);separator.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);meta.addView(separator);
       for(int i=0;i<details.getChildCount();i++)if(details.getChildAt(i) instanceof TextView)((TextView)details.getChildAt(i)).setTextSize(ReferenceUi.SECONDARY_SIZE);
       meta.addView(details,new LinearLayout.LayoutParams(0,-2,1));
       LinearLayout.LayoutParams metadata=new LinearLayout.LayoutParams(-1,-2);metadata.topMargin=dp(4);copy.addView(meta,metadata);
-      LinearLayout.LayoutParams label=new LinearLayout.LayoutParams(0,-2,1);label.leftMargin=dp(8);identity.addView(copy,label);
+      LinearLayout.LayoutParams label=new LinearLayout.LayoutParams(0,-2,1);label.leftMargin=dp(12);identity.addView(copy,label);
       addView(identity,new LinearLayout.LayoutParams(0,-2,1));addView(actions,new LinearLayout.LayoutParams(-2,-2));
     }
     @Override protected void onMeasure(int widthSpec,int heightSpec){

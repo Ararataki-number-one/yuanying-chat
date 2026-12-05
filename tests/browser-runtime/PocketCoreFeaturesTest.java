@@ -30,6 +30,8 @@ public final class PocketCoreFeaturesTest {
     testGeolocationAndWebRtcIceProbe();
     testTotpAndVaultCodec();
     testPcenvBundleCodec();
+    testGoogleAuthCompatPolicy();
+    testBrowserHomePresets();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -1482,5 +1484,83 @@ public final class PocketCoreFeaturesTest {
     } catch (Exception err) {
       throw new AssertionError("Unexpected .pcenv codec error: " + err.getMessage(), err);
     }
+  }
+
+  private static void testGoogleAuthCompatPolicy() {
+    check("identifies accounts.google.com and country Google Accounts hosts",
+        GoogleAuthCompatPolicy.isGoogleAuthHost("accounts.google.com")
+            && GoogleAuthCompatPolicy.isGoogleAuthHost("ACCOUNTS.GOOGLE.COM.")
+            && GoogleAuthCompatPolicy.isGoogleAuthHost("accounts.google.co.jp")
+            && GoogleAuthCompatPolicy.isGoogleAuthHost("accounts.youtube.com")
+            && GoogleAuthCompatPolicy.isGoogleAuthHost("gds.google.com")
+            && GoogleAuthCompatPolicy.isGoogleAuthHost("myaccount.google.com"));
+    check("identifies Google OAuth URLs cleanly",
+        GoogleAuthCompatPolicy.isGoogleAuthUrl("https://accounts.google.com/o/oauth2/v2/auth?client_id=abc")
+            && GoogleAuthCompatPolicy.isGoogleAuthUrl("https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn"));
+    check("never falsely matches lookalike or unrelated sites",
+        !GoogleAuthCompatPolicy.isGoogleAuthHost("accounts.google.com.evil.test")
+            && !GoogleAuthCompatPolicy.isGoogleAuthHost("notaccounts.google.com")
+            && !GoogleAuthCompatPolicy.isGoogleAuthHost("chatgpt.com")
+            && !GoogleAuthCompatPolicy.isGoogleAuthUrl("https://chatgpt.com/auth/login")
+            && !GoogleAuthCompatPolicy.isGoogleAuthUrl("https://www.google.com/search?q=test")
+            && !GoogleAuthCompatPolicy.isGoogleAuthUrl(""));
+    String ua = GoogleAuthCompatPolicy.nativeAndroidChromeUserAgent("158.0.8127.18");
+    check("nativeAndroidChromeUserAgent emits authentic reduced Android Chrome UA",
+        ua.contains("Linux; Android 10; K")
+            && ua.contains("Chrome/158.0.8127.18 Mobile Safari/537.36")
+            && !ua.contains("; wv"));
+  }
+
+  private static void testBrowserHomePresets() {
+    check("exposes all 4 flagship presets (Antigravity, ChatGPT, Claude, Gemini)",
+        BrowserHomePresets.BUILT_IN.length == 4
+            && "antigravity".equals(BrowserHomePresets.BUILT_IN[0].id)
+            && "chatgpt".equals(BrowserHomePresets.BUILT_IN[1].id)
+            && "claude".equals(BrowserHomePresets.BUILT_IN[2].id)
+            && "gemini".equals(BrowserHomePresets.BUILT_IN[3].id));
+    check("assigns distinct bespoke ai-* glyphs to each built-in preset",
+        "ai-antigravity".equals(BrowserHomePresets.ANTIGRAVITY.glyph)
+            && "ai-chatgpt".equals(BrowserHomePresets.CHATGPT.glyph)
+            && "ai-claude".equals(BrowserHomePresets.CLAUDE.glyph)
+            && "ai-gemini".equals(BrowserHomePresets.GEMINI.glyph));
+    check("matches preset hosts cleanly across paths, www, and aliases",
+        BrowserHomePresets.match("https://antigravity.google/docs") == BrowserHomePresets.ANTIGRAVITY
+            && BrowserHomePresets.match("https://chatgpt.com/c/123") == BrowserHomePresets.CHATGPT
+            && BrowserHomePresets.match("https://chat.openai.com/") == BrowserHomePresets.CHATGPT
+            && BrowserHomePresets.match("https://claude.ai/new") == BrowserHomePresets.CLAUDE
+            && BrowserHomePresets.match("https://gemini.google.com/app") == BrowserHomePresets.GEMINI
+            && BrowserHomePresets.match("https://deepseek.com/") == null);
+    check("rejects lookalike preset domains",
+        BrowserHomePresets.match("https://claude.ai.evil.example/") == null
+            && BrowserHomePresets.match("https://antigravity.google.evil.com/") == null);
+    check("labels built-in and custom URLs cleanly",
+        "反重力".equals(BrowserHomePresets.label("https://antigravity.google/"))
+            && "Claude".equals(BrowserHomePresets.label("https://claude.ai/"))
+            && "Gemini".equals(BrowserHomePresets.label("https://gemini.google.com/"))
+            && "deepseek.com".equals(BrowserHomePresets.label("https://www.deepseek.com/chat")));
+    List<BrowserHomePresets.CustomSite> custom = BrowserHomePresets.upsertCustomSite(
+        Collections.emptyList(), "DeepSeek\tAI", "deepseek.com");
+    custom = BrowserHomePresets.upsertCustomSite(custom, "Perplexity", "https://www.perplexity.ai/");
+    String serialized = BrowserHomePresets.serializeCustomSites(custom);
+    List<BrowserHomePresets.CustomSite> restored = BrowserHomePresets.parseCustomSites(serialized);
+    check("custom site round-trip preserves order, sanitizes control tabs, and resolves custom labels",
+        restored.size() == 2
+            && "Perplexity".equals(restored.get(0).name)
+            && "https://www.perplexity.ai/".equals(restored.get(0).url)
+            && "DeepSeek AI".equals(restored.get(1).name)
+            && "DeepSeek AI".equals(BrowserHomePresets.label("https://deepseek.com/", restored)));
+    List<BrowserHomePresets.CustomSite> afterRemove = BrowserHomePresets.removeCustomSite(restored, "https://www.perplexity.ai/");
+    check("removing custom site leaves remaining entries intact",
+        afterRemove.size() == 1 && "DeepSeek AI".equals(afterRemove.get(0).name));
+    boolean rejectedBuiltIn = false;
+    try {
+      BrowserHomePresets.upsertCustomSite(afterRemove, "My Claude", "https://claude.ai/");
+    } catch (IllegalArgumentException expected) {
+      rejectedBuiltIn = true;
+    }
+    check("built-in presets cannot be duplicated as custom sites", rejectedBuiltIn);
+    check("rejects local/private addresses in normalizeUrlOrEmpty",
+        BrowserHomePresets.normalizeUrlOrEmpty("http://127.0.0.1:8080/").isEmpty()
+            && BrowserHomePresets.normalizeUrlOrEmpty("not a url").isEmpty());
   }
 }

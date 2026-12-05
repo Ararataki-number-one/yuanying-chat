@@ -20,8 +20,8 @@ final class GlassMaterialRaster {
     double bevel=Math.max(2*density,Math.min((dark?6.5:3.5)*density,Math.min(bx,by)*.30));
     double sigma=Math.max(8*density,Math.min(by*1.15,32*density)),sigma2=sigma*sigma;
     double ll=Math.hypot(lightX,lightY),lx=lightX/ll,ly=lightY/ll;
-    double veil=dark?.15:.16,shadowStrength=dark?.12:.014,shadowFalloff=dark?1.8:1.05;
-    double tr=dark?.12:.995,tg=dark?.15:.998,tb=dark?.20:1;
+    double veil=dark?.20:.24,shadowStrength=dark?.10:.012,shadowFalloff=dark?1.65:1.0;
+    double tr=dark?.11:.996,tg=dark?.135:.998,tb=dark?.185:1;
     double aa=Math.max(.7,density*.28);
     for(int y=0;y<h;y++)for(int x=0;x<w;x++){
       double px=(x+.5)*sampleX-margin,py=(y+.5)*sampleY-margin,dx=px-width*.5,dy=py-height*.5;

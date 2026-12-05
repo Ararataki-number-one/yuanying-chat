@@ -125,15 +125,7 @@ final class ActionSearchUi {
     search.setHint("搜索草稿、网络、下载…");search.setContentDescription("搜索应用操作");
     search.setImeOptions(EditorInfo.IME_ACTION_GO);search.setMinHeight(DesignUi.dp(a,46));
     search.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,10),DesignUi.dp(a,14),DesignUi.dp(a,10));
-    search.setBackground(new ReferenceUi.FieldWell(a){
-      @Override protected void drawBase(android.graphics.Canvas canvas,boolean dark,float r){
-        if(!dark){
-          fill.setColor(0xffffffff);canvas.drawRoundRect(face,r,r,fill);
-          rim.setStrokeWidth(Math.max(1f,0.75f*density));rim.setColor(0x24111827);
-          canvas.drawRoundRect(edge,Math.max(0f,r-0.38f*density),Math.max(0f,r-0.38f*density),rim);
-        }else super.drawBase(canvas,true,r);
-      }
-    });
+    search.setBackground(new ReferenceUi.FieldWell(a));
     Ui.Icon lens=new Ui.Icon("search",ReferenceUi.secondaryInk());lens.setBounds(0,0,DesignUi.dp(a,17),DesignUi.dp(a,17));
     search.setCompoundDrawables(lens,null,null,null);search.setCompoundDrawablePadding(DesignUi.dp(a,8));
     searchHost.addView(search,new FrameLayout.LayoutParams(-1,-2));
@@ -141,7 +133,7 @@ final class ActionSearchUi {
     searchHost.addView(clear,new FrameLayout.LayoutParams(DesignUi.dp(a,46),DesignUi.dp(a,46),Gravity.END|Gravity.CENTER_VERTICAL));
     field.addView(searchHost,new LinearLayout.LayoutParams(-1,-2));
     TextView count=ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
-    count.setFontFeatureSettings("tnum");count.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,8),DesignUi.dp(a,12),0);
+    count.setFontFeatureSettings("tnum");count.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,8),DesignUi.dp(a,4),0);
     count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);field.addView(count);
     dialog.head.addView(field,new LinearLayout.LayoutParams(-1,-2));
     final List<ActionSearchPolicy.Item> shown=new ArrayList<>();
@@ -172,7 +164,7 @@ final class ActionSearchUi {
       dialog.resize();};
     search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){clear.setVisibility(s.length()==0?View.GONE:View.VISIBLE);search.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,10),DesignUi.dp(a,s.length()==0?14:48),DesignUi.dp(a,10));render.run();}public void afterTextChanged(Editable e){}});
     search.setOnEditorActionListener((view,action,event)->{boolean enter=event!=null&&event.getAction()==KeyEvent.ACTION_DOWN&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER;if((action==EditorInfo.IME_ACTION_GO||enter)&&!shown.isEmpty()){execute.accept(shown.get(0).id);return true;}return false;});
-    render.run();dialog.show();search.requestFocus();
+    render.run();dialog.show();ReferenceUi.staggerReveal(dialog.body,18,120);search.requestFocus();
     dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
   }
 }

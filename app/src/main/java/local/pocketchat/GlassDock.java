@@ -140,13 +140,12 @@ final class GlassDock extends LinearLayout {
       boolean dark=AppAppearance.dark();
       float corner=Math.min(radius,Math.min(highlight.width(),highlight.height())/2f);
       if(workspaceSelection){
-        // A faint neutral reflection keeps the native five-item selector clear.
-        // Its geometry and spring remain identical to the conversation dock.
-        paint.setColor(Color.WHITE);paint.setAlpha(Math.round((dark?10f:42f)*opacity));
+        // Crisp luminous crystal lens clearly framing the active destination.
+        paint.setColor(Color.WHITE);paint.setAlpha(Math.round((dark?28f:196f)*opacity));
         canvas.drawRoundRect(highlight,corner,corner,paint);
       }
-      float tint=workspaceSelection?(dark?14f:8f):16f;
-      paint.setColor(DesignUi.BLUE);paint.setAlpha(Math.round((tint+6f*flow)*opacity));
+      float tint=workspaceSelection?(dark?26f:18f):18f;
+      paint.setColor(DesignUi.BLUE);paint.setAlpha(Math.round((tint+8f*flow)*opacity));
       canvas.drawRoundRect(highlight,corner,corner,paint);
       if(flow>0f){
         // One broad reflection crosses the travelling lens; it stops completely
@@ -154,14 +153,15 @@ final class GlassDock extends LinearLayout {
         float width=Math.max(16f*density,Math.min(36f*density,highlight.width()*.42f));
         sheenMatrix.setScale(width,1f);sheenMatrix.postTranslate(sheenX-width*.5f,0f);
         sheen.setLocalMatrix(sheenMatrix);paint.setShader(sheen);paint.setColor(Color.WHITE);
-        paint.setAlpha(Math.round((AppAppearance.dark()?36f:150f)*flow*opacity));
+        paint.setAlpha(Math.round((AppAppearance.dark()?48f:170f)*flow*opacity));
         canvas.drawRoundRect(highlight,corner,corner,paint);paint.setShader(null);
       }
-      float stroke=.65f*density;
+      float stroke=.75f*density;
       rim.set(highlight);rim.inset(stroke*.5f,stroke*.5f);
-      paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(stroke);paint.setColor(Color.WHITE);
-      float restingRim=workspaceSelection?(dark?24f:88f):(dark?16f:42f);
-      paint.setAlpha(Math.round((restingRim+(dark?26f:104f)*flow)*opacity));
+      paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(stroke);
+      paint.setColor(workspaceSelection?(dark?Color.WHITE:0xff0067d8):Color.WHITE);
+      float restingRim=workspaceSelection?(dark?44f:24f):(dark?22f:54f);
+      paint.setAlpha(Math.round((restingRim+(dark?34f:90f)*flow)*opacity));
       canvas.drawRoundRect(rim,Math.max(0f,corner-stroke*.5f),Math.max(0f,corner-stroke*.5f),paint);
       paint.setStyle(Paint.Style.FILL);
     }

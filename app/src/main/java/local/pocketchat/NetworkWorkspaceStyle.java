@@ -59,14 +59,19 @@ final class NetworkWorkspaceStyle {
 
   static Button rowAction(Context context,String label,Runnable action){
     Button button=ReferenceUi.link(context,label,()->{ReferenceUi.hapticTick(null);action.run();});button.setTextSize(ReferenceUi.ACTION_SIZE);readable(button);
-    button.setTextColor(ReferenceUi.brandBlue());button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);button.setContentDescription(label);
-    button.setMinWidth(DesignUi.dp(context,48));button.setMinimumWidth(DesignUi.dp(context,48));
+    button.setTextColor(ReferenceUi.inkPrimary());button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);button.setContentDescription(label);
+    button.setMinWidth(DesignUi.dp(context,56));button.setMinimumWidth(DesignUi.dp(context,56));
     button.setMinHeight(DesignUi.dp(context,48));button.setMinimumHeight(DesignUi.dp(context,48));
-    Ui.Icon arrow=new Ui.Icon("chevron-right",ReferenceUi.brandBlue());
+    int vIns=DesignUi.dp(context,7);
+    ReferenceUi.AdaptiveSurface pill=new ReferenceUi.AdaptiveSurface(context,11,0xffeef1f6,0xff242834,0x140f172a,0x22ffffff);
+    button.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x14111827,0x24ffffff)),
+        new InsetDrawable(pill,0,vIns,0,vIns),
+        new InsetDrawable(new ReferenceUi.AdaptiveSurface(context,11,Color.WHITE,Color.WHITE),0,vIns,0,vIns)));
+    Ui.Icon arrow=new Ui.Icon("chevron-right",ReferenceUi.chevronInk());
     arrow.setBounds(0,0,DesignUi.dp(context,12),DesignUi.dp(context,12));
     button.setCompoundDrawablesRelative(null,null,arrow,null);button.setCompoundDrawablePadding(DesignUi.dp(context,3));
-    button.setPadding(DesignUi.dp(context,8),DesignUi.dp(context,8),DesignUi.dp(context,3),DesignUi.dp(context,8));
-    ReferenceUi.attachPressScale(button,0.94f);return button;
+    button.setPadding(DesignUi.dp(context,12),DesignUi.dp(context,8),DesignUi.dp(context,9),DesignUi.dp(context,8));
+    ReferenceUi.attachPressScale(button,0.95f);return button;
   }
 
   /** Decorative path only; the adjacent text supplies every route label. */

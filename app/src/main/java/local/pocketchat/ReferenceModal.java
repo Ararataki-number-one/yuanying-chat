@@ -57,7 +57,7 @@ class ReferenceModal extends ThemedDialog {
     headSeam.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     root.addView(headSeam,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(a,0.5f)))));
     body=DesignUi.column(a);
-    body.setPadding(0,ReferenceUi.dp(a,4),0,ReferenceUi.dp(a,12));
+    body.setPadding(0,ReferenceUi.dp(a,6),0,ReferenceUi.dp(a,14));
     scroll=new ScrollView(a);scroll.setFillViewport(false);
     scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
     // The panel permits decorative overflow, but a scrolled row must stay between the header and footer.
@@ -69,10 +69,10 @@ class ReferenceModal extends ThemedDialog {
     scrollFrame.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
     topScrim=new View(a);topScrim.setBackground(new SheetFadeScrim(true));topScrim.setAlpha(0f);
     topScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    scrollFrame.addView(topScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,18),Gravity.TOP));
+    scrollFrame.addView(topScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,28),Gravity.TOP));
     bottomScrim=new View(a);bottomScrim.setBackground(new SheetFadeScrim(false));bottomScrim.setAlpha(0f);
     bottomScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    scrollFrame.addView(bottomScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,16),Gravity.BOTTOM));
+    scrollFrame.addView(bottomScrim,new FrameLayout.LayoutParams(-1,ReferenceUi.dp(a,22),Gravity.BOTTOM));
     scroll.setOnScrollChangeListener((v,sx,sy,osx,osy)->updateScrollScrims());
     root.addView(scrollFrame,new LinearLayout.LayoutParams(-1,-2));
     footer=DesignUi.row(a);footer.setPadding(0,ReferenceUi.dp(a,14),0,0);footer.setVisibility(View.GONE);
@@ -92,6 +92,7 @@ class ReferenceModal extends ThemedDialog {
     boolean show=text!=null&&!text.trim().isEmpty();
     subtitleView.setText(show?text.trim():"");
     subtitleView.setVisibility(show?View.VISIBLE:View.GONE);
+    head.setPadding(0,0,0,ReferenceUi.dp(a,show?8:6));
     return this;
   }
 
@@ -119,10 +120,12 @@ class ReferenceModal extends ThemedDialog {
     if(handle==null)return;
     final float dismissDist=ReferenceUi.dpF(a,72f);
     final float slop=ViewConfiguration.get(a).getScaledTouchSlop();
-    final float maxUp=ReferenceUi.dpF(a,8f);
+    final float maxUp=ReferenceUi.dpF(a,10f);
+    final float rubberScale=ReferenceUi.dpF(a,48f);
     final float[] state={0f,0f,0f}; // downRawY, lastRawY, lastTimeMs
     final boolean[] dragging={false};
     handle.setOnTouchListener((v,ev)->{
+      float baseDim=AppAppearance.dark()?.64f:.56f;
       switch(ev.getActionMasked()){
         case MotionEvent.ACTION_DOWN:
           root.animate().cancel();
@@ -134,20 +137,25 @@ class ReferenceModal extends ThemedDialog {
           float dy=rawY-state[0];
           if(!dragging[0]&&Math.abs(dy)>=slop*0.65f){
             dragging[0]=true;
-            if(pill!=null&&ReferenceUi.animationsEnabled())pill.animate().scaleX(1.18f).setDuration(100).setInterpolator(ReferenceUi.DAMPED).start();
+            if(pill!=null&&ReferenceUi.animationsEnabled())pill.animate().scaleX(1.22f).setDuration(110).setInterpolator(ReferenceUi.SPRING_OUT).start();
           }
           if(dragging[0]){
-            float offset=dy>=0f?dy:Math.max(-maxUp,dy*0.22f);
+            float offset=dy>=0f?dy:(float)(-maxUp*(1.0-Math.exp(-Math.abs(dy)/rubberScale)));
             root.setTranslationY(offset);
-            float fade=dy>0f?Math.max(0.65f,1f-dy/ReferenceUi.dpF(a,420f)):1f;
+            float scale=dy>0f?Math.max(0.98f,1f-dy/ReferenceUi.dpF(a,2400f)):1f;
+            root.setScaleX(scale);root.setScaleY(scale);
+            float fade=dy>0f?Math.max(0.72f,1f-dy/ReferenceUi.dpF(a,480f)):1f;
             root.setAlpha(fade);
+            if(getWindow()!=null&&dy>=0f){
+              getWindow().setDimAmount(baseDim*Math.max(0.32f,1f-dy/ReferenceUi.dpF(a,540f)));
+            }
             state[1]=rawY;state[2]=ev.getEventTime();
             return true;
           }
           return true;
         case MotionEvent.ACTION_UP:
         case MotionEvent.ACTION_CANCEL:
-          if(pill!=null&&ReferenceUi.animationsEnabled())pill.animate().scaleX(1f).setDuration(140).setInterpolator(ReferenceUi.DAMPED).start();
+          if(pill!=null&&ReferenceUi.animationsEnabled())pill.animate().scaleX(1f).setDuration(170).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
           float totalDy=ev.getRawY()-state[0];
           long dt=Math.max(1L,ev.getEventTime()-(long)state[2]);
           float vel=(ev.getRawY()-state[1])/dt*1000f;
@@ -158,19 +166,22 @@ class ReferenceModal extends ThemedDialog {
             ReferenceUi.hapticTick(root);
             if(ReferenceUi.animationsEnabled()){
               float drop=Math.max(root.getHeight()*0.35f,ReferenceUi.dpF(a,150f));
-              root.animate().translationY(drop).alpha(0f).setDuration(155).setInterpolator(ReferenceUi.DAMPED).withEndAction(()->{
-                root.setTranslationY(0f);root.setAlpha(1f);
+              root.animate().translationY(drop).scaleX(0.975f).scaleY(0.975f).alpha(0f).setDuration(145).setInterpolator(ReferenceUi.DAMPED).withEndAction(()->{
+                root.setTranslationY(0f);root.setScaleX(1f);root.setScaleY(1f);root.setAlpha(1f);
+                if(getWindow()!=null)getWindow().setDimAmount(baseDim);
                 cancel.run();
               }).start();
             }else{
-              root.setTranslationY(0f);root.setAlpha(1f);
+              root.setTranslationY(0f);root.setScaleX(1f);root.setScaleY(1f);root.setAlpha(1f);
+              if(getWindow()!=null)getWindow().setDimAmount(baseDim);
               cancel.run();
             }
           }else{
+            if(getWindow()!=null)getWindow().setDimAmount(baseDim);
             if(ReferenceUi.animationsEnabled()){
-              root.animate().translationY(0f).alpha(1f).setDuration(190).setInterpolator(ReferenceUi.DAMPED).start();
+              root.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(240).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
             }else{
-              root.setTranslationY(0f);root.setAlpha(1f);
+              root.setTranslationY(0f);root.setScaleX(1f);root.setScaleY(1f);root.setAlpha(1f);
             }
           }
           return true;
@@ -245,11 +256,12 @@ class ReferenceModal extends ThemedDialog {
       lastDark=dark;lastH=b.height();
       if(b.isEmpty()){shader=null;return;}
       int solid=dark?0xff121318:0xfff2f3f6;
-      int mid=(solid&0x00ffffff)|0xcc000000;
+      int high=(solid&0x00ffffff)|0xf0000000;
+      int mid=(solid&0x00ffffff)|0x88000000;
       int clear=solid&0x00ffffff;
       shader=new android.graphics.LinearGradient(0,b.top,0,b.bottom,
-          topEdge?new int[]{solid,mid,clear}:new int[]{clear,mid,solid},
-          topEdge?new float[]{0f,0.38f,1f}:new float[]{0f,0.62f,1f},
+          topEdge?new int[]{solid,high,mid,clear}:new int[]{clear,mid,high,solid},
+          topEdge?new float[]{0f,0.24f,0.62f,1f}:new float[]{0f,0.38f,0.76f,1f},
           android.graphics.Shader.TileMode.CLAMP);
     }
     @Override protected void onBoundsChange(Rect bounds){rebuild(bounds);}
@@ -271,8 +283,8 @@ class ReferenceModal extends ThemedDialog {
     if(getWindow()!=null)getWindow().setDimAmount(AppAppearance.dark()?.64f:.56f);
     ReferenceControls.restyleModalControls(root);resize();
     if(!sheet&&ReferenceUi.animationsEnabled()){
-      root.setAlpha(0f);root.setScaleX(0.965f);root.setScaleY(0.965f);
-      root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190).setInterpolator(ReferenceUi.DAMPED).start();
+      root.setAlpha(0f);root.setScaleX(0.955f);root.setScaleY(0.955f);root.setTranslationY(ReferenceUi.dpF(a,9f));
+      root.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(220).setInterpolator(ReferenceUi.SPRING_OUT).start();
     }
   }
 
