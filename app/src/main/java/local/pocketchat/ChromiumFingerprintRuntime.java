@@ -254,7 +254,13 @@ final class ChromiumFingerprintRuntime {
       if(!acceptLang.isEmpty())uaParams.put("acceptLanguage",cdpAcceptLanguage(acceptLang));
       browser.executeDevToolsMethod("Emulation.setUserAgentOverride",uaParams.toString(),(ok,res)->{});
     }catch(RuntimeException|JSONException ignored){}
-    try{browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->nudgeSurfaceComposite(browser));}catch(RuntimeException ignored){}
+    try{
+      browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->{
+        resetPageScaleFactor(browser);
+        applyZoom(browser,BrowserPreferences.ZOOM_DEFAULT);
+        nudgeSurfaceComposite(browser);
+      });
+    }catch(RuntimeException ignored){}
     try{browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false).toString(),(ok,res)->{});}catch(RuntimeException ignored){}
   }
 
@@ -310,6 +316,20 @@ final class ChromiumFingerprintRuntime {
   static void applyZoom(CefriumBrowser browser,float zoomFactor){
     if(browser==null||browser.isClosed())return;
     try{browser.setZoomLevel(zoomFactorToLevel(zoomFactor));}catch(RuntimeException ignored){}
+  }
+
+  static void setPageScaleFactor(CefriumBrowser browser,double scale){
+    if(browser==null||browser.isClosed())return;
+    double safe=BrowserStabilityPolicy.sanitizeMobileImeScale(scale);
+    if(Double.isNaN(safe))return;
+    try{browser.executeDevToolsMethod("Emulation.setPageScaleFactor",J.obj("pageScaleFactor",safe).toString(),(ok,res)->{});}
+    catch(RuntimeException ignored){}
+  }
+
+  static void resetPageScaleFactor(CefriumBrowser browser){
+    if(browser==null||browser.isClosed())return;
+    try{browser.executeDevToolsMethod("Emulation.resetPageScaleFactor","{}",(ok,res)->{});}
+    catch(RuntimeException ignored){}
   }
 
   /** Applies native Chromium desktop viewport (CDP Emulation.setDeviceMetricsOverride) + Linux x86_64 UA/platform + clean DPR + page zoom. */
@@ -377,7 +397,7 @@ final class ChromiumFingerprintRuntime {
     catch(RuntimeException ignored){if(onResult!=null)onResult.accept(false);return;}
     try{
       browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->{
-        if(Math.abs(effectiveZoom-1.0f)>0.001f)applyZoom(browser,effectiveZoom);
+        applyZoom(browser,effectiveZoom);
         nudgeSurfaceComposite(browser);
         if(onResult!=null)onResult.accept(ok);
       });

@@ -612,6 +612,8 @@ final class BrowserFingerprintController {
     snap.toStringStealthOk=env.optBoolean("toStringStealthOk",false);
     snap.toStringSample=env.optString("toStringSample","");
     snap.webdriver=env.optBoolean("webdriver",false);
+    snap.viewportDiag=env.optString("viewportDiag","");
+    snap.hitTestDiag=env.optString("hitTestDiag","");
     if(obsFields!=null){
       JSONObject c=obsFields.optJSONObject("canvas");if(c!=null)snap.canvasState=c.optString("state","");
       JSONObject oc=obsFields.optJSONObject("offscreenCanvas");if(oc!=null)snap.offscreenCanvasState=oc.optString("state","");
@@ -831,6 +833,8 @@ final class BrowserFingerprintController {
       safeEnv.put("toStringStealthOk",env.optBoolean("toStringStealthOk",false));
       safeEnv.put("toStringSample",trimStr(env,"toStringSample",120));
       safeEnv.put("webdriver",env.optBoolean("webdriver",false));
+      safeEnv.put("viewportDiag",trimStr(env,"viewportDiag",200));
+      safeEnv.put("hitTestDiag",trimStr(env,"hitTestDiag",240));
       observed.put("environment",safeEnv);
     }
     if(value.has("workerCreation")){

@@ -16,6 +16,11 @@ final class BrowserViewportController {
       +"var r=e.getBoundingClientRect();"
       +"var vh=(window.visualViewport&&window.visualViewport.height)||window.innerHeight;"
       +"if(r.bottom>vh-8||r.top<0){try{e.scrollIntoView({block:'center',inline:'nearest'});}catch(_){}}}})();";
+  private static final String READ_MOBILE_PRE_IME_SCALE_JS=
+      "(function(){try{var s=window.__pocketchatPreImeScale;"
+      +"if(typeof s==='number'&&isFinite(s)&&s>=0.25&&s<=4)return String(s);"
+      +"var v=window.visualViewport;return String(v&&typeof v.scale==='number'&&isFinite(v.scale)?v.scale:1);"
+      +"}catch(_){return '1';}})()";
 
   private final BrowserActivity activity;
   private final Handler main;
@@ -23,8 +28,12 @@ final class BrowserViewportController {
   private Runnable pendingInputScroll;
   private Runnable pendingImeWatchdog;
   private Runnable pendingImeFallback;
+  private Runnable pendingMobileScaleStabilize;
+  private Runnable pendingMobileScaleFollowup;
   private boolean deferredDesktopResizeDuringIme;
   private boolean imeScrolledThisOpen;
+  private boolean mobileImePinchLocked;
+  private double lockedMobileImeScale=Double.NaN;
   boolean keyboardVisible;
   boolean imeAnimating;
   float pageZoom=BrowserPreferences.ZOOM_DEFAULT;
@@ -33,6 +42,105 @@ final class BrowserViewportController {
     this.activity=activity;
     this.main=main;
     this.pageZoom=BrowserPreferences.pageZoom(activity);
+  }
+
+  private static String extractHost(String url){
+    if(url==null||url.isEmpty())return "";
+    try{
+      Uri u=Uri.parse(url);
+      String h=u!=null?u.getHost():null;
+      return h==null?"":h.trim().toLowerCase(java.util.Locale.ROOT);
+    }catch(RuntimeException ignored){
+      return "";
+    }
+  }
+
+  private static String extractOrigin(String url){
+    if(url==null||url.isEmpty())return "";
+    try{
+      Uri u=Uri.parse(url);
+      if(u!=null&&u.getScheme()!=null&&u.getHost()!=null){
+        return u.getScheme().toLowerCase(java.util.Locale.ROOT)+"://"+u.getHost().toLowerCase(java.util.Locale.ROOT);
+      }
+    }catch(RuntimeException ignored){}
+    return "";
+  }
+
+  private static double parseJsDouble(String raw){
+    if(raw==null)return Double.NaN;
+    String s=raw.trim();
+    if(s.length()>=2&&((s.startsWith("\"")&&s.endsWith("\""))||(s.startsWith("'")&&s.endsWith("'")))){
+      s=s.substring(1,s.length()-1).trim();
+    }
+    if(s.isEmpty()||"null".equalsIgnoreCase(s)||"undefined".equalsIgnoreCase(s))return Double.NaN;
+    try{return BrowserStabilityPolicy.sanitizeMobileImeScale(Double.parseDouble(s));}
+    catch(NumberFormatException ignored){return Double.NaN;}
+  }
+
+  private void engageMobileImeZoomLock(BrowserActivity.Tab tab,CefriumBrowser cur){
+    if(activity.destroyed||tab==null||cur==null||cur.isClosed()||tab.desktop||tab.googleAuthCompatActive)return;
+    if(!mobileImePinchLocked){
+      mobileImePinchLocked=true;
+      try{cur.setPinchToZoomEnabled(false);}catch(RuntimeException ignored){}
+    }
+    if(!Double.isNaN(lockedMobileImeScale)){
+      applyLockedMobileImeScale(tab,cur);
+      return;
+    }
+    final long navGen=tab.generation;
+    try{
+      cur.evaluateJavaScript(READ_MOBILE_PRE_IME_SCALE_JS,raw->{
+        if(activity.destroyed||activity.selected!=tab||!activity.live(tab,cur)||tab.generation!=navGen||tab.desktop||tab.googleAuthCompatActive)return;
+        if(!keyboardVisible&&!imeAnimating)return;
+        double parsed=parseJsDouble(raw);
+        if(Double.isNaN(parsed))parsed=1.0;
+        if(Double.isNaN(lockedMobileImeScale))lockedMobileImeScale=parsed;
+        applyLockedMobileImeScale(tab,cur);
+      });
+    }catch(RuntimeException ignored){}
+  }
+
+  private void applyLockedMobileImeScale(BrowserActivity.Tab tab,CefriumBrowser cur){
+    if(activity.destroyed||tab==null||cur==null||cur.isClosed()||tab.desktop||tab.googleAuthCompatActive)return;
+    final double target=BrowserStabilityPolicy.sanitizeMobileImeScale(lockedMobileImeScale);
+    if(Double.isNaN(target))return;
+    ChromiumFingerprintRuntime.setPageScaleFactor(cur,target);
+    if(pendingMobileScaleStabilize!=null)main.removeCallbacks(pendingMobileScaleStabilize);
+    pendingMobileScaleStabilize=()->{
+      pendingMobileScaleStabilize=null;
+      if(!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)&&BrowserStabilityPolicy.shouldLockMobileImeScale(tab.desktop,tab.googleAuthCompatActive,keyboardVisible,lockedMobileImeScale)){
+        ChromiumFingerprintRuntime.setPageScaleFactor(cur,lockedMobileImeScale);
+      }
+    };
+    main.postDelayed(pendingMobileScaleStabilize,140L);
+    if(pendingMobileScaleFollowup!=null)main.removeCallbacks(pendingMobileScaleFollowup);
+    pendingMobileScaleFollowup=()->{
+      pendingMobileScaleFollowup=null;
+      if(!activity.destroyed&&activity.selected==tab&&activity.live(tab,cur)&&BrowserStabilityPolicy.shouldLockMobileImeScale(tab.desktop,tab.googleAuthCompatActive,keyboardVisible,lockedMobileImeScale)){
+        ChromiumFingerprintRuntime.setPageScaleFactor(cur,lockedMobileImeScale);
+      }
+    };
+    main.postDelayed(pendingMobileScaleFollowup,340L);
+  }
+
+  private void releaseMobileImeZoomLock(CefriumBrowser cur){
+    if(pendingMobileScaleStabilize!=null){main.removeCallbacks(pendingMobileScaleStabilize);pendingMobileScaleStabilize=null;}
+    if(pendingMobileScaleFollowup!=null){main.removeCallbacks(pendingMobileScaleFollowup);pendingMobileScaleFollowup=null;}
+    lockedMobileImeScale=Double.NaN;
+    if(mobileImePinchLocked){
+      mobileImePinchLocked=false;
+      if(cur!=null&&!cur.isClosed()){
+        try{cur.setPinchToZoomEnabled(true);}catch(RuntimeException ignored){}
+      }
+    }
+  }
+
+  void onTabDeselected(BrowserActivity.Tab leaving){
+    if(leaving!=null&&leaving.web!=null&&!leaving.web.isClosed()){
+      releaseMobileImeZoomLock(leaving.web);
+    }else{
+      releaseMobileImeZoomLock(null);
+    }
   }
 
   void onContentLayoutChanged(int w,int h){
@@ -48,6 +156,9 @@ final class BrowserViewportController {
       return;
     }
     tab.lastDesktopW=w;tab.lastDesktopH=h;
+    if(!tab.desktop&&keyboardVisible&&!tab.googleAuthCompatActive){
+      engageMobileImeZoomLock(tab,cur);
+    }
     scheduleViewportResize(tab,cur,w,h,keyboardVisible||heightShrunk,false);
   }
 
@@ -57,7 +168,12 @@ final class BrowserViewportController {
     keyboardVisible=visible;
     activity.keyboardVisible=visible;
     activity.updateBrowserBar();
-    if(!visible&&pendingImeFallback!=null){main.removeCallbacks(pendingImeFallback);pendingImeFallback=null;}
+    if(!visible){
+      if(pendingImeFallback!=null){main.removeCallbacks(pendingImeFallback);pendingImeFallback=null;}
+      releaseMobileImeZoomLock(activity.selected!=null?activity.selected.web:null);
+    }else if(activity.selected!=null&&activity.selected.web!=null&&!activity.selected.web.isClosed()&&!activity.selected.desktop){
+      engageMobileImeZoomLock(activity.selected,activity.selected.web);
+    }
     if(opened&&!imeAnimating&&activity.selected!=null&&activity.selected.web!=null&&!activity.selected.web.isClosed()){
       final BrowserActivity.Tab tab=activity.selected;
       final CefriumBrowser cur=tab.web;
@@ -76,6 +192,9 @@ final class BrowserViewportController {
   void onImeAnimationStart(){
     imeAnimating=true;
     deferredDesktopResizeDuringIme=false;
+    if(activity.selected!=null&&activity.selected.web!=null&&!activity.selected.web.isClosed()&&!activity.selected.desktop&&!keyboardVisible){
+      engageMobileImeZoomLock(activity.selected,activity.selected.web);
+    }
     if(pendingImeWatchdog!=null)main.removeCallbacks(pendingImeWatchdog);
     pendingImeWatchdog=()->{
       pendingImeWatchdog=null;
@@ -99,8 +218,15 @@ final class BrowserViewportController {
     if(!activity.destroyed&&activity.selected!=null&&activity.selected.web!=null&&!activity.selected.web.isClosed()){
       final BrowserActivity.Tab tab=activity.selected;
       final CefriumBrowser cur=tab.web;
+      if(!visible){
+        releaseMobileImeZoomLock(cur);
+      }else if(!tab.desktop){
+        engageMobileImeZoomLock(tab,cur);
+      }
       syncCurrentViewportAfterIme(tab,cur,visible,hadDeferredDesktop);
       if(visible&&!tab.desktop)scheduleInputScrollNudge(tab,cur,60);
+    }else if(!visible){
+      releaseMobileImeZoomLock(null);
     }
   }
 
@@ -177,28 +303,35 @@ final class BrowserViewportController {
   }
 
   void syncDesktopViewport(BrowserActivity.Tab tab,CefriumBrowser view){
+    syncDesktopViewport(tab,view,tab!=null&&tab.committedPage);
+  }
+
+  void syncDesktopViewport(BrowserActivity.Tab tab,CefriumBrowser view,boolean documentCommitted){
     if(activity.destroyed||tab==null||view==null||view.isClosed())return;
     if(tab.googleAuthCompatActive)return;
-    boolean zoomDirty=Float.isNaN(tab.lastAppliedZoom)||Math.abs(tab.lastAppliedZoom-pageZoom)>0.001f;
+    String origin=extractOrigin(tab.url);
+    String host=extractHost(tab.url);
+    boolean zoomNeeded=BrowserStabilityPolicy.shouldApplyPageZoom(tab.lastAppliedZoom,pageZoom,tab.lastZoomHost,host);
     if(!tab.desktop){
-      if(zoomDirty&&(Math.abs(pageZoom-1.0f)>0.001f||!Float.isNaN(tab.lastAppliedZoom))){
+      if(zoomNeeded){
         tab.lastAppliedZoom=pageZoom;
+        if(documentCommitted&&!host.isEmpty())tab.lastZoomHost=host;
         ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
       }
       return;
     }
     int w=activity.content!=null&&activity.content.getWidth()>0?activity.content.getWidth():activity.getResources().getDisplayMetrics().widthPixels;
     int h=activity.content!=null&&activity.content.getHeight()>0?activity.content.getHeight():(int)(activity.getResources().getDisplayMetrics().heightPixels*0.80f);
-    String origin="";
-    try{Uri u=tab.url==null?null:Uri.parse(tab.url);if(u!=null&&u.getHost()!=null)origin=u.getScheme()+"://"+u.getHost();}catch(RuntimeException ignored){}
     boolean dimsChanged=w!=tab.lastDesktopW||h!=tab.lastDesktopH;
-    boolean firstCommittedOrigin=tab.committedPage&&tab.lastDesktopOrigin.isEmpty()&&!origin.isEmpty();
+    boolean firstCommittedOrigin=documentCommitted&&tab.lastDesktopOrigin.isEmpty()&&!origin.isEmpty();
     boolean originChanged=!origin.isEmpty()&&!origin.equals(tab.lastDesktopOrigin);
     String profileId=activeDeviceProfileId();
     String nextSig=BrowserStabilityPolicy.viewportSignature(true,w,h,profileId,origin.isEmpty()?tab.lastDesktopOrigin:origin);
-    if(!tab.desktopMetricsApplied||dimsChanged||originChanged||!nextSig.equals(tab.lastViewportSignature)){
+    boolean sigChanged=!nextSig.equals(tab.lastViewportSignature);
+    if(BrowserStabilityPolicy.shouldSyncDesktopMetrics(tab.desktopMetricsApplied,dimsChanged,originChanged,sigChanged,documentCommitted,origin,tab.lastDesktopOrigin)){
       tab.lastDesktopW=w;tab.lastDesktopH=h;tab.desktopMetricsApplied=true;tab.lastAppliedZoom=pageZoom;
-      if(!origin.isEmpty()&&tab.committedPage)tab.lastDesktopOrigin=origin;
+      if(documentCommitted&&!origin.isEmpty())tab.lastDesktopOrigin=origin;
+      if(documentCommitted&&!host.isEmpty())tab.lastZoomHost=host;
       tab.lastViewportSignature=nextSig;
       float density=activity.getResources().getDisplayMetrics().density;
       if(density<=0f)density=1f;
@@ -220,8 +353,9 @@ final class BrowserViewportController {
           }
         });
       }
-    }else if(zoomDirty){
+    }else if(zoomNeeded){
       tab.lastAppliedZoom=pageZoom;
+      if(documentCommitted&&!host.isEmpty())tab.lastZoomHost=host;
       ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
     }
   }
@@ -283,7 +417,10 @@ final class BrowserViewportController {
       tab.lastAppliedZoom=clamped;
       CefriumBrowser view=tab.web;
       if(view!=null&&!view.isClosed()){
+        tab.lastZoomHost=extractHost(tab.url);
         ChromiumFingerprintRuntime.applyZoom(view,clamped);
+      }else{
+        tab.lastZoomHost="";
       }
     }
   }
@@ -308,5 +445,9 @@ final class BrowserViewportController {
     if(pendingInputScroll!=null){main.removeCallbacks(pendingInputScroll);pendingInputScroll=null;}
     if(pendingImeWatchdog!=null){main.removeCallbacks(pendingImeWatchdog);pendingImeWatchdog=null;}
     if(pendingImeFallback!=null){main.removeCallbacks(pendingImeFallback);pendingImeFallback=null;}
+    if(pendingMobileScaleStabilize!=null){main.removeCallbacks(pendingMobileScaleStabilize);pendingMobileScaleStabilize=null;}
+    if(pendingMobileScaleFollowup!=null){main.removeCallbacks(pendingMobileScaleFollowup);pendingMobileScaleFollowup=null;}
+    lockedMobileImeScale=Double.NaN;
+    mobileImePinchLocked=false;
   }
 }

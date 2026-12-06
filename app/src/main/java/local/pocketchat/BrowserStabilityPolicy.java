@@ -44,6 +44,49 @@ final class BrowserStabilityPolicy {
     return "desktop|" + widthPx + "x" + heightPx + "|" + p + "|" + o;
   }
 
+  /**
+   * Returns true when Chromium's per-host zoom level must be re-applied (including resetting to 100% / 0.0
+   * on host changes so Chromium's persisted per_host_zoom_levels never leaves a previously zoomed site stuck).
+   */
+  static boolean shouldApplyPageZoom(float appliedZoom, float targetZoom, String lastZoomHost, String currentHost) {
+    if (Float.isNaN(appliedZoom) || Math.abs(appliedZoom - targetZoom) > 0.001f) return true;
+    String cur = currentHost == null ? "" : currentHost.trim().toLowerCase(java.util.Locale.ROOT);
+    String prev = lastZoomHost == null ? "" : lastZoomHost.trim().toLowerCase(java.util.Locale.ROOT);
+    return !cur.isEmpty() && !cur.equals(prev);
+  }
+
+  /**
+   * Returns true when desktop Emulation.setDeviceMetricsOverride must be sent, ensuring cross-origin /
+   * COOP RenderFrameHost commits always re-confirm metrics instead of relying on pre-commit onLoadStart state.
+   */
+  static boolean shouldSyncDesktopMetrics(
+      boolean applied,
+      boolean dimsChanged,
+      boolean originChanged,
+      boolean signatureChanged,
+      boolean documentCommitted,
+      String committedOrigin,
+      String lastDesktopOrigin) {
+    if (!applied || dimsChanged || originChanged || signatureChanged) return true;
+    if (!documentCommitted) return false;
+    String cur = committedOrigin == null ? "" : committedOrigin.trim();
+    String prev = lastDesktopOrigin == null ? "" : lastDesktopOrigin.trim();
+    return !cur.isEmpty() && !cur.equals(prev);
+  }
+
+  /** Validates a visualViewport.scale reading before locking mobile page scale during IME typing. */
+  static double sanitizeMobileImeScale(double scale) {
+    if (Double.isNaN(scale) || Double.isInfinite(scale) || scale < 0.25 || scale > 4.0) {
+      return Double.NaN;
+    }
+    return Math.rint(scale * 10000.0) / 10000.0;
+  }
+
+  /** Returns true when mobile IME typing scale stabilization should be active. */
+  static boolean shouldLockMobileImeScale(boolean desktop, boolean googleAuthCompatActive, boolean keyboardVisible, double scale) {
+    return !desktop && !googleAuthCompatActive && keyboardVisible && !Double.isNaN(sanitizeMobileImeScale(scale));
+  }
+
   /** Returns true when a foreground renderer termination may be seamlessly auto-reloaded without looping. */
   static boolean shouldAutoRecoverCrash(int recentRecoveries, long elapsedSinceLastMs) {
     if (recentRecoveries <= 0 || elapsedSinceLastMs < 0L || elapsedSinceLastMs > CRASH_RECOVERY_WINDOW_MS) {

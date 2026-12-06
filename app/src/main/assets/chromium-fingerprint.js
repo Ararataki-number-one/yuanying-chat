@@ -2283,11 +2283,111 @@
       geolocationLon: liveGeoLon !== null ? liveGeoLon : (geoHasCoords ? geoLon : null),
       toStringStealthOk: toStringStealthOk,
       toStringSample: toStringSample,
-      webdriver: observedWebdriver
+      webdriver: observedWebdriver,
+      viewportDiag: (() => {
+        try {
+          const docEl = g.document && g.document.documentElement;
+          const iw = Math.round(g.innerWidth || 0), ih = Math.round(g.innerHeight || 0);
+          const cw = docEl ? Math.round(docEl.clientWidth || 0) : 0;
+          const sw = docEl ? Math.round(docEl.scrollWidth || 0) : 0;
+          const vv = g.visualViewport;
+          const vvStr = vv ? (Math.round(vv.width || 0) + '×' + Math.round(vv.height || 0) + '@' + Number(vv.scale || 1).toFixed(2)) : 'none';
+          return 'iw=' + iw + '×' + ih + ' · cw=' + cw + ' · sw=' + sw + ' · vv=' + vvStr;
+        } catch (_) { return ''; }
+      })(),
+      hitTestDiag: (() => {
+        try {
+          let hitStr = 'none';
+          const iw = g.innerWidth || 0, ih = g.innerHeight || 0;
+          if (g.document && typeof g.document.elementFromPoint === 'function' && iw > 0 && ih > 0) {
+            const el = g.document.elementFromPoint(iw * 0.5, ih * 0.5);
+            if (el) {
+              let pe = '';
+              try { pe = g.getComputedStyle ? String(g.getComputedStyle(el).pointerEvents || '') : ''; } catch (_) {}
+              let inertHit = false;
+              try {
+                let cur = el;
+                for (let depth = 0; cur && depth < 24; depth++, cur = cur.parentElement) {
+                  if (cur.inert === true || (typeof cur.hasAttribute === 'function' && cur.hasAttribute('inert'))) { inertHit = true; break; }
+                }
+              } catch (_) {}
+              const role = typeof el.getAttribute === 'function' ? el.getAttribute('role') : '';
+              hitStr = '<' + String(el.tagName || '').toUpperCase() + (role ? ('[' + String(role).slice(0, 14) + ']') : '') + '>(pe=' + (pe || '?') + ',inert=' + inertHit + ')';
+            }
+          }
+          return '中心=' + hitStr + ' · pd=' + diagPdCount + '/ts=' + diagTouchCount + '/ck=' + diagClickCount
+              + (diagLastInput ? (' · 最近=' + diagLastInput.slice(0, 64)) : '');
+        } catch (_) { return ''; }
+      })()
     };
     return {schema: 1, scope: 'document-start-frames', fingerprintProtectionVerified: false, fields, environment: env, workerCreation: workerObservation(),
       unsupported: workerProxyInstalled ? ['serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet'] : ['worker', 'serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet']};
   }
+  // Passive top-frame mobile pre-IME scale tracker + click/viewport diagnostic counters (zero DOM mutation).
+  let preImeScale = 1;
+  let diagPdCount = 0, diagTouchCount = 0, diagClickCount = 0, diagLastInput = '';
+  try {
+    if (g === g.top && g.EventTarget && typeof g.EventTarget.prototype.addEventListener === 'function') {
+      const addEv = g.EventTarget.prototype.addEventListener;
+      const isEditableEl = el => {
+        if (!el || el.nodeType !== 1) return false;
+        const tag = String(el.tagName || '').toUpperCase();
+        if (tag === 'TEXTAREA') return !el.disabled && !el.readOnly;
+        if (tag === 'INPUT') {
+          const t = String(el.type || 'text').toLowerCase();
+          return !el.disabled && !el.readOnly && !['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'].includes(t);
+        }
+        return !!el.isContentEditable || (typeof el.closest === 'function' && !!el.closest('[contenteditable]:not([contenteditable="false"])'));
+      };
+      const readVvScale = () => {
+        const vv = g.visualViewport;
+        return vv && typeof vv.scale === 'number' && Number.isFinite(vv.scale) && vv.scale >= 0.25 && vv.scale <= 4 ? vv.scale : 1;
+      };
+      if (!policy.desktop) {
+        preImeScale = readVvScale();
+        if (g.visualViewport) {
+          apply(addEv, g.visualViewport, ['resize', () => {
+            try {
+              const ae = g.document && g.document.activeElement;
+              if (!isEditableEl(ae)) preImeScale = readVvScale();
+            } catch (_) {}
+          }, {passive: true}]);
+        }
+        apply(addEv, g, ['pageshow', () => { try { preImeScale = readVvScale(); } catch (_) {} }, {passive: true}]);
+      }
+      const tagOf = el => {
+        if (!el || el.nodeType !== 1) return String((el && el.nodeName) || 'none');
+        const tag = String(el.tagName || '').toUpperCase();
+        const role = typeof el.getAttribute === 'function' ? el.getAttribute('role') : '';
+        return role ? (tag + '[' + String(role).slice(0, 16) + ']') : tag;
+      };
+      apply(addEv, g, ['pointerdown', e => {
+        try {
+          if (!policy.desktop && !isEditableEl(g.document && g.document.activeElement)) {
+            preImeScale = readVvScale();
+          }
+          diagPdCount++;
+          diagLastInput = 'pd(' + String(e.pointerType || '?') + ')@' + Math.round(e.clientX || 0) + ',' + Math.round(e.clientY || 0) + '->' + tagOf(e.target);
+        } catch (_) {}
+      }, {capture: true, passive: true}]);
+      apply(addEv, g, ['touchstart', e => {
+        try {
+          if (!policy.desktop && !isEditableEl(g.document && g.document.activeElement)) {
+            preImeScale = readVvScale();
+          }
+          diagTouchCount++;
+        } catch (_) {}
+      }, {capture: true, passive: true}]);
+      apply(addEv, g, ['click', e => {
+        try {
+          diagClickCount++;
+          diagLastInput = 'click@' + Math.round(e.clientX || 0) + ',' + Math.round(e.clientY || 0) + '->' + tagOf(e.target) + (e.defaultPrevented ? '[prev]' : '');
+        } catch (_) {}
+      }, {capture: true, passive: true}]);
+    }
+  } catch (_) {}
+
+  define(g, '__pocketchatPreImeScale', {get: () => preImeScale, configurable: false, enumerable: false});
   define(g, '__pocketchatStartLiveProbes', {value: startLiveProbes, configurable: false, enumerable: false});
   define(g, '__pocketchatChromiumFingerprintObserve', {value: observation, configurable: false, enumerable: false});
   define(g, marker, {value: true, configurable: false, enumerable: false});

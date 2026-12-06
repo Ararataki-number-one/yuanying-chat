@@ -1356,6 +1356,17 @@ public final class PocketCoreFeaturesTest {
     check("raw LAN IP in WebRTC ICE candidate triggers FAIL verdict on webrtc item",
         leakedRtc.failCount == 1
             && leakedRtc.items.stream().anyMatch(i -> "webrtc".equals(i.id) && FingerprintLiveReport.FAIL.equals(i.verdict)));
+
+    s.webrtcIceIps = "";
+    s.viewportDiag = "iw=1080×2007 · cw=1080 · sw=1080 · vv=1080×2007@1.00";
+    s.hitTestDiag = "中心=<BUTTON>(pe=auto,inert=false) · pd=2/ts=2/ck=2 · 最近=click@365,1033->BUTTON";
+    FingerprintLiveReport.Report diagRep = FingerprintLiveReport.evaluate(s, e);
+    String diagText = diagRep.toPlainText();
+    check("viewport and hit-test diagnostics append cleanly without altering 17-item score",
+        diagRep.score == 100 && diagRep.items.size() == 17
+            && diagText.contains("[页内视口与点击诊断]")
+            && diagText.contains("iw=1080×2007")
+            && diagText.contains("inert=false"));
   }
 
   private static void testTotpAndVaultCodec() {
@@ -1731,6 +1742,29 @@ public final class PocketCoreFeaturesTest {
             && BrowserStabilityPolicy.shouldReapRenderersOnAppTrim(20)
             && BrowserStabilityPolicy.shouldReapRenderersOnAppTrim(40)
             && BrowserStabilityPolicy.shouldReapRenderersOnAppTrim(80));
+
+    check("shouldApplyPageZoom re-applies 100% zoom on cross-host navigation to clear stale Chromium per-host zoom",
+        BrowserStabilityPolicy.shouldApplyPageZoom(Float.NaN, 1.0f, "", "antigravity.google.com")
+            && BrowserStabilityPolicy.shouldApplyPageZoom(1.0f, 1.0f, "chatgpt.com", "antigravity.google.com")
+            && !BrowserStabilityPolicy.shouldApplyPageZoom(1.0f, 1.0f, "antigravity.google.com", "ANTIGRAVITY.GOOGLE.COM")
+            && BrowserStabilityPolicy.shouldApplyPageZoom(1.0f, 1.25f, "antigravity.google.com", "antigravity.google.com"));
+
+    check("shouldSyncDesktopMetrics forces post-commit desktop viewport sync across COOP origin boundaries",
+        BrowserStabilityPolicy.shouldSyncDesktopMetrics(true, false, false, false, true, "https://antigravity.google.com", "https://accounts.google.com")
+            && BrowserStabilityPolicy.shouldSyncDesktopMetrics(true, false, false, false, true, "https://antigravity.google.com", "")
+            && !BrowserStabilityPolicy.shouldSyncDesktopMetrics(true, false, false, false, true, "https://antigravity.google.com", "https://antigravity.google.com")
+            && !BrowserStabilityPolicy.shouldSyncDesktopMetrics(true, false, false, false, false, "https://antigravity.google.com", ""));
+
+    check("mobile IME scale sanitization and locking activate only for non-auth mobile typing with valid scale",
+        Double.isNaN(BrowserStabilityPolicy.sanitizeMobileImeScale(Double.NaN))
+            && Double.isNaN(BrowserStabilityPolicy.sanitizeMobileImeScale(0.1))
+            && Double.isNaN(BrowserStabilityPolicy.sanitizeMobileImeScale(5.0))
+            && Math.abs(BrowserStabilityPolicy.sanitizeMobileImeScale(0.45112) - 0.4511) < 1e-6
+            && BrowserStabilityPolicy.shouldLockMobileImeScale(false, false, true, 1.0)
+            && BrowserStabilityPolicy.shouldLockMobileImeScale(false, false, true, 0.4511)
+            && !BrowserStabilityPolicy.shouldLockMobileImeScale(true, false, true, 1.0)
+            && !BrowserStabilityPolicy.shouldLockMobileImeScale(false, true, true, 1.0)
+            && !BrowserStabilityPolicy.shouldLockMobileImeScale(false, false, false, 1.0));
   }
 
   private static void testQrScanPolicy() {

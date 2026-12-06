@@ -78,6 +78,8 @@ final class FingerprintLiveReport {
     String offscreenCanvasState = "";
     String audioState = "";
     String clientRectsState = "";
+    String viewportDiag = "";
+    String hitTestDiag = "";
   }
 
   static final class Expected {
@@ -139,9 +141,17 @@ final class FingerprintLiveReport {
     final String exitSummary;
     final String pageUrl;
     final List<Item> items;
+    final String viewportDiag;
+    final String hitTestDiag;
 
     Report(int score, int passCount, int warnCount, int failCount, boolean exitMismatch,
         String headline, String exitSummary, String pageUrl, List<Item> items) {
+      this(score, passCount, warnCount, failCount, exitMismatch, headline, exitSummary, pageUrl, items, "", "");
+    }
+
+    Report(int score, int passCount, int warnCount, int failCount, boolean exitMismatch,
+        String headline, String exitSummary, String pageUrl, List<Item> items,
+        String viewportDiag, String hitTestDiag) {
       this.score = score;
       this.passCount = passCount;
       this.warnCount = warnCount;
@@ -151,6 +161,8 @@ final class FingerprintLiveReport {
       this.exitSummary = exitSummary;
       this.pageUrl = pageUrl;
       this.items = Collections.unmodifiableList(items);
+      this.viewportDiag = viewportDiag == null ? "" : viewportDiag;
+      this.hitTestDiag = hitTestDiag == null ? "" : hitTestDiag;
     }
 
     String toPlainText() {
@@ -164,6 +176,11 @@ final class FingerprintLiveReport {
         sb.append("[").append(item.badgeText).append("] ").append(item.label).append("\n");
         sb.append("  实测：").append(item.observed).append("\n");
         sb.append("  对比：").append(item.note).append("\n");
+      }
+      if (!viewportDiag.isEmpty() || !hitTestDiag.isEmpty()) {
+        sb.append("\n[页内视口与点击诊断]\n");
+        if (!viewportDiag.isEmpty()) sb.append("  视口：").append(viewportDiag).append("\n");
+        if (!hitTestDiag.isEmpty()) sb.append("  点击：").append(hitTestDiag).append("\n");
       }
       return DiagnosticSanitizer.sanitize(sb.toString());
     }
@@ -668,7 +685,8 @@ final class FingerprintLiveReport {
       exitLine += " · 目标画像：" + e.deviceProfileLabel;
     }
 
-    return new Report(score, pass, warn, fail, exitMismatch, headline, exitLine, safe(s.pageUrl), items);
+    return new Report(score, pass, warn, fail, exitMismatch, headline, exitLine, safe(s.pageUrl), items,
+        safe(s.viewportDiag), safe(s.hitTestDiag));
   }
 
   private static void checkGuard(String name, boolean enabled, String state, List<String> ok, List<String> bad) {

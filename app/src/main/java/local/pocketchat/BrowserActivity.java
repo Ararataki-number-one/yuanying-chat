@@ -94,7 +94,7 @@ public class BrowserActivity extends ThemedActivity {
 
   static final class Tab {
     volatile CefriumBrowser web;ChromiumRouteLease.Handle routeLease;byte[] savedNavigation;
-    volatile String url;String title="",lastDesktopOrigin="",lastViewportSignature="";boolean loading,desktop,failed,canGoBack,canGoForward;long generation;
+    volatile String url;String title="",lastDesktopOrigin="",lastViewportSignature="",lastZoomHost="";boolean loading,desktop,failed,canGoBack,canGoForward;long generation;
     int lastDesktopW,lastDesktopH,crashRecoveryCount,bindingRetryCount;
     long lastCrashRecoveryMono;
     Tab openerTab;
@@ -580,6 +580,7 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   private void syncDesktopViewport(Tab tab,CefriumBrowser view){viewport.syncDesktopViewport(tab,view);}
+  private void syncDesktopViewport(Tab tab,CefriumBrowser view,boolean documentCommitted){viewport.syncDesktopViewport(tab,view,documentCommitted);}
 
   private void cancelPendingAuthTransition(Tab tab){
     if(tab!=null&&tab.pendingAuthTransition!=null){
@@ -601,17 +602,25 @@ public class BrowserActivity extends ThemedActivity {
       @Override public void run(){
         if(tab.pendingAuthTransition==this)tab.pendingAuthTransition=null;
         if(destroyed||!live(tab,source)||tab.generation!=navGen)return;
-        syncGoogleAuthCompat(tab,source,url);
-        if(!reloadUrl){
-          if(!tab.googleAuthCompatActive)syncDesktopViewport(tab,source);
+        if(reloadUrl){
+          if(!fingerprintTraffic(tab,source)||!BrowserAddressPolicy.allowed(url))return;
+          tab.url=url;
+          tab.committedPage=false;
+          tab.lastDesktopOrigin="";
+          tab.lastViewportSignature="";
+          tab.lastZoomHost="";
+          syncGoogleAuthCompat(tab,source,url);
+          tab.loading=true;
+          tab.failed=false;
+          try{source.loadUrl(url);}catch(RuntimeException ignored){}
+          if(tab==selected)updateChrome();
           return;
         }
-        if(!fingerprintTraffic(tab,source)||!BrowserAddressPolicy.allowed(url))return;
-        tab.url=url;
-        tab.loading=true;
-        tab.failed=false;
-        try{source.loadUrl(url);}catch(RuntimeException ignored){}
-        if(tab==selected)updateChrome();
+        tab.lastDesktopOrigin="";
+        tab.lastViewportSignature="";
+        tab.lastZoomHost="";
+        syncGoogleAuthCompat(tab,source,url);
+        if(!tab.googleAuthCompatActive)syncDesktopViewport(tab,source,true);
       }
     };
     tab.pendingAuthTransition=task;
@@ -624,6 +633,7 @@ public class BrowserActivity extends ThemedActivity {
     if(want==tab.googleAuthCompatActive)return;
     tab.googleAuthCompatActive=want;
     tab.lastViewportSignature="";
+    tab.lastZoomHost="";
     if(want){
       tab.desktopMetricsApplied=false;
       tab.lastDesktopOrigin="";
@@ -1056,6 +1066,7 @@ public class BrowserActivity extends ThemedActivity {
       if(leaving.pendingThumbCapture!=null){fingerprintMain.removeCallbacks(leaving.pendingThumbCapture);leaving.pendingThumbCapture=null;}
       retireFingerprintBinding(leaving);
       if(leaving.web!=null&&!leaving.web.isClosed()){
+        viewport.onTabDeselected(leaving);
         files.cancelFor(leaving.web);permissions.onNavigation(leaving.web);
         pauseTabSurface(leaving,leaving.web);
         try{
@@ -1336,6 +1347,7 @@ public class BrowserActivity extends ThemedActivity {
     tab.lastDesktopH=0;
     tab.lastDesktopOrigin="";
     tab.lastViewportSignature="";
+    tab.lastZoomHost="";
     try{
       boolean dark=AppAppearance.dark();
       view.setDarkMode(dark);
@@ -1432,8 +1444,14 @@ public class BrowserActivity extends ThemedActivity {
         if(!beginPageNavigation(tab,source))return;
         tab.loading=true;tab.failed=false;tab.rendererUnresponsive=false;tab.blockedCount.set(0);
         if(BrowserAddressPolicy.allowed(url)){
+          boolean crossOrigin=!BrowserStabilityPolicy.sameOrigin(tab.url,url);
           if(!url.equals(tab.url))tab.title="";
           tab.url=url;
+          if(crossOrigin){
+            tab.committedPage=false;
+            tab.lastViewportSignature="";
+            tab.lastZoomHost="";
+          }
         }
         if(!fingerprintTraffic(tab,source)||!BrowserAddressPolicy.allowed(url)&&!"about:blank".equals(url)){
           try{source.stopLoading();}catch(RuntimeException ignored){}
@@ -1442,17 +1460,20 @@ public class BrowserActivity extends ThemedActivity {
           return;
         }
         ensureFingerprintBinding(tab);
-        syncDesktopViewport(tab,source);
+        syncDesktopViewport(tab,source,false);
         if(tab==selected){message("");updateChrome();}
       }
       @Override public void onDocumentAvailable(CefriumBrowser source){
         if(!live(tab,source))return;
         String curUrl=safeUrl(source);
-        if(BrowserAddressPolicy.allowed(curUrl))tab.committedPage=true;
+        if(BrowserAddressPolicy.allowed(curUrl)){
+          tab.committedPage=true;
+          if(!curUrl.equals(tab.url))tab.url=curUrl;
+        }
         if(GoogleAuthCompatPolicy.isGoogleAuthUrl(curUrl)!=tab.googleAuthCompatActive){
           scheduleDeferredGoogleAuthNavigation(tab,source,curUrl,false);
         }else if(!tab.googleAuthCompatActive){
-          syncDesktopViewport(tab,source);
+          syncDesktopViewport(tab,source,true);
         }
         if(tab==selected&&foreground&&hasWindowFocus())focusWebSurface(source);
       }
@@ -1875,7 +1896,7 @@ public class BrowserActivity extends ThemedActivity {
     }
     try{
       boolean canSerialize=!tab.loading&&!tab.failed&&tab.committedPage&&(tab.canGoBack||tab.canGoForward)&&BrowserAddressPolicy.allowed(safeUrl(view));
-      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.desktopMetricsApplied=false;tab.lastDesktopOrigin="";tab.rendererUnresponsive=false;tab.surfaceResumed=false;tab.bindingRetryCount=0;tab.lastSyncedDarkMode=null;tab.lastViewportSignature="";tab.generation++;
+      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.desktopMetricsApplied=false;tab.lastDesktopOrigin="";tab.rendererUnresponsive=false;tab.surfaceResumed=false;tab.bindingRetryCount=0;tab.lastSyncedDarkMode=null;tab.lastViewportSignature="";tab.lastZoomHost="";tab.generation++;
       files.unbind(view);permissions.onNavigation(view);
       if(!view.isClosed()){
         if(canSerialize){
