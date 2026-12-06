@@ -197,6 +197,7 @@ public class WindowHomeActivity extends ThemedActivity {
   @Override protected void onPause(){workspaceVisible=false;if(backdrop!=null)backdrop.setGlassActive(false);handler.removeCallbacks(update);if(snapshotQueue!=null)snapshotQueue.visible(false);super.onPause();}
   @Override protected void onDestroy(){workspaceVisible=false;handler.removeCallbacksAndMessages(null);if(snapshotQueue!=null)snapshotQueue.close();snapshotWorker.shutdown();super.onDestroy();}
   @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);refresh();}
+  @Override protected void onAppearanceChanged(){renderCached();}
   @Override public void onConfigurationChanged(android.content.res.Configuration config){
     super.onConfigurationChanged(config);
     if(batchGroupButton!=null){
@@ -297,34 +298,37 @@ public class WindowHomeActivity extends ThemedActivity {
     quickAddHost.setVisibility(View.VISIBLE);
     LinearLayout card=DesignUi.row(this);
     card.setGravity(Gravity.CENTER_VERTICAL);
-    card.setPadding(dp(16),dp(14),dp(14),dp(14));
+    card.setPadding(dp(13),dp(11),dp(14),dp(11));
     card.setBackground(new android.graphics.drawable.RippleDrawable(
         android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
-        new ReferenceSurfaces.DashedGlassDrawable(this,20f),
-        new ReferenceSurfaces.AdaptiveSurface(this,20,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
+        new ReferenceSurfaces.DashedGlassDrawable(this,16f),
+        new ReferenceSurfaces.AdaptiveSurface(this,16,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
+    FrameLayout plusSlot=new FrameLayout(this);
     ImageView plusIcon=new ImageView(this);
-    plusIcon.setImageDrawable(new ReferenceSurfaces.IconTileDrawable(this,"plus",42,false,false));
+    plusIcon.setImageDrawable(new ReferenceSurfaces.IconTileDrawable(this,"plus",30,false,false));
     plusIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    card.addView(plusIcon,new LinearLayout.LayoutParams(dp(42),dp(42)));
-    LinearLayout copy=DesignUi.column(this);
-    copy.setPadding(dp(12),0,dp(8),0);
-    TextView title=ReferenceUi.crisp(workspaceText("新建独立隔离环境",15,ReferenceUi.inkPrimary(),true));
-    title.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    copy.addView(title);
-    TextView sub=ReferenceUi.tabular(workspaceText("独立 Cookie · 17 项指纹防护 · 还可创建 "+remaining+" 个",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
-    sub.setPadding(0,dp(3),0,0);
-    copy.addView(sub);
-    card.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+    plusSlot.addView(plusIcon,new FrameLayout.LayoutParams(dp(30),dp(30),Gravity.CENTER));
+    card.addView(plusSlot,new LinearLayout.LayoutParams(dp(40),dp(32)));
+    TextView title=ReferenceUi.crisp(workspaceText("新建独立隔离环境",14,ReferenceUi.inkPrimary(),true));
+    title.setTypeface(ReferenceUi.TYPE_MEDIUM);
+    title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);
+    title.setPadding(dp(12),0,dp(8),0);
+    card.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+    TextView quota=ReferenceUi.tabular(workspaceText("还可建 "+remaining+" 个",ReferenceUi.STATUS_SIZE,ReferenceUi.secondaryInk(),false));
+    quota.setSingleLine(true);
+    LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-2,-2);qlp.setMarginEnd(dp(6));
+    card.addView(quota,qlp);
     ImageView chev=new ImageView(this);
     chev.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
     chev.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    card.addView(chev,new LinearLayout.LayoutParams(dp(14),dp(14)));
+    card.addView(chev,new LinearLayout.LayoutParams(dp(13),dp(13)));
     card.setClickable(true);card.setFocusable(true);
+    card.setMinimumHeight(dp(48));
     card.setContentDescription("新建独立隔离环境，还可创建 "+remaining+" 个");
     ReferenceUi.attachPressScale(card,0.985f);
     card.setOnClickListener(v->{ReferenceUi.hapticClick(v);createWindow();});
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-    lp.topMargin=dp(12);
+    lp.topMargin=dp(8);
     quickAddHost.addView(card,lp);
   }
   static void setText(TextView view,String text){if(!android.text.TextUtils.equals(view.getText(),text))view.setText(text);}
@@ -333,20 +337,60 @@ public class WindowHomeActivity extends ThemedActivity {
     if(signature.toString().equals(maintenanceSignature))return;maintenanceSignature=signature.toString();maintenanceRows.removeAllViews();
     for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);int id=row.optInt("slot");if(row.optBoolean("deleting"))DesignUi.action(maintenanceRows,"继续清理 · "+row.optString("name"),false,()->{try{startDelete(new EnvironmentSpec.Identity(id,row.optInt("generation"),row.getString("environmentId")));}catch(Exception invalid){showProblem("删除环境已变化，请刷新列表");}});else if(row.optBoolean("resetting"))DesignUi.action(maintenanceRows,"继续重置登录 · "+row.optString("name"),false,()->startReset(id,row.optInt("generation")-1,row.optString("environmentId")));}
   }
+  /** Measures trailing compact badges first so the primary title stays snug when short and ellipsizes cleanly when long. */
+  static final class InlineTitleRow extends ViewGroup {
+    private final int gapPx;
+    InlineTitleRow(Context context,int gapPx){super(context);this.gapPx=gapPx;}
+    @Override protected void onMeasure(int widthSpec,int heightSpec){
+      int availW=MeasureSpec.getSize(widthSpec);
+      int modeW=MeasureSpec.getMode(widthSpec);
+      int count=getChildCount();
+      if(count==0){setMeasuredDimension(0,0);return;}
+      int trailingW=0,maxH=0,visibleTrailing=0;
+      for(int i=1;i<count;i++){
+        View child=getChildAt(i);
+        if(child.getVisibility()==GONE)continue;
+        measureChild(child,MeasureSpec.makeMeasureSpec(Math.max(0,availW-trailingW),MeasureSpec.AT_MOST),heightSpec);
+        trailingW+=child.getMeasuredWidth();
+        if(visibleTrailing>0)trailingW+=gapPx;
+        visibleTrailing++;
+        if(child.getMeasuredHeight()>maxH)maxH=child.getMeasuredHeight();
+      }
+      View title=getChildAt(0);
+      int titleMaxW=modeW==MeasureSpec.UNSPECIFIED?availW:Math.max(0,availW-(visibleTrailing>0?trailingW+gapPx:0));
+      measureChild(title,MeasureSpec.makeMeasureSpec(titleMaxW,MeasureSpec.AT_MOST),heightSpec);
+      if(title.getMeasuredHeight()>maxH)maxH=title.getMeasuredHeight();
+      int totalW=title.getMeasuredWidth()+(visibleTrailing>0?gapPx+trailingW:0);
+      setMeasuredDimension(resolveSize(modeW==MeasureSpec.EXACTLY?availW:totalW,widthSpec),resolveSize(maxH,heightSpec));
+    }
+    @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+      int h=b-t,x=0,count=getChildCount();
+      for(int i=0;i<count;i++){
+        View child=getChildAt(i);
+        if(child.getVisibility()==GONE)continue;
+        int cw=child.getMeasuredWidth(),ch=child.getMeasuredHeight();
+        int top=(h-ch)/2;
+        child.layout(x,top,x+cw,top+ch);
+        x+=cw+gapPx;
+      }
+    }
+  }
   final class EnvironmentRow {
-    final LinearLayout root=DesignUi.column(WindowHomeActivity.this),card=DesignUi.card(WindowHomeActivity.this),head=DesignUi.row(WindowHomeActivity.this),details=DesignUi.row(WindowHomeActivity.this),tagsRow=DesignUi.row(WindowHomeActivity.this),actionBar=DesignUi.row(WindowHomeActivity.this);
+    final LinearLayout root=DesignUi.column(WindowHomeActivity.this),card=DesignUi.card(WindowHomeActivity.this),head=DesignUi.row(WindowHomeActivity.this);
+    final InlineTitleRow titleRow=new InlineTitleRow(WindowHomeActivity.this,dp(6));
     final View separator=new View(WindowHomeActivity.this);
     final FrameLayout checkHost=new FrameLayout(WindowHomeActivity.this);
     final View checkRing=new View(WindowHomeActivity.this);
     final ImageView checkMark=new ImageView(WindowHomeActivity.this);
     final EnvironmentWorkspaceStyle.Emblem emblem=new EnvironmentWorkspaceStyle.Emblem(WindowHomeActivity.this,false);
-    final TextView name=ReferenceUi.cardTitle(WindowHomeActivity.this,""),badge=ReferenceUi.crisp(workspaceText("",ReferenceUi.STATUS_SIZE,DesignUi.MUTED,true)),network=ReferenceUi.tabular(workspaceText("",ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,false));
-    final Button launchBtn,netBtn;
+    final TextView name=ReferenceUi.crisp(workspaceText("",15,ReferenceUi.inkPrimary(),true)),meta=ReferenceUi.tabular(workspaceText("",12,ReferenceUi.secondaryInk(),false)),badge=ReferenceUi.crisp(workspaceText("",ReferenceUi.STATUS_SIZE,DesignUi.MUTED,true));
     JSONObject value;boolean wasChecked;
     final Button more=ReferenceUi.more(WindowHomeActivity.this,()->{ReferenceUi.hapticTick(card);if(value!=null)menu(value.optInt("slot"));});
     final EnvironmentPresentation.Binding binding=new EnvironmentPresentation.Binding();
     EnvironmentRow(){
-      root.addView(separator,new LinearLayout.LayoutParams(-1,dp(12)));root.addView(card);card.setPadding(dp(16),dp(16),dp(14),dp(14));
+      root.addView(separator,new LinearLayout.LayoutParams(-1,dp(8)));
+      root.addView(card);
+      card.setPadding(dp(13),dp(11),dp(6),dp(11));
       card.setClickable(true);card.setFocusable(true);
       ReferenceUi.attachPressScale(card,0.985f);
       card.setOnClickListener(v->{ReferenceUi.hapticTick(v);if(value!=null){if(selecting)toggleSelection(value);else openExpected(value,"chat",true);}});
@@ -360,57 +404,30 @@ public class WindowHomeActivity extends ThemedActivity {
       checkCircle.addView(checkMark,new FrameLayout.LayoutParams(dp(13),dp(13),Gravity.CENTER));
       checkHost.addView(checkCircle,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER_VERTICAL|Gravity.START));
       head.setGravity(Gravity.CENTER_VERTICAL);
-      head.addView(checkHost,new LinearLayout.LayoutParams(dp(30),dp(48)));head.addView(emblem,new LinearLayout.LayoutParams(dp(48),dp(48)));
-      LinearLayout titles=DesignUi.column(WindowHomeActivity.this);titles.setPadding(dp(13),0,dp(4),0);
-      name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
-      titles.addView(name);
-      tagsRow.setGravity(Gravity.CENTER_VERTICAL);
-      LinearLayout.LayoutParams trLp=new LinearLayout.LayoutParams(-1,-2);trLp.topMargin=dp(6);
-      titles.addView(tagsRow,trLp);
-      head.addView(titles,new LinearLayout.LayoutParams(0,-2,1));head.addView(more,new LinearLayout.LayoutParams(dp(44),dp(44)));card.addView(head);
-      details.setGravity(Gravity.CENTER_VERTICAL);
-      details.setPadding(dp(12),dp(9),dp(10),dp(9));
-      details.setBackground(new ReferenceSurfaces.RecessedBoxDrawable(WindowHomeActivity.this,13f));
-      LinearLayout.LayoutParams detLp=new LinearLayout.LayoutParams(-1,-2);detLp.topMargin=dp(12);
-      network.setMaxLines(1);network.setEllipsize(TextUtils.TruncateAt.END);network.setPadding(0,0,dp(8),0);
-      Ui.Icon globe=new Ui.Icon("globe",ReferenceUi.secondaryInk());globe.setBounds(0,0,dp(13),dp(13));
-      network.setCompoundDrawables(globe,null,null,null);network.setCompoundDrawablePadding(dp(6));
-      details.addView(network,new LinearLayout.LayoutParams(0,-2,1));
+      head.addView(checkHost,new LinearLayout.LayoutParams(dp(30),dp(42)));
+      head.addView(emblem,new LinearLayout.LayoutParams(dp(40),dp(40)));
+      LinearLayout titles=DesignUi.column(WindowHomeActivity.this);
+      titles.setPadding(dp(12),0,dp(4),0);
+      LinearLayout topLine=DesignUi.row(WindowHomeActivity.this);
+      topLine.setGravity(Gravity.CENTER_VERTICAL);
+      name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,15.5f);
+      name.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+      name.setLetterSpacing(-0.015f);
+      name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);
+      titleRow.addView(name,new ViewGroup.LayoutParams(-2,-2));
+      topLine.addView(titleRow,new LinearLayout.LayoutParams(0,-2,1));
       badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-      badge.setPadding(dp(8),dp(4),dp(8),dp(4));badge.setCompoundDrawablePadding(dp(5));badge.setGravity(Gravity.CENTER);
-      details.addView(badge);card.addView(details,detLp);
-
-      actionBar.setGravity(Gravity.CENTER_VERTICAL);
-      launchBtn=DesignUi.button(WindowHomeActivity.this,"进入浏览 ↗",false,()->{
-        ReferenceUi.hapticClick(card);
-        if(value!=null)openExpected(value,"chat",true);
-      });
-      launchBtn.setAllCaps(false);launchBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13f);
-      launchBtn.setTypeface(ReferenceUi.TYPE_SEMIBOLD);launchBtn.setSingleLine(true);
-      launchBtn.setMinHeight(dp(38));launchBtn.setMinimumHeight(dp(38));
-      launchBtn.setPadding(dp(12),dp(6),dp(12),dp(6));
-      ReferenceUi.attachPressScale(launchBtn,0.965f);NativeControls.markPrepared(launchBtn);
-      actionBar.addView(launchBtn,new LinearLayout.LayoutParams(0,dp(38),1));
-
-      netBtn=DesignUi.button(WindowHomeActivity.this,"配置线路",false,()->{
-        ReferenceUi.hapticTick(card);
-        if(value!=null)openWindow(value.optInt("slot"),"network");
-      });
-      netBtn.setAllCaps(false);netBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13f);
-      netBtn.setTypeface(ReferenceUi.TYPE_MEDIUM);netBtn.setSingleLine(true);
-      netBtn.setMinHeight(dp(38));netBtn.setMinimumHeight(dp(38));
-      netBtn.setPadding(dp(14),dp(6),dp(14),dp(6));
-      ReferenceUi.attachPressScale(netBtn,0.965f);NativeControls.markPrepared(netBtn);
-      LinearLayout.LayoutParams nbLp=new LinearLayout.LayoutParams(-2,dp(38));nbLp.setMarginStart(dp(8));
-      actionBar.addView(netBtn,nbLp);
-      LinearLayout.LayoutParams abLp=new LinearLayout.LayoutParams(-1,-2);abLp.topMargin=dp(10);
-      card.addView(actionBar,abLp);
-    }
-    private void addMetaTag(String text,int tone){
-      TextView tag=ReferenceUi.microTag(WindowHomeActivity.this,text,tone);
-      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
-      if(tagsRow.getChildCount()>0)lp.setMarginStart(dp(5));
-      tagsRow.addView(tag,lp);
+      badge.setSingleLine(true);
+      badge.setPadding(dp(7),dp(2),dp(7),dp(2));badge.setCompoundDrawablePadding(dp(4));badge.setGravity(Gravity.CENTER);
+      LinearLayout.LayoutParams badgeLp=new LinearLayout.LayoutParams(-2,-2);badgeLp.setMarginStart(dp(6));
+      topLine.addView(badge,badgeLp);
+      titles.addView(topLine,new LinearLayout.LayoutParams(-1,-2));
+      meta.setSingleLine(true);meta.setEllipsize(TextUtils.TruncateAt.END);
+      LinearLayout.LayoutParams metaLp=new LinearLayout.LayoutParams(-1,-2);metaLp.topMargin=dp(3);
+      titles.addView(meta,metaLp);
+      head.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
+      head.addView(more,new LinearLayout.LayoutParams(dp(44),dp(44)));
+      card.addView(head,new LinearLayout.LayoutParams(-1,-2));
     }
     void bind(JSONObject row,Set<Integer> running,long now,int defaultSlot){
       int id=row.optInt("slot");
@@ -420,7 +437,7 @@ public class WindowHomeActivity extends ThemedActivity {
       if(!binding.changed(stamp))return;
       boolean active=EnvironmentPresentation.active(row,running),fresh=EnvironmentPresentation.fresh(row,now),problem=!row.optString("problem").isEmpty();
       boolean isChecked=selectedIds.contains(id);
-      card.setBackground(EnvironmentWorkspaceStyle.card(WindowHomeActivity.this,id==defaultSlot,selecting&&isChecked));
+      card.setBackground(EnvironmentWorkspaceStyle.card(WindowHomeActivity.this,active||id==defaultSlot,selecting&&isChecked,16f));
       checkHost.setVisibility(selecting?View.VISIBLE:View.GONE);
       emblem.setVisibility(selecting?View.GONE:View.VISIBLE);emblem.bind(id);
       checkRing.setBackground(isChecked
@@ -432,55 +449,47 @@ public class WindowHomeActivity extends ThemedActivity {
       checkHost.setSelected(isChecked);
       checkHost.setContentDescription((isChecked?"已选择环境 ":"选择环境 ")+String.format(Locale.ROOT,"%02d",id+1)+" "+row.optString("name"));
       setText(name,row.optString("name"));name.setTextColor(ReferenceUi.inkPrimary());
-      String group=row.optString("group");
-      tagsRow.removeAllViews();
+      while(titleRow.getChildCount()>1)titleRow.removeViewAt(1);
       if(row.optBoolean("favorite")){
         ImageView star=new ImageView(WindowHomeActivity.this);
         Ui.Icon starIcon=new Ui.Icon("star",ReferenceUi.amberAccent());
         starIcon.solid=true;
         star.setImageDrawable(starIcon);
         star.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(dp(12),dp(12));slp.setMarginEnd(dp(5));
-        tagsRow.addView(star,slp);
+        titleRow.addView(star,new ViewGroup.LayoutParams(dp(12),dp(12)));
       }
-      addMetaTag(String.format(Locale.ROOT,"%02d",id+1),0);
-      if(id==defaultSlot)addMetaTag("默认",2);
-      addMetaTag(homeLabel,0);
-      if(!group.isEmpty())addMetaTag(group,0);
-      addMetaTag(row.optBoolean("desktopSite")?"电脑版":"手机版",0);
-      if(!row.optString("draft").isEmpty())addMetaTag("草稿",-1);
-      int color=problem?ReferenceUi.redInk():active?ReferenceUi.greenInk():ReferenceUi.secondaryInk();
-      setText(badge,EnvironmentPresentation.status(row,active,fresh));badge.setTextColor(color);
-      badge.setCompoundDrawables(new ReferenceSurfaces.HaloDotDrawable(WindowHomeActivity.this,color),null,null,null);
-      badge.setBackground(new ReferenceSurfaces.AdaptiveSurface(WindowHomeActivity.this,10,
-          problem?0x18dc2626:active?0x180f7344:0x0e0f172a,
-          problem?0x28ff7a82:active?0x2834d38b:0x16ffffff));
-      setText(network,networkStatus(row,active,fresh));network.setTextColor(active?ReferenceUi.inkPrimary():ReferenceUi.secondaryInk());
-      Ui.Icon globe=new Ui.Icon("globe",active?ReferenceUi.brandBlue():ReferenceUi.secondaryInk());globe.setBounds(0,0,dp(13),dp(13));
-      network.setCompoundDrawables(globe,null,null,null);
-      more.setVisibility(selecting?View.GONE:View.VISIBLE);more.setContentDescription("更多操作 "+row.optString("name"));
-      actionBar.setVisibility(selecting?View.GONE:View.VISIBLE);
-      launchBtn.setText(active?"继续浏览 ↗":"进入浏览 ↗");
-      boolean primaryCard=id==defaultSlot||active;
-      if(primaryCard){
-        ReferenceUi.stylePill(launchBtn,true,false);
-        launchBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13.5f);
-        launchBtn.setMinHeight(dp(40));launchBtn.setMinimumHeight(dp(40));
-        launchBtn.setPadding(dp(14),dp(6),dp(14),dp(6));
+      if(id==defaultSlot){
+        titleRow.addView(ReferenceUi.microTag(WindowHomeActivity.this,"默认",2),new ViewGroup.LayoutParams(-2,-2));
+      }
+      if(!row.optString("draft").isEmpty()){
+        titleRow.addView(ReferenceUi.microTag(WindowHomeActivity.this,"草稿",-1),new ViewGroup.LayoutParams(-2,-2));
+      }
+      String group=row.optString("group");
+      String modeLabel=row.optBoolean("desktopSite")?"电脑版":"手机版";
+      String netLabel=networkStatus(row,active,fresh);
+      StringBuilder metaText=new StringBuilder(homeLabel).append(" · ").append(modeLabel);
+      if(!group.isEmpty())metaText.append(" · ").append(group);
+      if(!netLabel.isEmpty()&&!"暂无网络记录".equals(netLabel)){
+        metaText.append(" · ").append(netLabel);
       }else{
-        ReferenceUi.stylePill(launchBtn,false,false);
-        launchBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13.5f);
-        launchBtn.setMinHeight(dp(40));launchBtn.setMinimumHeight(dp(40));
-        launchBtn.setPadding(dp(14),dp(6),dp(14),dp(6));
+        metaText.append(" · 未配置线路");
       }
-      ReferenceUi.stylePill(netBtn,false,false);
-      netBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13f);
-      netBtn.setMinHeight(dp(40));netBtn.setMinimumHeight(dp(40));
-      netBtn.setPadding(dp(14),dp(6),dp(14),dp(6));
-      if(launchBtn.getLayoutParams()!=null)launchBtn.getLayoutParams().height=dp(40);
-      if(netBtn.getLayoutParams()!=null)netBtn.getLayoutParams().height=dp(40);
-      String metaDesc=String.format(Locale.ROOT,"%02d",id+1)+(group.isEmpty()?"":"，"+group)+(id==defaultSlot?"，默认":"")+"，主页 "+homeLabel+(row.optBoolean("desktopSite")?"，电脑版":"，手机版");
-      card.setContentDescription((selecting?"选择环境：":"打开环境：")+row.optString("name")+(row.optBoolean("favorite")?"，已收藏":"")+"，"+metaDesc+"，"+network.getText()+"，"+badge.getText());
+      setText(meta,metaText.toString());
+      meta.setTextColor(problem?ReferenceUi.redInk():ReferenceUi.secondaryInk());
+      String statusText=EnvironmentPresentation.status(row,active,fresh);
+      boolean showBadge=!selecting&&(active||problem);
+      badge.setVisibility(showBadge?View.VISIBLE:View.GONE);
+      if(showBadge){
+        int color=problem?ReferenceUi.redInk():ReferenceUi.greenInk();
+        setText(badge,statusText);badge.setTextColor(color);
+        badge.setCompoundDrawables(new ReferenceSurfaces.HaloDotDrawable(WindowHomeActivity.this,color),null,null,null);
+        badge.setBackground(new ReferenceSurfaces.AdaptiveSurface(WindowHomeActivity.this,9,
+            problem?0x18dc2626:0x180f7344,
+            problem?0x28ff7a82:0x2834d38b));
+      }
+      more.setVisibility(selecting?View.GONE:View.VISIBLE);more.setContentDescription("更多操作 "+row.optString("name"));
+      String metaDesc=String.format(Locale.ROOT,"%02d",id+1)+(group.isEmpty()?"":"，"+group)+(id==defaultSlot?"，默认":"")+"，主页 "+homeLabel+"，"+modeLabel;
+      card.setContentDescription((selecting?"选择环境：":"打开环境：")+row.optString("name")+(row.optBoolean("favorite")?"，已收藏":"")+"，"+metaDesc+"，"+netLabel+"，"+statusText);
     }
   }
   void openExpected(JSONObject expected,String action,boolean overview){

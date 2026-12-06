@@ -22,12 +22,16 @@ final class EnvironmentWorkspaceStyle {
   private EnvironmentWorkspaceStyle() {}
 
   static Drawable card(Context context,boolean featured,boolean selected) {
+    return card(context,featured,selected,22f);
+  }
+
+  static Drawable card(Context context,boolean featured,boolean selected,float radiusDp) {
     GradientDrawable mask=new GradientDrawable();
     mask.setColor(Color.WHITE);
-    mask.setCornerRadius(22f*context.getResources().getDisplayMetrics().density);
+    mask.setCornerRadius(radiusDp*context.getResources().getDisplayMetrics().density);
     // This wrapper also supplies a theme-aware native ripple for non-glass
     // content. It does not add an optical layer to this opaque card surface.
-    return new AppAppearance.GlassRipple(new CardSurface(context,featured,selected),mask);
+    return new AppAppearance.GlassRipple(new CardSurface(context,featured,selected,radiusDp),mask);
   }
 
   static Drawable scrollEdge(Context context) {
@@ -84,22 +88,23 @@ final class EnvironmentWorkspaceStyle {
     private final Paint spine=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF face=new RectF(),edge=new RectF();
     private final Path clip=new Path();
-    private final float density;
+    private final float density,radiusDp;
     private final boolean featured,selected;
     private Shader blueWash,mintWash,darkTopSpine;
     private boolean dark;
     private float radius;
     private int alpha=255;
 
-    CardSurface(Context context,boolean featured,boolean selected) {
+    CardSurface(Context context,boolean featured,boolean selected,float radiusDp) {
       density=context.getResources().getDisplayMetrics().density;
+      this.radiusDp=radiusDp;
       this.featured=featured;this.selected=selected;dark=AppAppearance.dark();
       spine.setStyle(Paint.Style.STROKE);
     }
 
     @Override protected void onBoundsChange(Rect bounds) {
       face.set(bounds);
-      radius=Math.min(22f*density,Math.min(face.width(),face.height())*.5f);
+      radius=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
       edge.set(face);edge.inset(.45f*density,.45f*density);
       clip.rewind();
       if(!face.isEmpty())clip.addRoundRect(face,radius,radius,Path.Direction.CW);
