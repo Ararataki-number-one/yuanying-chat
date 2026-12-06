@@ -38,7 +38,7 @@ public class BrowserActivity extends ThemedActivity {
   private static final String NETWORK_CHECK="network", FINGERPRINT_CHECK="fingerprint";
   EnvironmentSpec.Identity openedEnvironment;
   final ArrayList<Tab> tabs=new ArrayList<>();
-  LinearLayout root,findBar,topBar;FrameLayout content;LinearLayout startStage;TextView startStageTitle,startStageReason,startStageHomeVal;ImageView startStageHomeIcon;Button startStageConfigBtn,startStageRetryBtn;EditText findText;TextView environmentName,notice,findCount,gestureHud;View networkLine;Button address,home,windows,tools,menu;
+  LinearLayout root,findBar,topBar;FrameLayout content;LinearLayout startStage;TextView startStageReason;EditText findText;TextView environmentName,notice,findCount,gestureHud;View networkLine;Button address,home,windows,tools,menu;
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
   BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand,networkDivider;boolean keyboardVisible,fullscreenMode,routeReady;
   String orientationMode=BrowserOrientationPolicy.MODE_AUTO;
@@ -303,7 +303,7 @@ public class BrowserActivity extends ThemedActivity {
     congestionSwitchBtn.setMinHeight(dp(32));
     congestionSwitchBtn.setMinimumHeight(dp(32));
     congestionSwitchBtn.setPadding(dp(12),dp(4),dp(12),dp(4));
-    congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.brandBlue(),16,android.graphics.Color.TRANSPARENT));
+    congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.tone(0xff0067d8,0xff2b6de0),16,android.graphics.Color.TRANSPARENT));
     ReferenceUi.attachPressScale(congestionSwitchBtn,0.95f);
     LinearLayout.LayoutParams swLp=new LinearLayout.LayoutParams(-2,-2);swLp.setMarginStart(dp(8));
     congestionBar.addView(congestionSwitchBtn,swLp);
@@ -403,127 +403,28 @@ public class BrowserActivity extends ThemedActivity {
     LinearLayout wrap=DesignUi.column(this);
     wrap.setGravity(Gravity.CENTER);
     wrap.setBackgroundColor(ReferenceUi.canvasBg());
-    wrap.setPadding(dp(22),dp(24),dp(22),dp(24));
-    LinearLayout card=DesignUi.column(this);
-    card.setGravity(Gravity.CENTER_HORIZONTAL);
-    card.setPadding(dp(22),dp(28),dp(22),dp(22));
-    card.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(this,24f));
-
-    int slot=openedEnvironment!=null?openedEnvironment.slot:Profiles.slot(this);
-    EnvironmentWorkspaceStyle.Emblem emblem=new EnvironmentWorkspaceStyle.Emblem(this,true);
-    emblem.bind(slot);
-    card.addView(emblem,new LinearLayout.LayoutParams(dp(60),dp(60)));
-
-    startStageTitle=ReferenceUi.heroTitle(this,Profiles.display(this,slot));
-    startStageTitle.setGravity(Gravity.CENTER);
-    LinearLayout.LayoutParams tLp=new LinearLayout.LayoutParams(-1,-2);tLp.topMargin=dp(14);
-    card.addView(startStageTitle,tLp);
-
-    LinearLayout pills=DesignUi.row(this);
-    pills.setGravity(Gravity.CENTER);
-    String rawVer=CefriumEngine.chromiumVersion();
-    String major=rawVer!=null&&rawVer.contains(".")?rawVer.substring(0,rawVer.indexOf('.')):"158";
-    TextView p1=ReferenceUi.microTag(this,"Chromium "+major,2);
-    TextView p2=ReferenceUi.microTag(this,"17 项反指纹",1);
-    TextView p3=ReferenceUi.microTag(this,"隔离槽 "+String.format(Locale.ROOT,"%02d",slot+1),0);
-    LinearLayout.LayoutParams p2Lp=new LinearLayout.LayoutParams(-2,-2);p2Lp.setMarginStart(dp(6));
-    LinearLayout.LayoutParams p3Lp=new LinearLayout.LayoutParams(-2,-2);p3Lp.setMarginStart(dp(6));
-    pills.addView(p1);pills.addView(p2,p2Lp);pills.addView(p3,p3Lp);
-    LinearLayout.LayoutParams pillsLp=new LinearLayout.LayoutParams(-1,-2);pillsLp.topMargin=dp(10);
-    card.addView(pills,pillsLp);
-
-    LinearLayout homeRow=DesignUi.row(this);
-    homeRow.setGravity(Gravity.CENTER_VERTICAL);
-    homeRow.setPadding(dp(14),dp(10),dp(12),dp(10));
-    homeRow.setMinimumHeight(dp(44));
-    homeRow.setBackground(new android.graphics.drawable.RippleDrawable(
-        android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
-        new ReferenceSurfaces.RecessedBoxDrawable(this,14f),
-        new ReferenceSurfaces.AdaptiveSurface(this,14,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
-    startStageHomeIcon=new ImageView(this);
-    startStageHomeIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams hiLp=new LinearLayout.LayoutParams(dp(24),dp(24));hiLp.setMarginEnd(dp(9));
-    homeRow.addView(startStageHomeIcon,hiLp);
-    syncStartStageHomeIcon(false);
-    TextView hKey=ReferenceUi.crisp(ReferenceUi.workspaceText(this,"默认主页",12,ReferenceUi.secondaryInk(),false));
-    homeRow.addView(hKey,new LinearLayout.LayoutParams(-2,-2));
-    startStageHomeVal=ReferenceUi.crisp(ReferenceUi.workspaceText(this,BrowserPreferences.homeLabel(this),13,ReferenceUi.inkPrimary(),true));
-    startStageHomeVal.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    startStageHomeVal.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-    startStageHomeVal.setSingleLine(true);startStageHomeVal.setEllipsize(TextUtils.TruncateAt.END);
-    startStageHomeVal.setPadding(dp(8),0,dp(4),0);
-    homeRow.addView(startStageHomeVal,new LinearLayout.LayoutParams(0,-2,1));
-    ImageView hChev=new ImageView(this);
-    hChev.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
-    hChev.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    homeRow.addView(hChev,new LinearLayout.LayoutParams(dp(13),dp(13)));
-    homeRow.setClickable(true);homeRow.setFocusable(true);
-    homeRow.setContentDescription("切换默认主页，支持反重力、ChatGPT、Claude、Gemini 与自定义");
-    ReferenceUi.attachPressScale(homeRow,0.975f);
-    homeRow.setOnClickListener(v->{ReferenceUi.hapticTick(v);BrowserSettingsUi.show(this,this::onHomePreferenceChanged);});
-    LinearLayout.LayoutParams hrLp=new LinearLayout.LayoutParams(-1,-2);hrLp.topMargin=dp(16);
-    card.addView(homeRow,hrLp);
+    wrap.setPadding(dp(24),dp(24),dp(24),dp(24));
 
     LinearLayout banner=DesignUi.row(this);
     banner.setGravity(Gravity.CENTER_VERTICAL);
-    banner.setBackground(new ReferenceSurfaces.RecessedBoxDrawable(this,14f));
-    banner.setPadding(dp(14),dp(12),dp(14),dp(12));
+    banner.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(this,16f));
+    banner.setPadding(dp(16),dp(12),dp(18),dp(12));
     ImageView bDot=new ImageView(this);
     bDot.setImageDrawable(new ReferenceSurfaces.HaloDotDrawable(this,ReferenceUi.amberAccent()));
     bDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams biLp=new LinearLayout.LayoutParams(dp(10),dp(10));biLp.setMarginEnd(dp(10));
     banner.addView(bDot,biLp);
-    startStageReason=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在准备独立 Chromium 引擎与网络…",13,ReferenceUi.inkPrimary(),false));
+    startStageReason=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在准备独立 Chromium 线路…",13,ReferenceUi.inkPrimary(),false));
     startStageReason.setTypeface(ReferenceUi.TYPE_MEDIUM);
-    banner.addView(startStageReason,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout.LayoutParams bnLp=new LinearLayout.LayoutParams(-1,-2);bnLp.topMargin=dp(10);
-    card.addView(banner,bnLp);
+    banner.addView(startStageReason,new LinearLayout.LayoutParams(-2,-2));
 
-    startStageConfigBtn=DesignUi.button(this,"配置当前环境线路",true,()->{
-      ReferenceUi.hapticClick(startStageConfigBtn);
-      openNetworkSettings();
-    });
-    ReferenceUi.stylePill(startStageConfigBtn,true,false);
-    LinearLayout.LayoutParams cLp=new LinearLayout.LayoutParams(-1,dp(48));cLp.topMargin=dp(18);
-    card.addView(startStageConfigBtn,cLp);
-
-    startStageRetryBtn=DesignUi.button(this,"重新检测连接",false,()->{
-      ReferenceUi.hapticTick(startStageRetryBtn);
-      if(selected!=null)selected.fingerprintError="";
-      loadFingerprintState();
-      if(runtime!=null)runtime.refresh(true);
-    });
-    ReferenceUi.stylePill(startStageRetryBtn,false,false);
-    LinearLayout.LayoutParams rLp=new LinearLayout.LayoutParams(-1,dp(46));rLp.topMargin=dp(10);
-    card.addView(startStageRetryBtn,rLp);
-
-    LinearLayout.LayoutParams cardLp=new LinearLayout.LayoutParams(-1,-2);
-    card.setLayoutParams(cardLp);
-    wrap.addView(card,cardLp);
+    wrap.addView(banner,new LinearLayout.LayoutParams(-2,-2));
     return wrap;
-  }
-
-  private void syncStartStageHomeIcon(boolean animate){
-    if(startStageHomeIcon==null)return;
-    BrowserHomePresets.Preset p=BrowserHomePresets.match(BrowserPreferences.home(this));
-    String glyph=p!=null?p.glyph:"home";
-    startStageHomeIcon.setImageDrawable(new ReferenceSurfaces.IconTileDrawable(this,glyph,24,false,false));
-    if(animate&&ReferenceUi.animationsEnabled()){
-      startStageHomeIcon.animate().cancel();
-      startStageHomeIcon.setScaleX(0.82f);startStageHomeIcon.setScaleY(0.82f);
-      startStageHomeIcon.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
-    }
   }
 
   void onHomePreferenceChanged(){
     if(destroyed||isFinishing())return;
     String nextHome=BrowserPreferences.home(this);
-    if(startStageHomeVal!=null){
-      startStageHomeVal.setText(BrowserPreferences.homeLabel(this));
-      startStageHomeVal.setTextColor(ReferenceUi.inkPrimary());
-      ReferenceUi.animateContentReveal(startStageHomeVal,0);
-    }
-    syncStartStageHomeIcon(true);
     if(selected!=null&&!selected.committedPage&&!routeReady){
       selected.url=nextHome;
       updateChrome();
@@ -551,18 +452,8 @@ public class BrowserActivity extends ThemedActivity {
     }
     startStage.animate().cancel();
     startStage.setScaleX(1f);startStage.setScaleY(1f);
-    if(startStageHomeVal!=null){
-      startStageHomeVal.setText(BrowserPreferences.homeLabel(this));
-      startStageHomeVal.setTextColor(ReferenceUi.inkPrimary());
-    }
-    syncStartStageHomeIcon(false);
-    if(startStageTitle!=null){
-      int slot=openedEnvironment!=null?openedEnvironment.slot:Profiles.slot(this);
-      startStageTitle.setText(Profiles.display(this,slot));
-      startStageTitle.setTextColor(ReferenceUi.inkPrimary());
-    }
     if(startStageReason!=null){
-      String text=reason==null||reason.trim().isEmpty()?"请先为当前环境配置浏览器线路":reason.trim();
+      String text=reason==null||reason.trim().isEmpty()?"正在准备独立 Chromium 线路…":reason.trim();
       startStageReason.setText(text);
       startStageReason.setTextColor(ReferenceUi.inkPrimary());
     }
@@ -714,13 +605,14 @@ public class BrowserActivity extends ThemedActivity {
       if(root!=null)root.setBackgroundColor(ReferenceUi.canvasBg());
       if(networkDivider!=null)networkDivider.setBackgroundColor(ReferenceUi.dividerColor());
       syncEnvironmentIcon();
+      if(address!=null){BrowserToolbarUi.address(address);address.setPadding(dp(12),dp(8),dp(14),dp(8));GlassMotion.reset(address);}
       lastAddressScheme=-1;
-      showCurrentAddress();
+      showCurrentAddress(true);
       if(windows!=null)windows.invalidate();
       if(networkUi!=null)networkUi.update();
       if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
       if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
-      if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.brandBlue(),16,android.graphics.Color.TRANSPARENT));
+      if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.tone(0xff0067d8,0xff2b6de0),16,android.graphics.Color.TRANSPARENT));
       if(findBar!=null)findBar.setBackgroundColor(ReferenceUi.frostBg());
       if(findText!=null){findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));}
       if(findCount!=null)findCount.setTextColor(ReferenceUi.secondaryInk());
@@ -729,12 +621,8 @@ public class BrowserActivity extends ThemedActivity {
         notice.setTextColor(ReferenceUi.inkPrimary());
         notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf2171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
       }
-      if(startStageTitle!=null)startStageTitle.setTextColor(ReferenceUi.inkPrimary());
       if(startStageReason!=null)startStageReason.setTextColor(ReferenceUi.inkPrimary());
-      if(startStageConfigBtn!=null)ReferenceUi.stylePill(startStageConfigBtn,true,false);
-      if(startStageRetryBtn!=null)ReferenceUi.stylePill(startStageRetryBtn,false,false);
-      if(startStage!=null)startStage.setBackgroundColor(ReferenceUi.canvasBg());
-      if(address!=null){BrowserToolbarUi.address(address);address.setPadding(dp(12),dp(8),dp(14),dp(8));GlassMotion.press(address,false);}
+      if(startStage!=null){startStage.setBackgroundColor(ReferenceUi.canvasBg());startStage.invalidate();}
       if(gestureHud!=null){
         gestureHud.setTextColor(ReferenceUi.inkPrimary());
         gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf0171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
@@ -1485,6 +1373,7 @@ public class BrowserActivity extends ThemedActivity {
       }
       @Override public void onProgressChanged(CefriumBrowser source,int value){
         if(live(tab,source)&&tab==selected){
+          if(!BrowserStabilityPolicy.shouldAcceptProgressUpdate(tab.loading,value))return;
           if(value!=lastProgressValue){
             lastProgressValue=value;
             setLoadingProgress(value);
@@ -1819,7 +1708,9 @@ public class BrowserActivity extends ThemedActivity {
     environmentName.setCompoundDrawablePadding(dp(7));
   }
 
-  private void showCurrentAddress(){
+  private void showCurrentAddress(){showCurrentAddress(false);}
+
+  private void showCurrentAddress(boolean forceRestyle){
     if(selected==null||address==null)return;
     String url=selected.url==null?"":selected.url;
     boolean isHttps=url.startsWith("https://");
@@ -1837,7 +1728,7 @@ public class BrowserActivity extends ThemedActivity {
       address.setCompoundDrawables(lead,null,null,null);
       address.setCompoundDrawablePadding(dp(6));
     }
-    if(!display.contentEquals(address.getText())){
+    if(BrowserStabilityPolicy.shouldRestyleAddressBar(!display.contentEquals(address.getText()),forceRestyle)){
       int slash=display.indexOf('/');
       if(slash>0&&slash<display.length()&&!display.equals("网址或搜索")&&!isHttp){
         android.text.SpannableString styled=new android.text.SpannableString(display);

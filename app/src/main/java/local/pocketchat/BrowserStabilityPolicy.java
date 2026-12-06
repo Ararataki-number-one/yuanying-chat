@@ -300,4 +300,14 @@ final class BrowserStabilityPolicy {
   static boolean shouldReapRenderersOnAppTrim(int trimLevel) {
     return trimLevel == 10 || trimLevel == 15 || trimLevel >= 20;
   }
+
+  /** Ignores trailing <100% progress ticks emitted after Chromium already reported loading finished. */
+  static boolean shouldAcceptProgressUpdate(boolean tabLoading, int progressValue) {
+    return tabLoading || progressValue >= 100;
+  }
+
+  /** Rebuilds the address bar SpannableString whenever the URL text changes OR light/dark theme flips. */
+  static boolean shouldRestyleAddressBar(boolean displayChanged, boolean themeChanged) {
+    return displayChanged || themeChanged;
+  }
 }

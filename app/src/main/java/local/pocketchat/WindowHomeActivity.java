@@ -28,8 +28,8 @@ public class WindowHomeActivity extends ThemedActivity {
   EnvironmentHomeSnapshot snapshot;
   EnvironmentRefreshQueue<EnvironmentHomeSnapshot> snapshotQueue;
   final java.util.concurrent.ExecutorService snapshotWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{Thread thread=new Thread(r,"environment-workspace-read");thread.setDaemon(true);return thread;});
-  LinearLayout environmentList,maintenanceRows,emptyRows,overviewHost,quickAddHost;
-  String overviewSignature="",quickAddSignature="";
+  LinearLayout environmentList,maintenanceRows,emptyRows,quickAddHost;
+  String quickAddSignature="";
   GlassBackdrop backdrop;
   ScrollView workspaceScroll;
   LinearLayout workspaceContent,workspaceFooter,navigationBar;
@@ -80,7 +80,6 @@ public class WindowHomeActivity extends ThemedActivity {
     preparation.setVisibility(View.GONE);DesignUi.addCard(box,preparation);
     problem=workspaceText("",ReferenceUi.BODY_SIZE,DesignUi.RED,false);problem.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);problem.setVisibility(View.GONE);box.addView(problem);
     cards=DesignUi.column(this);box.addView(cards);
-    overviewHost=DesignUi.column(this);cards.addView(overviewHost,new LinearLayout.LayoutParams(-1,-2));
     maintenanceRows=DesignUi.column(this);cards.addView(maintenanceRows);
     environmentList=DesignUi.column(this);cards.addView(environmentList,new LinearLayout.LayoutParams(-1,-2));
     quickAddHost=DesignUi.column(this);cards.addView(quickAddHost,new LinearLayout.LayoutParams(-1,-2));
@@ -272,7 +271,6 @@ public class WindowHomeActivity extends ThemedActivity {
     int activeCount=0;
     for(JSONObject row:ordered)if(EnvironmentPresentation.active(row,running))activeCount++;
     setText(count,ordered.isEmpty()&&maintenance>0?maintenance+" 个环境待完成维护":ordered.size()+" 个环境 · "+activeCount+" 个运行中");
-    renderOverviewStrip(ordered.size(),activeCount);
     renderQuickAddCard(ordered.size());
     if(!ordered.isEmpty())ReferenceUi.staggerReveal(cards,32,120);
     String empty=ordered.isEmpty()?(maintenance>0?"maintenance":"empty"):"";
@@ -286,78 +284,6 @@ public class WindowHomeActivity extends ThemedActivity {
     if(anchor!=null&&(structure||environmentList.isLayoutRequested()||maintenanceRows.isLayoutRequested()
         ||selectionBar.getVisibility()==View.VISIBLE&&selectionBar.isLayoutRequested()))
       restoreEnvironmentPosition(workspaceScroll,anchor,anchorTop,positionToken);
-  }
-  private void renderOverviewStrip(int total,int activeCount){
-    if(overviewHost==null)return;
-    boolean show=!selecting&&total>0;
-    String sig=(AppAppearance.dark()?"D|":"L|")+show+"|"+total+"|"+activeCount;
-    if(sig.equals(overviewSignature))return;
-    overviewSignature=sig;
-    overviewHost.removeAllViews();
-    if(!show){overviewHost.setVisibility(View.GONE);return;}
-    overviewHost.setVisibility(View.VISIBLE);
-    String rawVer=CefriumEngine.chromiumVersion();
-    String majorVer=rawVer!=null&&rawVer.contains(".")?rawVer.substring(0,rawVer.indexOf('.')):(rawVer==null||rawVer.isEmpty()?"158":rawVer);
-
-    LinearLayout hero=DesignUi.column(this);
-    hero.setPadding(dp(18),dp(14),dp(18),dp(15));
-    hero.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(this,22f));
-
-    // Top metadata line + quiet status pill
-    LinearLayout topRow=DesignUi.row(this);
-    topRow.setGravity(Gravity.CENTER_VERTICAL);
-    TextView eyebrow=ReferenceUi.crisp(workspaceText("独立隔离工作台 · Chromium "+majorVer,12,ReferenceUi.secondaryInk(),true));
-    eyebrow.setTypeface(ReferenceUi.TYPE_SEMIBOLD);eyebrow.setLetterSpacing(0.015f);
-    topRow.addView(eyebrow,new LinearLayout.LayoutParams(0,-2,1));
-
-    int statusColor=activeCount>0?ReferenceUi.greenInk():ReferenceUi.secondaryInk();
-    TextView livePill=ReferenceUi.tabular(ReferenceUi.crisp(workspaceText(activeCount>0?(activeCount+" 运行中"):"待命就绪",11,statusColor,true)));
-    livePill.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    livePill.setGravity(Gravity.CENTER_VERTICAL);
-    livePill.setPadding(dp(9),dp(4),dp(9),dp(4));
-    livePill.setCompoundDrawables(new ReferenceSurfaces.HaloDotDrawable(this,statusColor),null,null,null);
-    livePill.setCompoundDrawablePadding(dp(5));
-    livePill.setBackground(new ReferenceSurfaces.AdaptiveSurface(this,999,
-        activeCount>0?0x160f7344:0x0e0f172a,activeCount>0?0x2634d38b:0x16ffffff));
-    topRow.addView(livePill,new LinearLayout.LayoutParams(-2,-2));
-    hero.addView(topRow,new LinearLayout.LayoutParams(-1,-2));
-
-    // Editorial metric row with tightened optical baseline
-    LinearLayout metricRow=DesignUi.row(this);
-    metricRow.setGravity(Gravity.BOTTOM);
-    LinearLayout.LayoutParams mrLp=new LinearLayout.LayoutParams(-1,-2);mrLp.topMargin=dp(10);
-    TextView bigNum=ReferenceUi.tabular(ReferenceUi.crisp(workspaceText(String.valueOf(total),26,ReferenceUi.inkPrimary(),true)));
-    bigNum.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,26f);
-    bigNum.setTypeface(ReferenceUi.TYPE_DISPLAY);
-    metricRow.addView(bigNum,new LinearLayout.LayoutParams(-2,-2));
-    TextView unit=ReferenceUi.tabular(ReferenceUi.crisp(workspaceText(" / "+Profiles.MAX+" 隔离槽位",12,ReferenceUi.secondaryInk(),false)));
-    unit.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12.5f);
-    unit.setTypeface(ReferenceUi.TYPE_MEDIUM);
-    unit.setPadding(dp(3),0,dp(8),dp(2));
-    metricRow.addView(unit,new LinearLayout.LayoutParams(0,-2,1));
-    TextView shieldChip=ReferenceUi.microTag(this,"17 项原生反指纹",0);
-    metricRow.addView(shieldChip,new LinearLayout.LayoutParams(-2,-2));
-    hero.addView(metricRow,mrLp);
-
-    // 8-segment precision capacity bar (zero redundant CTA duplication with environment cards below)
-    LinearLayout segBar=DesignUi.row(this);
-    LinearLayout.LayoutParams sbLp=new LinearLayout.LayoutParams(-1,-2);sbLp.topMargin=dp(11);
-    for(int i=0;i<Profiles.MAX;i++){
-      View seg=new View(this);
-      boolean used=i<total;
-      seg.setBackground(new ReferenceSurfaces.AdaptiveSurface(this,999,
-          used?0xff0067d8:0x16111827,used?0xff6da4ff:0x1cffffff));
-      seg.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-      LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(0,dp(4),1);
-      if(i>0)sp.setMarginStart(dp(5));
-      segBar.addView(seg,sp);
-    }
-    hero.addView(segBar,sbLp);
-    ReferenceUi.animateCapacitySegments(segBar);
-
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-    lp.bottomMargin=dp(12);
-    overviewHost.addView(hero,lp);
   }
   private void renderQuickAddCard(int total){
     if(quickAddHost==null)return;

@@ -292,8 +292,9 @@ final class ReferenceSurfaces {
     @Override public int getIntrinsicHeight(){return sizePx;}
     @Override public void draw(Canvas canvas){
       Rect b=getBounds();float cx=b.exactCenterX(),cy=b.exactCenterY();
-      paint.setColor((color&0x00ffffff)|0x33000000);canvas.drawCircle(cx,cy,haloR,paint);
-      paint.setColor(color);canvas.drawCircle(cx,cy,coreR,paint);
+      int resolved=AppAppearance.color(color);
+      paint.setColor((resolved&0x00ffffff)|0x33000000);canvas.drawCircle(cx,cy,haloR,paint);
+      paint.setColor(resolved);canvas.drawCircle(cx,cy,coreR,paint);
     }
     @Override public void setAlpha(int a){paint.setAlpha(a);invalidateSelf();}
     @Override public void setColorFilter(ColorFilter f){paint.setColorFilter(f);invalidateSelf();}

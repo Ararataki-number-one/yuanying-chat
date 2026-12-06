@@ -1777,6 +1777,19 @@ public final class PocketCoreFeaturesTest {
             && Math.abs(BrowserStabilityPolicy.zoomFactorToCefriumLevel(1.2) - 1.0) < 1e-6
             && BrowserStabilityPolicy.zoomFactorToCefriumLevel(0.25) < -7.5
             && Math.abs(BrowserStabilityPolicy.zoomFactorToCefriumLevel(Double.NaN)) < 1e-9);
+
+    check("shouldAcceptProgressUpdate ignores trailing sub-100 progress after page finishes loading",
+        BrowserStabilityPolicy.shouldAcceptProgressUpdate(true, 15)
+            && BrowserStabilityPolicy.shouldAcceptProgressUpdate(true, 98)
+            && BrowserStabilityPolicy.shouldAcceptProgressUpdate(false, 100)
+            && !BrowserStabilityPolicy.shouldAcceptProgressUpdate(false, 98)
+            && !BrowserStabilityPolicy.shouldAcceptProgressUpdate(false, 0));
+
+    check("shouldRestyleAddressBar rebuilds URL path span on live dark/light theme switches even for unchanged URLs",
+        BrowserStabilityPolicy.shouldRestyleAddressBar(true, false)
+            && BrowserStabilityPolicy.shouldRestyleAddressBar(false, true)
+            && BrowserStabilityPolicy.shouldRestyleAddressBar(true, true)
+            && !BrowserStabilityPolicy.shouldRestyleAddressBar(false, false));
   }
 
   private static void testQrScanPolicy() {
