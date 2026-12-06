@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.6（147）
+## 最新正式版 2.4.7（148）
 
-修复反重力等站点点击 Sign in 跳转 accounts.google.com 时在 Chromium 导航节流回调内同步切换 UA 触发的 libcef.so 原生崩溃；重构网页焦点移交逻辑，递归聚焦嵌套 ContentView 并消除启动页左上角焦点灰框；修复手机版切电脑版或新建桌面标签页首次提交文档时桌面视口（1280px）未同步下发的问题，通过 293 项纯 JVM 回归测试与 Android 15 硬件 GPU 实机全链路验证。
+修复手机版输入文字时页面缩放异常变化（输入期视口比例锁定，收起键盘即恢复双指缩放）；修复跨站 100% 缩放残留与 COOP / Google 登录跨源视口同步；指纹自检报告无侵入新增页内视口与点击诊断。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.6 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.6-chromium/PocketChat-2.4.6-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.6-chromium)
-- [2.4.6 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.6-chromium)
+- [下载 2.4.7 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.7-chromium/PocketChat-2.4.7-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.7-chromium)
+- [2.4.7 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.7-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
