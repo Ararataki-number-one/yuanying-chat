@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.8（149）
+## 最新正式版 2.4.9（150）
 
-彻底修复电脑版跨源 IFRAME（OOPIF）整页点击失效问题（如反重力 antigravity.google.com）：停用破坏 Viz 异步命中路由的 DeviceMetrics scale<1 仿真，改用 Chromium 原生桌面缩放，并修复跨站/手动缩放保持与 CDP 触控参数校验。
+精简浏览器准备页为单行状态提示并移除环境主页工作台卡片；完成手机版与电脑版暗黑模式全链路核验，修复实时切换深浅色后地址栏路径色残留、状态光晕点色值与页面加载完成进度条偶发滞留问题。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.8 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.8-chromium/PocketChat-2.4.8-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.8-chromium)
-- [2.4.8 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.8-chromium)
+- [下载 2.4.9 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.9-chromium/PocketChat-2.4.9-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.9-chromium)
+- [2.4.9 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.9-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
