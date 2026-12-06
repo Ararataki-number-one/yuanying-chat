@@ -356,7 +356,9 @@ final class BrowserViewportController {
     }else if(zoomNeeded){
       tab.lastAppliedZoom=pageZoom;
       if(documentCommitted&&!host.isEmpty())tab.lastZoomHost=host;
-      ChromiumFingerprintRuntime.applyZoom(view,pageZoom);
+      float density=activity.getResources().getDisplayMetrics().density;
+      if(density<=0f)density=1f;
+      ChromiumFingerprintRuntime.applyDesktopZoom(view,w/density,pageZoom);
     }
   }
 
@@ -413,12 +415,19 @@ final class BrowserViewportController {
     float clamped=BrowserPreferences.clampZoom(next);
     pageZoom=clamped;
     BrowserPreferences.savePageZoom(activity,clamped);
+    float density=activity.getResources().getDisplayMetrics().density;
+    if(density<=0f)density=1f;
+    int pxW=activity.content!=null&&activity.content.getWidth()>0?activity.content.getWidth():activity.getResources().getDisplayMetrics().widthPixels;
     for(BrowserActivity.Tab tab:new ArrayList<>(activity.tabs)){
       tab.lastAppliedZoom=clamped;
       CefriumBrowser view=tab.web;
       if(view!=null&&!view.isClosed()){
         tab.lastZoomHost=extractHost(tab.url);
-        ChromiumFingerprintRuntime.applyZoom(view,clamped);
+        if(tab.desktop&&!tab.googleAuthCompatActive){
+          ChromiumFingerprintRuntime.applyDesktopZoom(view,pxW/density,clamped);
+        }else{
+          ChromiumFingerprintRuntime.applyZoom(view,clamped);
+        }
       }else{
         tab.lastZoomHost="";
       }

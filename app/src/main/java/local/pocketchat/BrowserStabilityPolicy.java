@@ -36,12 +36,35 @@ final class BrowserStabilityPolicy {
 
   private BrowserStabilityPolicy() {}
 
-  /** Canonical signature used to coalesce identical CDP Emulation.setDeviceMetricsOverride calls. */
+  /** Canonical signature used to coalesce redundant desktop viewport / zoom updates. */
   static String viewportSignature(boolean desktop, int widthPx, int heightPx, String profileId, String origin) {
     if (!desktop) return "mobile";
     String p = profileId == null ? "" : profileId.trim();
     String o = origin == null ? "" : origin.trim();
     return "desktop|" + widthPx + "x" + heightPx + "|" + p + "|" + o;
+  }
+
+  /**
+   * Computes the native Chromium browser zoom factor for Desktop mode on a narrow phone surface
+   * without using DevTools Emulation.setDeviceMetricsOverride(scale < 1), whose ScreenMetricsEmulator
+   * breaks Viz kHitTestAsk / InputTargetClient::FrameSinkIdAt routing into cross-origin OOPIFs
+   * (such as Antigravity Remote Control overlapped by the fixed OneGoogleBar avatar).
+   */
+  static double desktopZoomFactor(float surfaceDipWidth, int targetDesktopWidth, float pageZoom) {
+    float dipW = (Float.isFinite(surfaceDipWidth) && surfaceDipWidth > 120f) ? surfaceDipWidth : 390f;
+    int minDesktopW = targetDesktopWidth >= 640 ? targetDesktopWidth : 1080;
+    int targetW = Math.max(minDesktopW, Math.round(dipW));
+    double baseScale = Math.min(1.0, dipW / (double) targetW);
+    double safeZoom = (Float.isFinite(pageZoom) && pageZoom > 0f)
+        ? Math.max(0.50, Math.min(2.50, pageZoom))
+        : 1.0;
+    return Math.max(0.25, Math.min(5.0, baseScale * safeZoom));
+  }
+
+  /** Converts a positive browser zoom factor (0.25..5.0) to Chromium's log1.2 zoom level. */
+  static double zoomFactorToCefriumLevel(double zoomFactor) {
+    double safe = Double.isFinite(zoomFactor) ? Math.max(0.25, Math.min(5.0, zoomFactor)) : 1.0;
+    return Math.log(safe) / Math.log(1.2);
   }
 
   /**

@@ -187,7 +187,7 @@ final class ChromiumFingerprintRuntime {
     }
     if(spec.desktop()){
       try{
-        browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false,"maxTouchPoints",0).toString(),(ok,res)->{});
+        browser.executeDevToolsMethod("Emulation.setTouchEmulationEnabled",J.obj("enabled",false).toString(),(ok,res)->{});
       }catch(RuntimeException ignored){}
     }
     try{
@@ -310,12 +310,24 @@ final class ChromiumFingerprintRuntime {
   }
 
   static double zoomFactorToLevel(float zoomFactor){
-    return Math.log(BrowserPreferences.clampZoom(zoomFactor))/Math.log(1.2);
+    return BrowserStabilityPolicy.zoomFactorToCefriumLevel(BrowserPreferences.clampZoom(zoomFactor));
+  }
+
+  static double desktopZoomFactor(float surfaceDipWidth,float pageZoom){
+    return BrowserStabilityPolicy.desktopZoomFactor(
+        surfaceDipWidth,BrowserDisplay.DESKTOP_VIEWPORT_WIDTH,BrowserPreferences.clampZoom(pageZoom));
   }
 
   static void applyZoom(CefriumBrowser browser,float zoomFactor){
     if(browser==null||browser.isClosed())return;
     try{browser.setZoomLevel(zoomFactorToLevel(zoomFactor));}catch(RuntimeException ignored){}
+  }
+
+  static void applyDesktopZoom(CefriumBrowser browser,float surfaceDipWidth,float pageZoom){
+    if(browser==null||browser.isClosed())return;
+    try{
+      browser.setZoomLevel(BrowserStabilityPolicy.zoomFactorToCefriumLevel(desktopZoomFactor(surfaceDipWidth,pageZoom)));
+    }catch(RuntimeException ignored){}
   }
 
   static void setPageScaleFactor(CefriumBrowser browser,double scale){
@@ -332,7 +344,7 @@ final class ChromiumFingerprintRuntime {
     catch(RuntimeException ignored){}
   }
 
-  /** Applies native Chromium desktop viewport (CDP Emulation.setDeviceMetricsOverride) + Linux x86_64 UA/platform + clean DPR + page zoom. */
+  /** Applies native Chromium desktop zoom (without Emulation.setDeviceMetricsOverride scale<1) so OOPIF hit-testing stays 100% intact. */
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,boolean resetZoom,boolean forceReapply){
     applyDesktopPresentation(browser,desktop,surfaceDipWidth,surfaceDipHeight,displayDensity,BrowserPreferences.ZOOM_DEFAULT,"","",resetZoom,forceReapply,null);
   }
@@ -355,28 +367,7 @@ final class ChromiumFingerprintRuntime {
     }catch(RuntimeException ignored){}
   }
 
-  private static JSONObject desktopMetrics(float surfaceDipWidth,float surfaceDipHeight,float displayDensity,String seed,String deviceProfileId){
-    float dipW=surfaceDipWidth>120f?surfaceDipWidth:390f;
-    float dipH=surfaceDipHeight>120f?surfaceDipHeight:640f;
-    int targetW=Math.max(BrowserDisplay.DESKTOP_VIEWPORT_WIDTH,Math.round(dipW));
-    double scale=Math.min(1.0,dipW/(double)targetW);
-    int targetH=Math.max(200,(int)Math.round(dipH/scale));
-    DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(deviceProfileId,seed,true);
-    int sw=dp!=null&&dp.screenWidth>=1024?dp.screenWidth:1920;
-    int sh=dp!=null&&dp.screenHeight>=600?dp.screenHeight:1080;
-    // CDP deviceScaleFactor=0 preserves native hardware SurfaceView DPR for crisp rasterization and prevents
-    // Blink<->Viz tile-clip mismatches on fixed/blurred layers; window.devicePixelRatio is aligned in JS.
-    return J.obj(
-        "width",targetW,
-        "height",targetH,
-        "deviceScaleFactor",0,
-        "mobile",false,
-        "scale",scale,
-        "screenWidth",sw,
-        "screenHeight",sh);
-  }
-
-  /** Fast viewport-only resize (e.g. IME open/close) without clearing metrics or re-applying UA. */
+  /** Fast viewport-only resize (e.g. orientation/IME/origin commit) using native Chromium zoom level. */
   static void updateDesktopViewport(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,Runnable onReady){
     updateDesktopViewport(browser,surfaceDipWidth,surfaceDipHeight,displayDensity,pageZoom,"","",onReady);
   }
@@ -392,18 +383,13 @@ final class ChromiumFingerprintRuntime {
   static void updateDesktopViewportWithResult(CefriumBrowser browser,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String deviceProfileId,java.util.function.Consumer<Boolean> onResult){
     if(browser==null||browser.isClosed()){if(onResult!=null)onResult.accept(false);return;}
     final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
-    final JSONObject metrics;
-    try{metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed,deviceProfileId);}
-    catch(RuntimeException ignored){if(onResult!=null)onResult.accept(false);return;}
-    try{
-      browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->{
-        applyZoom(browser,effectiveZoom);
-        nudgeSurfaceComposite(browser);
-        if(onResult!=null)onResult.accept(ok);
-      });
-    }catch(RuntimeException ignored){
-      if(onResult!=null)onResult.accept(false);
-    }
+    // Avoid CDP Emulation.setDeviceMetricsOverride(scale < 1): Chromium 158 ScreenMetricsEmulator breaks
+    // Viz kHitTestAsk / InputTargetClient::FrameSinkIdAt routing into cross-origin OOPIFs on Android
+    // (causing all taps to fall onto the parent <IFRAME> element). Native Chromium browser zoom propagates
+    // cleanly across the entire FrameTree and keeps OOPIF hit-testing pixel-accurate.
+    applyDesktopZoom(browser,surfaceDipWidth,effectiveZoom);
+    nudgeSurfaceComposite(browser);
+    if(onResult!=null)onResult.accept(true);
   }
 
   static void applyDesktopPresentation(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String acceptLanguage,boolean resetZoom,boolean forceReapply,Runnable onReady){
@@ -417,47 +403,20 @@ final class ChromiumFingerprintRuntime {
   static void applyDesktopPresentationWithResult(CefriumBrowser browser,boolean desktop,float surfaceDipWidth,float surfaceDipHeight,float displayDensity,float pageZoom,String seed,String deviceProfileId,String acceptLanguage,boolean resetZoom,boolean forceReapply,java.util.function.Consumer<Boolean> onResult){
     if(browser==null||browser.isClosed()){if(onResult!=null)onResult.accept(false);return;}
     final float effectiveZoom=BrowserPreferences.clampZoom(pageZoom);
-    if(!desktop){
-      try{
-        browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->{
-          applyZoom(browser,effectiveZoom);
-          nudgeSurfaceComposite(browser);
-          if(onResult!=null)onResult.accept(ok);
-        });
-      }catch(RuntimeException ignored){
-        applyZoom(browser,effectiveZoom);
-        if(onResult!=null)onResult.accept(false);
-      }
-      return;
-    }
-    final JSONObject metrics;
-    try{
-      metrics=desktopMetrics(surfaceDipWidth,surfaceDipHeight,displayDensity,seed,deviceProfileId);
-    }catch(RuntimeException ignored){
-      if(onResult!=null)onResult.accept(false);
-      return;
-    }
-    final java.util.function.Consumer<Boolean> applyZoomOnly=applied->{
-      applyZoom(browser,effectiveZoom);
-      nudgeSurfaceComposite(browser);
-      if(onResult!=null)onResult.accept(applied);
-    };
-    final Runnable applyMetrics=()->{
+    final Runnable applyNativeZoom=()->{
       if(browser.isClosed()){if(onResult!=null)onResult.accept(false);return;}
-      try{
-        browser.executeDevToolsMethod("Emulation.setDeviceMetricsOverride",metrics.toString(),(ok,res)->applyZoomOnly.accept(ok));
-      }catch(RuntimeException ignored){
-        applyZoomOnly.accept(false);
+      if(desktop){
+        applyDesktopZoom(browser,surfaceDipWidth,effectiveZoom);
+      }else{
+        applyZoom(browser,effectiveZoom);
       }
+      nudgeSurfaceComposite(browser);
+      if(onResult!=null)onResult.accept(true);
     };
-    if(forceReapply){
-      try{
-        browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->applyMetrics.run());
-      }catch(RuntimeException ignored){
-        applyMetrics.run();
-      }
-    }else{
-      applyMetrics.run();
+    try{
+      browser.executeDevToolsMethod("Emulation.clearDeviceMetricsOverride","{}",(ok,res)->applyNativeZoom.run());
+    }catch(RuntimeException ignored){
+      applyNativeZoom.run();
     }
   }
 

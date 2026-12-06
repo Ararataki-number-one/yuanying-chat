@@ -1765,6 +1765,18 @@ public final class PocketCoreFeaturesTest {
             && !BrowserStabilityPolicy.shouldLockMobileImeScale(true, false, true, 1.0)
             && !BrowserStabilityPolicy.shouldLockMobileImeScale(false, true, true, 1.0)
             && !BrowserStabilityPolicy.shouldLockMobileImeScale(false, false, false, 1.0));
+
+    check("desktopZoomFactor and zoomFactorToCefriumLevel compute bounded native Chromium desktop zoom without DeviceMetrics scale<1",
+        Math.abs(BrowserStabilityPolicy.desktopZoomFactor(411.43f, 1080, 1.0f) - (411.43 / 1080.0)) < 0.002
+            && Math.abs(BrowserStabilityPolicy.desktopZoomFactor(411.43f, 1080, 1.5f) - (411.43 / 1080.0 * 1.5)) < 0.002
+            && Math.abs(BrowserStabilityPolicy.desktopZoomFactor(1200f, 1080, 1.0f) - 1.0) < 1e-6
+            && Math.abs(BrowserStabilityPolicy.desktopZoomFactor(1200f, 1080, 1.25f) - 1.25) < 1e-6
+            && BrowserStabilityPolicy.desktopZoomFactor(300f, 1080, 0.50f) >= 0.25
+            && BrowserStabilityPolicy.desktopZoomFactor(Float.NaN, 1080, Float.NaN) > 0.35
+            && Math.abs(BrowserStabilityPolicy.zoomFactorToCefriumLevel(1.0)) < 1e-9
+            && Math.abs(BrowserStabilityPolicy.zoomFactorToCefriumLevel(1.2) - 1.0) < 1e-6
+            && BrowserStabilityPolicy.zoomFactorToCefriumLevel(0.25) < -7.5
+            && Math.abs(BrowserStabilityPolicy.zoomFactorToCefriumLevel(Double.NaN)) < 1e-9);
   }
 
   private static void testQrScanPolicy() {
