@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.4.8",
-    "versionCode":  149,
+    "version":  "2.4.9",
+    "versionCode":  150,
     "abi":  "arm64-v8a",
     "minSdk":  26,
     "bytes":  133903684,
-    "sha256":  "8e24e45b9628dae9e32bb2e040784a33aec144390945e4d592c2d3670b5d3518",
+    "sha256":  "13b78d828696f88c14c1666e169af08766051de14aaa7bf3e5da55e8a1ab12b1",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.8-chromium/PocketChat-2.4.8-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **彻底修复电脑版跨源 `\u003cIFRAME\u003e`（OOPIF）整页点击失效问题（如反重力 `antigravity.google.com`）**：\n  - 根因定位：此前电脑版在窄屏手机上使用 DevTools `Emulation.setDeviceMetricsOverride(scale \u003c 1)` 实现缩屏，触发 Chromium 158 `ScreenMetricsEmulator` 缩放矩阵与 Viz 异步命中路由（`kHitTestAsk` -\u003e `InputTargetClient::FrameSinkIdAt`）不匹配；一旦跨源 OOPIF 上方存在任意悬浮元素（如反重力右上角固定 Google 头像栏）或圆角/裁剪容器，所有点击都会被错误退回主文档并打在外层 `\u003cIFRAME\u003e` 上导致整页点不动。\n  - 架构修复：电脑版全面停用会破坏跨源 OOPIF 路由的 `Emulation.setDeviceMetricsOverride(scale \u003c 1)`，改为清理残留仿真状态后通过 Chromium 原生 `CefriumBrowser.setZoomLevel(...)` 实现桌面宽屏缩放（由内核沿整棵 Frame 树与跨源 OOPIF 原生同步，`kHitTestAsk` 命中路由、`position: fixed` 与 `getBoundingClientRect` 均 100% 保持原貌）。\n  - 同步修复跨站导航提交与手动调节网页缩放时保持电脑版缩放路径，以及 CDP `Emulation.setTouchEmulationEnabled` 在关闭态附带 `maxTouchPoints: 0` 触发 `-32602` 协议报错的问题。\n- **质量验证**：\n  - 通过 **298 项纯 JVM 回归测试**（含桌面缩放倍率与 `log1.2` 换算单测）、Release R8、Lint 0 错误校验、16KB 页对齐与 Android 15 + Chromium 158 实机模拟器 5 组跨源 OOPIF 复现验证（叠加悬浮头像的真实 `antigravity.static.usercontent.goog` / `httpbin.org` OOPIF、圆角/裁剪/旋转 OOPIF、`antigravity.google.com` ↔ `accounts.google.com` 往返及 ChatGPT 电脑版与 17 项反指纹自检全部一次命中通过）。\n\n## 从 2.4.7 / 2.4.6 / 2.4.5 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.7 / 2.4.6，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e92%），实际仅需下载增量即可完成整包拼装与 SHA-256 校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.9-chromium/PocketChat-2.4.9-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **浏览器准备页与环境主页极致精简**：\n  - 精简浏览器启动/网络准备阶段（`startStage`）：移除大卡片、环境徽章、默认主页栏与冗余操作按钮，仅保留居中单行线路状态提示（`● 正在准备独立 Chromium 线路…`），浅色与深色模式均保持清爽对齐。\n  - 移除「环境」主页顶部「独立隔离工作台 · Chromium 158」总览卡片，首屏直达各独立环境卡片，减少视觉干扰。\n- **手机版与电脑版暗黑模式全链路排查与体验打磨**：\n  - 实机核验内置 Chromium 158 在手机版与电脑版网页下的暗黑模式表现：支持 `prefers-color-scheme: dark`、`matchMedia` 实时 `change` 事件、系统/应用独立切换（`跟随系统` / `始终白天` / `始终黑夜`）、冷启动、多标签后台同步、跨域 iframe 及 Google 登录页；网站遵循原生深色配色而不对图片或浅色站点强行反色。\n  - 修复实时切换浅色 ↔ 暗黑模式时，底部地址栏中 URL `/路径` 仍残留旧主题颜色（在暗黑模式下近乎不可见）的问题，切换外观时立即按当前主题重绘地址胶囊与路径配色。\n  - 修复状态光晕圆点（`HaloDotDrawable`）在实时切换主题时动态适配深浅色，并提升暗黑模式下线路拥堵提示「一键切换」按钮的文字对比度。\n  - 修复网页加载完成后，Chromium 偶发补发 `\u003c100%` 尾随进度事件导致顶部蓝色进度条卡在 ~98% 不消失的问题。\n- **质量验证**：\n  - 通过 **300 项纯 JVM 回归测试**（新增进度条尾随更新拦截与地址栏主题重绘单测）、Release R8、Lint 0 错误校验、16KB 页对齐与 Android 15 + Chromium 158 模拟器手机版/电脑版暗黑模式实测验证。\n\n## 从 2.4.8 / 2.4.7 / 2.4.6 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.8 / 2.4.7，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e92%），实际仅需下载增量即可完成整包拼装与 SHA-256 校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "c42868b458b443754bee43922244683076a23c20",
+    "sourceCommit":  "5266139711e6573fde9f47b7ab7dc8cc40558b8c",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.4.8-chromium",
-    "publishedAt":  "2026-12-06T09:50:45Z"
+    "releaseTag":  "v2.4.9-chromium",
+    "publishedAt":  "2026-12-06T12:03:39Z"
 }
