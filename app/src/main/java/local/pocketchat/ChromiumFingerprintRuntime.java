@@ -40,10 +40,12 @@ final class ChromiumFingerprintRuntime {
     int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.hardwareMode)
         ?dp.hardwareConcurrency
         :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
+    int effectiveMemory=FingerprintEnvironmentPolicy.resolveDeviceMemory(spec.deviceMemoryMode,dp.deviceMemory);
+    int[] screenSize=FingerprintEnvironmentPolicy.resolveScreenSize(spec.resolutionMode,dp.screenWidth,dp.screenHeight);
     FingerprintEnvironmentPolicy.WebGlProfile webglProfile=new FingerprintEnvironmentPolicy.WebGlProfile(dp.webglVendor,dp.webglRenderer);
     String version=CefriumEngine.chromiumVersion();
     String ua=dp.buildUserAgent(version);
-    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cdpAcceptLanguage(acceptLang),cores,dp.deviceMemory,dp,version,ua,geoPt):null;
+    String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cdpAcceptLanguage(acceptLang),cores,effectiveMemory,dp,version,ua,geoPt):null;
     String major=version.split("\\.")[0];
     CefriumBrowser.ScriptHandler handler=null;
     USED.put(browser,Boolean.TRUE);
@@ -94,7 +96,9 @@ final class ChromiumFingerprintRuntime {
               "deviceProfileLabel",dp.label,
               "deviceModel",dp.model,
               "platformVersion",dp.platformVersion,
-              "deviceMemory",dp.deviceMemory,
+              "deviceMemory",effectiveMemory,
+              "screenResolution",screenSize[0]+"x"+screenSize[1],
+              "doNotTrackMode",spec.doNotTrackMode,
               "timezone",effectiveTz,
               "locale",effectiveLocale,
               "acceptLanguages",acceptLang,
@@ -458,7 +462,8 @@ final class ChromiumFingerprintRuntime {
     int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(spec.hardwareMode)
         ?dp.hardwareConcurrency
         :FingerprintEnvironmentPolicy.resolveHardwareConcurrency(spec.hardwareMode,seed,spec.desktop());
-    return script(asset,spec,seed,gl,"","",cores,dp.deviceMemory);
+    int mem=FingerprintEnvironmentPolicy.resolveDeviceMemory(spec.deviceMemoryMode,dp.deviceMemory);
+    return script(asset,spec,seed,gl,"","",cores,mem);
   }
 
   static String script(String asset,ChromiumFingerprintSpec spec,String seed,FingerprintEnvironmentPolicy.WebGlProfile gl,String effectiveTz,String effectiveLocale,int cores,int deviceMemory){
@@ -488,6 +493,8 @@ final class ChromiumFingerprintRuntime {
     }else if(effectiveLocale!=null&&!effectiveLocale.isEmpty()){
       langArr.put(effectiveLocale);
     }
+    int[] resolvedScreen=FingerprintEnvironmentPolicy.resolveScreenSize(
+        spec.resolutionMode,dp==null?1920:dp.screenWidth,dp==null?1080:dp.screenHeight);
     JSONObject cfg=J.obj(
         "schema",1,
         "seed",seed,
@@ -500,8 +507,8 @@ final class ChromiumFingerprintRuntime {
         "webgpuVendor",dp==null?"":dp.webgpuVendor(),
         "webgpuArchitecture",dp==null?"":dp.webgpuArchitecture(),
         "webgpuDescription",dp==null?"":dp.webgpuDescription(),
-        "screenWidth",dp==null?1920:dp.screenWidth,
-        "screenHeight",dp==null?1080:dp.screenHeight,
+        "screenWidth",resolvedScreen[0],
+        "screenHeight",resolvedScreen[1],
         "dpr",spec.desktop()?((dp!=null&&"macOS".equals(dp.platform))?2:1):0,
         "jsPlatform",dp==null?(spec.desktop()?"Linux x86_64":"Linux armv8l"):dp.jsPlatform(),
         "osPlatform",dp==null?(spec.desktop()?"Linux":"Android"):dp.platform,
@@ -521,6 +528,7 @@ final class ChromiumFingerprintRuntime {
         "languages",langArr,
         "hardwareConcurrency",cores,
         "deviceMemory",deviceMemory,
+        "doNotTrackMode",spec.doNotTrackMode,
         "geolocationMode",spec.geolocationMode,
         "geoHasCoords",geoPt!=null&&geoPt.hasCoords(),
         "geoLat",geoPt!=null&&geoPt.hasCoords()?geoPt.latitude:0.0,

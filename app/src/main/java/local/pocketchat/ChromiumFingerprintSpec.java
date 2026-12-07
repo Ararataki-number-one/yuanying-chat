@@ -9,20 +9,24 @@ final class ChromiumFingerprintSpec {
   static final Set<String> FIELDS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
       "schema","engine","display","protection","canvas","webgl","audio","webrtc","workers",
       "timezoneMode","localeMode","hardwareMode","webglMode","webrtcMode","clientRects",
-      "deviceProfile","blockThirdPartyCookies","geolocationMode")));
+      "deviceProfile","blockThirdPartyCookies","geolocationMode",
+      "deviceMemoryMode","resolutionMode","doNotTrackMode")));
   final String display,protection,workers;
   final String timezoneMode,localeMode,hardwareMode,webglMode,webrtcMode,deviceProfile,geolocationMode;
+  final String deviceMemoryMode,resolutionMode,doNotTrackMode;
   final boolean canvas,webgl,audio,webrtc,clientRects,blockThirdPartyCookies;
 
   private ChromiumFingerprintSpec(
       String display,String protection,boolean canvas,boolean webgl,boolean audio,boolean webrtc,String workers,
       String timezoneMode,String localeMode,String hardwareMode,String webglMode,String webrtcMode,boolean clientRects,
-      String deviceProfile,boolean blockThirdPartyCookies,String geolocationMode){
+      String deviceProfile,boolean blockThirdPartyCookies,String geolocationMode,
+      String deviceMemoryMode,String resolutionMode,String doNotTrackMode){
     this.display=display;this.protection=protection;this.canvas=canvas;this.webgl=webgl;this.audio=audio;this.webrtc=webrtc;this.workers=workers;
     this.timezoneMode=timezoneMode;this.localeMode=localeMode;this.hardwareMode=hardwareMode;
     this.webglMode=webglMode;this.webrtcMode=webrtcMode;this.clientRects=clientRects;
     this.deviceProfile=deviceProfile;this.blockThirdPartyCookies=blockThirdPartyCookies;
     this.geolocationMode=geolocationMode;
+    this.deviceMemoryMode=deviceMemoryMode;this.resolutionMode=resolutionMode;this.doNotTrackMode=doNotTrackMode;
   }
 
   static ChromiumFingerprintSpec defaults(){return from(new JSONObject());}
@@ -97,10 +101,21 @@ final class ChromiumFingerprintSpec {
       throw new IllegalArgumentException("无效的地理位置策略");
     geolocationMode=FingerprintEnvironmentPolicy.normalizeGeolocationMode(geolocationMode);
 
+    String deviceMemoryMode=string(value,"deviceMemoryMode",enabled?FingerprintEnvironmentPolicy.MODE_AUTO:FingerprintEnvironmentPolicy.MODE_SYSTEM);
+    if(!FingerprintEnvironmentPolicy.isValidDeviceMemoryMode(deviceMemoryMode))
+      throw new IllegalArgumentException("无效的设备内存策略");
+    String resolutionMode=string(value,"resolutionMode",FingerprintEnvironmentPolicy.MODE_AUTO).trim().toLowerCase(Locale.ROOT);
+    if(!FingerprintEnvironmentPolicy.isValidResolutionMode(resolutionMode))
+      throw new IllegalArgumentException("无效的屏幕分辨率策略");
+    String doNotTrackMode=string(value,"doNotTrackMode",enabled?FingerprintEnvironmentPolicy.DNT_OFF:FingerprintEnvironmentPolicy.DNT_SYSTEM);
+    if(!FingerprintEnvironmentPolicy.isValidDoNotTrackMode(doNotTrackMode))
+      throw new IllegalArgumentException("无效的 Do Not Track 策略");
+
     return new ChromiumFingerprintSpec(
         display,protection,canvas,webgl,audio,webrtc,workers,
         timezoneMode,localeMode,hardwareMode,webglMode,webrtcMode,clientRects,
-        deviceProfile,blockThirdPartyCookies,geolocationMode);
+        deviceProfile,blockThirdPartyCookies,geolocationMode,
+        deviceMemoryMode,resolutionMode,doNotTrackMode);
   }
 
   static String string(JSONObject value,String name,String fallback){
@@ -142,6 +157,9 @@ final class ChromiumFingerprintSpec {
         "clientRects",clientRects,
         "deviceProfile",deviceProfile,
         "blockThirdPartyCookies",blockThirdPartyCookies,
-        "geolocationMode",geolocationMode);
+        "geolocationMode",geolocationMode,
+        "deviceMemoryMode",deviceMemoryMode,
+        "resolutionMode",resolutionMode,
+        "doNotTrackMode",doNotTrackMode);
   }
 }

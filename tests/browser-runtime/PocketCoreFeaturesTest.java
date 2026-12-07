@@ -34,6 +34,7 @@ public final class PocketCoreFeaturesTest {
     testBrowserHomePresets();
     testBrowserStabilityPolicy();
     testQrScanPolicy();
+    testExtendedFingerprintAndOsCatalog();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -1874,5 +1875,75 @@ public final class PocketCoreFeaturesTest {
     check("plain text QR classifies as TEXT and builds valid Google search URL",
         plain.kind == QrScanPolicy.Kind.TEXT
             && QrScanPolicy.searchUrl(plain.rawText).startsWith("https://www.google.com/search?q=Hello"));
+  }
+
+  private static void testExtendedFingerprintAndOsCatalog() {
+    // 1. OS-family grouping & desktop classification
+    check("isDesktopOs maps Windows/macOS/Linux to desktop and Android to mobile",
+        DeviceProfileCatalog.isDesktopOs(DeviceProfileCatalog.OS_WINDOWS)
+            && DeviceProfileCatalog.isDesktopOs(DeviceProfileCatalog.OS_MACOS)
+            && DeviceProfileCatalog.isDesktopOs(DeviceProfileCatalog.OS_LINUX)
+            && !DeviceProfileCatalog.isDesktopOs(DeviceProfileCatalog.OS_ANDROID));
+
+    List<DeviceProfileCatalog.Profile> winProfiles = DeviceProfileCatalog.profilesForOs(DeviceProfileCatalog.OS_WINDOWS);
+    List<DeviceProfileCatalog.Profile> macProfiles = DeviceProfileCatalog.profilesForOs(DeviceProfileCatalog.OS_MACOS);
+    List<DeviceProfileCatalog.Profile> linProfiles = DeviceProfileCatalog.profilesForOs(DeviceProfileCatalog.OS_LINUX);
+    List<DeviceProfileCatalog.Profile> andProfiles = DeviceProfileCatalog.profilesForOs(DeviceProfileCatalog.OS_ANDROID);
+    check("each OS family has coherent profiles matching its platform",
+        winProfiles.size() >= 4 && macProfiles.size() >= 2 && linProfiles.size() >= 4 && andProfiles.size() >= 6
+            && winProfiles.stream().allMatch(p -> p.desktop && DeviceProfileCatalog.OS_WINDOWS.equals(DeviceProfileCatalog.osFamilyOf(p)))
+            && macProfiles.stream().allMatch(p -> p.desktop && DeviceProfileCatalog.OS_MACOS.equals(DeviceProfileCatalog.osFamilyOf(p)))
+            && linProfiles.stream().allMatch(p -> p.desktop && DeviceProfileCatalog.OS_LINUX.equals(DeviceProfileCatalog.osFamilyOf(p)))
+            && andProfiles.stream().allMatch(p -> !p.desktop && DeviceProfileCatalog.OS_ANDROID.equals(DeviceProfileCatalog.osFamilyOf(p))));
+
+    // 2. Randomization avoids repeating the excluded profile when alternatives exist
+    Random rng = new Random(42L);
+    DeviceProfileCatalog.Profile firstWin = winProfiles.get(0);
+    boolean rotatedAway = true;
+    for (int i = 0; i < 16; i++) {
+      DeviceProfileCatalog.Profile next = DeviceProfileCatalog.randomProfileForOs(DeviceProfileCatalog.OS_WINDOWS, firstWin.id, rng);
+      if (firstWin.id.equals(next.id) || !DeviceProfileCatalog.OS_WINDOWS.equals(DeviceProfileCatalog.osFamilyOf(next))) {
+        rotatedAway = false;
+        break;
+      }
+    }
+    check("randomProfileForOs rotates to another coherent profile within the same OS family", rotatedAway);
+
+    // 3. Device memory policy
+    check("deviceMemoryMode validates auto/system/2/4/8/16 and rejects bogus values",
+        FingerprintEnvironmentPolicy.isValidDeviceMemoryMode(FingerprintEnvironmentPolicy.MODE_AUTO)
+            && FingerprintEnvironmentPolicy.isValidDeviceMemoryMode(FingerprintEnvironmentPolicy.MODE_SYSTEM)
+            && FingerprintEnvironmentPolicy.isValidDeviceMemoryMode("2")
+            && FingerprintEnvironmentPolicy.isValidDeviceMemoryMode("4")
+            && FingerprintEnvironmentPolicy.isValidDeviceMemoryMode("8")
+            && FingerprintEnvironmentPolicy.isValidDeviceMemoryMode("16")
+            && !FingerprintEnvironmentPolicy.isValidDeviceMemoryMode("3")
+            && !FingerprintEnvironmentPolicy.isValidDeviceMemoryMode("64"));
+    check("resolveDeviceMemory honors auto, system (0), and explicit values",
+        FingerprintEnvironmentPolicy.resolveDeviceMemory(FingerprintEnvironmentPolicy.MODE_AUTO, 8) == 8
+            && FingerprintEnvironmentPolicy.resolveDeviceMemory(FingerprintEnvironmentPolicy.MODE_SYSTEM, 8) == 0
+            && FingerprintEnvironmentPolicy.resolveDeviceMemory("4", 8) == 4);
+
+    // 4. Resolution policy
+    check("resolutionMode validates auto and realistic desktop dimensions while rejecting absurd sizes",
+        FingerprintEnvironmentPolicy.isValidResolutionMode(FingerprintEnvironmentPolicy.MODE_AUTO)
+            && FingerprintEnvironmentPolicy.isValidResolutionMode("1920x1080")
+            && FingerprintEnvironmentPolicy.isValidResolutionMode("2560x1440")
+            && FingerprintEnvironmentPolicy.isValidResolutionMode("1512x982")
+            && !FingerprintEnvironmentPolicy.isValidResolutionMode("320x240")
+            && !FingerprintEnvironmentPolicy.isValidResolutionMode("9999x9999")
+            && !FingerprintEnvironmentPolicy.isValidResolutionMode("not-a-res"));
+    int[] autoRes = FingerprintEnvironmentPolicy.resolveScreenSize(FingerprintEnvironmentPolicy.MODE_AUTO, 1512, 982);
+    int[] customRes = FingerprintEnvironmentPolicy.resolveScreenSize("2560x1440", 1920, 1080);
+    check("resolveScreenSize falls back to profile size on auto and parses custom WxH",
+        autoRes[0] == 1512 && autoRes[1] == 982 && customRes[0] == 2560 && customRes[1] == 1440);
+
+    // 5. Do Not Track policy
+    check("doNotTrackMode validates off/on/system and rejects arbitrary strings",
+        FingerprintEnvironmentPolicy.isValidDoNotTrackMode(FingerprintEnvironmentPolicy.DNT_OFF)
+            && FingerprintEnvironmentPolicy.isValidDoNotTrackMode(FingerprintEnvironmentPolicy.DNT_ON)
+            && FingerprintEnvironmentPolicy.isValidDoNotTrackMode(FingerprintEnvironmentPolicy.DNT_SYSTEM)
+            && !FingerprintEnvironmentPolicy.isValidDoNotTrackMode("1")
+            && !FingerprintEnvironmentPolicy.isValidDoNotTrackMode("true"));
   }
 }

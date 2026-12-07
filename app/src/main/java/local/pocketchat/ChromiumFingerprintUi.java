@@ -48,10 +48,37 @@ final class ChromiumFingerprintUi {
 
   private static final String[] HW_VALUES={
       FingerprintEnvironmentPolicy.MODE_AUTO,
-      FingerprintEnvironmentPolicy.MODE_SYSTEM,"4","6","8","12"
+      FingerprintEnvironmentPolicy.MODE_SYSTEM,"4","6","8","12","16"
   };
   private static final String[] HW_LABELS={
-      "按环境自动（推荐）","跟随真机","4 核","6 核","8 核","12 核"
+      "按环境自动（推荐）","跟随真机","4 核","6 核","8 核","12 核","16 核"
+  };
+
+  private static final String[] MEM_VALUES={
+      FingerprintEnvironmentPolicy.MODE_AUTO,
+      FingerprintEnvironmentPolicy.MODE_SYSTEM,"2","4","8"
+  };
+  private static final String[] MEM_LABELS={
+      "按设备画像（推荐 · 8 GB）","跟随真机","2 GB","4 GB","8 GB"
+  };
+
+  private static final String[] RES_VALUES={
+      FingerprintEnvironmentPolicy.MODE_AUTO,
+      "1920x1080","2560x1440","1680x1050","1600x900","1440x900","1366x768","1280x720"
+  };
+  private static final String[] RES_LABELS={
+      "跟随设备画像（推荐）",
+      "1920 × 1080 (FHD)","2560 × 1440 (2K)","1680 × 1050",
+      "1600 × 900","1440 × 900","1366 × 768","1280 × 720"
+  };
+
+  private static final String[] DNT_VALUES={
+      FingerprintEnvironmentPolicy.DNT_OFF,
+      FingerprintEnvironmentPolicy.DNT_ON,
+      FingerprintEnvironmentPolicy.DNT_SYSTEM
+  };
+  private static final String[] DNT_LABELS={
+      "关闭（标准默认）","开启（发送 DNT=1）","跟随系统默认"
   };
 
   private static final String[] WEBGL_VALUES={
@@ -182,6 +209,13 @@ final class ChromiumFingerprintUi {
     final int[] locIdx={indexOrAppend(locVals,locLabs,selected.localeMode,"自定义 · "+selected.localeMode.replace(","," > "))};
 
     final int[] hwIdx={indexOf(HW_VALUES,selected.hardwareMode,0)};
+    final List<String> memVals=new ArrayList<>(Arrays.asList(MEM_VALUES));
+    final List<String> memLabs=new ArrayList<>(Arrays.asList(MEM_LABELS));
+    final int[] memIdx={indexOrAppend(memVals,memLabs,selected.deviceMemoryMode,selected.deviceMemoryMode+" GB")};
+    final List<String> resVals=new ArrayList<>(Arrays.asList(RES_VALUES));
+    final List<String> resLabs=new ArrayList<>(Arrays.asList(RES_LABELS));
+    final int[] resIdx={indexOrAppend(resVals,resLabs,selected.resolutionMode,selected.resolutionMode)};
+    final int[] dntIdx={indexOf(DNT_VALUES,selected.doNotTrackMode,0)};
 
     final List<String> geoVals=new ArrayList<>(Arrays.asList(
         FingerprintEnvironmentPolicy.GEO_AUTO,
@@ -241,6 +275,16 @@ final class ChromiumFingerprintUi {
         showChoiceSheet(activity,"硬件并发数",Arrays.asList(HW_LABELS),hwIdx[0],picked->{
           hwIdx[0]=picked;hwRow[0].setValue(HW_LABELS[picked],picked!=0);
         }));
+    final ReferenceControls.SelectorRow[] memRow={null};
+    memRow[0]=ReferenceUi.modalSelectorRow(profileGroup,"cpu","设备内存（deviceMemory）",memLabs.get(memIdx[0]),memIdx[0]!=0,()->
+        showChoiceSheet(activity,"设备内存",memLabs,memIdx[0],picked->{
+          memIdx[0]=picked;memRow[0].setValue(memLabs.get(picked),picked!=0);
+        }));
+    final ReferenceControls.SelectorRow[] resRow={null};
+    resRow[0]=ReferenceUi.modalSelectorRow(profileGroup,"desktop","桌面屏幕分辨率",resLabs.get(resIdx[0]),resIdx[0]!=0,()->
+        showChoiceSheet(activity,"桌面屏幕分辨率（电脑版生效）",resLabs,resIdx[0],picked->{
+          resIdx[0]=picked;resRow[0].setValue(resLabs.get(picked),picked!=0);
+        }));
     final ReferenceControls.SelectorRow[] geoRow={null};
     geoRow[0]=ReferenceUi.modalSelectorRow(profileGroup,"pin","地理位置策略（CDP + JS）",geoLabs.get(geoIdx[0]),geoIdx[0]!=0,()->
         showChoiceSheet(activity,"地理位置策略",geoLabs,geoIdx[0],picked->{
@@ -270,6 +314,11 @@ final class ChromiumFingerprintUi {
     Switch audio=ReferenceUi.modalSwitchRow(stealthGroup,"audio","音频指纹保护（Audio / Analyser）",selected.audio);
     Switch clientRects=ReferenceUi.modalSwitchRow(stealthGroup,"grid","ClientRects 亚像素微扰保护",selected.clientRects);
     Switch thirdPartyCookies=ReferenceUi.modalSwitchRow(stealthGroup,"filter","屏蔽第三方 Cookie 跨站跟踪",selected.blockThirdPartyCookies);
+    final ReferenceControls.SelectorRow[] dntRow={null};
+    dntRow[0]=ReferenceUi.modalSelectorRow(stealthGroup,"shield","Do Not Track (DNT)",DNT_LABELS[dntIdx[0]],dntIdx[0]!=0,()->
+        showChoiceSheet(activity,"Do Not Track",Arrays.asList(DNT_LABELS),dntIdx[0],picked->{
+          dntIdx[0]=picked;dntRow[0].setValue(DNT_LABELS[picked],picked!=0);
+        }));
     form.addView(stealthGroup,new LinearLayout.LayoutParams(-1,-2));
 
     // Section 3: Engine & Worker Policy
@@ -327,6 +376,9 @@ final class ChromiumFingerprintUi {
           "timezoneMode",tzVals.get(tzIdx[0]),
           "localeMode",locVals.get(locIdx[0]),
           "hardwareMode",HW_VALUES[hwIdx[0]],
+          "deviceMemoryMode",memVals.get(memIdx[0]),
+          "resolutionMode",resVals.get(resIdx[0]),
+          "doNotTrackMode",DNT_VALUES[dntIdx[0]],
           "geolocationMode",geoVals.get(geoIdx[0]),
           "workers",workerIdx[0]==1?"restrict":"allow");
       try{ChromiumFingerprintSpec.from(specification);}
@@ -360,11 +412,11 @@ final class ChromiumFingerprintUi {
     });
   }
 
-  private static void showChoiceSheet(Activity activity,String title,List<String> labels,int selected,java.util.function.IntConsumer onPicked){
+  static void showChoiceSheet(Activity activity,String title,List<String> labels,int selected,java.util.function.IntConsumer onPicked){
     showChoiceSheet(activity,title,labels,selected,onPicked,null,null);
   }
 
-  private static void showChoiceSheet(Activity activity,String title,List<String> labels,int selected,java.util.function.IntConsumer onPicked,String extraLabel,Runnable extraAction){
+  static void showChoiceSheet(Activity activity,String title,List<String> labels,int selected,java.util.function.IntConsumer onPicked,String extraLabel,Runnable extraAction){
     if(activity==null||activity.isFinishing()||activity.isDestroyed())return;
     ReferenceUi.Modal picker=new ReferenceUi.Modal(activity,title).asSheet();
     LinearLayout group=ReferenceUi.modalGroup(activity);
@@ -539,7 +591,7 @@ final class ChromiumFingerprintUi {
     return sb.toString();
   }
 
-  private static void showCustomGeoDialog(Activity activity,String currentMode,java.util.function.Consumer<String> onSelected){
+  static void showCustomGeoDialog(Activity activity,String currentMode,java.util.function.Consumer<String> onSelected){
     if(activity==null||activity.isFinishing()||activity.isDestroyed())return;
     double[] cur=FingerprintEnvironmentPolicy.parseCustomGeolocation(currentMode);
     String latInit=cur!=null?String.format(Locale.US,"%.4f",cur[0]):"35.6762";

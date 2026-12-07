@@ -8,6 +8,11 @@ final class DeviceProfileCatalog {
 
   static final String PROFILE_AUTO = "auto";
   static final String PROFILE_GENERIC = "generic";
+  static final String OS_WINDOWS = "Windows";
+  static final String OS_MACOS = "macOS";
+  static final String OS_LINUX = "Linux";
+  static final String OS_ANDROID = "Android";
+  static final String[] OS_FAMILIES = {OS_WINDOWS, OS_MACOS, OS_LINUX, OS_ANDROID};
 
   static final class Profile {
     final String id;
@@ -207,5 +212,48 @@ final class DeviceProfileCatalog {
 
   static List<Profile> profilesForMode(boolean desktop) {
     return desktop ? DESKTOP_PROFILES : MOBILE_PROFILES;
+  }
+
+  static boolean isDesktopOs(String osFamily) {
+    return !OS_ANDROID.equalsIgnoreCase(osFamily == null ? "" : osFamily.trim());
+  }
+
+  static String osFamilyOf(Profile profile) {
+    if (profile == null || !profile.desktop) return OS_ANDROID;
+    if (OS_WINDOWS.equalsIgnoreCase(profile.platform)) return OS_WINDOWS;
+    if (OS_MACOS.equalsIgnoreCase(profile.platform)) return OS_MACOS;
+    return OS_LINUX;
+  }
+
+  static Profile findById(String id) {
+    return id == null ? null : BY_ID.get(id);
+  }
+
+  static List<Profile> profilesForOs(String osFamily) {
+    String target = osFamily == null ? "" : osFamily.trim();
+    if (OS_ANDROID.equalsIgnoreCase(target)) return MOBILE_PROFILES;
+    List<Profile> out = new ArrayList<>();
+    for (Profile p : DESKTOP_PROFILES) {
+      if (p.platform.equalsIgnoreCase(target)) out.add(p);
+    }
+    return out.isEmpty() ? DESKTOP_PROFILES : Collections.unmodifiableList(out);
+  }
+
+  static Profile defaultProfileForOs(String osFamily) {
+    List<Profile> list = profilesForOs(osFamily);
+    return list.isEmpty() ? GENERIC_DESKTOP : list.get(0);
+  }
+
+  static Profile randomProfileForOs(String osFamily, String excludeId, Random rng) {
+    List<Profile> list = profilesForOs(osFamily);
+    if (list.isEmpty()) return isDesktopOs(osFamily) ? GENERIC_DESKTOP : GENERIC_MOBILE;
+    if (list.size() == 1) return list.get(0);
+    Random r = rng == null ? new Random() : rng;
+    List<Profile> candidates = new ArrayList<>(list.size());
+    for (Profile p : list) {
+      if (excludeId == null || !excludeId.equals(p.id)) candidates.add(p);
+    }
+    if (candidates.isEmpty()) candidates.addAll(list);
+    return candidates.get(r.nextInt(candidates.size()));
   }
 }

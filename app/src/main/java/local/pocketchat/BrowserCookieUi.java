@@ -404,7 +404,7 @@ final class BrowserCookieUi {
           if (url.isEmpty() || header.isEmpty()) {
             if (remaining.decrementAndGet() == 0) {
               cm.flush(() -> a.fingerprintMain.post(() -> {
-                if (!a.destroyed) a.showGestureHud("已自动还原 " + succeeded.get() + " 条迁移 Cookie");
+                if (!a.destroyed) a.showGestureHud("已自动导入 " + succeeded.get() + " 条预置 Cookie");
               }));
             }
             continue;
@@ -414,7 +414,7 @@ final class BrowserCookieUi {
               if (Boolean.TRUE.equals(ok)) succeeded.incrementAndGet();
               if (remaining.decrementAndGet() == 0) {
                 cm.flush(() -> a.fingerprintMain.post(() -> {
-                  if (!a.destroyed) a.showGestureHud("已自动还原 " + succeeded.get() + " 条迁移 Cookie");
+                  if (!a.destroyed) a.showGestureHud("已自动导入 " + succeeded.get() + " 条预置 Cookie");
                 }));
               }
             });

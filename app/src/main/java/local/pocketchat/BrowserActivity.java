@@ -1183,6 +1183,7 @@ public class BrowserActivity extends ThemedActivity {
     foreground=true;
     if(tabController!=null)tabController.runBackgroundMaintenance(getApplicationContext());
     revalidateFingerprintState();
+    BrowserCookieUi.consumeStagedBundleCookies(this);
     runtime.refresh();
     if(pausedAtMono>0&&SystemClock.elapsedRealtime()-pausedAtMono>=15000L){
       runtime.probeAfterWake();

@@ -23,6 +23,14 @@ final class FingerprintEnvironmentPolicy {
   static final String GEO_BLOCK = "block";
   static final String GEO_CUSTOM_PREFIX = "custom:";
 
+  static final String DNT_OFF = "off";
+  static final String DNT_ON = "on";
+  static final String DNT_SYSTEM = "system";
+
+  static final String[] DESKTOP_RESOLUTIONS = {
+      "1920x1080", "2560x1440", "1680x1050", "1512x982", "1440x900", "1366x768", "1280x720"
+  };
+
   static final class GeoPoint {
     final double latitude;
     final double longitude;
@@ -353,6 +361,61 @@ final class FingerprintEnvironmentPolicy {
     if (mode == null) return false;
     return MODE_AUTO.equals(mode) || MODE_SYSTEM.equals(mode)
         || "4".equals(mode) || "6".equals(mode) || "8".equals(mode) || "12".equals(mode) || "16".equals(mode);
+  }
+
+  static boolean isValidDeviceMemoryMode(String mode) {
+    if (mode == null) return false;
+    return MODE_AUTO.equals(mode) || MODE_SYSTEM.equals(mode)
+        || "2".equals(mode) || "4".equals(mode) || "8".equals(mode) || "16".equals(mode);
+  }
+
+  /** Resolves effective navigator.deviceMemory override (<= 0 means keep host default). */
+  static int resolveDeviceMemory(String deviceMemoryMode, int profileMemory) {
+    if (deviceMemoryMode == null || MODE_AUTO.equals(deviceMemoryMode)) {
+      return profileMemory > 0 ? profileMemory : 8;
+    }
+    if (MODE_SYSTEM.equals(deviceMemoryMode)) return 0;
+    try {
+      int explicit = Integer.parseInt(deviceMemoryMode);
+      if (explicit == 2 || explicit == 4 || explicit == 8 || explicit == 16) return explicit;
+    } catch (NumberFormatException ignored) {}
+    return profileMemory > 0 ? profileMemory : 8;
+  }
+
+  static boolean isValidResolutionMode(String mode) {
+    if (mode == null) return false;
+    String s = mode.trim();
+    if (MODE_AUTO.equals(s)) return true;
+    int[] parsed = parseResolution(s);
+    return parsed != null;
+  }
+
+  static int[] parseResolution(String mode) {
+    if (mode == null) return null;
+    String s = mode.trim().toLowerCase(Locale.ROOT);
+    int x = s.indexOf('x');
+    if (x <= 0 || x != s.lastIndexOf('x') || x >= s.length() - 1) return null;
+    try {
+      int w = Integer.parseInt(s.substring(0, x));
+      int h = Integer.parseInt(s.substring(x + 1));
+      if (w < 1024 || w > 3840 || h < 600 || h > 2160) return null;
+      return new int[]{w, h};
+    } catch (NumberFormatException ignored) {
+      return null;
+    }
+  }
+
+  static int[] resolveScreenSize(String resolutionMode, int profileWidth, int profileHeight) {
+    int[] parsed = parseResolution(resolutionMode);
+    if (parsed != null) return parsed;
+    int w = profileWidth > 0 ? profileWidth : 1920;
+    int h = profileHeight > 0 ? profileHeight : 1080;
+    return new int[]{w, h};
+  }
+
+  static boolean isValidDoNotTrackMode(String mode) {
+    if (mode == null) return false;
+    return DNT_OFF.equals(mode) || DNT_ON.equals(mode) || DNT_SYSTEM.equals(mode);
   }
 
   /** Resolves coherent timezone + locale + Accept-Language for an exit country code and optional GeoIP timezone. */

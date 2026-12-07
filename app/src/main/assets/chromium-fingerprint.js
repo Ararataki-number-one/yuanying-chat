@@ -874,6 +874,13 @@
     const memVal = policy.deviceMemory;
     overrideGetter(g.Navigator.prototype, 'deviceMemory', function () { return memVal; });
   }
+  if (g.Navigator && g.Navigator.prototype) {
+    if (policy.doNotTrackMode === 'on') {
+      overrideGetter(g.Navigator.prototype, 'doNotTrack', function getDoNotTrack() { return '1'; });
+    } else if (policy.doNotTrackMode === 'off') {
+      overrideGetter(g.Navigator.prototype, 'doNotTrack', function getDoNotTrack() { return null; });
+    }
+  }
 
   // Desktop mode suppresses Android hardware touch digitizer leakage (maxTouchPoints=0, ontouchstart) and restores Chrome PDF plugins.
   if (policy.desktop && g.Navigator && g.Navigator.prototype) {
@@ -1155,6 +1162,11 @@
         if (typeof policy.deviceMemory === 'number' && policy.deviceMemory > 0) {
           const dm = policy.deviceMemory;
           overrideGetter(cNavProto, 'deviceMemory', function () { return dm; });
+        }
+        if (policy.doNotTrackMode === 'on') {
+          overrideGetter(cNavProto, 'doNotTrack', function () { return '1'; });
+        } else if (policy.doNotTrackMode === 'off') {
+          overrideGetter(cNavProto, 'doNotTrack', function () { return null; });
         }
         if (policy.desktop) {
           overrideGetter(cNavProto, 'maxTouchPoints', function () { return 0; });

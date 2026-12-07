@@ -88,10 +88,17 @@ final class ChromiumFingerprintStore {
     State fresh(EnvironmentSpec.Identity identity)throws IOException{
       // The catalog stores display preference even for environments that have
       // never opened this provider. Existing Chromium records stay authoritative.
-      JSONObject desired=catalog.item(identity.slot).optBoolean("desktopSite")
-          ?J.obj("schema",SCHEMA,"engine",ENGINE,"display","desktop")
-          :J.obj("schema",SCHEMA,"engine",ENGINE);
-      return new State(identity,1,randomSeed(),specification(desired),"{}");
+      String seed=randomSeed();
+      boolean desktop=catalog.item(identity.slot).optBoolean("desktopSite");
+      JSONObject desired;
+      if(desktop){
+        List<DeviceProfileCatalog.Profile> win=DeviceProfileCatalog.profilesForOs(DeviceProfileCatalog.OS_WINDOWS);
+        String winId=win.get(Math.floorMod(FingerprintEnvironmentPolicy.stableHash(seed,"fresh:win"),win.size())).id;
+        desired=J.obj("schema",SCHEMA,"engine",ENGINE,"display","desktop","deviceProfile",winId);
+      }else{
+        desired=J.obj("schema",SCHEMA,"engine",ENGINE);
+      }
+      return new State(identity,1,seed,specification(desired),"{}");
     }
     void write(State state)throws Exception{byte[] raw=state.bytes();if(raw.length>MAX_BYTES)throw new IOException("指纹配置过大，原文件保留");vault.put(STORE,raw);}
     void forget(){synchronized(ACTIVE){ACTIVE.remove(path);}}
@@ -117,23 +124,43 @@ final class ChromiumFingerprintStore {
       State after=new State(identity,nextRevision(before.revision),randomSeed(),before.specification,"{}");repository.write(after);repository.forget();return after;
     });
   }
+  /** Saves specification and optionally updates seed atomically (used by environment editor randomize + save). */
+  static State saveWithSeed(Context context,EnvironmentSpec.Identity expected,long expectedRevision,JSONObject specification,String nextSeed)throws Exception{
+    String selected=specification(specification);
+    boolean replaceSeed=nextSeed!=null&&nextSeed.matches("[0-9a-f]{64}");
+    return locked(context,expected,(repository,identity)->{
+      State before=repository.load(identity);revision(before,expectedRevision);
+      boolean desktop="desktop".equals(copy(selected).optString("display"));
+      if(repository.catalog.item(identity.slot).optBoolean("desktopSite")!=desktop)
+        repository.catalog.browserDisplay(identity.slot,desktop);
+      String finalSeed=replaceSeed?nextSeed:before.seed;
+      if(before.specification.equals(selected)&&before.seed.equals(finalSeed))return before;
+      State after=new State(identity,nextRevision(before.revision),finalSeed,selected,"{}");repository.write(after);repository.forget();return after;
+    });
+  }
   /** Initializes a freshly cloned environment slot with copied fingerprint policy and a brand-new random seed (never copies old seed or receipts). */
   static State initializeCopy(Context dest,EnvironmentSpec.Identity destIdentity,JSONObject copiedSpec)throws Exception{
+    return initializeCopy(dest,destIdentity,copiedSpec,null);
+  }
+  /** Initializes a freshly created environment slot with specified fingerprint policy and optional previewed seed. */
+  static State initializeCopy(Context dest,EnvironmentSpec.Identity destIdentity,JSONObject copiedSpec,String explicitSeed)throws Exception{
     if(destIdentity==null)throw new IOException("目标环境身份无效");
     JSONObject normalized=ChromiumFingerprintSpec.from(copiedSpec==null?new JSONObject():copiedSpec).json();
     String selected=specification(normalized);
+    String seed=(explicitSeed!=null&&explicitSeed.matches("[0-9a-f]{64}"))?explicitSeed:randomSeed();
     Repository repository=new Repository(dest);
     if(destIdentity.slot!=repository.slot)throw new IOException("指纹配置环境槽位不匹配");
     synchronized(GATES[repository.slot]){
       try(RandomAccessFile file=new RandomAccessFile(new File(repository.context.getNoBackupFilesDir(),"chromium-fingerprint.lock"),"rw");
           FileLock ignored=file.getChannel().lock()){
-        State created=new State(destIdentity,1,randomSeed(),selected,"{}");
+        State created=new State(destIdentity,1,seed,selected,"{}");
         repository.write(created);
         repository.forget();
         return created;
       }
     }
   }
+  static String newPreviewSeed(){return randomSeed();}
   /** Call before configuring/observing the current surface, not on an old async
    * completion. Native owners still validate actual view/URL/provider ownership. */
   static void activate(Context context,EnvironmentSpec.Identity expected,long expectedRevision,Binding binding)throws Exception{
