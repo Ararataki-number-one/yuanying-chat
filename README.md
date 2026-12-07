@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.10（151）
+## 最新正式版 2.4.11（152）
 
-「环境」主页卡片重构为约 66dp 单带紧凑行布局（高度缩减约 65%），去除重复大按钮与冗余标签，防挤压标题行配贯通元信息行，浅色/深色/多选态一屏清晰呈现全部环境。
+浏览器默认语言改为跟随应用语言（软件中文则默认简体中文，非中文自动用英文；仍保留按环境切回跟随出口 IP），并完成三大核心类零行为变更模块化维护拆分（307 项纯 JVM 回归与 Lint 0 错误全通过）。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.10 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.10-chromium/PocketChat-2.4.10-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.10-chromium)
-- [2.4.10 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.10-chromium)
+- [下载 2.4.11 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.11-chromium/PocketChat-2.4.11-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.11-chromium)
+- [2.4.11 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.11-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
