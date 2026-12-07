@@ -23,13 +23,17 @@ final class ChromiumFingerprintRuntime {
   }
 
   static Prepared prepare(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String asset,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon){
+    return prepare(browser,profile,spec,seed,asset,exitCountryCode,exitGeoTimezone,exitLat,exitLon,FingerprintEnvironmentPolicy.DEFAULT_APP_LANGUAGE);
+  }
+
+  static Prepared prepare(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String asset,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon,String appLanguageTag){
     if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Chromium 指纹设置必须在界面线程应用");
     if(browser==null||spec==null||seed==null||!seed.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Chromium 指纹身份无效");
     if(USED.containsKey(browser))throw new IllegalStateException("指纹配置改变后必须创建新的网页实例");
     boolean protectionScript=spec.scriptsRequired();
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
     String effectiveTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(spec.timezoneMode,exitCountryCode,exitGeoTimezone);
-    String effectiveLocaleList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
+    String effectiveLocaleList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode,appLanguageTag);
     String effectiveLocale=FingerprintEnvironmentPolicy.primaryLocale(effectiveLocaleList);
     String acceptLang=effectiveLocaleList.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocaleList);
     FingerprintEnvironmentPolicy.GeoPoint geoPt=FingerprintEnvironmentPolicy.resolveEffectiveGeolocation(spec.geolocationMode,exitCountryCode,exitLat,exitLon,seed);
@@ -62,7 +66,7 @@ final class ChromiumFingerprintRuntime {
       browser.setJavaScriptEnabled(true);
       browser.setPinchToZoomEnabled(true);
       try{browser.setCookieFilterEnabled(spec.blockThirdPartyCookies);}catch(RuntimeException ignored){}
-      boolean acceptApplied=applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone,exitLat,exitLon);
+      boolean acceptApplied=applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone,exitLat,exitLon,appLanguageTag);
       if(script!=null)handler=browser.addDocumentStartJavaScript(script,Collections.singleton("*"));
       JSONObject limits=new JSONObject();
       for(String field:UNSUPPORTED)limits.put(field,"unsupported");
@@ -126,10 +130,14 @@ final class ChromiumFingerprintRuntime {
   }
 
   static boolean applyNativeEnvironmentOverrides(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon){
+    return applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone,exitLat,exitLon,FingerprintEnvironmentPolicy.DEFAULT_APP_LANGUAGE);
+  }
+
+  static boolean applyNativeEnvironmentOverrides(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon,String appLanguageTag){
     if(browser==null||browser.isClosed()||spec==null)return false;
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
     String effectiveTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(spec.timezoneMode,exitCountryCode,exitGeoTimezone);
-    String effectiveLocaleList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
+    String effectiveLocaleList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode,appLanguageTag);
     String effectiveLocale=FingerprintEnvironmentPolicy.primaryLocale(effectiveLocaleList);
     String acceptLang=effectiveLocaleList.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocaleList);
     FingerprintEnvironmentPolicy.GeoPoint geoPt=FingerprintEnvironmentPolicy.resolveEffectiveGeolocation(spec.geolocationMode,exitCountryCode,exitLat,exitLon,seed);
@@ -206,11 +214,15 @@ final class ChromiumFingerprintRuntime {
    * origins so Desktop emulation (macOS/Windows UA vs Android hardware/plugins/touch) never triggers BotGuard rrk=46.
    */
   static void applyGoogleAuthIdentity(CefriumBrowser browser,ChromiumFingerprintSpec spec,String exitCountryCode){
+    applyGoogleAuthIdentity(browser,spec,exitCountryCode,FingerprintEnvironmentPolicy.DEFAULT_APP_LANGUAGE);
+  }
+
+  static void applyGoogleAuthIdentity(CefriumBrowser browser,ChromiumFingerprintSpec spec,String exitCountryCode,String appLanguageTag){
     if(browser==null||browser.isClosed())return;
     String version=CefriumEngine.chromiumVersion();
     String major=version.split("\\.")[0];
     String ua=GoogleAuthCompatPolicy.nativeAndroidChromeUserAgent(version);
-    String effectiveLocaleList=spec==null?"":FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode);
+    String effectiveLocaleList=spec==null?"":FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode,appLanguageTag);
     String acceptLang=effectiveLocaleList.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocaleList);
     try{
       CefriumUserAgentMetadata meta=new CefriumUserAgentMetadata.Builder()
@@ -266,6 +278,10 @@ final class ChromiumFingerprintRuntime {
 
   /** Restores the environment's configured Desktop/Mobile UA, Client Hints, and cookie policy after leaving Google Auth. */
   static void restoreEnvironmentIdentity(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon){
+    restoreEnvironmentIdentity(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone,exitLat,exitLon,FingerprintEnvironmentPolicy.DEFAULT_APP_LANGUAGE);
+  }
+
+  static void restoreEnvironmentIdentity(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon,String appLanguageTag){
     if(browser==null||browser.isClosed()||spec==null||seed==null)return;
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
     String version=CefriumEngine.chromiumVersion();
@@ -288,7 +304,7 @@ final class ChromiumFingerprintRuntime {
       browser.setUserAgentOverride(ua,meta);
     }catch(RuntimeException ignored){}
     try{browser.setCookieFilterEnabled(spec.blockThirdPartyCookies);}catch(RuntimeException ignored){}
-    applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone,exitLat,exitLon);
+    applyNativeEnvironmentOverrides(browser,profile,spec,seed,exitCountryCode,exitGeoTimezone,exitLat,exitLon,appLanguageTag);
   }
 
   /** Strips HTTP ;q= weights so CDP Emulation.setUserAgentOverride populates clean BCP-47 tags in navigator.languages. */

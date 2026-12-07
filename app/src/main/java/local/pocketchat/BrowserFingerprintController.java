@@ -112,7 +112,7 @@ final class BrowserFingerprintController {
     double[] exitCoords=currentExitCoordinates();
     double exitLat=exitCoords!=null?exitCoords[0]:Double.NaN;
     double exitLon=exitCoords!=null?exitCoords[1]:Double.NaN;
-    tab.fingerprint=ChromiumFingerprintRuntime.prepare(view,a.runtime==null?null:a.runtime.profile(),spec,policy.seed,script,exitCc,exitTz,exitLat,exitLon);
+    tab.fingerprint=ChromiumFingerprintRuntime.prepare(view,a.runtime==null?null:a.runtime.profile(),spec,policy.seed,script,exitCc,exitTz,exitLat,exitLon,currentAppLanguage());
     JSONObject nativeReceipt=tab.fingerprint.receipt();
     tab.fingerprintProviderPackage=nativeReceipt.getString("providerPackage");
     tab.fingerprintProviderVersion=nativeReceipt.getString("providerVersion");
@@ -147,9 +147,13 @@ final class BrowserFingerprintController {
     return "";
   }
 
+  String currentAppLanguage(){
+    return AppLanguage.currentUiLanguage(a);
+  }
+
   String effectiveAcceptLanguages(){
     if(spec==null)return "";
-    String loc=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,currentExitCountryCode());
+    String loc=FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,currentExitCountryCode(),currentAppLanguage());
     return loc.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(loc);
   }
 
@@ -176,10 +180,11 @@ final class BrowserFingerprintController {
     boolean autoGeo=FingerprintEnvironmentPolicy.GEO_AUTO.equals(spec.geolocationMode);
     if(!autoTz&&!autoLoc&&!autoGeo)return;
     com.cefrium.CefriumProfile profile=a.runtime==null?null:a.runtime.profile();
+    String appLang=currentAppLanguage();
     for(BrowserActivity.Tab tab:new ArrayList<>(a.tabs)){
       CefriumBrowser view=tab.web;
       if(view!=null&&!view.isClosed()&&!tab.googleAuthCompatActive){
-        ChromiumFingerprintRuntime.applyNativeEnvironmentOverrides(view,profile,spec,state.seed,countryCode,geoTimezone,exitLat,exitLon);
+        ChromiumFingerprintRuntime.applyNativeEnvironmentOverrides(view,profile,spec,state.seed,countryCode,geoTimezone,exitLat,exitLon,appLang);
       }
     }
   }
@@ -190,8 +195,10 @@ final class BrowserFingerprintController {
     String exitCc=currentExitCountryCode();
     String exitTz=currentExitTimezone();
     String effTz=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(activeSpec.timezoneMode,exitCc,exitTz);
-    String effLocList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc);
+    String effLocList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc,currentAppLanguage());
     String effLoc=FingerprintEnvironmentPolicy.primaryLocale(effLocList);
+    boolean intentionalLocale=FingerprintEnvironmentPolicy.MODE_APP.equals(activeSpec.localeMode)
+        ||FingerprintEnvironmentPolicy.isCustomLocaleMode(activeSpec.localeMode);
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(activeSpec.deviceProfile,seed,activeSpec.desktop());
     int cores=FingerprintEnvironmentPolicy.MODE_AUTO.equals(activeSpec.hardwareMode)
         ?dp.hardwareConcurrency
@@ -200,7 +207,7 @@ final class BrowserFingerprintController {
         exitCc,exitTz,effTz,TimeZone.getDefault().getID(),
         effLoc,Locale.getDefault().toLanguageTag(),
         activeSpec.desktop(),activeSpec.canvas,activeSpec.webglMode,activeSpec.audio,
-        activeSpec.webrtcMode,activeSpec.clientRects,cores);
+        activeSpec.webrtcMode,activeSpec.clientRects,cores,intentionalLocale);
   }
 
   void clearTabOnRetire(BrowserActivity.Tab tab){
@@ -483,7 +490,7 @@ final class BrowserFingerprintController {
 
   String currentLanguageLabel(){
     ChromiumFingerprintSpec activeSpec=spec!=null?spec:ChromiumFingerprintSpec.defaults();
-    return FingerprintEnvironmentPolicy.formatLocaleModeLabel(activeSpec.localeMode,currentExitCountryCode());
+    return FingerprintEnvironmentPolicy.formatLocaleModeLabel(activeSpec.localeMode,currentExitCountryCode(),currentAppLanguage());
   }
 
   void showLanguageSheet(){
@@ -491,7 +498,7 @@ final class BrowserFingerprintController {
     ChromiumFingerprintStore.State currentState=state;
     ChromiumFingerprintSpec activeSpec=spec!=null?spec:ChromiumFingerprintSpec.defaults();
     String envName=Profiles.display(a,currentState.identity.slot);
-    BrowserLanguageUi.show(a,envName,activeSpec.localeMode,currentExitCountryCode(),nextLocaleMode->{
+    BrowserLanguageUi.show(a,envName,activeSpec.localeMode,currentExitCountryCode(),currentAppLanguage(),nextLocaleMode->{
       JSONObject updated=currentState.spec();
       try{
         updated.put("localeMode",nextLocaleMode);
@@ -638,9 +645,10 @@ final class BrowserFingerprintController {
     exp.expectedPlatform=dp.platform;
     exp.expectedModel=dp.model;
     exp.expectedTimezone=FingerprintEnvironmentPolicy.resolveEffectiveTimezone(activeSpec.timezoneMode,exitCc,exitTz);
-    String resolvedLocList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc);
+    String resolvedLocList=FingerprintEnvironmentPolicy.resolveEffectiveLocale(activeSpec.localeMode,exitCc,currentAppLanguage());
     exp.expectedLocale=FingerprintEnvironmentPolicy.primaryLocale(resolvedLocList);
     exp.expectedLocaleList=resolvedLocList;
+    exp.appLocaleMode=FingerprintEnvironmentPolicy.MODE_APP.equals(activeSpec.localeMode);
     exp.customLocaleOverride=FingerprintEnvironmentPolicy.isCustomLocaleMode(activeSpec.localeMode);
     exp.expectedCores=expectedCores;
     exp.expectedDeviceMemory=dp.deviceMemory;

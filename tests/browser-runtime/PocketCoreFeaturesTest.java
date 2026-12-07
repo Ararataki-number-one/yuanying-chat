@@ -595,6 +595,52 @@ public final class PocketCoreFeaturesTest {
     FingerprintLiveReport.Report customRep = FingerprintLiveReport.evaluate(customSnap, customExp);
     check("deliberate custom zh-CN under JP exit yields WARN (not FAIL) and no exitMismatch",
         customRep.failCount == 0 && customRep.warnCount == 2 && !customRep.exitMismatch && customRep.score == 90);
+
+    // 4. App-language default mode: Chinese app -> Chinese browser, non-Chinese app -> en-US
+    check("resolveAppBrowserLocale maps Chinese variants and falls back to en-US for non-Chinese",
+        "zh-CN".equals(FingerprintEnvironmentPolicy.resolveAppBrowserLocale("zh-CN"))
+            && "zh-CN".equals(FingerprintEnvironmentPolicy.resolveAppBrowserLocale("zh"))
+            && "zh-CN".equals(FingerprintEnvironmentPolicy.resolveAppBrowserLocale("zh-Hans-CN"))
+            && "zh-TW".equals(FingerprintEnvironmentPolicy.resolveAppBrowserLocale("zh-TW"))
+            && "zh-HK".equals(FingerprintEnvironmentPolicy.resolveAppBrowserLocale("zh-HK"))
+            && "en-US".equals(FingerprintEnvironmentPolicy.resolveAppBrowserLocale("en-US"))
+            && "en-US".equals(FingerprintEnvironmentPolicy.resolveAppBrowserLocale("ja-JP"))
+            && "en-US".equals(FingerprintEnvironmentPolicy.resolveAppBrowserLocale("de-DE"))
+            && "en-US".equals(FingerprintEnvironmentPolicy.resolveAppBrowserLocale("")));
+    check("MODE_APP is valid and not treated as custom override",
+        FingerprintEnvironmentPolicy.isValidLocaleMode(FingerprintEnvironmentPolicy.MODE_APP)
+            && !FingerprintEnvironmentPolicy.isCustomLocaleMode(FingerprintEnvironmentPolicy.MODE_APP));
+    check("MODE_APP resolves Chinese under JP exit when app is Chinese, and en-US when app is non-Chinese",
+        "zh-CN".equals(FingerprintEnvironmentPolicy.resolveEffectiveLocale(FingerprintEnvironmentPolicy.MODE_APP, "JP", "zh-CN"))
+            && "en-US".equals(FingerprintEnvironmentPolicy.resolveEffectiveLocale(FingerprintEnvironmentPolicy.MODE_APP, "JP", "ja-JP"))
+            && "en-US".equals(FingerprintEnvironmentPolicy.resolveEffectiveLocale(FingerprintEnvironmentPolicy.MODE_APP, "DE", "en-GB"))
+            && "zh-CN".equals(FingerprintEnvironmentPolicy.resolveEffectiveLocale(null, "US", "zh-CN")));
+    check("formatLocaleModeLabel describes MODE_APP cleanly for Chinese and English",
+        "跟随应用 (简体中文)".equals(FingerprintEnvironmentPolicy.formatLocaleModeLabel(FingerprintEnvironmentPolicy.MODE_APP, "JP", "zh-CN"))
+            && "跟随应用 (English)".equals(FingerprintEnvironmentPolicy.formatLocaleModeLabel(FingerprintEnvironmentPolicy.MODE_APP, "JP", "fr-FR")));
+
+    FingerprintEnvironmentPolicy.AuditReport appLocaleAudit = FingerprintEnvironmentPolicy.auditConsistency(
+        "JP", "Asia/Tokyo", "Asia/Tokyo", "Asia/Shanghai",
+        "zh-CN", "zh-CN", true, true, "realistic", true, "proxy", true, 8, true);
+    check("intentional app-locale zh-CN under JP exit does not trigger exit-alignment warning",
+        appLocaleAudit.score == 100 && appLocaleAudit.aligned && !appLocaleAudit.needsExitAlignment);
+
+    customExp.appLocaleMode = true;
+    customExp.customLocaleOverride = false;
+    customExp.expectedLocale = "zh-CN";
+    customExp.expectedLocaleList = "zh-CN";
+    FingerprintLiveReport.Report appLocaleRep = FingerprintLiveReport.evaluate(customSnap, customExp);
+    check("MODE_APP zh-CN under JP exit passes Intl and Language without WARN or FAIL",
+        appLocaleRep.failCount == 0 && appLocaleRep.warnCount == 0 && !appLocaleRep.exitMismatch && appLocaleRep.score == 100);
+
+    customSnap.intlLocale = "en-US";
+    customSnap.language = "en-US";
+    customSnap.languages = "en-US, en";
+    customExp.expectedLocale = "en-US";
+    customExp.expectedLocaleList = "en-US";
+    FingerprintLiveReport.Report appEnRep = FingerprintLiveReport.evaluate(customSnap, customExp);
+    check("MODE_APP en-US under JP exit passes when app is non-Chinese",
+        appEnRep.failCount == 0 && appEnRep.warnCount == 0 && !appEnRep.exitMismatch && appEnRep.score == 100);
   }
 
   private static void testTrimMemoryAndDeepFingerprintReport() {

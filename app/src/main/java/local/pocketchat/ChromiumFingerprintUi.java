@@ -169,8 +169,10 @@ final class ChromiumFingerprintUi {
 
     final List<String> locVals=new ArrayList<>();
     final List<String> locLabs=new ArrayList<>();
+    locVals.add(FingerprintEnvironmentPolicy.MODE_APP);
+    locLabs.add("跟随应用语言（默认：中文随应用，其余英文）");
     locVals.add(FingerprintEnvironmentPolicy.MODE_AUTO);
-    locLabs.add("自动跟随出口 IP（推荐）");
+    locLabs.add("跟随出口 IP（防关联）");
     locVals.add(FingerprintEnvironmentPolicy.MODE_SYSTEM);
     locLabs.add("跟随手机系统");
     for(FingerprintEnvironmentPolicy.LanguagePreset p:FingerprintEnvironmentPolicy.LANGUAGE_PRESETS){

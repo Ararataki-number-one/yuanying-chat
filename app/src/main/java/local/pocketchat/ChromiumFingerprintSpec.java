@@ -81,7 +81,7 @@ final class ChromiumFingerprintSpec {
     String timezoneMode=string(value,"timezoneMode",enabled?FingerprintEnvironmentPolicy.MODE_AUTO:FingerprintEnvironmentPolicy.MODE_SYSTEM);
     if(!FingerprintEnvironmentPolicy.isValidTimezoneMode(timezoneMode))
       throw new IllegalArgumentException("无效的时区策略");
-    String localeMode=string(value,"localeMode",enabled?FingerprintEnvironmentPolicy.MODE_AUTO:FingerprintEnvironmentPolicy.MODE_SYSTEM);
+    String localeMode=string(value,"localeMode",FingerprintEnvironmentPolicy.MODE_APP);
     if(!FingerprintEnvironmentPolicy.isValidLocaleMode(localeMode))
       throw new IllegalArgumentException("无效的语言策略");
     if(FingerprintEnvironmentPolicy.isCustomLocaleMode(localeMode))

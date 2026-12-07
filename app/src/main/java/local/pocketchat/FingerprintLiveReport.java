@@ -94,6 +94,7 @@ final class FingerprintLiveReport {
     String expectedTimezone = "";
     String expectedLocale = "";
     String expectedLocaleList = "";
+    boolean appLocaleMode;
     boolean customLocaleOverride;
     int expectedCores;
     int expectedDeviceMemory;
@@ -295,6 +296,18 @@ final class FingerprintLiveReport {
     String customDisplayList = safe(e.expectedLocaleList).isEmpty() ? customPrimary : safe(e.expectedLocaleList).replace(",", " > ");
     if (intlLoc.isEmpty()) {
       items.add(new Item("intl", "Intl 区域与历法", intlDisplay, WARN, "注意", "未能读取 Intl.DateTimeFormat 区域标识。"));
+    } else if (e.appLocaleMode && !customPrimary.isEmpty()) {
+      boolean agreesWithApp = baseLang(intlLoc).equalsIgnoreCase(baseLang(customPrimary));
+      boolean agreesWithNav = navLang.isEmpty() || baseLang(intlLoc).equalsIgnoreCase(baseLang(navLang));
+      boolean agreesWithExit = exitProfile == null
+          || FingerprintEnvironmentPolicy.localeMatchesCountry(intlLoc, exitProfile.countryCode, exitProfile.locale);
+      if (agreesWithApp && agreesWithNav) {
+        items.add(new Item("intl", "Intl 区域与历法", intlDisplay, PASS, agreesWithExit ? "已对齐" : "跟随应用语言",
+            "已按应用语言设为 " + customPrimary + "（软件为中文时用中文，否则用英文）。"));
+      } else {
+        items.add(new Item("intl", "Intl 区域与历法", intlDisplay, FAIL, "未生效",
+            "应用语言策略预期 " + customPrimary + "，但实测 Intl 区域为 " + intlLoc + "。"));
+      }
     } else if (e.customLocaleOverride && !customPrimary.isEmpty()) {
       boolean agreesWithCustom = baseLang(intlLoc).equalsIgnoreCase(baseLang(customPrimary));
       boolean agreesWithNav = navLang.isEmpty() || baseLang(intlLoc).equalsIgnoreCase(baseLang(navLang));
@@ -337,6 +350,18 @@ final class FingerprintLiveReport {
         : (langs.isEmpty() || langs.equals(navLang) ? navLang : (navLang + "  [" + langs + "]"));
     if (navLang.isEmpty()) {
       items.add(new Item("language", "浏览器语言 (Language)", langDisplay, FAIL, "异常", "未能读取 navigator.language。"));
+    } else if (e.appLocaleMode && !customPrimary.isEmpty()) {
+      boolean matchesApp = navLang.equalsIgnoreCase(customPrimary) || baseLang(navLang).equalsIgnoreCase(baseLang(customPrimary));
+      boolean matchesExit = exitProfile == null
+          || FingerprintEnvironmentPolicy.localeMatchesCountry(navLang, exitProfile.countryCode, exitProfile.locale);
+      if (!matchesApp) {
+        items.add(new Item("language", "浏览器语言 (Language)", langDisplay, FAIL, "未生效",
+            "应用语言策略预期 " + customPrimary + "，但当前页面实测为 " + navLang + "。"));
+      } else {
+        String note = "已跟随应用语言设为 " + customPrimary + "（软件为中文时浏览器用中文，否则自动用英文）"
+            + (exitProfile != null && !matchesExit ? "；如需严格对齐出口地区（" + exitProfile.countryCode + "）可切到「跟随出口 IP」。" : "。");
+        items.add(new Item("language", "浏览器语言 (Language)", langDisplay, PASS, matchesExit ? "已对齐" : "跟随应用语言", note));
+      }
     } else if (e.customLocaleOverride && !customPrimary.isEmpty()) {
       boolean matchesCustom = navLang.equalsIgnoreCase(customPrimary) || baseLang(navLang).equalsIgnoreCase(baseLang(customPrimary));
       boolean matchesExit = exitProfile == null

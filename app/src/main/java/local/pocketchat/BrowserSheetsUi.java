@@ -417,7 +417,7 @@ final class BrowserSheetsUi {
     ReferenceUi.modalRowAction(envGroup,"globe","此环境的网络设置",false,()->{dialog.dismiss();a.openNetworkSettings();});
     ReferenceUi.modalRowAction(envGroup,"shield","Chromium 指纹配置与当前网页自测",false,()->{dialog.dismiss();a.showFingerprintSettings();});
     String langVal=a.currentLanguageLabel();
-    boolean customLang=langVal!=null&&!langVal.startsWith("跟随出口")&&!langVal.startsWith("跟随系统");
+    boolean customLang=langVal!=null&&!langVal.startsWith("跟随应用")&&!langVal.startsWith("跟随出口")&&!langVal.startsWith("跟随手机")&&!langVal.startsWith("跟随系统");
     ReferenceUi.modalSelectorRow(envGroup,"language","网页语言",langVal,customLang,()->{dialog.dismiss();a.showLanguageSheet();});
     String adLabel=a.currentAdBlockMenuLabel();
     String adVal=adLabel.contains(" · ")?adLabel.substring(adLabel.indexOf(" · ")+3):adLabel;

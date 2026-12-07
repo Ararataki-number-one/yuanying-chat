@@ -6,8 +6,10 @@ import java.util.*;
 final class FingerprintEnvironmentPolicy {
   private FingerprintEnvironmentPolicy() {}
 
+  static final String MODE_APP = "app";
   static final String MODE_AUTO = "auto";
   static final String MODE_SYSTEM = "system";
+  static final String DEFAULT_APP_LANGUAGE = "zh-CN";
 
   static final String WEBGL_REALISTIC = "realistic";
   static final String WEBGL_HIDE = "hide";
@@ -291,11 +293,24 @@ final class FingerprintEnvironmentPolicy {
 
   static boolean isValidLocaleMode(String mode) {
     if (mode == null) return false;
-    return MODE_AUTO.equals(mode) || MODE_SYSTEM.equals(mode) || !normalizeLocaleList(mode).isEmpty();
+    return MODE_APP.equals(mode) || MODE_AUTO.equals(mode) || MODE_SYSTEM.equals(mode) || !normalizeLocaleList(mode).isEmpty();
   }
 
   static boolean isCustomLocaleMode(String mode) {
-    return mode != null && !mode.isEmpty() && !MODE_AUTO.equals(mode) && !MODE_SYSTEM.equals(mode);
+    return mode != null && !mode.isEmpty() && !MODE_APP.equals(mode) && !MODE_AUTO.equals(mode) && !MODE_SYSTEM.equals(mode);
+  }
+
+  /** Maps the software's active UI language to default browser locale: Chinese app -> Chinese, otherwise en-US. */
+  static String resolveAppBrowserLocale(String appLanguageTag) {
+    if (appLanguageTag == null || appLanguageTag.trim().isEmpty()) return "en-US";
+    String norm = normalizeLocaleTag(appLanguageTag);
+    String low = (norm.isEmpty() ? appLanguageTag.trim().replace('_', '-') : norm).toLowerCase(Locale.ROOT);
+    if ("zh".equals(low) || low.startsWith("zh-")) {
+      if (low.contains("-tw") || low.contains("-hant")) return "zh-TW";
+      if (low.contains("-hk") || low.contains("-mo")) return "zh-HK";
+      return "zh-CN";
+    }
+    return "en-US";
   }
 
   /** Extracts the primary (first) BCP-47 tag from a single locale or comma-separated priority list. */
@@ -308,8 +323,18 @@ final class FingerprintEnvironmentPolicy {
   }
 
   static String formatLocaleModeLabel(String localeMode, String exitCountryCode) {
-    if (localeMode == null || MODE_AUTO.equals(localeMode)) {
-      String eff = resolveEffectiveLocale(MODE_AUTO, exitCountryCode);
+    return formatLocaleModeLabel(localeMode, exitCountryCode, DEFAULT_APP_LANGUAGE);
+  }
+
+  static String formatLocaleModeLabel(String localeMode, String exitCountryCode, String appLanguageTag) {
+    if (localeMode == null || MODE_APP.equals(localeMode)) {
+      String eff = resolveAppBrowserLocale(appLanguageTag);
+      if ("zh-CN".equals(eff)) return "跟随应用 (简体中文)";
+      if ("zh-TW".equals(eff) || "zh-HK".equals(eff)) return "跟随应用 (繁體中文)";
+      return "跟随应用 (English)";
+    }
+    if (MODE_AUTO.equals(localeMode)) {
+      String eff = resolveEffectiveLocale(MODE_AUTO, exitCountryCode, appLanguageTag);
       return eff.isEmpty() ? "跟随出口 IP" : ("跟随出口 (" + eff + ")");
     }
     if (MODE_SYSTEM.equals(localeMode)) return "跟随手机系统";
@@ -358,7 +383,14 @@ final class FingerprintEnvironmentPolicy {
 
   /** Resolves effective BCP-47 locale or comma-separated priority list ("" means keep system default). */
   static String resolveEffectiveLocale(String localeMode, String exitCountryCode) {
-    if (localeMode == null || MODE_SYSTEM.equals(localeMode)) return "";
+    return resolveEffectiveLocale(localeMode, exitCountryCode, DEFAULT_APP_LANGUAGE);
+  }
+
+  static String resolveEffectiveLocale(String localeMode, String exitCountryCode, String appLanguageTag) {
+    if (localeMode == null || MODE_APP.equals(localeMode)) {
+      return resolveAppBrowserLocale(appLanguageTag);
+    }
+    if (MODE_SYSTEM.equals(localeMode)) return "";
     if (MODE_AUTO.equals(localeMode)) {
       LocaleProfile p = resolveForExit(exitCountryCode, null);
       return p == null ? "" : p.locale;
@@ -437,6 +469,27 @@ final class FingerprintEnvironmentPolicy {
       String webrtcMode,
       boolean clientRects,
       int hardwareConcurrency) {
+    return auditConsistency(
+        exitCountryCode, exitGeoTimezone, effectiveTimezone, deviceTimezone,
+        effectiveLocale, deviceLocale, desktop, canvas, webglMode, audio,
+        webrtcMode, clientRects, hardwareConcurrency, false);
+  }
+
+  static AuditReport auditConsistency(
+      String exitCountryCode,
+      String exitGeoTimezone,
+      String effectiveTimezone,
+      String deviceTimezone,
+      String effectiveLocale,
+      String deviceLocale,
+      boolean desktop,
+      boolean canvas,
+      String webglMode,
+      boolean audio,
+      String webrtcMode,
+      boolean clientRects,
+      int hardwareConcurrency,
+      boolean intentionalLocale) {
     int score = 100;
     List<AuditIssue> issues = new ArrayList<>();
     boolean needsExitAlignment = false;
@@ -458,7 +511,7 @@ final class FingerprintEnvironmentPolicy {
             "出口在 " + expected.countryCode + "（建议 " + expected.timezone + "），当前网页时区为 "
                 + (activeTz.isEmpty() ? "未指定" : activeTz) + "。"));
       }
-      if (!localeMatchesCountry(activeLoc, expected.countryCode, expected.locale)) {
+      if (!intentionalLocale && !localeMatchesCountry(activeLoc, expected.countryCode, expected.locale)) {
         score -= 18;
         needsExitAlignment = true;
         issues.add(new AuditIssue("warn", "出口地区与语言/Accept-Language 不一致",

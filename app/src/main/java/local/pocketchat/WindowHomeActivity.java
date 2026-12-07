@@ -34,7 +34,7 @@ public class WindowHomeActivity extends ThemedActivity {
   ScrollView workspaceScroll;
   LinearLayout workspaceContent,workspaceFooter,navigationBar;
   Object renderPositionToken;
-  final Map<String,EnvironmentRow> rowViews=new LinkedHashMap<>();
+  final Map<String,EnvironmentRowView> rowViews=new LinkedHashMap<>();
   List<BrowserHomePresets.CustomSite> cachedCustomHomes=Collections.emptyList();
   final Runnable update=new Runnable(){public void run(){if(!workspaceVisible)return;if(snapshotQueue!=null)snapshotQueue.request();handler.postDelayed(this,3000);}};
   void requestSnapshot(){if(snapshotQueue!=null)snapshotQueue.request();}
@@ -252,8 +252,8 @@ public class WindowHomeActivity extends ThemedActivity {
     boolean structure=!previousMaintenance.equals(maintenanceSignature);
     visibleIds.clear();Set<String> retained=new HashSet<>();int index=0;
     for(JSONObject row:ordered){
-      String key=EnvironmentPresentation.key(row);retained.add(key);EnvironmentRow holder=rowViews.get(key);
-      if(holder==null){holder=new EnvironmentRow();rowViews.put(key,holder);structure=true;}
+      String key=EnvironmentPresentation.key(row);retained.add(key);EnvironmentRowView holder=rowViews.get(key);
+      if(holder==null){holder=new EnvironmentRowView(this);rowViews.put(key,holder);structure=true;}
       holder.value=row;visibleIds.add(row.optInt("slot"));holder.bind(row,running,now,value.defaultSlot);
       holder.separator.setVisibility(index==0?View.GONE:View.VISIBLE);
       if(index>=environmentList.getChildCount()||environmentList.getChildAt(index)!=holder.root){
@@ -262,8 +262,8 @@ public class WindowHomeActivity extends ThemedActivity {
       }
       index++;
     }
-    for(Iterator<Map.Entry<String,EnvironmentRow>> it=rowViews.entrySet().iterator();it.hasNext();){
-      Map.Entry<String,EnvironmentRow> entry=it.next();if(!retained.contains(entry.getKey())){
+    for(Iterator<Map.Entry<String,EnvironmentRowView>> it=rowViews.entrySet().iterator();it.hasNext();){
+      Map.Entry<String,EnvironmentRowView> entry=it.next();if(!retained.contains(entry.getKey())){
         environmentList.removeView(entry.getValue().root);it.remove();structure=true;
       }
     }
@@ -337,161 +337,6 @@ public class WindowHomeActivity extends ThemedActivity {
     if(signature.toString().equals(maintenanceSignature))return;maintenanceSignature=signature.toString();maintenanceRows.removeAllViews();
     for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);int id=row.optInt("slot");if(row.optBoolean("deleting"))DesignUi.action(maintenanceRows,"继续清理 · "+row.optString("name"),false,()->{try{startDelete(new EnvironmentSpec.Identity(id,row.optInt("generation"),row.getString("environmentId")));}catch(Exception invalid){showProblem("删除环境已变化，请刷新列表");}});else if(row.optBoolean("resetting"))DesignUi.action(maintenanceRows,"继续重置登录 · "+row.optString("name"),false,()->startReset(id,row.optInt("generation")-1,row.optString("environmentId")));}
   }
-  /** Measures trailing compact badges first so the primary title stays snug when short and ellipsizes cleanly when long. */
-  static final class InlineTitleRow extends ViewGroup {
-    private final int gapPx;
-    InlineTitleRow(Context context,int gapPx){super(context);this.gapPx=gapPx;}
-    @Override protected void onMeasure(int widthSpec,int heightSpec){
-      int availW=MeasureSpec.getSize(widthSpec);
-      int modeW=MeasureSpec.getMode(widthSpec);
-      int count=getChildCount();
-      if(count==0){setMeasuredDimension(0,0);return;}
-      int trailingW=0,maxH=0,visibleTrailing=0;
-      for(int i=1;i<count;i++){
-        View child=getChildAt(i);
-        if(child.getVisibility()==GONE)continue;
-        measureChild(child,MeasureSpec.makeMeasureSpec(Math.max(0,availW-trailingW),MeasureSpec.AT_MOST),heightSpec);
-        trailingW+=child.getMeasuredWidth();
-        if(visibleTrailing>0)trailingW+=gapPx;
-        visibleTrailing++;
-        if(child.getMeasuredHeight()>maxH)maxH=child.getMeasuredHeight();
-      }
-      View title=getChildAt(0);
-      int titleMaxW=modeW==MeasureSpec.UNSPECIFIED?availW:Math.max(0,availW-(visibleTrailing>0?trailingW+gapPx:0));
-      measureChild(title,MeasureSpec.makeMeasureSpec(titleMaxW,MeasureSpec.AT_MOST),heightSpec);
-      if(title.getMeasuredHeight()>maxH)maxH=title.getMeasuredHeight();
-      int totalW=title.getMeasuredWidth()+(visibleTrailing>0?gapPx+trailingW:0);
-      setMeasuredDimension(resolveSize(modeW==MeasureSpec.EXACTLY?availW:totalW,widthSpec),resolveSize(maxH,heightSpec));
-    }
-    @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
-      int h=b-t,x=0,count=getChildCount();
-      for(int i=0;i<count;i++){
-        View child=getChildAt(i);
-        if(child.getVisibility()==GONE)continue;
-        int cw=child.getMeasuredWidth(),ch=child.getMeasuredHeight();
-        int top=(h-ch)/2;
-        child.layout(x,top,x+cw,top+ch);
-        x+=cw+gapPx;
-      }
-    }
-  }
-  final class EnvironmentRow {
-    final LinearLayout root=DesignUi.column(WindowHomeActivity.this),card=DesignUi.card(WindowHomeActivity.this),head=DesignUi.row(WindowHomeActivity.this);
-    final InlineTitleRow titleRow=new InlineTitleRow(WindowHomeActivity.this,dp(6));
-    final View separator=new View(WindowHomeActivity.this);
-    final FrameLayout checkHost=new FrameLayout(WindowHomeActivity.this);
-    final View checkRing=new View(WindowHomeActivity.this);
-    final ImageView checkMark=new ImageView(WindowHomeActivity.this);
-    final EnvironmentWorkspaceStyle.Emblem emblem=new EnvironmentWorkspaceStyle.Emblem(WindowHomeActivity.this,false);
-    final TextView name=ReferenceUi.crisp(workspaceText("",15,ReferenceUi.inkPrimary(),true)),meta=ReferenceUi.tabular(workspaceText("",12,ReferenceUi.secondaryInk(),false)),badge=ReferenceUi.crisp(workspaceText("",ReferenceUi.STATUS_SIZE,DesignUi.MUTED,true));
-    JSONObject value;boolean wasChecked;
-    final Button more=ReferenceUi.more(WindowHomeActivity.this,()->{ReferenceUi.hapticTick(card);if(value!=null)menu(value.optInt("slot"));});
-    final EnvironmentPresentation.Binding binding=new EnvironmentPresentation.Binding();
-    EnvironmentRow(){
-      root.addView(separator,new LinearLayout.LayoutParams(-1,dp(8)));
-      root.addView(card);
-      card.setPadding(dp(13),dp(11),dp(6),dp(11));
-      card.setClickable(true);card.setFocusable(true);
-      ReferenceUi.attachPressScale(card,0.985f);
-      card.setOnClickListener(v->{ReferenceUi.hapticTick(v);if(value!=null){if(selecting)toggleSelection(value);else openExpected(value,"chat",true);}});
-      card.setOnLongClickListener(v->{ReferenceUi.hapticClick(v);if(value!=null)toggleSelection(value);return true;});
-      checkHost.setClickable(true);checkHost.setFocusable(true);
-      checkHost.setOnClickListener(v->{ReferenceUi.hapticTick(v);if(value!=null)toggleSelection(value);});
-      FrameLayout checkCircle=new FrameLayout(WindowHomeActivity.this);
-      checkCircle.addView(checkRing,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER));
-      checkMark.setImageDrawable(new Ui.Icon("check",android.graphics.Color.WHITE));
-      checkMark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-      checkCircle.addView(checkMark,new FrameLayout.LayoutParams(dp(13),dp(13),Gravity.CENTER));
-      checkHost.addView(checkCircle,new FrameLayout.LayoutParams(dp(22),dp(22),Gravity.CENTER_VERTICAL|Gravity.START));
-      head.setGravity(Gravity.CENTER_VERTICAL);
-      head.addView(checkHost,new LinearLayout.LayoutParams(dp(30),dp(42)));
-      head.addView(emblem,new LinearLayout.LayoutParams(dp(40),dp(40)));
-      LinearLayout titles=DesignUi.column(WindowHomeActivity.this);
-      titles.setPadding(dp(12),0,dp(4),0);
-      LinearLayout topLine=DesignUi.row(WindowHomeActivity.this);
-      topLine.setGravity(Gravity.CENTER_VERTICAL);
-      name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,15.5f);
-      name.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-      name.setLetterSpacing(-0.015f);
-      name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);
-      titleRow.addView(name,new ViewGroup.LayoutParams(-2,-2));
-      topLine.addView(titleRow,new LinearLayout.LayoutParams(0,-2,1));
-      badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-      badge.setSingleLine(true);
-      badge.setPadding(dp(7),dp(2),dp(7),dp(2));badge.setCompoundDrawablePadding(dp(4));badge.setGravity(Gravity.CENTER);
-      LinearLayout.LayoutParams badgeLp=new LinearLayout.LayoutParams(-2,-2);badgeLp.setMarginStart(dp(6));
-      topLine.addView(badge,badgeLp);
-      titles.addView(topLine,new LinearLayout.LayoutParams(-1,-2));
-      meta.setSingleLine(true);meta.setEllipsize(TextUtils.TruncateAt.END);
-      LinearLayout.LayoutParams metaLp=new LinearLayout.LayoutParams(-1,-2);metaLp.topMargin=dp(3);
-      titles.addView(meta,metaLp);
-      head.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
-      head.addView(more,new LinearLayout.LayoutParams(dp(44),dp(44)));
-      card.addView(head,new LinearLayout.LayoutParams(-1,-2));
-    }
-    void bind(JSONObject row,Set<Integer> running,long now,int defaultSlot){
-      int id=row.optInt("slot");
-      String homeUrl=BrowserPreferences.home(Profiles.context(WindowHomeActivity.this,id));
-      String homeLabel=BrowserHomePresets.label(homeUrl,cachedCustomHomes);
-      String stamp=(AppAppearance.dark()?"D|":"L|")+homeLabel+"|"+EnvironmentPresentation.stamp(row,running,now,defaultSlot,selecting,selectedIds.contains(id));
-      if(!binding.changed(stamp))return;
-      boolean active=EnvironmentPresentation.active(row,running),fresh=EnvironmentPresentation.fresh(row,now),problem=!row.optString("problem").isEmpty();
-      boolean isChecked=selectedIds.contains(id);
-      card.setBackground(EnvironmentWorkspaceStyle.card(WindowHomeActivity.this,active||id==defaultSlot,selecting&&isChecked,16f));
-      checkHost.setVisibility(selecting?View.VISIBLE:View.GONE);
-      emblem.setVisibility(selecting?View.GONE:View.VISIBLE);emblem.bind(id);
-      checkRing.setBackground(isChecked
-          ?new ReferenceUi.AdaptiveSurface(WindowHomeActivity.this,999,0xff0067d8,0xff3b82f6)
-          :new ReferenceUi.AdaptiveSurface(WindowHomeActivity.this,999,0x00000000,0x00000000,0x44111827,0x48ffffff,Math.max(1,Math.round(ReferenceUi.dpF(WindowHomeActivity.this,1.5f)))));
-      checkMark.setVisibility(isChecked?View.VISIBLE:View.GONE);
-      if(selecting&&isChecked&&!wasChecked)ReferenceUi.popCheck(checkMark);
-      wasChecked=selecting&&isChecked;
-      checkHost.setSelected(isChecked);
-      checkHost.setContentDescription((isChecked?"已选择环境 ":"选择环境 ")+String.format(Locale.ROOT,"%02d",id+1)+" "+row.optString("name"));
-      setText(name,row.optString("name"));name.setTextColor(ReferenceUi.inkPrimary());
-      while(titleRow.getChildCount()>1)titleRow.removeViewAt(1);
-      if(row.optBoolean("favorite")){
-        ImageView star=new ImageView(WindowHomeActivity.this);
-        Ui.Icon starIcon=new Ui.Icon("star",ReferenceUi.amberAccent());
-        starIcon.solid=true;
-        star.setImageDrawable(starIcon);
-        star.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        titleRow.addView(star,new ViewGroup.LayoutParams(dp(12),dp(12)));
-      }
-      if(id==defaultSlot){
-        titleRow.addView(ReferenceUi.microTag(WindowHomeActivity.this,"默认",2),new ViewGroup.LayoutParams(-2,-2));
-      }
-      if(!row.optString("draft").isEmpty()){
-        titleRow.addView(ReferenceUi.microTag(WindowHomeActivity.this,"草稿",-1),new ViewGroup.LayoutParams(-2,-2));
-      }
-      String group=row.optString("group");
-      String modeLabel=row.optBoolean("desktopSite")?"电脑版":"手机版";
-      String netLabel=networkStatus(row,active,fresh);
-      StringBuilder metaText=new StringBuilder(homeLabel).append(" · ").append(modeLabel);
-      if(!group.isEmpty())metaText.append(" · ").append(group);
-      if(!netLabel.isEmpty()&&!"暂无网络记录".equals(netLabel)){
-        metaText.append(" · ").append(netLabel);
-      }else{
-        metaText.append(" · 未配置线路");
-      }
-      setText(meta,metaText.toString());
-      meta.setTextColor(problem?ReferenceUi.redInk():ReferenceUi.secondaryInk());
-      String statusText=EnvironmentPresentation.status(row,active,fresh);
-      boolean showBadge=!selecting&&(active||problem);
-      badge.setVisibility(showBadge?View.VISIBLE:View.GONE);
-      if(showBadge){
-        int color=problem?ReferenceUi.redInk():ReferenceUi.greenInk();
-        setText(badge,statusText);badge.setTextColor(color);
-        badge.setCompoundDrawables(new ReferenceSurfaces.HaloDotDrawable(WindowHomeActivity.this,color),null,null,null);
-        badge.setBackground(new ReferenceSurfaces.AdaptiveSurface(WindowHomeActivity.this,9,
-            problem?0x18dc2626:0x180f7344,
-            problem?0x28ff7a82:0x2834d38b));
-      }
-      more.setVisibility(selecting?View.GONE:View.VISIBLE);more.setContentDescription("更多操作 "+row.optString("name"));
-      String metaDesc=String.format(Locale.ROOT,"%02d",id+1)+(group.isEmpty()?"":"，"+group)+(id==defaultSlot?"，默认":"")+"，主页 "+homeLabel+"，"+modeLabel;
-      card.setContentDescription((selecting?"选择环境：":"打开环境：")+row.optString("name")+(row.optBoolean("favorite")?"，已收藏":"")+"，"+metaDesc+"，"+netLabel+"，"+statusText);
-    }
-  }
   void openExpected(JSONObject expected,String action,boolean overview){
     if(!EnvironmentSwitcherUi.open(this,expected,action,overview))showProblem("环境已变化，请刷新后重新选择");
   }
@@ -548,97 +393,7 @@ public class WindowHomeActivity extends ThemedActivity {
     refresh();
     if(changed<expected)showProblem(changed==0?"所选环境已变化，请刷新后重新选择":"部分环境已变化，已更新仍匹配的环境");
   }
-  AlertDialog batchGroup(){
-    if(selectedIds.isEmpty())return null;
-    // Capture the selection when opening the form; later refreshes cannot widen its scope.
-    List<EnvironmentSpec.Identity> selection=new ArrayList<>(selectedEnvironments.values());ProfileCatalog catalog=ProfileCatalog.get(this);
-    String common=catalog.item(selection.get(0).slot).optString("group");boolean mixed=false;
-    for(EnvironmentSpec.Identity identity:selection)if(!common.equals(catalog.item(identity.slot).optString("group")))mixed=true;
-    LinearLayout box=DesignUi.column(this);box.setPadding(dp(20),dp(8),dp(20),dp(12));
-    LinearLayout card=ReferenceUi.modalGroup(this);
-    EditText group=ReferenceUi.modalInput(card,"目标分组",mixed?"":common,"最多 12 字，留空为未分组");
-    group.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
-    group.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-    box.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    int hidden=0;for(EnvironmentSpec.Identity identity:selection)if(!visibleIds.contains(identity.slot))hidden++;
-    ReferenceUi.modalFooterNote(box,"修改已选 "+selection.size()+" 个环境"+(hidden>0?"（含筛选外 "+hidden+" 个）":"")+"。备注和配置草稿保留。");
-    List<String> groups=new ArrayList<>();JSONArray rows=catalog.list();
-    for(int i=0;i<rows.length();i++){
-      JSONObject row=rows.optJSONObject(i);String value=row.optString("group");
-      if(row.optBoolean("created")&&!value.isEmpty()&&!groups.contains(value))groups.add(value);
-    }
-    if(!groups.isEmpty()){
-      HorizontalScrollView chipScroll=new HorizontalScrollView(this);chipScroll.setHorizontalScrollBarEnabled(false);
-      LinearLayout chips=DesignUi.row(this);chips.setPadding(dp(16),0,dp(16),dp(8));
-      int limit=Math.min(groups.size(),5);
-      List<Button> chipButtons=new ArrayList<>();
-      List<String> chipValues=new ArrayList<>();
-      int vInset=dp(6);
-      Runnable syncChips=()->{
-        String active=group.getText().toString().trim();
-        for(int j=0;j<chipButtons.size();j++){
-          Button b=chipButtons.get(j);String val=chipValues.get(j);
-          boolean on=!val.isEmpty()&&val.equals(active);
-          b.setSelected(on);
-          b.setTextColor(on?ReferenceUi.brandBlue():ReferenceUi.inkPrimary());
-          b.setTypeface(on?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
-          ReferenceUi.crisp(b);
-          ReferenceUi.AdaptiveSurface pill=on
-              ?new ReferenceUi.AdaptiveSurface(this,7,0xffeef4ff,0xff1b2638,0x280067d8,0x3d6da4ff)
-              :new ReferenceUi.AdaptiveSurface(this,7,0xfff6f7f9,0xff232732,0x12111827,0x18ffffff);
-          b.setBackground(new android.graphics.drawable.RippleDrawable(
-              android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
-              new android.graphics.drawable.InsetDrawable(pill,0,vInset,0,vInset),
-              new android.graphics.drawable.InsetDrawable(new ReferenceUi.AdaptiveSurface(this,7,android.graphics.Color.WHITE,android.graphics.Color.WHITE),0,vInset,0,vInset)));
-          b.setPadding(dp(13),0,dp(13),0);
-        }
-      };
-      for(int i=0;i<limit;i++){
-        final String value=groups.get(i);
-        Button chip=ReferenceUi.link(this,value,()->{ReferenceUi.hapticTick(group);group.setText(value);group.setSelection(value.length());});
-        chip.setTextSize(ReferenceUi.ACTION_SIZE);chip.setMinHeight(dp(44));chip.setMinimumHeight(dp(44));
-        chip.setPadding(dp(13),dp(8),dp(13),dp(8));
-        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,-2);if(i>0)cp.setMarginStart(dp(6));
-        chips.addView(chip,cp);chipButtons.add(chip);chipValues.add(value);
-      }
-      Button clearChip=ReferenceUi.link(this,"清空分组",()->{ReferenceUi.hapticTick(group);group.setText("");});
-      clearChip.setTextSize(ReferenceUi.SECONDARY_SIZE);clearChip.setTextColor(ReferenceUi.secondaryInk());
-      clearChip.setMinHeight(dp(44));clearChip.setMinimumHeight(dp(44));
-      clearChip.setPadding(dp(10),dp(8),dp(10),dp(8));
-      LinearLayout.LayoutParams clearP=new LinearLayout.LayoutParams(-2,-2);clearP.setMarginStart(dp(6));
-      chips.addView(clearChip,clearP);
-      Runnable syncAll=()->{syncChips.run();clearChip.setVisibility(group.getText().toString().trim().isEmpty()?View.GONE:View.VISIBLE);};
-      group.addTextChangedListener(new TextWatcher(){
-        public void beforeTextChanged(CharSequence s,int a,int c,int f){}
-        public void onTextChanged(CharSequence s,int a,int b,int c){syncAll.run();}
-        public void afterTextChanged(Editable e){}
-      });
-      syncAll.run();
-      chipScroll.addView(chips);card.addView(chipScroll,new LinearLayout.LayoutParams(-1,-2));
-      if(groups.size()>5){
-        LinearLayout pickCard=ReferenceUi.modalActionCard(this);
-        ReferenceUi.modalRowAction(pickCard,"window","查看全部已有分组（"+groups.size()+"）",false,()->{
-          ReferenceUi.Modal picker=new ReferenceUi.Modal(this,"已有分组").asSheet();
-          LinearLayout list=ReferenceUi.modalGroup(this);
-          String active=group.getText().toString().trim();
-          for(String value:groups)ReferenceUi.modalChoice(list,value,"",value.equals(active),()->{group.setText(value);picker.dismiss();});
-          picker.body.addView(list,new LinearLayout.LayoutParams(-1,-2));
-          picker.show();
-        });
-        LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.topMargin=dp(10);
-        box.addView(pickCard,pp);
-      }
-    }
-    AlertDialog dialog=AppAppearance.dialog(this).setTitle("批量分组").setView(box)
-      .setPositiveButton("保存分组",null).setNegativeButton("取消",null).create();
-    dialog.show();
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-      ReferenceUi.hapticConfirm(v);
-      int changed=catalog.group(selection,group.getText().toString());
-      dialog.dismiss();finishSelectionUpdate(changed,selection.size());
-    });
-    return dialog;
-  }
+  AlertDialog batchGroup(){return EnvironmentDialogsUi.showBatchGroup(this);}
   void menu(int id){
     ProfileCatalog catalog=ProfileCatalog.get(this);
     JSONObject row=catalog.item(id);
@@ -703,11 +458,6 @@ public class WindowHomeActivity extends ThemedActivity {
     showProblem("环境已变化或暂时无法保存，请重新选择");
   }
   void startReset(int id,int generation,String environmentId){startActivity(new Intent(this,EnvironmentResetActivity.class).putExtra("slot",id).putExtra("confirmedGeneration",generation).putExtra("confirmedEnvironmentId",environmentId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
-  private View maintenanceImpactView(String dangerTitle,String dangerDetail,String keepTitle,String keepDetail){
-    LinearLayout box=DesignUi.column(this);box.setPadding(dp(20),dp(8),dp(20),dp(8));
-    box.addView(ReferenceUi.modalImpactPair(this,dangerTitle,dangerDetail,keepTitle,keepDetail),new LinearLayout.LayoutParams(-1,-2));
-    ScrollView scroll=new ScrollView(this);NativeControls.prepare(scroll);scroll.addView(box);return scroll;
-  }
   void resetEnvironment(JSONObject row){
     EnvironmentSpec.Identity shown=selectionIdentity(row);
     if(shown==null){showProblem("环境已变化，请刷新列表");return;}
@@ -760,56 +510,7 @@ public class WindowHomeActivity extends ThemedActivity {
       },"environment-maintenance-preflight").start();
     });
   }
-  void copyEnvironment(JSONObject source){
-    if(preparing)return;
-    ProfileCatalog catalog=ProfileCatalog.get(this);
-    EnvironmentSpec.Identity expected=selectionIdentity(source);
-    if(expected==null||!expected.equals(selectionIdentity(catalog.item(expected.slot)))){
-      showProblem("源环境已变化，请重试");return;
-    }
-    JSONObject target=firstEmptySlot(catalog.list());
-    if(target==null){showProblem("环境已满，请先删除不再使用的环境");return;}
-    int destination=target.optInt("slot",-1),generation=target.optInt("generation",-1);
-
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"复制环境配置");
-    LinearLayout card=ReferenceUi.modalGroup(this);
-    String label=source.optString("name");
-    if(label.length()>20)label=label.substring(0,20);
-    EditText name=ReferenceUi.modalInput(card,"新环境名称",label+" 副本","请输入 1–24 字名称",true);
-    name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
-    name.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-    dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    ReferenceUi.modalFooterNote(dialog.body,"将复制网络线路、DoH 策略、拦截白名单、书签收藏、浏览器首页/缩放与 Chromium 指纹策略，并自动生成全新独立保护种子（不复制登录 Cookie、密码本与浏览历史）。");
-    TextView copyErr=ReferenceUi.modalErrorBanner(dialog.body);
-    dialog.buttons("取消",dialog::dismiss,"创建副本",()->{
-      String title=name.getText().toString().trim();
-      if(title.isEmpty()){ReferenceUi.fieldError(name,copyErr,"请输入 1–24 字的新环境名称。");dialog.resize();return;}
-      if(preparing)return;
-      ReferenceUi.hapticConfirm(dialog.root);
-      preparing=true;
-      dialog.dismiss();
-      createButton.setEnabled(false);
-      preparation.setVisibility(View.VISIBLE);
-      new Thread(()->{
-        String error="";
-        try{
-          Profiles.copyConfiguration(Profiles.context(this,expected.slot),destination,generation,expected,title);
-        }catch(Exception failure){
-          error=failure.getMessage()==null?"复制未完成，请重试":failure.getMessage();
-        }
-        String issue=error;
-        handler.post(()->{
-          preparing=false;
-          if(isFinishing()||isDestroyed())return;
-          createButton.setEnabled(true);
-          preparation.setVisibility(View.GONE);
-          refresh();
-          if(!issue.isEmpty())showProblem(issue);
-        });
-      },"environment-copy").start();
-    });
-    dialog.show();
-  }
+  void copyEnvironment(JSONObject source){EnvironmentDialogsUi.showCopyEnvironment(this,source);}
   void startDelete(EnvironmentSpec.Identity expected){startActivity(new Intent(this,EnvironmentDeleteActivity.class).putExtra("slot",expected.slot).putExtra("confirmedGeneration",expected.generation).putExtra("confirmedEnvironmentId",expected.environmentId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
   void deleteEnvironment(JSONObject row){
     EnvironmentSpec.Identity shown=selectionIdentity(row);
@@ -823,38 +524,7 @@ public class WindowHomeActivity extends ThemedActivity {
     dialog.show();
     confirmMaintenance(dialog,shown,true);
   }
-  void metadata(JSONObject row){
-    EnvironmentSpec.Identity expected=selectionIdentity(row);
-    if(expected==null){showProblem("环境已变化，请刷新后重新选择");return;}
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"分组与备注 · "+row.optString("name"));
-    LinearLayout card=ReferenceUi.modalGroup(this);
-    EditText group=ReferenceUi.modalInput(card,"分组",row.optString("group"),"留空为未分组");
-    EditText notes=ReferenceUi.modalInput(card,"备注",row.optString("notes"),"环境用途说明");
-    group.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
-    notes.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
-    notes.setSingleLine(false);notes.setMinLines(2);notes.setMaxLines(4);notes.setGravity(Gravity.TOP|Gravity.START);
-    dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    TextView metaErr=ReferenceUi.modalErrorBanner(dialog.body);
-    Runnable close=()->{
-      boolean dirty=!group.getText().toString().equals(row.optString("group"))||!notes.getText().toString().equals(row.optString("notes"));
-      if(!dirty){dialog.dismiss();return;}
-      ReferenceUi.Modal confirm=new ReferenceUi.Modal(this,"保留正在填写的内容？").hideClose();
-      confirm.body.addView(ReferenceUi.modalWarning(this,"file","当前修改尚未保存","继续编辑可保留本次填写；放弃修改后会退出此表单。"),new LinearLayout.LayoutParams(-1,-2));
-      confirm.buttons("放弃修改",()->{confirm.dismiss();dialog.dismiss();},"继续编辑",confirm::dismiss);
-      confirm.show();
-    };
-    dialog.cancel=close;
-    dialog.buttons("取消",close,"保存",()->{
-      ProfileCatalog catalog=ProfileCatalog.get(this);
-      try{
-        boolean saved=catalog.withIdentity(expected,()->catalog.details(expected.slot,group.getText().toString(),notes.getText().toString()));
-        if(saved){ReferenceUi.hapticConfirm(dialog.root);dialog.dismiss();refresh();return;}
-      }catch(Exception unavailable){}
-      ReferenceUi.fieldError(notes,metaErr,"环境已变化或暂时无法保存，请重新选择。");
-      dialog.resize();
-    });
-    dialog.show();
-  }
+  void metadata(JSONObject row){EnvironmentDialogsUi.showMetadata(this,row);}
   void openWindow(int id,String action){
     if(id<0||id>=Profiles.MAX)return;
     if(!ProfileCatalog.get(this).available(id))return;
@@ -870,7 +540,7 @@ public class WindowHomeActivity extends ThemedActivity {
     JSONArray rows=ProfileCatalog.get(this).list();
     JSONObject next=firstEmptySlot(rows);
     if(next==null){showProblem("已达到 8 个环境");return;}
-    new Wizard(next.optInt("slot"),next.optInt("generation",-1)).show();
+    new EnvironmentCreationWizard(this,next.optInt("slot"),next.optInt("generation",-1)).show();
   }
   static JSONObject firstEmptySlot(JSONArray rows){
     for(int i=0;i<rows.length();i++){
@@ -878,282 +548,5 @@ public class WindowHomeActivity extends ThemedActivity {
       if(row!=null&&!row.optBoolean("created")&&!row.optBoolean("deleting")&&!row.optBoolean("resetting"))return row;
     }
     return null;
-  }
-  final class Wizard {
-    final int id,generation;final Dialog dialog;
-    LinearLayout body,actions;TextView stepCaption,stepError;EditText name,customHomeInput;ReferenceUi.Modal exitPrompt;
-    int step,prevStep=-1,sourceType,sourceSlot;String title,group="",homeUrl=BrowserPreferences.DEFAULT_URL;boolean makeDefault,desktop=true,customHomeMode;
-    JSONObject selectedNetworkRow;
-    EnvironmentSpec.Identity shownNetworkSource;
-    Wizard(int id,int generation){
-      this.id=id;this.generation=generation;title="环境 "+(id+1);sourceSlot=AppSettings.defaultSlot(WindowHomeActivity.this);
-      dialog=new ThemedDialog(WindowHomeActivity.this,AppAppearance.theme()){@Override public void onBackPressed(){Wizard.this.back();}};
-      dialog.setCanceledOnTouchOutside(false);
-    }
-    void show(){
-      LinearLayout screen=DesignUi.screen(WindowHomeActivity.this);
-      screen.setClipChildren(false);screen.setClipToPadding(false);
-      screen.setBackgroundColor(ReferenceUi.canvasBg());
-      FrameLayout viewport=new FrameLayout(WindowHomeActivity.this);viewport.setClipChildren(true);viewport.setClipToPadding(true);
-      ScrollView scroll=new ScrollView(WindowHomeActivity.this);scroll.setFillViewport(true);scroll.setClipToPadding(false);NativeControls.prepare(scroll);
-      body=DesignUi.column(WindowHomeActivity.this);body.setPadding(dp(16),dp(8),dp(16),dp(24));
-      scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
-      viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
-
-      FrameLayout head=ReferenceUi.horologyHeader(WindowHomeActivity.this,"创建环境","步骤 1 / 3 · 基本信息",this::back,scroll);
-      // Locate the subtitle TextView inside horologyHeader so step caption updates dynamically.
-      View rowChild=head.getChildCount()>2?head.getChildAt(2):null;
-      if(rowChild instanceof ViewGroup){
-        View titlesChild=((ViewGroup)rowChild).getChildAt(((ViewGroup)rowChild).getChildCount()-1);
-        if(titlesChild instanceof ViewGroup&&((ViewGroup)titlesChild).getChildCount()>1){
-          View subView=((ViewGroup)titlesChild).getChildAt(1);
-          if(subView instanceof TextView){stepCaption=(TextView)subView;ReferenceUi.tabular(stepCaption);}
-        }
-      }
-      screen.addView(head,new LinearLayout.LayoutParams(-1,-2));
-      screen.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
-
-      LinearLayout dockHost=DesignUi.column(WindowHomeActivity.this);
-      dockHost.setClipChildren(false);dockHost.setClipToPadding(false);
-      dockHost.setBackground(EnvironmentWorkspaceStyle.scrollEdge(WindowHomeActivity.this));
-      dockHost.setPadding(dp(16),dp(14),dp(16),dp(12));
-      actions=DesignUi.row(WindowHomeActivity.this);actions.setClipChildren(false);actions.setClipToPadding(false);
-      actions.setPadding(dp(6),dp(6),dp(6),dp(6));
-      actions.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(WindowHomeActivity.this,20f));
-      dockHost.addView(actions,new LinearLayout.LayoutParams(-1,-2));
-      screen.addView(dockHost,new LinearLayout.LayoutParams(-1,-2));
-
-      dialog.setContentView(screen);dialog.show();
-      Window w=dialog.getWindow();
-      if(w!=null){
-        w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        w.setDimAmount(0f);
-        if(Build.VERSION.SDK_INT>=30){
-          w.setDecorFitsSystemWindows(false);
-          screen.setOnApplyWindowInsetsListener((v,ins)->{
-            android.graphics.Insets safe=ins.getInsets(
-                android.view.WindowInsets.Type.systemBars()
-                    |android.view.WindowInsets.Type.displayCutout()
-                    |android.view.WindowInsets.Type.ime());
-            v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
-            return ins;
-          });
-          screen.requestApplyInsets();
-        }else{
-          screen.setFitsSystemWindows(true);
-        }
-        w.setLayout(-1,-1);
-        AppAppearance.window(w);
-        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ReferenceUi.canvasBg()));
-        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
-        w.setStatusBarColor(android.graphics.Color.TRANSPARENT);
-        w.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
-        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-      }
-      render();
-    }
-    void back(){if(step>0){step--;render();}else close();}
-    void close(){
-      boolean dirty=!title.equals("环境 "+(id+1))||!group.isEmpty()||sourceType!=0||makeDefault||!desktop||customHomeMode||!BrowserPreferences.DEFAULT_URL.equals(homeUrl);
-      if(!dirty){dialog.dismiss();return;}
-      if(exitPrompt!=null&&exitPrompt.isShowing())return;
-      exitPrompt=new ReferenceUi.Modal(WindowHomeActivity.this,"放弃创建环境？").hideClose();
-      exitPrompt.body.addView(ReferenceUi.modalWarning(WindowHomeActivity.this,"info","未保存的环境配置将被放弃","退出后，本次填写的环境名称、分组与网络来源选择不会保存。"),new LinearLayout.LayoutParams(-1,-2));
-      exitPrompt.buttons("继续填写",exitPrompt::dismiss,"放弃创建",()->{exitPrompt.dismiss();dialog.dismiss();});
-      exitPrompt.show();
-    }
-    void render(){
-      String[] stepNames={"基本信息","网络来源","确认创建"};
-      int dir=prevStep<0||prevStep==step?0:(step>prevStep?1:-1);
-      prevStep=step;
-      if(stepCaption!=null)stepCaption.setText(getString(R.string.environment_wizard_step,step+1,stepNames.length,stepNames[step]));
-      DesignUi.rebuild(body,false,()->{
-        LinearLayout rail=ReferenceUi.stepRail(WindowHomeActivity.this,stepNames,step,n->{if(n<step){step=n;render();}});
-        LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-1,-2);tp.bottomMargin=dp(12);
-        body.addView(rail,tp);
-        if(step==0)basic();else if(step==1)network();else summary();
-      });
-      if(dir!=0)ReferenceUi.animateContentReveal(body,dir);
-      actions.removeAllViews();
-      Button back=DesignUi.button(WindowHomeActivity.this,step==0?"取消创建":"上一步",false,()->{ReferenceUi.hapticTick(actions);this.back();});
-      ReferenceUi.stylePill(back,false,false);
-      Button next=DesignUi.button(WindowHomeActivity.this,step==2?"创建并打开":"下一步",true,()->{ReferenceUi.hapticClick(actions);this.next();});
-      ReferenceUi.stylePill(next,true,false);
-      actions.addView(back,new LinearLayout.LayoutParams(0,dp(48),1f));
-      LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1.28f);p.setMarginStart(dp(8));actions.addView(next,p);
-    }
-    void basic(){
-      ReferenceUi.modalSection(body,"环境标识");
-      LinearLayout form=ReferenceUi.modalGroup(WindowHomeActivity.this);
-      name=ReferenceUi.modalInput(form,"环境名称",title,"例如：工作号、研究专用",true);
-      name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
-      watch(name,()->title=name.getText().toString());
-      EditText input=ReferenceUi.modalInput(form,"分组",group,"最多 12 字，留空为未分组");
-      input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
-      input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-      watch(input,()->group=input.getText().toString().trim());
-      body.addView(form,new LinearLayout.LayoutParams(-1,-2));
-      stepError=ReferenceUi.modalErrorBanner(body);
-      ReferenceUi.modalSection(body,"默认主页");
-      LinearLayout presetGrid=BrowserSettingsUi.buildBuiltInGrid(
-          WindowHomeActivity.this,
-          customHomeMode?"":homeUrl,
-          preset->{customHomeMode=false;homeUrl=preset.url;render();});
-      body.addView(presetGrid,new LinearLayout.LayoutParams(-1,-2));
-
-      LinearLayout customCard=ReferenceUi.modalGroup(WindowHomeActivity.this);
-      LinearLayout.LayoutParams ccLp=new LinearLayout.LayoutParams(-1,-2);ccLp.topMargin=dp(8);
-      ReferenceUi.modalChoice(customCard,"自定义主页网址",
-          customHomeMode&&!homeUrl.trim().isEmpty()?homeUrl.trim():"输入任意公共 HTTP/HTTPS 网址作为启动页",
-          customHomeMode,()->{
-            if(!customHomeMode){
-              customHomeMode=true;
-              if(BrowserHomePresets.isBuiltIn(homeUrl))homeUrl="";
-              render();
-            }
-          });
-      if(customHomeMode){
-        customHomeInput=ReferenceUi.mono(ReferenceUi.modalInput(customCard,"网址",homeUrl,"例如：https://deepseek.com/"));
-        customHomeInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        customHomeInput.setSingleLine(true);
-        customHomeInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        customHomeInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8192)});
-        watch(customHomeInput,()->homeUrl=customHomeInput.getText().toString().trim());
-      }else{
-        customHomeInput=null;
-      }
-      body.addView(customCard,ccLp);
-
-      ReferenceUi.modalSection(body,"网页显示方式");
-      LinearLayout modeCard=ReferenceUi.modalGroup(WindowHomeActivity.this);
-      ReferenceUi.modalChoice(modeCard,"手机版网站","适合单手阅读与快速回复",!desktop,()->{desktop=false;render();});
-      ReferenceUi.modalChoice(modeCard,"电脑版网站","展示电脑版网页，支持双指缩放",desktop,()->{desktop=true;render();});
-      body.addView(modeCard,new LinearLayout.LayoutParams(-1,-2));
-    }
-    void watch(EditText input,Runnable changed){input.addTextChangedListener(new TextWatcher(){
-      public void beforeTextChanged(CharSequence s,int a,int c,int f){}
-      public void onTextChanged(CharSequence s,int a,int b,int c){changed.run();}
-      public void afterTextChanged(Editable e){}
-    });}
-    void network(){
-      String[] choices={"使用默认环境的网络设置","使用其他环境的网络设置","自己配置网络"};
-      String[] hints={"沿用当前默认环境的线路与代理规则","从已有环境复制已保存的网络配置","创建完成后自行选择或配置线路"};
-      ReferenceUi.modalSection(body,"网络配置来源");
-      LinearLayout choicesBox=ReferenceUi.modalGroup(WindowHomeActivity.this);
-      for(int i=0;i<choices.length;i++){
-        final int n=i;
-        ReferenceUi.modalChoice(choicesBox,choices[i],hints[i],sourceType==i,()->{sourceType=n;render();});
-      }
-      body.addView(choicesBox,new LinearLayout.LayoutParams(-1,-2));
-      if(sourceType==1){
-        JSONArray rows=ProfileCatalog.get(WindowHomeActivity.this).list();
-        List<JSONObject> sources=new ArrayList<>();
-        int selected=0;
-        for(int i=0;i<rows.length();i++){
-          JSONObject row=rows.optJSONObject(i);
-          EnvironmentSpec.Identity identity=selectionIdentity(row);
-          if(identity==null)continue;
-          if(identity.slot==sourceSlot)selected=sources.size();
-          sources.add(row);
-        }
-        selectNetworkSource(sources,selected);
-        if(!sources.isEmpty()){
-          ReferenceUi.modalSection(body,"选择来源环境");
-          LinearLayout sourceCard=ReferenceUi.modalGroup(WindowHomeActivity.this);
-          for(int i=0;i<sources.size();i++){
-            final int pos=i;JSONObject row=sources.get(i);String label=row.optString("name");
-            ReferenceUi.modalChoice(sourceCard,label,row.optString("group"),label,true,selected==i,()->{selectNetworkSource(sources,pos);render();});
-          }
-          body.addView(sourceCard,new LinearLayout.LayoutParams(-1,-2));
-        }
-      }
-      ReferenceUi.modalFooterNote(body,"只复制网络设置，账号需要在新环境单独登录。");
-    }
-    void selectNetworkSource(List<JSONObject> sources,int position){
-      selectedNetworkRow=position>=0&&position<sources.size()?sources.get(position):null;
-      sourceSlot=selectedNetworkRow==null?-1:selectedNetworkRow.optInt("slot",-1);
-    }
-    void summary(){
-      ReferenceUi.modalSection(body,"配置核对");
-      LinearLayout card=ReferenceUi.modalGroup(WindowHomeActivity.this);
-      String slotTag="槽 "+((id+1)<10?"0":"")+(id+1);
-      String homeLabel=BrowserHomePresets.label(homeUrl,cachedCustomHomes);
-      LinearLayout strip=ReferenceUi.specStrip(WindowHomeActivity.this,new String[][]{{"环境槽位",slotTag},{"默认主页",homeLabel},{"网页显示",BrowserDisplay.label(desktop)}});
-      LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,-2);stp.setMargins(dp(12),dp(12),dp(12),dp(2));
-      card.addView(strip,stp);
-      ReferenceUi.modalFieldRow(card,"环境名称",title,false);
-      ReferenceUi.modalFieldRow(card,"主页地址",BrowserHomePresets.summary(homeUrl,cachedCustomHomes),false);
-      if(!group.isEmpty())ReferenceUi.modalFieldRow(card,"分组",group,false);
-      JSONObject source=null;
-      if(sourceType==0){
-        int defaultSlot=AppSettings.defaultSlot(WindowHomeActivity.this);
-        if(defaultSlot>=0)source=ProfileCatalog.get(WindowHomeActivity.this).item(defaultSlot);
-      }else if(sourceType==1){
-        source=selectedNetworkRow;
-      }
-      shownNetworkSource=selectionIdentity(source);
-      ReferenceUi.modalFieldRow(card,"网络来源",sourceType==2?"创建后手动配置":shownNetworkSource==null?"来源环境暂不可用":source.optString("name"),false);
-      body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-      ReferenceUi.modalSection(body,"启动偏好");
-      LinearLayout prefCard=ReferenceUi.modalActionCard(WindowHomeActivity.this);
-      Switch selected=ReferenceUi.modalSwitchRow(prefCard,"设为默认环境",makeDefault);
-      selected.setOnCheckedChangeListener((b,c)->makeDefault=c);
-      body.addView(prefCard,new LinearLayout.LayoutParams(-1,-2));
-      ReferenceUi.modalFooterNote(body,sourceType==2?"创建后会打开网络配置页。保存网络方式后，即可打开「"+homeLabel+"」。":"创建后将沿用所选网络打开「"+homeLabel+"」，请单独登录账号。");
-    }
-    void next(){
-      if(step==0){
-        if(title.trim().isEmpty()||title.trim().length()>24){ReferenceUi.fieldError(name,stepError,"名称需要 1–24 字，请填写后继续。");return;}
-        title=title.trim();
-        try{
-          if(customHomeMode){
-            String raw=homeUrl==null?"":homeUrl.trim();
-            if(raw.isEmpty())throw new IllegalArgumentException("请填写自定义主页网址，或选择上方预设网站。");
-            homeUrl=BrowserPreferences.normalizeHome(raw);
-          }else{
-            homeUrl=BrowserPreferences.normalizeHome(homeUrl);
-          }
-        }catch(IllegalArgumentException invalid){
-          ReferenceUi.fieldError(customHomeMode?customHomeInput:null,stepError,invalid.getMessage());
-          return;
-        }
-      }
-      if(step<2){step++;render();}else{ReferenceUi.hapticConfirm(actions);create();}
-    }
-    void create(){
-      if(preparing)return;
-      boolean clone=sourceType!=2;
-      EnvironmentSpec.Identity networkSource=shownNetworkSource;
-      if(clone&&(networkSource==null||!networkSource.equals(selectionIdentity(ProfileCatalog.get(WindowHomeActivity.this).item(networkSource.slot))))){
-        ReferenceUi.message(WindowHomeActivity.this,"来源环境暂不可用","请重新选择来源环境，或使用自己配置网络。");
-        return;
-      }
-      showProblem("");preparing=true;createButton.setEnabled(false);preparation.setVisibility(View.VISIBLE);
-      Context source=clone?Profiles.context(WindowHomeActivity.this,networkSource.slot):Profiles.global(WindowHomeActivity.this);dialog.dismiss();
-      final boolean desktopSetting=desktop,setDefault=makeDefault;
-      final String proposedTitle=title,proposedGroup=group,proposedHome=homeUrl;
-      new Thread(()->{
-        EnvironmentSpec.Identity created=null;
-        String error="";
-        try{
-          created=Profiles.create(source,id,generation,networkSource,proposedTitle,proposedGroup,desktopSetting,setDefault,proposedHome);
-        }catch(Exception failure){
-          error=failure.getMessage()==null?"环境准备失败，请重试":failure.getMessage();
-        }
-        EnvironmentSpec.Identity result=created;
-        String issue=error;
-        handler.post(()->{
-          preparing=false;
-          if(isFinishing()||isDestroyed())return;
-          createButton.setEnabled(true);
-          preparation.setVisibility(View.GONE);
-          refresh();
-          if(result==null){showProblem(issue);return;}
-          JSONObject current=ProfileCatalog.get(WindowHomeActivity.this).item(result.slot);
-          if(!result.equals(selectionIdentity(current))){showProblem("环境已变化，请刷新后重新选择");return;}
-          openExpected(current,clone?"chat":"network",clone);
-        });
-      },"window-create").start();
-    }
   }
 }
