@@ -1,9 +1,12 @@
 package local.pocketchat;
 
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
+import android.os.PersistableBundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -19,8 +22,11 @@ import com.cefrium.CefriumCookieManager;
 import com.cefrium.CefriumProfile;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Per-environment Cookie import/export bottom sheet (native CefriumCookieManager primary + CDP fallback). */
@@ -383,45 +389,133 @@ final class BrowserCookieUi {
     confirm.show();
   }
 
-  /** Silently imports staged encrypted cookies from a freshly imported .pcenv bundle into this CefriumProfile once. */
+  private static final Map<Integer, List<Runnable>> STAGED_IMPORT_WAITERS = new HashMap<>();
+  private static final long STAGED_COOKIE_WAIT_TIMEOUT_MS = 2500L;
+
+  /** Triggers staged cookie import opportunistically (deduplicated per slot). */
   static void consumeStagedBundleCookies(BrowserActivity a) {
-    if (a == null || a.destroyed || a.runtime == null) return;
-    CefriumProfile profile = a.runtime.profile();
-    if (profile == null) return;
-    CefriumCookieManager cm;
-    try { cm = profile.getCookieManager(); } catch (RuntimeException ignored) { return; }
-    if (cm == null) return;
-    new Thread(() -> {
-      List<BrowserCookieCodec.Entry> entries = EnvironmentBundleManager.consumeStagedCookies(a);
-      if (entries.isEmpty()) return;
+    ensureStagedCookiesImported(a, null);
+  }
+
+  /**
+   * Single-flight staged cookie importer: peeks encrypted staged cookies without deleting them,
+   * injects via CefriumCookieManager.setCookie + flush, and only clears PENDING_COOKIES_SLOT
+   * AFTER Chromium confirms flush completion. Invokes {@code onReady} once flushed (or immediately
+   * if no staged cookies are present, or after a bounded safety timeout so navigation never wedges).
+   */
+  static void ensureStagedCookiesImported(BrowserActivity a, Runnable onReady) {
+    if (a == null || a.destroyed || a.runtime == null) {
+      if (onReady != null) onReady.run();
+      return;
+    }
+    final int slot = Profiles.slot(a);
+    final Context envCtx = Profiles.context(a, slot);
+    if (!EnvironmentBundleManager.hasStagedCookies(envCtx)) {
+      if (onReady != null) onReady.run();
+      return;
+    }
+    final CefriumProfile profile = a.runtime.profile();
+    final CefriumCookieManager cm;
+    try {
+      cm = profile != null ? profile.getCookieManager() : null;
+    } catch (RuntimeException ignored) {
+      if (onReady != null) onReady.run();
+      return;
+    }
+    if (cm == null) {
+      if (onReady != null) onReady.run();
+      return;
+    }
+    synchronized (STAGED_IMPORT_WAITERS) {
+      List<Runnable> existing = STAGED_IMPORT_WAITERS.get(slot);
+      if (existing != null) {
+        if (onReady != null) existing.add(onReady);
+        return;
+      }
+      List<Runnable> waiters = new ArrayList<>(2);
+      if (onReady != null) waiters.add(onReady);
+      STAGED_IMPORT_WAITERS.put(slot, waiters);
+    }
+
+    final EnvironmentSpec.Identity expectedIdentity = a.runtime.identity;
+    final AtomicBoolean releasedWaiters = new AtomicBoolean(false);
+    final Runnable releaseWaiters = () -> {
+      if (!releasedWaiters.compareAndSet(false, true)) return;
+      List<Runnable> pending;
+      synchronized (STAGED_IMPORT_WAITERS) {
+        pending = STAGED_IMPORT_WAITERS.remove(slot);
+      }
+      if (pending == null || pending.isEmpty()) return;
       a.fingerprintMain.post(() -> {
         if (a.destroyed) return;
-        AtomicInteger remaining = new AtomicInteger(entries.size());
-        AtomicInteger succeeded = new AtomicInteger(0);
+        for (Runnable r : pending) {
+          if (r != null) r.run();
+        }
+      });
+    };
+
+    final Runnable timeoutGuard = releaseWaiters;
+    a.fingerprintMain.postDelayed(timeoutGuard, STAGED_COOKIE_WAIT_TIMEOUT_MS);
+
+    new Thread(() -> {
+      EnvironmentBundleManager.StagedBatch batch = EnvironmentBundleManager.peekStagedCookies(envCtx, expectedIdentity);
+      if (batch.isEmpty()) {
+        a.fingerprintMain.removeCallbacks(timeoutGuard);
+        releaseWaiters.run();
+        return;
+      }
+      a.fingerprintMain.post(() -> {
+        if (a.destroyed) {
+          a.fingerprintMain.removeCallbacks(timeoutGuard);
+          releaseWaiters.run();
+          return;
+        }
+        final List<BrowserCookieCodec.Entry> entries = batch.entries;
+        final AtomicInteger remaining = new AtomicInteger(entries.size());
+        final AtomicInteger succeeded = new AtomicInteger(0);
+        final AtomicInteger attempted = new AtomicInteger(0);
+        final AtomicBoolean flushStarted = new AtomicBoolean(false);
+
+        final Runnable triggerFlush = () -> {
+          if (!flushStarted.compareAndSet(false, true)) return;
+          try {
+            cm.flush(() -> {
+              a.fingerprintMain.removeCallbacks(timeoutGuard);
+              final int okCount = succeeded.get();
+              final int triedCount = attempted.get();
+              // Only clear PENDING_COOKIES_SLOT after Chromium confirms flush completion!
+              if (okCount > 0 || triedCount == 0) {
+                new Thread(() -> EnvironmentBundleManager.clearStagedCookiesIfBatch(envCtx, batch.batchId),
+                    "pcenv-cookie-clear").start();
+              }
+              releaseWaiters.run();
+              if (okCount > 0 && !a.destroyed) {
+                a.fingerprintMain.post(() -> {
+                  if (!a.destroyed) a.showGestureHud("已自动导入 " + okCount + " 条预置 Cookie");
+                });
+              }
+            });
+          } catch (RuntimeException ignored) {
+            a.fingerprintMain.removeCallbacks(timeoutGuard);
+            releaseWaiters.run();
+          }
+        };
+
         for (BrowserCookieCodec.Entry e : entries) {
           String url = BrowserCookieCodec.targetUrl(e);
           String header = BrowserCookieCodec.toSetCookieHeader(e);
           if (url.isEmpty() || header.isEmpty()) {
-            if (remaining.decrementAndGet() == 0) {
-              cm.flush(() -> a.fingerprintMain.post(() -> {
-                if (!a.destroyed) a.showGestureHud("已自动导入 " + succeeded.get() + " 条预置 Cookie");
-              }));
-            }
+            if (remaining.decrementAndGet() == 0) triggerFlush.run();
             continue;
           }
+          attempted.incrementAndGet();
           try {
             cm.setCookie(url, header, ok -> {
               if (Boolean.TRUE.equals(ok)) succeeded.incrementAndGet();
-              if (remaining.decrementAndGet() == 0) {
-                cm.flush(() -> a.fingerprintMain.post(() -> {
-                  if (!a.destroyed) a.showGestureHud("已自动导入 " + succeeded.get() + " 条预置 Cookie");
-                }));
-              }
+              if (remaining.decrementAndGet() == 0) triggerFlush.run();
             });
           } catch (RuntimeException ignored) {
-            if (remaining.decrementAndGet() == 0) {
-              cm.flush(() -> {});
-            }
+            if (remaining.decrementAndGet() == 0) triggerFlush.run();
           }
         }
       });
@@ -431,7 +525,17 @@ final class BrowserCookieUi {
   private static void copyText(Context c, String label, String text) {
     try {
       ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
-      if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(label, text));
+      if (cm != null) {
+        ClipData clip = ClipData.newPlainText(label, text);
+        if (Build.VERSION.SDK_INT >= 24) {
+          PersistableBundle extras = new PersistableBundle();
+          extras.putBoolean(
+              Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE",
+              true);
+          clip.getDescription().setExtras(extras);
+        }
+        cm.setPrimaryClip(clip);
+      }
     } catch (RuntimeException ignored) {}
   }
 

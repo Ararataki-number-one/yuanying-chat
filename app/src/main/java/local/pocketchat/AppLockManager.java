@@ -33,14 +33,24 @@ final class AppLockManager {
   private static final String KEY_UNLOCKED_WALL_MS = "appLockUnlockedWallMs";
   static final int REQ_LEGACY_CREDENTIAL = 0x2901;
 
+  enum DeviceSecurity { SECURE, NOT_SET, UNKNOWN }
+
   private static volatile boolean processUnlockedOnce;
   private static volatile boolean authInFlight;
+  private static volatile boolean lastKnownLockEnabled;
   private static WeakReference<Dialog> activeShieldRef = new WeakReference<>(null);
+  private static WeakReference<Activity> activeShieldActivityRef = new WeakReference<>(null);
   private static Runnable pendingLegacySuccess, pendingLegacyCancel;
 
   static boolean isLockEnabled(Context c) {
-    try { return AppSettings.bool(c, KEY_ENABLED, false); }
-    catch (RuntimeException ignored) { return false; }
+    try {
+      boolean enabled = AppSettings.bool(c, KEY_ENABLED, false);
+      lastKnownLockEnabled = enabled;
+      return enabled;
+    } catch (RuntimeException ignored) {
+      // Fail-closed: if lock was known enabled and storage throws transiently, keep locked.
+      return lastKnownLockEnabled;
+    }
   }
 
   static int timeoutSec(Context c) {
@@ -57,13 +67,20 @@ final class AppLockManager {
     return AppLockPolicy.settingsSummary(isLockEnabled(c), timeoutSec(c), isPrivacyBlurEnabled(c));
   }
 
-  static boolean isDeviceSecure(Context c) {
+  /** Tri-state OS lock screen check: distinguishes definitely-unset from transient KeyguardManager errors. */
+  static DeviceSecurity checkDeviceSecurity(Context c) {
+    if (c == null) return DeviceSecurity.UNKNOWN;
     try {
       KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
-      return km != null && km.isDeviceSecure();
+      if (km == null) return DeviceSecurity.UNKNOWN;
+      return km.isDeviceSecure() ? DeviceSecurity.SECURE : DeviceSecurity.NOT_SET;
     } catch (RuntimeException ignored) {
-      return false;
+      return DeviceSecurity.UNKNOWN;
     }
+  }
+
+  static boolean isDeviceSecure(Context c) {
+    return checkDeviceSecurity(c) == DeviceSecurity.SECURE;
   }
 
   static void applyPrivacyWindowFlag(Activity a) {
@@ -103,11 +120,18 @@ final class AppLockManager {
       dismissShield();
       return;
     }
-    if (!isDeviceSecure(a)) {
-      // Never lock a user out if they disabled their OS lock screen externally.
-      AppSettings.put(a, KEY_ENABLED, "false");
+    DeviceSecurity sec = checkDeviceSecurity(a);
+    if (sec == DeviceSecurity.NOT_SET) {
+      // Only disable app lock when Android explicitly confirms the user removed their OS lock screen.
+      lastKnownLockEnabled = false;
+      try { AppSettings.put(a, KEY_ENABLED, "false"); } catch (RuntimeException ignored) {}
       recordUnlocked(a);
       dismissShield();
+      return;
+    }
+    if (sec == DeviceSecurity.UNKNOWN) {
+      // System Keyguard service query failed transiently: stay fail-closed and NEVER disable KEY_ENABLED.
+      showShieldAndPrompt(a);
       return;
     }
     long now = System.currentTimeMillis();
@@ -117,7 +141,9 @@ final class AppLockManager {
     boolean unlocked = processUnlockedOnce || (unlockedAt > 0L && unlockedAt >= bgAt && (now - unlockedAt) < 15_000L);
     if (!AppLockPolicy.shouldLock(true, unlocked, bgAt, now, timeoutSec(a))) {
       processUnlockedOnce = true;
-      if (bgAt > 0L) AppSettings.put(a, KEY_BG_WALL_MS, "0");
+      if (bgAt > 0L) {
+        try { AppSettings.put(a, KEY_BG_WALL_MS, "0"); } catch (RuntimeException ignored) {}
+      }
       dismissShield();
       return;
     }
@@ -127,6 +153,7 @@ final class AppLockManager {
   private static void dismissShield() {
     Dialog d = activeShieldRef.get();
     activeShieldRef = new WeakReference<>(null);
+    activeShieldActivityRef = new WeakReference<>(null);
     if (d != null && d.isShowing()) {
       try { d.dismiss(); } catch (RuntimeException ignored) {}
     }
@@ -134,9 +161,14 @@ final class AppLockManager {
 
   private static void showShieldAndPrompt(Activity a) {
     Dialog existing = activeShieldRef.get();
+    Activity owner = activeShieldActivityRef.get();
     if (existing != null && existing.isShowing()) {
-      if (!authInFlight) promptForShield(a);
-      return;
+      if (owner == a) {
+        if (!authInFlight) promptForShield(a);
+        return;
+      }
+      // Shield belongs to a different/previous Activity: dismiss stale dialog and attach to current Activity.
+      dismissShield();
     }
     Dialog shield = new Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
     shield.setCancelable(false);
@@ -173,7 +205,19 @@ final class AppLockManager {
       AppAppearance.window(w);
     }
     activeShieldRef = new WeakReference<>(shield);
-    try { shield.show(); } catch (RuntimeException ignored) { return; }
+    activeShieldActivityRef = new WeakReference<>(a);
+    try {
+      shield.show();
+    } catch (RuntimeException failed) {
+      // Fail-closed: never leave protected activity UI exposed if the fullscreen lock shield could not show.
+      activeShieldRef = new WeakReference<>(null);
+      activeShieldActivityRef = new WeakReference<>(null);
+      if (!a.isFinishing() && !a.isDestroyed()) {
+        try { a.moveTaskToBack(true); } catch (RuntimeException ignored) {}
+        try { a.finish(); } catch (RuntimeException ignored) {}
+      }
+      return;
+    }
     if (ReferenceUi.animationsEnabled()) {
       emblem.setScaleX(0.82f); emblem.setScaleY(0.82f); emblem.setAlpha(0f);
       emblem.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
@@ -193,8 +237,14 @@ final class AppLockManager {
       if (onCancel != null) onCancel.run();
       return;
     }
-    if (!isDeviceSecure(a)) {
+    DeviceSecurity sec = checkDeviceSecurity(a);
+    if (sec == DeviceSecurity.NOT_SET) {
       DesignUi.message(a, "未设置系统锁屏", "请先在手机「系统设置 → 安全」中设置指纹、面容或锁屏密码，再开启应用锁。");
+      if (onCancel != null) onCancel.run();
+      return;
+    }
+    if (sec == DeviceSecurity.UNKNOWN) {
+      DesignUi.message(a, "安全验证暂不可用", "无法查询系统锁屏状态，为保障隔离环境安全已保持锁定，请稍后重试。");
       if (onCancel != null) onCancel.run();
       return;
     }
@@ -300,6 +350,7 @@ final class AppLockManager {
             wantOn ? "验证并开启应用锁" : "验证并关闭应用锁",
             wantOn ? "验证通过后每次冷启动或离开超时将要求解锁" : "验证通过后关闭应用锁",
             () -> {
+              lastKnownLockEnabled = wantOn;
               AppSettings.put(a, KEY_ENABLED, String.valueOf(wantOn));
               if (wantOn) recordUnlocked(a);
               if (refresh != null) refresh.run();

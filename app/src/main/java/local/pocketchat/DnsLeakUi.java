@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,10 +18,13 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URL;
+import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Collections;
@@ -47,37 +51,150 @@ final class DnsLeakUi {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
   private static final SecureRandom RNG = new SecureRandom();
 
+  private static final class ProbeRoute {
+    final boolean ready;
+    final boolean allowDirect;
+    final boolean internalCore;
+    final Proxy proxy;
+    final Network vpnNet;
+    final String routeLabel;
+    final String blockReason;
+
+    private ProbeRoute(boolean ready, boolean allowDirect, boolean internalCore,
+                       Proxy proxy, Network vpnNet, String routeLabel, String blockReason) {
+      this.ready = ready;
+      this.allowDirect = allowDirect;
+      this.internalCore = internalCore;
+      this.proxy = proxy;
+      this.vpnNet = vpnNet;
+      this.routeLabel = routeLabel == null ? "" : routeLabel;
+      this.blockReason = blockReason == null ? "" : blockReason;
+    }
+
+    static ProbeRoute viaProxy(Proxy proxy, Network vpnNet, boolean internalCore, String label) {
+      return new ProbeRoute(true, false, internalCore, proxy, vpnNet, label, "");
+    }
+
+    static ProbeRoute viaVpn(Network vpnNet, String label) {
+      return new ProbeRoute(true, false, false, Proxy.NO_PROXY, vpnNet, label, "");
+    }
+
+    static ProbeRoute confirmedDirect(String label) {
+      return new ProbeRoute(true, true, false, Proxy.NO_PROXY, null, label, "");
+    }
+
+    static ProbeRoute blocked(boolean internalCore, String reason) {
+      return new ProbeRoute(false, false, internalCore, null, null, "线路未就绪 · 已禁止直连探测", reason);
+    }
+  }
+
   static void showForBrowser(BrowserActivity a) {
     if (a == null || a.destroyed || a.isFinishing() || a.isDestroyed()) return;
     int slot = Profiles.slot(a);
-    ChromiumRuntime.Route route = a.runtime != null ? a.runtime.route : null;
-    Proxy proxy = route != null ? route.javaProxy() : Proxy.NO_PROXY;
-    Network vpnNet = route != null ? route.vpn : null;
+    ChromiumRuntime rt = a.runtime;
+    ChromiumRuntime.Route route = (rt != null && rt.allowed()) ? rt.route : null;
+    ProbeRoute probeRoute = resolveBrowserRoute(a, slot, rt, route);
     String exitCountry = a.networkUi != null ? a.networkUi.currentExitCountryCode() : "";
     String exitIp = a.networkUi != null ? a.networkUi.currentExitIp() : "";
-    boolean isInternal = route != null && route.hasInternal();
-    show(a, slot, exitIp, exitCountry, proxy, vpnNet, isInternal, () -> {
+    show(a, slot, exitIp, exitCountry, probeRoute, () -> {
       if (!a.destroyed && !a.isFinishing() && !a.isDestroyed()) a.showGestureHud("DNS 防泄露配置已保存");
     });
   }
 
   static void showForWindow(Activity a, WindowNetworkState state) {
     if (a == null || a.isFinishing() || a.isDestroyed() || state == null) return;
-    Proxy proxy = Proxy.NO_PROXY;
-    if (state.internal) {
-      int port = state.runtime != null ? state.runtime.optInt("proxyPort", 0) : 0;
-      if (port > 0) proxy = new Proxy(Proxy.Type.HTTP, new java.net.InetSocketAddress("127.0.0.1", port));
-    }
+    ProbeRoute probeRoute = resolveWindowRoute(a, state);
     String exitCountry = NetworkCountryHint.code(state.region, "");
     if (exitCountry.isEmpty() && !state.ip.isEmpty()) {
       exitCountry = NetworkRegion.countryCode(a, state.ip);
     }
-    show(a, state.slot, state.ip, exitCountry, proxy, null, state.internal, null);
+    show(a, state.slot, state.ip, exitCountry, probeRoute, null);
   }
 
-  static void show(Activity a, int slot, String exitIp, String exitCountry,
-                   Proxy activeProxy, Network vpnNet, boolean internalCore, Runnable onSaved) {
+  private static ProbeRoute resolveBrowserRoute(Context context, int slot, ChromiumRuntime rt, ChromiumRuntime.Route route) {
+    if (rt == null || !rt.allowed() || route == null) {
+      ProfileChatPrefs prefs = ProfileChatPrefs.read(context, slot);
+      boolean isInternal = "internal".equals(prefs.networkMode);
+      String status = rt != null ? rt.status() : "";
+      String reason = (status != null && !status.trim().isEmpty())
+          ? status + "（为防止暴露本机真实 DNS，已禁止回落直连探测）"
+          : "当前环境线路尚未就绪，为防止暴露本机真实 DNS，已阻止直连探测。";
+      return ProbeRoute.blocked(isInternal, reason);
+    }
+    if (route.hasInternal()) {
+      int port = route.internalProxyPort();
+      if (port <= 0 || port > 65535) {
+        return ProbeRoute.blocked(true, "内置 Mihomo 本地代理端口未就绪，已阻止直连探测。");
+      }
+      Proxy p = route.javaProxy();
+      if (p == null || p == Proxy.NO_PROXY) {
+        return ProbeRoute.blocked(true, "内置代理通道未就绪，已阻止直连探测。");
+      }
+      return ProbeRoute.viaProxy(p, null, true, "内置 Mihomo 代理 (127.0.0.1:" + port + ")");
+    }
+    if (!route.proxyAddress.isEmpty()) {
+      Proxy p = ChromiumRuntime.parseJavaProxy(route.proxyAddress);
+      if (p == null || p == Proxy.NO_PROXY) {
+        return ProbeRoute.blocked(false, "显式代理地址无效，已阻止直连探测。");
+      }
+      return ProbeRoute.viaProxy(p, route.vpn, false, "显式代理 (" + route.proxyAddress + ")");
+    }
+    if (route.vpn != null) {
+      return ProbeRoute.viaVpn(route.vpn, "已确认系统 VPN 通道");
+    }
+    if (!route.requireVpn) {
+      return ProbeRoute.confirmedDirect("外部直连（已显式确认）");
+    }
+    return ProbeRoute.blocked(false, "当前环境要求系统 VPN 覆盖，但 VPN 路由未就绪，已阻止直连探测。");
+  }
+
+  private static ProbeRoute resolveWindowRoute(Activity a, WindowNetworkState state) {
+    if (state.internal) {
+      int port = state.runtime != null ? state.runtime.optInt("proxyPort", 0) : 0;
+      if ((port <= 0 || port > 65535) && CefriumSetupProvider.isMainProcess(a)) {
+        ChromiumRuntime rt = ChromiumRuntime.owner(state.slot);
+        if (rt != null && rt.allowed() && rt.route != null && rt.route.hasInternal()) {
+          port = rt.route.internalProxyPort();
+        }
+      }
+      if (!state.connected || port <= 0 || port > 65535) {
+        return ProbeRoute.blocked(true, "内置代理尚未连接或本地代理端口未就绪，请先连接环境线路后再检测，防止探测泄露本机真实 DNS。");
+      }
+      Proxy p = new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", port));
+      return ProbeRoute.viaProxy(p, null, true, "内置 Mihomo 代理 (127.0.0.1:" + port + ")");
+    }
+
+    ProfileChatPrefs prefs = ProfileChatPrefs.read(a, state.slot);
+    if (!prefs.networkConfigured) {
+      return ProbeRoute.blocked(false, "当前环境尚未完成网络配置，已阻止直连 DNS 探测。");
+    }
+    if (!prefs.proxy.isEmpty()) {
+      Proxy p = ChromiumRuntime.parseJavaProxy(prefs.proxy);
+      if (p == null) {
+        return ProbeRoute.blocked(false, "环境显式代理地址无效，已阻止直连 DNS 探测。");
+      }
+      return ProbeRoute.viaProxy(p, null, false, "显式代理 (" + prefs.proxy + ")");
+    }
+    if (prefs.requireExternalVpn) {
+      String vpnIssue = BrowserNetworkGuard.vpnDefaultRouteIssue(a);
+      ConnectivityManager cm = (ConnectivityManager) a.getSystemService(Context.CONNECTIVITY_SERVICE);
+      Network activeNet = (vpnIssue.isEmpty() && cm != null) ? cm.getActiveNetwork() : null;
+      if (activeNet == null) {
+        return ProbeRoute.blocked(false, "当前环境要求外部 VPN 完整覆盖，但尚未检测到有效 VPN 路由，已阻止直连探测。");
+      }
+      return ProbeRoute.viaVpn(activeNet, "已确认系统 VPN 通道");
+    }
+    if (prefs.hasProxy && prefs.hasNetworkMode) {
+      return ProbeRoute.confirmedDirect("外部直连（已显式确认）");
+    }
+    return ProbeRoute.blocked(false, "请先在网络设置中确认此环境的外部直连或代理策略后再执行检测。");
+  }
+
+  private static void show(Activity a, int slot, String exitIp, String exitCountry,
+                           ProbeRoute probeRoute, Runnable onSaved) {
     if (a == null || a.isFinishing() || a.isDestroyed()) return;
+    final ProbeRoute route = probeRoute != null ? probeRoute : ProbeRoute.blocked(false, "当前环境线路未就绪");
+    final boolean internalCore = route.internalCore;
     final String envName = Profiles.display(a, slot);
     NetworkDns.UserPolicy initial = NetworkDns.loadPolicy(a, slot);
 
@@ -86,6 +203,7 @@ final class DnsLeakUi {
     final boolean[] draftForceRemote = {initial.forceRemote};
     final DnsProtectionPolicy.LeakReport[] lastReport = {null};
     final boolean[] testing = {false};
+    final boolean[] saving = {false};
     final AtomicBoolean cancelled = new AtomicBoolean(false);
     final AtomicReference<HttpURLConnection> activeConn = new AtomicReference<>();
 
@@ -124,7 +242,8 @@ final class DnsLeakUi {
 
     Runnable syncStrip = () -> {
       stripHost.removeAllViews();
-      String checkBadge = testing[0] ? "检测中…"
+      String checkBadge = !route.ready ? "未连线"
+          : testing[0] ? "检测中…"
           : lastReport[0] == null ? "待检测"
           : DnsProtectionPolicy.VERDICT_SAFE.equals(lastReport[0].verdict) ? "无泄露"
           : DnsProtectionPolicy.VERDICT_LEAK.equals(lastReport[0].verdict) ? "有风险"
@@ -144,8 +263,20 @@ final class DnsLeakUi {
     java.util.function.Consumer<Boolean> renderProbe = revealResult -> {
       syncStrip.run();
       probeInner.removeAllViews();
+
+      TextView channelTag = ReferenceUi.mono(ReferenceUi.workspaceText(a,
+          "探测通道：" + route.routeLabel,
+          12, route.ready ? ReferenceUi.greenInk() : ReferenceUi.amberInk(), true));
+      channelTag.setPadding(0, 0, 0, DesignUi.dp(a, 6));
+      probeInner.addView(channelTag, new LinearLayout.LayoutParams(-1, -2));
+
       DnsProtectionPolicy.LeakReport rep = lastReport[0];
-      if (rep == null) {
+      if (!route.ready) {
+        TextView blockedHint = ReferenceUi.workspaceText(a,
+            route.blockReason,
+            ReferenceUi.SECONDARY_SIZE, ReferenceUi.amberInk(), false);
+        probeInner.addView(blockedHint, new LinearLayout.LayoutParams(-1, -2));
+      } else if (rep == null) {
         TextView hint = ReferenceUi.workspaceText(a,
             testing[0]
                 ? "正在经由「" + envName + "」当前线路探测出口 DNS 解析器与加密 DoH 延迟…"
@@ -185,9 +316,13 @@ final class DnsLeakUi {
       btnRow.setGravity(Gravity.CENTER_VERTICAL);
       LinearLayout.LayoutParams brp = new LinearLayout.LayoutParams(-1, -2);
       brp.topMargin = DesignUi.dp(a, 12);
-      Button runBtn = ReferenceUi.button(a, testing[0] ? "正在探测解析器…" : (rep == null ? "立即检测出口 DNS 泄露" : "重新检测 DNS 泄露"), false,
-          () -> { if (startProbeRef[0] != null) startProbeRef[0].run(); });
-      runBtn.setEnabled(!testing[0]);
+      String btnLabel = !route.ready ? "线路未就绪 · 已暂停探测"
+          : testing[0] ? "正在探测解析器…"
+          : (rep == null ? "立即检测出口 DNS 泄露" : "重新检测 DNS 泄露");
+      Button runBtn = ReferenceUi.button(a, btnLabel, false,
+          () -> { if (route.ready && startProbeRef[0] != null) startProbeRef[0].run(); });
+      runBtn.setEnabled(route.ready && !testing[0]);
+      runBtn.setAlpha(route.ready ? 1f : 0.55f);
       ReferenceControls.stylePill(runBtn, false, false);
       btnRow.addView(runBtn, new LinearLayout.LayoutParams(0, -2, 1));
       if (rep != null) {
@@ -212,7 +347,7 @@ final class DnsLeakUi {
     };
 
     Runnable startProbe = () -> {
-      if (testing[0] || cancelled.get()) return;
+      if (!route.ready || testing[0] || cancelled.get()) return;
       testing[0] = true;
       renderProbe.accept(false);
       final String dohToCheck = DnsProtectionPolicy.primaryDohUrl(draftMode[0], draftCustom[0]);
@@ -220,7 +355,7 @@ final class DnsLeakUi {
       WORKER.execute(() -> {
         if (cancelled.get()) return;
         DnsProtectionPolicy.LeakReport report = runLiveLeakTest(
-            exitIp, exitCountry, activeProxy, vpnNet, dohToCheck, forceRem, cancelled, activeConn);
+            exitIp, exitCountry, route, dohToCheck, forceRem, cancelled, activeConn);
         if (report == null || cancelled.get()) return;
         MAIN.post(() -> {
           testing[0] = false;
@@ -333,17 +468,40 @@ final class DnsLeakUi {
     body.setPadding(body.getPaddingLeft(), body.getPaddingTop(), body.getPaddingRight(), body.getPaddingBottom() + DesignUi.dp(a, 8));
 
     dialog.buttons("取消", dialog::dismiss, "保存 DNS 设置", () -> {
+      if (saving[0]) return;
       if (DnsProtectionPolicy.MODE_CUSTOM.equals(draftMode[0]) && !DnsProtectionPolicy.isValidCustomDohUrl(draftCustom[0])) {
         ReferenceUi.hapticReject(dialog.root);
         if (a instanceof BrowserActivity && !((BrowserActivity) a).destroyed) {
           ((BrowserActivity) a).message("请输入有效的公网 HTTPS DoH 服务器地址");
+        } else {
+          ReferenceUi.message(a, "DNS 设置", "请输入有效的公网 HTTPS DoH 服务器地址");
         }
         return;
       }
-      ReferenceUi.hapticConfirm(dialog.root);
-      NetworkDns.savePolicy(a, slot, draftMode[0], draftCustom[0], draftForceRemote[0]);
-      dialog.dismiss();
-      if (onSaved != null) onSaved.run();
+      saving[0] = true;
+      final String saveMode = draftMode[0];
+      final String saveCustom = draftCustom[0];
+      final boolean saveForceRemote = draftForceRemote[0];
+      final Context appCtx = a.getApplicationContext();
+      WORKER.execute(() -> {
+        boolean ok = NetworkDns.savePolicy(appCtx, slot, saveMode, saveCustom, saveForceRemote);
+        MAIN.post(() -> {
+          saving[0] = false;
+          if (a.isFinishing() || a.isDestroyed()) return;
+          if (!ok) {
+            ReferenceUi.hapticReject(dialog.root);
+            if (a instanceof BrowserActivity && !((BrowserActivity) a).destroyed) {
+              ((BrowserActivity) a).message("DNS 配置保存失败，请检查存储空间后重试");
+            } else {
+              ReferenceUi.message(a, "DNS 设置", "DNS 配置保存失败，请检查存储空间后重试");
+            }
+            return;
+          }
+          ReferenceUi.hapticConfirm(dialog.root);
+          if (dialog.isShowing()) dialog.dismiss();
+          if (onSaved != null) onSaved.run();
+        });
+      });
     });
     dialog.show();
     ReferenceUi.staggerReveal(configHost, 24, 120);
@@ -357,23 +515,34 @@ final class DnsLeakUi {
     return sb.toString();
   }
 
-  private static HttpURLConnection openConn(String url, Proxy proxy, Network vpnNet) throws Exception {
+  private static HttpURLConnection openConn(String url, ProbeRoute route) throws Exception {
+    if (route == null || !route.ready) {
+      throw new IOException("当前环境线路未就绪，已阻止直连探测");
+    }
     URL u = new URL(url);
-    if (proxy != null && proxy != Proxy.NO_PROXY) {
-      return (HttpURLConnection) u.openConnection(proxy);
+    boolean hasProxy = route.proxy != null && route.proxy != Proxy.NO_PROXY;
+    URLConnection raw;
+    if (hasProxy) {
+      raw = route.vpnNet != null ? route.vpnNet.openConnection(u, route.proxy) : u.openConnection(route.proxy);
+    } else if (route.vpnNet != null) {
+      raw = route.vpnNet.openConnection(u);
+    } else if (route.allowDirect) {
+      raw = u.openConnection(Proxy.NO_PROXY);
+    } else {
+      throw new IOException("缺少有效代理或 VPN 通道，已拒绝回落直连探测");
     }
-    if (vpnNet != null) {
-      return (HttpURLConnection) vpnNet.openConnection(u);
+    if (!(raw instanceof HttpURLConnection)) {
+      throw new IOException("探测连接类型无效");
     }
-    return (HttpURLConnection) u.openConnection(Proxy.NO_PROXY);
+    return (HttpURLConnection) raw;
   }
 
-  private static String fetchSmallText(String url, Proxy proxy, Network vpnNet, int timeoutMs,
+  private static String fetchSmallText(String url, ProbeRoute route, int timeoutMs,
                                        AtomicBoolean cancelled, AtomicReference<HttpURLConnection> activeConn) {
     if (cancelled != null && cancelled.get()) return "";
     HttpURLConnection c = null;
     try {
-      c = openConn(url, proxy, vpnNet);
+      c = openConn(url, route);
       if (activeConn != null) activeConn.set(c);
       if (cancelled != null && cancelled.get()) return "";
       c.setConnectTimeout(timeoutMs);
@@ -395,11 +564,12 @@ final class DnsLeakUi {
   }
 
   private static DnsProtectionPolicy.LeakReport runLiveLeakTest(
-      String exitIp, String exitCountry, Proxy proxy, Network vpnNet, String activeDohUrl, boolean forceRemote,
+      String exitIp, String exitCountry, ProbeRoute route, String activeDohUrl, boolean forceRemote,
       AtomicBoolean cancelled, AtomicReference<HttpURLConnection> activeConn) {
     if (cancelled != null && cancelled.get()) return null;
-    // 1. Measure real RFC-8484 encrypted DoH round-trip latency through the environment route
-    int dohMs = NetworkDns.measureDohUrl(activeDohUrl, proxy);
+    if (route == null || !route.ready) return null;
+    // 1. Measure real RFC-8484 encrypted DoH round-trip latency strictly through the environment route
+    int dohMs = NetworkDns.measureDohUrl(activeDohUrl, route.proxy, route.vpnNet, route.allowDirect);
     if (cancelled != null && cancelled.get()) return null;
 
     // 2. Primary live DNS leak test via bash.ws random-subdomain authoritative probes
@@ -408,17 +578,17 @@ final class DnsLeakUi {
     for (int seq = 1; seq <= 3; seq++) {
       if (cancelled != null && cancelled.get()) return null;
       // Trigger DNS resolution for <seq>.<id>.bash.ws through the exact same proxy/network
-      fetchSmallText("https://" + seq + "." + id + ".bash.ws/", proxy, vpnNet, 1800, cancelled, activeConn);
+      fetchSmallText("https://" + seq + "." + id + ".bash.ws/", route, 1800, cancelled, activeConn);
     }
     if (cancelled != null && cancelled.get()) return null;
-    String bashJson = fetchSmallText("https://bash.ws/dnsleak/test/" + id + "?json", proxy, vpnNet, 4500, cancelled, activeConn);
+    String bashJson = fetchSmallText("https://bash.ws/dnsleak/test/" + id + "?json", route, 4500, cancelled, activeConn);
     if (cancelled != null && cancelled.get()) return null;
     resolvers = DnsProtectionPolicy.parseBashWsJson(bashJson);
 
     // 3. Resilient fallback via edns.ip-api.com/json if bash.ws returned empty
     if (resolvers.isEmpty()) {
       if (cancelled != null && cancelled.get()) return null;
-      String ednsJson = fetchSmallText("https://edns.ip-api.com/json", proxy, vpnNet, 4000, cancelled, activeConn);
+      String ednsJson = fetchSmallText("https://edns.ip-api.com/json", route, 4000, cancelled, activeConn);
       if (cancelled != null && cancelled.get()) return null;
       resolvers = DnsProtectionPolicy.parseEdnsIpApiJson(ednsJson);
     }

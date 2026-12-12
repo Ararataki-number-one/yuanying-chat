@@ -12,6 +12,30 @@ final class EnvironmentBundleManager {
   private EnvironmentBundleManager() {}
 
   static final String PENDING_COOKIES_SLOT = "pending-bundle-cookies";
+  static final String DRAFT_COOKIES_SLOT = "draft-editor-cookies";
+  static final String DRAFT_SEED_SLOT = "draft-editor-seed";
+
+  static final class StagedBatch {
+    final String batchId;
+    final String environmentId;
+    final int generation;
+    final List<BrowserCookieCodec.Entry> entries;
+
+    StagedBatch(String batchId, String environmentId, int generation, List<BrowserCookieCodec.Entry> entries) {
+      this.batchId = batchId == null ? "" : batchId;
+      this.environmentId = environmentId == null ? "" : environmentId;
+      this.generation = generation;
+      this.entries = entries == null ? Collections.emptyList() : entries;
+    }
+
+    boolean isEmpty() {
+      return entries.isEmpty();
+    }
+
+    static StagedBatch empty() {
+      return new StagedBatch("", "", -1, Collections.emptyList());
+    }
+  }
 
   static final class ExportOptions {
     boolean includeFingerprint = true;
@@ -91,8 +115,11 @@ final class EnvironmentBundleManager {
 
     b.includeVault = o.includeVault;
     if (o.includeVault) {
-      List<EnvironmentVaultCodec.Entry> entries = EnvironmentVaultStore.load(context, slot);
-      if (!entries.isEmpty()) b.vaultJson = EnvironmentVaultCodec.serialize(entries);
+      EnvironmentVaultStore.LoadResult vr = EnvironmentVaultStore.loadStrict(context, slot);
+      if (vr.status == EnvironmentVaultStore.LoadStatus.READ_ERROR) {
+        throw new IOException("无法读取此环境的加密密码本：" + vr.error);
+      }
+      if (!vr.entries.isEmpty()) b.vaultJson = EnvironmentVaultCodec.serialize(vr.entries);
     }
     return b;
   }
@@ -193,7 +220,7 @@ final class EnvironmentBundleManager {
         if (bundle.includeCookies && bundle.cookiesJson != null && !bundle.cookiesJson.isEmpty()) {
           List<BrowserCookieCodec.Entry> parsed = BrowserCookieCodec.parseImport(bundle.cookiesJson);
           if (!parsed.isEmpty()) {
-            vault.put(PENDING_COOKIES_SLOT, BrowserCookieCodec.toJson(parsed).getBytes(StandardCharsets.UTF_8));
+            stageCookies(dest, next, parsed);
           }
         }
         return next;
@@ -203,16 +230,145 @@ final class EnvironmentBundleManager {
     return target;
   }
 
-  /** Consumes staged encrypted cookies once when a freshly imported environment opens Chromium. */
-  static List<BrowserCookieCodec.Entry> consumeStagedCookies(Context envContext) {
+  /** Fast check avoiding AndroidKeyStore wakeups on normal sessions with no staged cookies. */
+  static boolean hasStagedCookies(Context envContext) {
+    if (envContext == null) return false;
+    try {
+      return new SecretStore(envContext).file(PENDING_COOKIES_SLOT).isFile();
+    } catch (RuntimeException ignored) {
+      return false;
+    }
+  }
+
+  /** Stages encrypted cookies bound to an environment identity and unique batch ID. */
+  static void stageCookies(Context envContext, EnvironmentSpec.Identity identity,
+                           List<BrowserCookieCodec.Entry> entries) throws Exception {
+    if (envContext == null || entries == null || entries.isEmpty()) return;
+    String batchId = UUID.randomUUID().toString();
+    JSONObject envelope = J.obj(
+        "schema", 1,
+        "batchId", batchId,
+        "environmentId", identity != null ? identity.environmentId : "",
+        "generation", identity != null ? identity.generation : -1,
+        "cookiesJson", BrowserCookieCodec.toJson(entries));
+    new SecretStore(envContext).put(PENDING_COOKIES_SLOT, envelope.toString().getBytes(StandardCharsets.UTF_8));
+  }
+
+  /**
+   * Peeks staged encrypted cookies WITHOUT removing them. Staged data is only removed after
+   * Chromium confirms setCookie + flush via {@link #clearStagedCookiesIfBatch(Context, String)}.
+   * Drops stale batches belonging to a retired environment identity or generation.
+   */
+  static StagedBatch peekStagedCookies(Context envContext, EnvironmentSpec.Identity expected) {
+    if (envContext == null) return StagedBatch.empty();
     try {
       SecretStore store = new SecretStore(envContext);
       byte[] raw = store.get(PENDING_COOKIES_SLOT);
-      if (raw == null || raw.length == 0) return Collections.emptyList();
-      store.remove(PENDING_COOKIES_SLOT);
-      return BrowserCookieCodec.parseImport(new String(raw, StandardCharsets.UTF_8));
+      if (raw == null || raw.length == 0) return StagedBatch.empty();
+      String text = new String(raw, StandardCharsets.UTF_8).trim();
+      if (text.isEmpty()) return StagedBatch.empty();
+      if (text.startsWith("{")) {
+        JSONObject env = new JSONObject(text);
+        String batchId = env.optString("batchId", "");
+        String envId = env.optString("environmentId", "");
+        int gen = env.optInt("generation", -1);
+        if (expected != null && !envId.isEmpty()
+            && (!envId.equals(expected.environmentId) || (gen >= 0 && gen != expected.generation))) {
+          try { store.remove(PENDING_COOKIES_SLOT); } catch (Exception ignored) {}
+          return StagedBatch.empty();
+        }
+        String cookiesJson = env.optString("cookiesJson", "");
+        List<BrowserCookieCodec.Entry> parsed = BrowserCookieCodec.parseImport(cookiesJson);
+        if (parsed.isEmpty()) {
+          try { store.remove(PENDING_COOKIES_SLOT); } catch (Exception ignored) {}
+          return StagedBatch.empty();
+        }
+        return new StagedBatch(batchId, envId, gen, parsed);
+      }
+      List<BrowserCookieCodec.Entry> legacy = BrowserCookieCodec.parseImport(text);
+      if (legacy.isEmpty()) {
+        try { store.remove(PENDING_COOKIES_SLOT); } catch (Exception ignored) {}
+        return StagedBatch.empty();
+      }
+      return new StagedBatch("legacy", "", -1, legacy);
     } catch (Exception ignored) {
-      return Collections.emptyList();
+      return StagedBatch.empty();
     }
+  }
+
+  /** Removes staged cookies only if the stored batch still matches the batch just flushed to Chromium. */
+  static void clearStagedCookiesIfBatch(Context envContext, String batchId) {
+    if (envContext == null) return;
+    try {
+      SecretStore store = new SecretStore(envContext);
+      byte[] raw = store.get(PENDING_COOKIES_SLOT);
+      if (raw == null || raw.length == 0) return;
+      String text = new String(raw, StandardCharsets.UTF_8).trim();
+      if ("legacy".equals(batchId) || batchId == null || batchId.isEmpty()) {
+        if (!text.startsWith("{")) store.remove(PENDING_COOKIES_SLOT);
+        return;
+      }
+      if (text.startsWith("{")) {
+        JSONObject env = new JSONObject(text);
+        if (batchId.equals(env.optString("batchId", ""))) {
+          store.remove(PENDING_COOKIES_SLOT);
+        }
+      }
+    } catch (Exception ignored) {}
+  }
+
+  /** Persists sensitive editor draft fields (Cookies text and rotated fingerprint seed) in SecretStore. */
+  static void saveEditorDraftSecrets(Context envContext, String cookiesText, String rotatedSeed) throws Exception {
+    if (envContext == null) return;
+    SecretStore store = new SecretStore(envContext);
+    String ck = cookiesText == null ? "" : cookiesText.trim();
+    if (ck.isEmpty()) store.remove(DRAFT_COOKIES_SLOT);
+    else store.put(DRAFT_COOKIES_SLOT, ck.getBytes(StandardCharsets.UTF_8));
+
+    String sd = rotatedSeed == null ? "" : rotatedSeed.trim();
+    if (sd.matches("[0-9a-f]{64}")) store.put(DRAFT_SEED_SLOT, sd.getBytes(StandardCharsets.UTF_8));
+    else store.remove(DRAFT_SEED_SLOT);
+  }
+
+  static String loadEditorDraftCookies(Context envContext) {
+    if (envContext == null) return "";
+    try {
+      SecretStore store = new SecretStore(envContext);
+      if (!store.file(DRAFT_COOKIES_SLOT).isFile()) return "";
+      byte[] raw = store.get(DRAFT_COOKIES_SLOT);
+      return raw == null ? "" : new String(raw, StandardCharsets.UTF_8).trim();
+    } catch (Exception ignored) {
+      return "";
+    }
+  }
+
+  static String loadEditorDraftSeed(Context envContext) {
+    if (envContext == null) return "";
+    try {
+      SecretStore store = new SecretStore(envContext);
+      if (!store.file(DRAFT_SEED_SLOT).isFile()) return "";
+      byte[] raw = store.get(DRAFT_SEED_SLOT);
+      String s = raw == null ? "" : new String(raw, StandardCharsets.UTF_8).trim();
+      return s.matches("[0-9a-f]{64}") ? s : "";
+    } catch (Exception ignored) {
+      return "";
+    }
+  }
+
+  static void clearEditorDraftSecrets(Context envContext) {
+    if (envContext == null) return;
+    try {
+      SecretStore store = new SecretStore(envContext);
+      store.remove(DRAFT_COOKIES_SLOT);
+      store.remove(DRAFT_SEED_SLOT);
+    } catch (Exception ignored) {}
+  }
+
+  /** Legacy helper: peeks and removes staged encrypted cookies. Prefer peekStagedCookies + clearStagedCookiesIfBatch. */
+  static List<BrowserCookieCodec.Entry> consumeStagedCookies(Context envContext) {
+    StagedBatch batch = peekStagedCookies(envContext, null);
+    if (batch.isEmpty()) return Collections.emptyList();
+    clearStagedCookiesIfBatch(envContext, batch.batchId);
+    return batch.entries;
   }
 }

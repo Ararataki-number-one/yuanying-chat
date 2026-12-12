@@ -2,11 +2,14 @@ package local.pocketchat;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -48,18 +51,38 @@ final class EnvironmentVaultUi {
     slots.clear();
   }
 
+  private static final class AutofillTarget {
+    final BrowserActivity.Tab tab;
+    final long generation;
+    final String url;
+    final String httpsOrigin;
+
+    AutofillTarget(BrowserActivity.Tab tab, String url) {
+      this.tab = tab;
+      this.generation = tab != null ? tab.generation : -1L;
+      this.url = url == null ? "" : url;
+      this.httpsOrigin = EnvironmentVaultCodec.extractHttpsOrigin(this.url);
+    }
+  }
+
   static void showForBrowser(BrowserActivity a) {
     if (a == null || a.destroyed || a.isFinishing() || a.isDestroyed()) return;
     int slot = Profiles.slot(a);
-    String url = a.selected != null && a.selected.url != null ? a.selected.url : "";
-    String host = EnvironmentVaultCodec.normalizeDomain(url);
-    Runnable open = () -> showSheet(a, slot, host, a);
+    BrowserActivity.Tab tab = a.selected;
+    String liveUrl = "";
+    if (tab != null) {
+      String webUrl = (tab.web != null && !tab.web.isClosed()) ? BrowserActivity.safeUrl(tab.web) : "";
+      liveUrl = !webUrl.isEmpty() ? webUrl : (tab.url != null ? tab.url : "");
+    }
+    String host = EnvironmentVaultCodec.normalizeDomain(liveUrl);
+    AutofillTarget target = new AutofillTarget(tab, liveUrl);
+    Runnable open = () -> showSheet(a, slot, host, a, target);
     gateBiometricIfEnabled(a, Profiles.display(a, slot), open);
   }
 
   static void showForEnvironment(Activity a, int slot) {
     if (a == null || a.isFinishing() || a.isDestroyed()) return;
-    Runnable open = () -> showSheet(a, slot, "", null);
+    Runnable open = () -> showSheet(a, slot, "", null, null);
     gateBiometricIfEnabled(a, Profiles.display(a, slot), open);
   }
 
@@ -78,7 +101,8 @@ final class EnvironmentVaultUi {
   }
 
   private static void gateBiometricIfEnabled(Activity a, String envName, Runnable onGranted) {
-    if (AppLockManager.isLockEnabled(a) && AppLockManager.isDeviceSecure(a)) {
+    if (AppLockManager.isLockEnabled(a)
+        && AppLockManager.checkDeviceSecurity(a) != AppLockManager.DeviceSecurity.NOT_SET) {
       AppLockManager.authenticate(a, "解锁密码本 · " + envName,
           "验证指纹、面容或设备锁屏密码以访问此环境隔离凭据", onGranted, () -> {});
     } else {
@@ -86,7 +110,8 @@ final class EnvironmentVaultUi {
     }
   }
 
-  private static void showSheet(Activity a, int slot, String currentHost, BrowserActivity browserActivity) {
+  private static void showSheet(Activity a, int slot, String currentHost,
+                                BrowserActivity browserActivity, AutofillTarget autofillTarget) {
     if (a == null || a.isFinishing() || a.isDestroyed()) return;
     final String envName = Profiles.display(a, slot);
     ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "密码本与 2FA")
@@ -165,9 +190,49 @@ final class EnvironmentVaultUi {
     });
 
     final Runnable[] renderRef = {null};
-    java.util.function.Consumer<List<EnvironmentVaultCodec.Entry>> applyEntries = all -> {
+    final boolean[] vaultReadError = {false};
+    java.util.function.Consumer<EnvironmentVaultStore.LoadResult> applyLoadResult = res -> {
       if (!alive[0] || a.isFinishing() || a.isDestroyed()) return;
       clearTotpSlots(liveTotpViews);
+      if (res == null || res.status == EnvironmentVaultStore.LoadStatus.READ_ERROR) {
+        vaultReadError[0] = true;
+        String errText = (res != null && !res.error.isEmpty()) ? res.error : "密钥库或加密存储暂不可读";
+        stripHost.removeAllViews();
+        LinearLayout errStrip = ReferenceUi.specStrip(a, new String[][]{
+            {"密码本状态", "保护锁定"},
+            {"原库保护", "禁止覆盖"},
+            {"加密隔离", "AES-256"}
+        });
+        errStrip.setBackground(new ReferenceUi.CardSurfaceDrawable(a, 16f));
+        stripHost.addView(errStrip, new LinearLayout.LayoutParams(-1, -2));
+
+        listHost.removeAllViews();
+        LinearLayout warnCard = ReferenceUi.modalWarning(a, "shield",
+            "无法读取已加密密码本（原数据已受保护）",
+            "原因：" + errText + "。为防止新写入覆盖原有凭据，已暂时锁定新增与修改，请重试读取。");
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(-1, -2);
+        wp.topMargin = dp * 10;
+        listHost.addView(warnCard, wp);
+
+        Button retryBtn = ReferenceUi.button(a, "重试读取密码本", false, () -> {
+          if (renderRef[0] != null) renderRef[0].run();
+        });
+        ReferenceControls.stylePill(retryBtn, false, false);
+        LinearLayout.LayoutParams rbp = new LinearLayout.LayoutParams(-1, -2);
+        rbp.topMargin = dp * 10;
+        listHost.addView(retryBtn, rbp);
+
+        Button addBtn = dialog.primary();
+        if (addBtn != null) { addBtn.setEnabled(false); addBtn.setAlpha(0.5f); }
+        if (dialog.isShowing()) dialog.resize();
+        ticker.removeCallbacks(tickTask);
+        return;
+      }
+
+      vaultReadError[0] = false;
+      Button addBtn = dialog.primary();
+      if (addBtn != null) { addBtn.setEnabled(true); addBtn.setAlpha(1f); }
+      List<EnvironmentVaultCodec.Entry> all = EnvironmentVaultCodec.sortForHost(res.entries, currentHost);
       int totpCount = 0;
       int matchCount = 0;
       for (EnvironmentVaultCodec.Entry e : all) {
@@ -197,7 +262,7 @@ final class EnvironmentVaultUi {
         for (int i = 0; i < all.size(); i++) {
           EnvironmentVaultCodec.Entry e = all.get(i);
           boolean matched = !currentHost.isEmpty() && EnvironmentVaultCodec.matchesHost(e.domain, currentHost);
-          View card = buildEntryCard(a, slot, e, matched, browserActivity, dialog, now, liveTotpViews, () -> {
+          View card = buildEntryCard(a, slot, e, matched, browserActivity, autofillTarget, dialog, now, liveTotpViews, () -> {
             if (renderRef[0] != null) renderRef[0].run();
           });
           LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
@@ -226,11 +291,10 @@ final class EnvironmentVaultUi {
         stripHost.addView(loadingStrip, new LinearLayout.LayoutParams(-1, -2));
       }
       VAULT_IO.execute(() -> {
-        List<EnvironmentVaultCodec.Entry> loaded = EnvironmentVaultCodec.sortForHost(
-            EnvironmentVaultStore.load(appCtx, slot), currentHost);
+        EnvironmentVaultStore.LoadResult res = EnvironmentVaultStore.loadStrict(appCtx, slot);
         ticker.post(() -> {
           if (!alive[0] || loadGen[0] != gen || a.isFinishing() || a.isDestroyed() || !dialog.isShowing()) return;
-          applyEntries.accept(loaded);
+          applyLoadResult.accept(res);
         });
       });
     };
@@ -240,10 +304,15 @@ final class EnvironmentVaultUi {
         ? "已启用防截屏与生物识别保护；所有凭据仅留存在当前隔离环境本地。"
         : "防截屏已自动开启；建议在「设置 → 应用锁」开启生物识别以叠加解锁验证。";
     ReferenceUi.modalFooterNote(body, foot);
-    dialog.buttons("关闭", dialog::dismiss, "新增账号 / 2FA", () ->
-        showEditorModal(a, slot, null, currentHost, () -> {
-          if (renderRef[0] != null) renderRef[0].run();
-        }));
+    dialog.buttons("关闭", dialog::dismiss, "新增账号 / 2FA", () -> {
+      if (vaultReadError[0]) {
+        notifyMsg(a, browserActivity, "请先重试读取原加密密码本后再新增");
+        return;
+      }
+      showEditorModal(a, slot, null, currentHost, () -> {
+        if (renderRef[0] != null) renderRef[0].run();
+      });
+    });
     dialog.show();
     render.run();
   }
@@ -269,7 +338,7 @@ final class EnvironmentVaultUi {
 
   private static View buildEntryCard(
       Activity a, int slot, EnvironmentVaultCodec.Entry entry, boolean matched,
-      BrowserActivity browserActivity, ReferenceUi.Modal parentDialog, long nowMs,
+      BrowserActivity browserActivity, AutofillTarget autofillTarget, ReferenceUi.Modal parentDialog, long nowMs,
       List<TotpSlot> liveTotpViews, Runnable onMutated) {
     int dp = DesignUi.dp(a, 1);
     LinearLayout card = ReferenceUi.modalGroup(a);
@@ -360,11 +429,31 @@ final class EnvironmentVaultUi {
     actions.setGravity(Gravity.CENTER_VERTICAL);
     actions.setPadding(0, dp * 10, 0, 0);
 
-    if (browserActivity != null) {
+    boolean strictAutofillAllowed = browserActivity != null
+        && autofillTarget != null
+        && !autofillTarget.httpsOrigin.isEmpty()
+        && EnvironmentVaultCodec.isStrictAutofillMatch(entry.domain, autofillTarget.url);
+
+    if (strictAutofillAllowed) {
       Button fillBtn = DesignUi.button(a, "一键填入", true, () -> {
-        CefriumBrowser web = browserActivity.web();
-        if (web == null || web.isClosed()) {
+        if (browserActivity.destroyed || browserActivity.isFinishing() || browserActivity.isDestroyed()) return;
+        BrowserActivity.Tab curTab = browserActivity.selected;
+        CefriumBrowser web = curTab != null ? curTab.web : null;
+        if (curTab == null || web == null || web.isClosed()) {
           browserActivity.message("当前网页尚未就绪");
+          return;
+        }
+        // Final Tab + navigation generation + HTTPS Origin + domain re-check right before injecting secrets.
+        String liveWebUrl = BrowserActivity.safeUrl(web);
+        String effectiveLiveUrl = !liveWebUrl.isEmpty() ? liveWebUrl : (curTab.url != null ? curTab.url : "");
+        String liveOrigin = EnvironmentVaultCodec.extractHttpsOrigin(effectiveLiveUrl);
+        if (curTab != autofillTarget.tab
+            || curTab.generation != autofillTarget.generation
+            || liveOrigin.isEmpty()
+            || !liveOrigin.equals(autofillTarget.httpsOrigin)
+            || !EnvironmentVaultCodec.isStrictAutofillMatch(entry.domain, effectiveLiveUrl)) {
+          parentDialog.dismiss();
+          browserActivity.message("网页已切换、跳转或不再是同源 HTTPS 站点，为保护凭据安全已取消自动填入");
           return;
         }
         String otpCode = "";
@@ -456,7 +545,26 @@ final class EnvironmentVaultUi {
     EditText domainInput = ReferenceUi.modalInput(card, "网站域名", isEdit ? existing.domain : defaultDomain, "例如：github.com");
     EditText userInput = ReferenceUi.modalInput(card, "账号 / 邮箱", isEdit ? existing.username : "", "登录用户名或邮箱");
     EditText passInput = ReferenceUi.modalInput(card, "密码", isEdit ? existing.password : "", "可选（仅存本环境加密区）");
-    passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+    passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    final boolean[] passVisible = {false};
+    Button[] toggleRef = {null};
+    Button passToggle = ReferenceUi.link(a, "显示密码", () -> {
+      passVisible[0] = !passVisible[0];
+      int selStart = Math.max(0, passInput.getSelectionStart());
+      int selEnd = Math.max(0, passInput.getSelectionEnd());
+      passInput.setInputType(InputType.TYPE_CLASS_TEXT | (passVisible[0]
+          ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+          : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+      passInput.setSelection(Math.min(selStart, passInput.length()), Math.min(selEnd, passInput.length()));
+      if (toggleRef[0] != null) toggleRef[0].setText(passVisible[0] ? "隐藏密码" : "显示密码");
+    });
+    toggleRef[0] = passToggle;
+    passToggle.setTextSize(12f);
+    LinearLayout passToggleRow = DesignUi.row(a);
+    passToggleRow.setGravity(Gravity.END);
+    passToggleRow.setPadding(DesignUi.dp(a, 14), 0, DesignUi.dp(a, 14), DesignUi.dp(a, 4));
+    passToggleRow.addView(passToggle, new LinearLayout.LayoutParams(-2, -2));
+    card.addView(passToggleRow, new LinearLayout.LayoutParams(-1, -2));
     EditText totpInput = ReferenceUi.modalInput(card, "2FA 密钥 (TOTP)", initialTotp, "粘贴 otpauth://totp/... 或 Base32 密钥");
     EditText noteInput = ReferenceUi.modalInput(card, "备注", isEdit ? existing.note : "", "可选");
     d.body.addView(card, new LinearLayout.LayoutParams(-1, -2));
@@ -505,18 +613,22 @@ final class EnvironmentVaultUi {
         if (mutating[0]) return;
         mutating[0] = true;
         VAULT_IO.execute(() -> {
-          boolean ok = false;
+          String delErr = null;
           try {
             EnvironmentVaultStore.delete(appCtx, slot, existing.id);
-            ok = true;
-          } catch (Exception ignored) {}
-          final boolean deleted = ok;
+          } catch (Exception fail) {
+            delErr = fail.getMessage() != null ? fail.getMessage() : "删除失败，请重试";
+          }
+          final String finalDelErr = delErr;
           main.post(() -> {
             mutating[0] = false;
             if (a.isFinishing() || a.isDestroyed()) return;
-            if (deleted) {
+            if (finalDelErr == null) {
               d.dismiss();
               if (onSaved != null) onSaved.run();
+            } else if (d.isShowing()) {
+              ReferenceUi.fieldError(titleInput, errBanner, "删除凭据失败：" + finalDelErr);
+              d.resize();
             }
           });
         });
@@ -534,13 +646,13 @@ final class EnvironmentVaultUi {
       String pass = passInput.getText().toString();
       String totp = totpInput.getText().toString().trim();
       String note = noteInput.getText().toString().trim();
-      if (title.isEmpty() && domain.isEmpty() && user.isEmpty()) {
-        ReferenceUi.fieldError(titleInput, errBanner, "请至少填写名称、域名或账号。");
-        d.resize();
-        return;
-      }
-      if (!totp.isEmpty() && !TotpGenerator.isValidSecretOrUri(totp)) {
-        ReferenceUi.fieldError(totpInput, errBanner, "2FA 密钥格式无效，请输入标准 Base32 密钥或 otpauth://totp/... 链接。");
+      String validationErr = EnvironmentVaultCodec.validateForSave(title, domain, user, pass, totp, note);
+      if (!validationErr.isEmpty()) {
+        EditText focusField = validationErr.contains("密码") ? passInput
+            : validationErr.contains("2FA") ? totpInput
+            : validationErr.contains("账号") ? userInput
+            : validationErr.contains("备注") ? noteInput : titleInput;
+        ReferenceUi.fieldError(focusField, errBanner, validationErr);
         d.resize();
         return;
       }
@@ -578,7 +690,17 @@ final class EnvironmentVaultUi {
   private static void copyText(Context c, String label, String text) {
     try {
       ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
-      if (cm != null) cm.setPrimaryClip(ClipData.newPlainText(label, text));
+      if (cm != null) {
+        ClipData clip = ClipData.newPlainText(label, text);
+        if (Build.VERSION.SDK_INT >= 24) {
+          PersistableBundle extras = new PersistableBundle();
+          extras.putBoolean(
+              Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE",
+              true);
+          clip.getDescription().setExtras(extras);
+        }
+        cm.setPrimaryClip(clip);
+      }
     } catch (RuntimeException ignored) {}
   }
 

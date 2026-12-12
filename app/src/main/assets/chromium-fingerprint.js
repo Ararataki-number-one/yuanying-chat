@@ -1783,12 +1783,12 @@
           try { apply(NativeRevokeObjectURL, NativeURL, [probeUrl]); } catch (_) {}
         }
       };
-      const probeTimer = g.setTimeout(() => finishProbe(true, 'csp-blocked', '页面 CSP 或沙箱限制 Blob Worker · 无泄露'), 1100);
+      const probeTimer = g.setTimeout(() => finishProbe(false, 'timeout', 'Worker 探测超时，未完成主线程一致性核验'), 1100);
       probeW.onmessage = ev => {
         g.clearTimeout(probeTimer);
         const d = ev && ev.data;
         if (!d || typeof d !== 'object' || d.err) {
-          finishProbe(true, 'csp-blocked', '页面限制 Worker 执行 · 无泄露');
+          finishProbe(false, 'probe-error', 'Worker 探针执行异常，未完成一致性核验');
           return;
         }
         const platMatch = !policy.jsPlatform || d.platform === policy.jsPlatform;
@@ -1805,14 +1805,18 @@
       };
       probeW.onerror = () => {
         g.clearTimeout(probeTimer);
-        finishProbe(true, 'csp-blocked', '页面 CSP 拒绝 Blob Worker · 无泄露');
+        finishProbe(false, 'csp-blocked', '页面 CSP 或沙箱阻止 Blob Worker，未完成核验');
       };
       return true;
-    } catch (_) {
+    } catch (err) {
+      const msg = String(err && (err.name || err.message || err) || '');
+      const isCsp = /SecurityError|Content Security Policy|CSP/i.test(msg);
       cachedWorkerChecked = true;
-      cachedWorkerOk = true;
-      cachedWorkerStatus = 'csp-blocked';
-      cachedWorkerSample = '页面 CSP 限制新建 Blob Worker · 无泄露';
+      cachedWorkerOk = false;
+      cachedWorkerStatus = isCsp ? 'csp-blocked' : 'probe-error';
+      cachedWorkerSample = isCsp
+        ? '页面 CSP 限制新建 Blob Worker，未完成核验'
+        : 'Worker 探针初始化异常，未完成核验';
       return false;
     }
   }
@@ -1938,13 +1942,17 @@
         const ips = new Set();
         const mdns = new Set();
         let closed = false;
-        const done = () => {
+        let completedNormally = false;
+        const done = (reason) => {
           if (closed) return;
           closed = true;
           liveIceProbed = true;
           liveIceMdnsCount = mdns.size;
           liveIceIps = Array.from(ips).slice(0, 8).join(', ');
-          liveIceStatus = ips.size > 0 ? 'leaked' : (mdns.size > 0 ? 'mdns-only' : 'clean');
+          if (ips.size > 0) liveIceStatus = 'leaked';
+          else if (reason === 'error') liveIceStatus = 'probe-error';
+          else if (reason === 'timeout' && !completedNormally) liveIceStatus = 'timeout';
+          else liveIceStatus = mdns.size > 0 ? 'mdns-only' : 'clean';
           try { pc.onicecandidate = null; pc.onicegatheringstatechange = null; pc.close(); } catch (_) {}
         };
         const parseAddr = (candStr) => {
@@ -1959,18 +1967,18 @@
           }
         };
         pc.onicecandidate = (ev) => {
-          if (!ev || !ev.candidate) { done(); return; }
+          if (!ev || !ev.candidate) { completedNormally = true; done('complete'); return; }
           parseAddr(ev.candidate.candidate || '');
         };
         pc.onicegatheringstatechange = () => {
-          if (pc.iceGatheringState === 'complete') done();
+          if (pc.iceGatheringState === 'complete') { completedNormally = true; done('complete'); }
         };
         pc.createDataChannel('pc-probe');
-        pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => done());
-        g.setTimeout(done, 1050);
+        pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => done('error'));
+        g.setTimeout(() => done('timeout'), 1050);
       } catch (_) {
         liveIceProbed = true;
-        liveIceStatus = 'clean';
+        liveIceStatus = 'probe-error';
       }
     } else {
       liveIceProbed = true;

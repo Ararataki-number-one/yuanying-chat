@@ -764,8 +764,8 @@ final class EnvironmentFingerprintFormUi {
   }
 
   /** Renders optional pre-staged Cookies editor card (JSON or Netscape format) with live count badge. */
-  static void renderCookiesSection(Activity a, LinearLayout host, State state, Runnable onMutate) {
-    if (a == null || host == null || state == null) return;
+  static EditText renderCookiesSection(Activity a, LinearLayout host, State state, Runnable onMutate) {
+    if (a == null || host == null || state == null) return null;
     int dp = DesignUi.dp(a, 1);
     ReferenceUi.modalSection(host, "预置 Cookies（可选）");
     LinearLayout card = ReferenceUi.modalGroup(a);
@@ -872,16 +872,21 @@ final class EnvironmentFingerprintFormUi {
     });
 
     host.addView(card, new LinearLayout.LayoutParams(-1, -2));
+    return input;
   }
 
   /** Stages parsed Cookies into SecretStore so BrowserActivity injects them cleanly into CefriumProfile. */
   static int stageCookiesIfPresent(Context envContext, String rawCookiesText) throws Exception {
+    return stageCookiesIfPresent(envContext, null, rawCookiesText);
+  }
+
+  /** Stages parsed Cookies bound to the environment identity into SecretStore. */
+  static int stageCookiesIfPresent(Context envContext, EnvironmentSpec.Identity identity,
+                                   String rawCookiesText) throws Exception {
     if (envContext == null || rawCookiesText == null || rawCookiesText.trim().isEmpty()) return 0;
     List<BrowserCookieCodec.Entry> parsed = BrowserCookieCodec.parseImport(rawCookiesText);
     if (parsed.isEmpty()) return 0;
-    SecretStore vault = new SecretStore(envContext);
-    vault.put(EnvironmentBundleManager.PENDING_COOKIES_SLOT,
-        BrowserCookieCodec.toJson(parsed).getBytes(StandardCharsets.UTF_8));
+    EnvironmentBundleManager.stageCookies(envContext, identity, parsed);
     return parsed.size();
   }
 

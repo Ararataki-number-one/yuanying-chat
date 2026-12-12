@@ -62,7 +62,7 @@ final class FingerprintLiveReport {
     String webrtcMode = "";
     boolean webrtcBlocked;
     boolean webrtcIceProbed;
-    String webrtcIceStatus = ""; // "blocked", "clean", "mdns-only", "leaked", "unsupported"
+    String webrtcIceStatus = ""; // "blocked", "clean", "mdns-only", "leaked", "timeout", "probe-error", "unsupported"
     String webrtcIceIps = "";
     int webrtcIceMdnsCount;
     boolean geolocationChecked;
@@ -476,11 +476,22 @@ final class FingerprintLiveReport {
           s.webrtcBlocked ? "已彻底阻断页面侧 WebRTC 与本地/公网 ICE 候选探测。" : "已配置禁用 WebRTC，但页面探测未被阻断。"));
     } else if (s.webrtcIceProbed) {
       List<String> leaked = FingerprintEnvironmentPolicy.parseLeakedWebRtcIps(s.webrtcIceIps);
+      String iceStatus = safe(s.webrtcIceStatus);
       if (!leaked.isEmpty()) {
         items.add(new Item("webrtc", "WebRTC 防泄漏与 ICE 实测",
             "STUN/ICE 暴露真实 IP：" + String.join(", ", leaked),
             FAIL, "检测到泄露",
             "实测发现非代理直连 IP 候选地址，建议将当前环境 WebRTC 切换为「完全禁用构造器」或核验代理通道。"));
+      } else if ("timeout".equals(iceStatus)) {
+        items.add(new Item("webrtc", "WebRTC 防泄漏与 ICE 实测",
+            "代理兼容 · STUN/ICE 候选收集超时（未完成核验）",
+            WARN, "探测超时",
+            "WebRTC STUN/ICE 实测在限时内未完成，未能据此确认 0 泄露；请稍后重试或将 WebRTC 设为「完全禁用」。"));
+      } else if ("probe-error".equals(iceStatus) || "unsupported".equals(iceStatus)) {
+        items.add(new Item("webrtc", "WebRTC 防泄漏与 ICE 实测",
+            "代理兼容 · RTCPeerConnection 实测异常（" + iceStatus + "）",
+            WARN, "未完成核验",
+            "当前页面未能完成 STUN/ICE 实测，无法确认是否存在真实 IP 泄露；如需绝对隔离可切换为「禁止 WebRTC」。"));
       } else {
         String obsText = s.webrtcIceMdnsCount > 0
             ? ("代理兼容 · STUN 实测 0 真实 IP 泄露（仅 " + s.webrtcIceMdnsCount + " 条 .local mDNS）")
@@ -540,15 +551,18 @@ final class FingerprintLiveReport {
           + " · hover: " + (s.hoverHover ? "hover" : "none");
       if (e.desktop) {
         boolean dimsOk = s.screenWidth >= 1024 && s.screenWidth > s.screenHeight;
+        boolean exactSizeOk = e.expectedScreenWidth <= 0 || e.expectedScreenHeight <= 0
+            || (s.screenWidth == e.expectedScreenWidth && s.screenHeight == e.expectedScreenHeight);
         boolean oriOk = ori.isEmpty() || ori.startsWith("landscape");
         boolean mediaOk = s.pointerFine && s.hoverHover && !s.pointerCoarse;
         boolean depthOk = s.colorDepth <= 0 || s.colorDepth >= 24;
-        if (dimsOk && oriOk && mediaOk && depthOk) {
+        if (dimsOk && exactSizeOk && oriOk && mediaOk && depthOk) {
           items.add(new Item("screen", "屏幕形态与指针特性 (screen / matchMedia)", screenDisp, PASS, "已对齐",
               "桌面分辨率、横屏方向与精准鼠标指针（pointer: fine / hover: hover）完全一致，无手机竖屏触控穿帮。"));
         } else {
           List<String> issues = new ArrayList<>();
           if (!dimsOk) issues.add("桌面屏幕尺寸异常（" + s.screenWidth + "×" + s.screenHeight + "）");
+          else if (!exactSizeOk) issues.add("预期分辨率 " + e.expectedScreenWidth + "×" + e.expectedScreenHeight + "，实测 " + s.screenWidth + "×" + s.screenHeight);
           if (!oriOk) issues.add("方向暴露为 " + ori);
           if (!mediaOk) issues.add("CSS 媒体查询仍暴露触控形态（pointerFine=" + s.pointerFine + ", pointerCoarse=" + s.pointerCoarse + "）");
           items.add(new Item("screen", "屏幕形态与指针特性 (screen / matchMedia)", screenDisp, FAIL, "形态穿帮",
@@ -633,8 +647,16 @@ final class FingerprintLiveReport {
             "当前环境已禁止新建 Worker 与 Service Worker，不存在通过后台线程交叉比对泄露真机的风险。"));
       } else if ("csp-blocked".equals(wStatus)) {
         items.add(new Item("worker", "Worker 线程一致性 (DedicatedWorker)",
-            wSample.isEmpty() ? "页面 CSP 限制 Blob Worker · 无泄露" : wSample, PASS, "受 CSP 限制",
-            "当前页面安全策略已限制 Blob Worker 创建，风控脚本无法通过新建 Worker 探测主线程差异。"));
+            wSample.isEmpty() ? "页面 CSP 限制 Blob Worker · 未核验" : wSample, WARN, "受 CSP 限制",
+            "当前页面安全策略阻止了 Blob Worker 探针，未能实测外部同源 Worker 线程是否与主线程一致；可改用「限制新建 Worker」或换页复测。"));
+      } else if ("timeout".equals(wStatus)) {
+        items.add(new Item("worker", "Worker 线程一致性 (DedicatedWorker)",
+            wSample.isEmpty() ? "Worker 探测超时 · 未核验" : wSample, WARN, "探测超时",
+            "Worker 探针在限时内未回传结果，未能确认后台线程与主线程指纹是否一致，请稍后重试。"));
+      } else if ("probe-error".equals(wStatus)) {
+        items.add(new Item("worker", "Worker 线程一致性 (DedicatedWorker)",
+            wSample.isEmpty() ? "Worker 探针执行异常 · 未核验" : wSample, WARN, "未完成核验",
+            "Worker 探针执行异常，未能完成后台线程与主线程一致性核验。"));
       } else if (s.workerGuardOk) {
         items.add(new Item("worker", "Worker 线程一致性 (DedicatedWorker)",
             wSample.isEmpty() ? "Worker 与主线程画像一致" : wSample, PASS, "与主线程一致",

@@ -35,6 +35,7 @@ public final class PocketCoreFeaturesTest {
     testBrowserStabilityPolicy();
     testQrScanPolicy();
     testExtendedFingerprintAndOsCatalog();
+    testAuditSecurityHardening();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -1028,11 +1029,12 @@ public final class PocketCoreFeaturesTest {
             && restrictedRep.items.stream().anyMatch(i -> "worker".equals(i.id) && "已禁用新建".equals(i.badgeText)));
 
     snap.workerGuardStatus = "csp-blocked";
-    snap.workerGuardOk = true;
+    snap.workerGuardOk = false;
     FingerprintLiveReport.Report cspRep = FingerprintLiveReport.evaluate(snap, exp);
-    check("CSP-blocked Blob Worker passes 16th check without false failure",
-        cspRep.score == 100 && cspRep.passCount == 16
-            && cspRep.items.stream().anyMatch(i -> "worker".equals(i.id) && "受 CSP 限制".equals(i.badgeText)));
+    check("CSP-blocked Blob Worker reports honest WARN (unverified) instead of false 100/100 PASS",
+        cspRep.score < 100 && cspRep.warnCount == 1 && cspRep.failCount == 0
+            && cspRep.items.stream().anyMatch(i -> "worker".equals(i.id)
+                && FingerprintLiveReport.WARN.equals(i.verdict) && "受 CSP 限制".equals(i.badgeText)));
 
     snap.workerGuardStatus = "mismatch";
     snap.workerGuardOk = false;
@@ -1945,5 +1947,130 @@ public final class PocketCoreFeaturesTest {
             && FingerprintEnvironmentPolicy.isValidDoNotTrackMode(FingerprintEnvironmentPolicy.DNT_SYSTEM)
             && !FingerprintEnvironmentPolicy.isValidDoNotTrackMode("1")
             && !FingerprintEnvironmentPolicy.isValidDoNotTrackMode("true"));
+  }
+
+  private static void testAuditSecurityHardening() {
+    // 1. Vault strict parser refuses corrupted/truncated JSON instead of returning empty list
+    boolean threwTruncated = false;
+    try {
+      EnvironmentVaultCodec.parseStrict("{\"schema\":1,\"entries\":[{\"id\":\"a\",\"title\":\"X\"");
+    } catch (IllegalArgumentException expected) {
+      threwTruncated = true;
+    }
+    boolean threwGarbage = false;
+    try {
+      EnvironmentVaultCodec.parseStrict("not-json-at-all");
+    } catch (IllegalArgumentException expected) {
+      threwGarbage = true;
+    }
+    List<EnvironmentVaultCodec.Entry> validEmpty = EnvironmentVaultCodec.parseStrict("{\"schema\":1,\"entries\":[]}");
+    check("parseStrict rejects truncated or malformed vault JSON and accepts valid empty vault",
+        threwTruncated && threwGarbage && validEmpty.isEmpty());
+
+    // 2. Vault validateForSave rejects oversized passwords instead of silent truncation
+    StringBuilder longPw = new StringBuilder();
+    for (int i = 0; i < 600; i++) longPw.append('a');
+    check("validateForSave rejects >512 char password, accepts normal password, rejects blank entry",
+        !EnvironmentVaultCodec.validateForSave("GH", "github.com", "u", longPw.toString(), "", "").isEmpty()
+            && EnvironmentVaultCodec.validateForSave("GH", "github.com", "u", "ok-pass", "", "").isEmpty()
+            && !EnvironmentVaultCodec.validateForSave("", "", "", "pw", "", "").isEmpty());
+
+    // 3. Vault strict HTTPS origin extraction and autofill authorization
+    check("extractHttpsOrigin normalizes default port, keeps custom port, and rejects HTTP/javascript/userinfo",
+        "https://github.com".equals(EnvironmentVaultCodec.extractHttpsOrigin("https://GitHub.com:443/login?next=/"))
+            && "https://vault.example.com:8443".equals(EnvironmentVaultCodec.extractHttpsOrigin("https://vault.example.com:8443/app"))
+            && EnvironmentVaultCodec.extractHttpsOrigin("http://github.com/login").isEmpty()
+            && EnvironmentVaultCodec.extractHttpsOrigin("javascript:alert(1)").isEmpty()
+            && EnvironmentVaultCodec.extractHttpsOrigin("https://user:pass@github.com/").isEmpty());
+    check("isStrictAutofillMatch enforces HTTPS origin and matching non-empty domain",
+        EnvironmentVaultCodec.isStrictAutofillMatch("github.com", "https://gist.github.com/login")
+            && !EnvironmentVaultCodec.isStrictAutofillMatch("github.com", "http://github.com/login")
+            && !EnvironmentVaultCodec.isStrictAutofillMatch("", "https://github.com/login")
+            && !EnvironmentVaultCodec.isStrictAutofillMatch("github.com", "https://evilgithub.com/login"));
+
+    // 4. Honest live fingerprint report: Worker/WebRTC timeouts & errors produce WARN (never PASS),
+    // and desktop custom resolution + deviceMemory mismatches produce FAIL.
+    DeviceProfileCatalog.Profile win11 = DeviceProfileCatalog.resolve("win11-rtx-4060", "d".repeat(64), true);
+    FingerprintLiveReport.Snapshot s = new FingerprintLiveReport.Snapshot();
+    s.pageUrl = "https://example.com/";
+    s.userAgent = win11.buildUserAgent("158.0.8127.18");
+    s.platform = "Win32";
+    s.uaChAvailable = true;
+    s.uaChPlatform = "Windows";
+    s.uaChPlatformVersion = win11.platformVersion;
+    s.uaChArchitecture = "x86";
+    s.uaChBitness = "64";
+    s.uaChBrands = "Chromium 158, Google Chrome 158";
+    s.timezone = "Asia/Tokyo";
+    s.tzOffsetMinutes = -540;
+    s.intlLocale = "ja-JP";
+    s.language = "ja-JP";
+    s.languages = "ja-JP, ja";
+    s.webglContextAvailable = true;
+    s.webglVendor = win11.webglVendor;
+    s.webglRenderer = win11.webglRenderer;
+    s.hardwareConcurrency = win11.hardwareConcurrency;
+    s.deviceMemory = 4.0;
+    s.maxTouchPoints = 0;
+    s.devicePixelRatio = 1.0;
+    s.pointerFine = true;
+    s.hoverHover = true;
+    s.screenWidth = 2560;
+    s.screenHeight = 1440;
+    s.colorDepth = 24;
+    s.screenOrientation = "landscape-primary";
+    s.toStringStealthOk = true;
+    s.toStringSample = "function getParameter() { [native code] }";
+    s.canvasState = "page-observed";
+    s.offscreenCanvasState = "page-observed";
+    s.audioState = "page-observed";
+    s.clientRectsState = "page-observed";
+    s.workerGuardChecked = true;
+    s.workerGuardOk = false;
+    s.workerGuardStatus = "timeout";
+    s.webrtcMode = "proxy";
+    s.webrtcIceProbed = true;
+    s.webrtcIceStatus = "timeout";
+
+    FingerprintLiveReport.Expected e = new FingerprintLiveReport.Expected();
+    e.exitCountryCode = "JP";
+    e.desktop = true;
+    e.expectedPlatform = "Windows";
+    e.expectedTimezone = "Asia/Tokyo";
+    e.expectedLocale = "ja-JP";
+    e.expectedCores = win11.hardwareConcurrency;
+    e.expectedDeviceMemory = 4; // Custom 4 GB override
+    e.webglMode = FingerprintEnvironmentPolicy.WEBGL_REALISTIC;
+    e.expectedWebglVendor = win11.webglVendor;
+    e.expectedWebglRenderer = win11.webglRenderer;
+    e.expectedScreenWidth = 2560; // Custom 2560x1440 override
+    e.expectedScreenHeight = 1440;
+    e.webrtcMode = FingerprintEnvironmentPolicy.WEBRTC_PROXY;
+
+    FingerprintLiveReport.Report timeoutRep = FingerprintLiveReport.evaluate(s, e);
+    check("Worker timeout and WebRTC timeout report honest WARN (not PASS), while custom 4GB & 2560x1440 PASS",
+        timeoutRep.failCount == 0 && timeoutRep.warnCount == 2 && timeoutRep.score < 100
+            && timeoutRep.items.stream().anyMatch(i -> "worker".equals(i.id) && FingerprintLiveReport.WARN.equals(i.verdict))
+            && timeoutRep.items.stream().anyMatch(i -> "webrtc".equals(i.id) && FingerprintLiveReport.WARN.equals(i.verdict))
+            && timeoutRep.items.stream().anyMatch(i -> "memory".equals(i.id) && FingerprintLiveReport.PASS.equals(i.verdict))
+            && timeoutRep.items.stream().anyMatch(i -> "screen".equals(i.id) && FingerprintLiveReport.PASS.equals(i.verdict)));
+
+    // Verify probe-error on both also produces WARN
+    s.workerGuardStatus = "probe-error";
+    s.webrtcIceStatus = "probe-error";
+    FingerprintLiveReport.Report errRep = FingerprintLiveReport.evaluate(s, e);
+    check("Worker and WebRTC probe-error report WARN instead of false-clean PASS",
+        errRep.warnCount == 2
+            && errRep.items.stream().anyMatch(i -> "worker".equals(i.id) && FingerprintLiveReport.WARN.equals(i.verdict))
+            && errRep.items.stream().anyMatch(i -> "webrtc".equals(i.id) && FingerprintLiveReport.WARN.equals(i.verdict)));
+
+    // Verify custom desktop resolution mismatch and custom deviceMemory mismatch FAIL
+    s.screenWidth = 1920;
+    s.screenHeight = 1080;
+    s.deviceMemory = 8.0;
+    FingerprintLiveReport.Report mismatchRep = FingerprintLiveReport.evaluate(s, e);
+    check("desktop custom resolution and custom deviceMemory mismatches fail verification",
+        mismatchRep.items.stream().anyMatch(i -> "screen".equals(i.id) && FingerprintLiveReport.FAIL.equals(i.verdict))
+            && mismatchRep.items.stream().anyMatch(i -> "memory".equals(i.id) && FingerprintLiveReport.FAIL.equals(i.verdict)));
   }
 }

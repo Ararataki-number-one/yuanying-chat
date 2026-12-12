@@ -347,6 +347,15 @@ final class ChromiumRuntime implements AutoCloseable {
     }catch(RuntimeException|URISyntaxException invalid){return false;}
   }
 
+  static Proxy parseJavaProxy(String value){
+    if(value==null||value.isEmpty()||!validProxy(value))return null;
+    try{
+      URI uri=new URI(value);
+      Proxy.Type type="socks".equals(uri.getScheme())?Proxy.Type.SOCKS:Proxy.Type.HTTP;
+      return new Proxy(type,InetSocketAddress.createUnresolved(uri.getHost(),uri.getPort()));
+    }catch(RuntimeException|URISyntaxException invalid){return null;}
+  }
+
   static boolean publicWeb(Uri uri){return uri!=null&&BrowserAddressPolicy.allowed(uri.toString());}
 
   boolean internalCurrent(NativeNetwork.ExitRouteReceipt receipt){
@@ -698,8 +707,8 @@ final class ChromiumRuntime implements AutoCloseable {
       int port=internalProxyPort();
       if(port>0)return new Proxy(Proxy.Type.HTTP,new InetSocketAddress("127.0.0.1",port));
       if(proxyAddress.isEmpty())return Proxy.NO_PROXY;
-      Uri uri=Uri.parse(proxyAddress);
-      return new Proxy("socks".equals(uri.getScheme())?Proxy.Type.SOCKS:Proxy.Type.HTTP,InetSocketAddress.createUnresolved(uri.getHost(),uri.getPort()));
+      Proxy parsed=parseJavaProxy(proxyAddress);
+      return parsed!=null?parsed:Proxy.NO_PROXY;
     }
   }
 

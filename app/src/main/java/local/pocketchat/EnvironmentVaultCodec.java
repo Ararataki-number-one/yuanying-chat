@@ -7,6 +7,12 @@ final class EnvironmentVaultCodec {
   private EnvironmentVaultCodec() {}
 
   static final int MAX_ENTRIES = 200;
+  static final int MAX_TITLE_LEN = 64;
+  static final int MAX_DOMAIN_LEN = 160;
+  static final int MAX_USERNAME_LEN = 180;
+  static final int MAX_PASSWORD_LEN = 512;
+  static final int MAX_TOTP_LEN = 1024;
+  static final int MAX_NOTE_LEN = 240;
 
   static final class Entry {
     final String id;
@@ -21,12 +27,12 @@ final class EnvironmentVaultCodec {
     Entry(String id, String title, String domain, String username, String password,
           String totpSecret, String note, long updatedAtMs) {
       this.id = safeId(id);
-      this.title = trimCap(title, 64);
+      this.title = trimCap(title, MAX_TITLE_LEN);
       this.domain = normalizeDomain(domain);
-      this.username = trimCap(username, 180);
-      this.password = password == null ? "" : (password.length() > 512 ? password.substring(0, 512) : password);
-      this.totpSecret = trimCap(totpSecret, 1024);
-      this.note = trimCap(note, 240);
+      this.username = trimCap(username, MAX_USERNAME_LEN);
+      this.password = password == null ? "" : (password.length() > MAX_PASSWORD_LEN ? password.substring(0, MAX_PASSWORD_LEN) : password);
+      this.totpSecret = trimCap(totpSecret, MAX_TOTP_LEN);
+      this.note = trimCap(note, MAX_NOTE_LEN);
       this.updatedAtMs = Math.max(0L, updatedAtMs);
     }
 
@@ -92,6 +98,56 @@ final class EnvironmentVaultCodec {
     return parts[parts.length - 2] + "." + parts[parts.length - 1];
   }
 
+  /** Validates raw user input before saving so oversized passwords or invalid TOTP are never silently truncated. */
+  static String validateForSave(String title, String domain, String username, String password,
+                                String totpSecret, String note) {
+    String t = title == null ? "" : title.trim();
+    String d = normalizeDomain(domain);
+    String u = username == null ? "" : username.trim();
+    String p = password == null ? "" : password;
+    String otp = totpSecret == null ? "" : totpSecret.trim();
+    String n = note == null ? "" : note.trim();
+    if (t.isEmpty() && d.isEmpty() && u.isEmpty()) return "请至少填写名称、域名或账号。";
+    if (t.length() > MAX_TITLE_LEN) return "名称最多 " + MAX_TITLE_LEN + " 个字符。";
+    if (u.length() > MAX_USERNAME_LEN) return "账号 / 邮箱最多 " + MAX_USERNAME_LEN + " 个字符。";
+    if (p.length() > MAX_PASSWORD_LEN) return "密码长度超出上限（最多 " + MAX_PASSWORD_LEN + " 个字符），未执行截断保存。";
+    if (otp.length() > MAX_TOTP_LEN) return "2FA 密钥长度超出上限。";
+    if (!otp.isEmpty() && !TotpGenerator.isValidSecretOrUri(otp)) {
+      return "2FA 密钥格式无效，请输入标准 Base32 密钥或 otpauth://totp/... 链接。";
+    }
+    if (n.length() > MAX_NOTE_LEN) return "备注最多 " + MAX_NOTE_LEN + " 个字符。";
+    return "";
+  }
+
+  /** Extracts canonical lowercase HTTPS origin ("https://host" or "https://host:port"); returns "" for non-HTTPS/invalid URLs. */
+  static String extractHttpsOrigin(String url) {
+    if (url == null) return "";
+    String trimmed = url.trim();
+    if (trimmed.length() <= 8 || !trimmed.regionMatches(true, 0, "https://", 0, 8)) return "";
+    try {
+      java.net.URI uri = new java.net.URI(trimmed);
+      if (!"https".equalsIgnoreCase(uri.getScheme())) return "";
+      if (uri.getRawUserInfo() != null) return "";
+      String host = uri.getHost();
+      if (host == null || host.isEmpty()) return "";
+      int port = uri.getPort();
+      if (port < -1 || port == 0 || port > 65535) return "";
+      String lowerHost = host.toLowerCase(Locale.ROOT);
+      return (port == -1 || port == 443) ? ("https://" + lowerHost) : ("https://" + lowerHost + ":" + port);
+    } catch (Exception invalid) {
+      return "";
+    }
+  }
+
+  /** Strict browser autofill authorization: requires valid HTTPS origin AND non-empty matching entry domain. */
+  static boolean isStrictAutofillMatch(String entryDomain, String pageUrl) {
+    String origin = extractHttpsOrigin(pageUrl);
+    if (origin.isEmpty()) return false;
+    String d = normalizeDomain(entryDomain);
+    if (d.isEmpty()) return false;
+    return matchesHost(d, origin);
+  }
+
   static List<Entry> sortForHost(List<Entry> entries, String currentHost) {
     List<Entry> copy = new ArrayList<>(entries == null ? Collections.emptyList() : entries);
     final String host = normalizeDomain(currentHost);
@@ -113,7 +169,6 @@ final class EnvironmentVaultCodec {
     if (entries != null) {
       for (Entry e : entries) {
         if (e == null) continue;
-        if (count >= MAX_ENTRIES) break;
         if (count > 0) sb.append(',');
         sb.append('{');
         sb.append("\"id\":\"").append(esc(e.id)).append("\",");
@@ -133,21 +188,44 @@ final class EnvironmentVaultCodec {
   }
 
   static List<Entry> parse(String json) {
-    List<Entry> out = new ArrayList<>();
-    if (json == null || json.trim().isEmpty()) return out;
-    int arrStart = json.indexOf("\"entries\"");
-    if (arrStart < 0) return out;
-    int bracket = json.indexOf('[', arrStart);
-    if (bracket < 0) return out;
+    try {
+      return parseStrict(json);
+    } catch (IllegalArgumentException ignored) {
+      return new ArrayList<>();
+    }
+  }
+
+  /**
+   * Strict vault JSON parser: throws {@link IllegalArgumentException} on malformed or truncated payloads
+   * so callers never mistake corrupted ciphertext/JSON for an empty vault and overwrite stored entries.
+   */
+  static List<Entry> parseStrict(String json) {
+    if (json == null) throw new IllegalArgumentException("密码本内容为空");
+    String trimmed = json.trim();
+    if (trimmed.isEmpty() || !trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+      throw new IllegalArgumentException("密码本格式损坏（根对象不完整）");
+    }
+    int arrStart = trimmed.indexOf("\"entries\"");
+    if (arrStart < 0) throw new IllegalArgumentException("密码本格式损坏（缺少 entries 字段）");
+    int bracket = trimmed.indexOf('[', arrStart);
+    if (bracket < 0) throw new IllegalArgumentException("密码本格式损坏（缺少数组起始符）");
     int pos = bracket + 1;
-    int len = json.length();
+    int len = trimmed.length();
+    boolean closedArray = false;
+    List<Entry> out = new ArrayList<>();
     LinkedHashSet<String> seenIds = new LinkedHashSet<>();
-    while (pos < len && out.size() < MAX_ENTRIES) {
-      int objStart = findObjectStart(json, pos);
-      if (objStart < 0) break;
-      int objEnd = findObjectEnd(json, objStart);
-      if (objEnd < 0) break;
-      String chunk = json.substring(objStart, objEnd + 1);
+    while (pos < len) {
+      int next = findNextArrayToken(trimmed, pos);
+      if (next < 0) break;
+      char ch = trimmed.charAt(next);
+      if (ch == ']') {
+        closedArray = true;
+        break;
+      }
+      if (ch != '{') throw new IllegalArgumentException("密码本格式损坏（无效条目结构）");
+      int objEnd = findObjectEnd(trimmed, next);
+      if (objEnd < 0) throw new IllegalArgumentException("密码本格式损坏（条目未闭合）");
+      String chunk = trimmed.substring(next, objEnd + 1);
       String id = readJsonString(chunk, "id");
       String title = readJsonString(chunk, "title");
       String domain = readJsonString(chunk, "domain");
@@ -162,7 +240,17 @@ final class EnvironmentVaultCodec {
       }
       pos = objEnd + 1;
     }
+    if (!closedArray) throw new IllegalArgumentException("密码本格式损坏（数组未闭合）");
     return out;
+  }
+
+  private static int findNextArrayToken(String json, int from) {
+    for (int i = from; i < json.length(); i++) {
+      char c = json.charAt(i);
+      if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ',') continue;
+      return i;
+    }
+    return -1;
   }
 
   /** Builds a React/Vue-compatible safe JS autofill snippet for the active page (credentials + optional OTP). */
@@ -224,19 +312,6 @@ final class EnvironmentVaultCodec {
       else sb.append(c);
     }
     return sb.toString();
-  }
-
-  private static int findObjectStart(String json, int from) {
-    boolean inStr = false;
-    for (int i = from; i < json.length(); i++) {
-      char c = json.charAt(i);
-      if (c == '"' && (i == 0 || json.charAt(i - 1) != '\\')) inStr = !inStr;
-      if (!inStr) {
-        if (c == '{') return i;
-        if (c == ']') return -1;
-      }
-    }
-    return -1;
   }
 
   private static int findObjectEnd(String json, int start) {

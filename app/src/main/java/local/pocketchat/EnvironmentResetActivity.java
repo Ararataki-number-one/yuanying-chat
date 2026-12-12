@@ -83,6 +83,9 @@ public final class EnvironmentResetActivity extends ThemedActivity {
     EnvironmentBrowserData.clearChromium(new File(Profiles.global(c).getApplicationInfo().dataDir),slot);
     new SecretStore(profile).remove("network-application");NetworkShareSelection.clear(profile);
     new SecretStore(profile).remove("environment-audit");
+    new SecretStore(profile).remove(EnvironmentBundleManager.PENDING_COOKIES_SLOT);
+    EnvironmentBundleManager.clearEditorDraftSecrets(profile);
+    try{catalog.draft(slot,null);}catch(Exception ignored){}
     removeLoginDatabases(profile);
     android.content.SharedPreferences.Editor preferences=profile.getSharedPreferences("chat",0).edit();
     for(String key:new String[]{"pending","legacyPending","sentAttachments","conversation","url","geckoBrowserUrl","transcript","lastCompletedId","lastNotifiedId","lastReplyNotifiedId","draft","nativeDraft","webDraft"})preferences.remove(key);

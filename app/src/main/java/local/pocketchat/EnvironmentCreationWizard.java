@@ -371,7 +371,7 @@ final class EnvironmentCreationWizard {
           try{
             ChromiumFingerprintStore.initializeCopy(dest,created,fpSpecJson,fpSeed);
             if(!proposedCookies.isEmpty()){
-              EnvironmentFingerprintFormUi.stageCookiesIfPresent(dest,proposedCookies);
+              EnvironmentFingerprintFormUi.stageCookiesIfPresent(dest,created,proposedCookies);
             }
           }catch(Exception postFailure){
             postWarn=postFailure.getMessage()==null?"环境已创建，但指纹或 Cookie 初始化失败，可在编辑页重新保存":postFailure.getMessage();

@@ -50,8 +50,8 @@ final class NetworkDns {
     return new UserPolicy(DnsProtectionPolicy.MODE_AUTO,"",true);
   }
 
-  static void savePolicy(Context c,int slot,String mode,String customDoh,boolean forceRemote){
-    if(c==null)return;
+  static boolean savePolicy(Context c,int slot,String mode,String customDoh,boolean forceRemote){
+    if(c==null)return false;
     try{
       File f=policyFile(c,slot);
       File parent=f.getParentFile();
@@ -61,25 +61,43 @@ final class NetworkDns {
           "mode",DnsProtectionPolicy.normalizeMode(mode),
           "customDoh",DnsProtectionPolicy.sanitizeDohUrl(customDoh),
           "forceRemote",forceRemote);
+      byte[] bytes=o.toString().getBytes(StandardCharsets.UTF_8);
       try(FileOutputStream out=new FileOutputStream(tmp)){
-        out.write(o.toString().getBytes(StandardCharsets.UTF_8));
+        out.write(bytes);
         out.getFD().sync();
       }
       if(!tmp.renameTo(f)){
-        try(FileOutputStream out=new FileOutputStream(f)){out.write(o.toString().getBytes(StandardCharsets.UTF_8));}
+        try(FileOutputStream out=new FileOutputStream(f)){
+          out.write(bytes);
+          out.getFD().sync();
+        }
         tmp.delete();
       }
-    }catch(Exception ignored){}
+      return true;
+    }catch(Exception ignored){
+      return false;
+    }
   }
 
-  /** Measures real RFC-8484 DoH round-trip latency in ms through an explicit Proxy (or DIRECT). */
+  /** Measures real RFC-8484 DoH round-trip latency in ms through an explicit Proxy (or DIRECT when permitted). */
   static int measureDohUrl(String dohUrl,Proxy proxy){
+    return measureDohUrl(dohUrl,proxy,null,proxy==null||proxy==Proxy.NO_PROXY);
+  }
+
+  /** Fail-closed RFC-8484 DoH latency probe bound strictly to the environment's proxy or VPN network. */
+  static int measureDohUrl(String dohUrl,Proxy proxy,android.net.Network vpnNet,boolean allowDirect){
     String safe=DnsProtectionPolicy.sanitizeDohUrl(dohUrl);
     if(safe.isEmpty())return -1;
+    boolean hasProxy=proxy!=null&&proxy!=Proxy.NO_PROXY;
+    if(!hasProxy&&vpnNet==null&&!allowDirect)return -1;
     HttpURLConnection c=null;
     try{
-      String target=safe+"?dns="+Base64.getUrlEncoder().withoutPadding().encodeToString(query());
-      c=(HttpURLConnection)new URL(target).openConnection(proxy==null?Proxy.NO_PROXY:proxy);
+      URL u=new URL(safe+"?dns="+Base64.getUrlEncoder().withoutPadding().encodeToString(query()));
+      URLConnection raw=hasProxy
+          ?(vpnNet!=null?vpnNet.openConnection(u,proxy):u.openConnection(proxy))
+          :(vpnNet!=null?vpnNet.openConnection(u):u.openConnection(Proxy.NO_PROXY));
+      if(!(raw instanceof HttpURLConnection))return -1;
+      c=(HttpURLConnection)raw;
       c.setConnectTimeout(4000);
       c.setReadTimeout(4000);
       c.setUseCaches(false);

@@ -105,6 +105,8 @@ final class WindowNetworkState {
     long now=System.currentTimeMillis();
     boolean nativeAvailable=internal&&n!=null;
     if(nativeAvailable)n.refreshLatency();
+    int liveProxyPort=nativeAvailable&&verified&&n.proxyPort>0?n.proxyPort
+        :(internal&&browserConnected&&browser!=null&&browser.route!=null?browser.route.internalProxyPort():0);
     JSONObject config=n==null||n.settings==null?new JSONObject():n.settings;
     JSONObject health=nativeAvailable?n.quality.currentSample(n.currentEntry,now,n.probeRouteKey()):new JSONObject();
     JSONObject displayed=nativeAvailable?n.latencyReading:new JSONObject();
@@ -115,6 +117,7 @@ final class WindowNetworkState {
         "healthStatus",nativeAvailable?n.healthStatus:"","healthTargetCode",nativeAvailable?n.healthTargetCode:0,
         "healthObservedAt",nativeAvailable?n.healthObservedAt:0,"at",now,"pid",android.os.Process.myPid(),
         "mode",mode,"configured",prefs.networkConfigured,"proxy",!prefs.proxy.isEmpty(),
+        "proxyPort",liveProxyPort,"proxyAddress",!internal?prefs.proxy:"","requireExternalVpn",!internal&&prefs.requireExternalVpn,
         "connected",internal?verified:browserConnected,"offline",false,
         "starting",nativeAvailable&&n.starting,"blocked",nativeAvailable&&n.recoveryBlocked,
         "issue",nativeAvailable&&n.recoveryBlocked?n.message:!internal&&ownsBrowser&&!browserConnected?browserIssue:"",

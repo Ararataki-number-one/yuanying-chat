@@ -413,14 +413,18 @@ final class BrowserFingerprintController {
           view.loadUrl(tab.url);
         }catch(RuntimeException failure){failSurface(tab,view,failure);}
       };
-      if(tab.desktop&&!tab.desktopMetricsApplied&&!tab.googleAuthCompatActive){
-        final boolean[] launched={false};
-        final Runnable launchOnce=()->{if(!launched[0]){launched[0]=true;startLoad.run();}};
-        a.applyDesktopPresentation(tab,view,true,false,false,launchOnce);
-        a.fingerprintMain.postDelayed(launchOnce,80);
-      }else{
-        startLoad.run();
-      }
+      final Runnable launchAfterCookies=()->{
+        if(!a.live(tab,view)||tab.generation!=navGeneration||!traffic(tab,view))return;
+        if(tab.desktop&&!tab.desktopMetricsApplied&&!tab.googleAuthCompatActive){
+          final boolean[] launched={false};
+          final Runnable launchOnce=()->{if(!launched[0]){launched[0]=true;startLoad.run();}};
+          a.applyDesktopPresentation(tab,view,true,false,false,launchOnce);
+          a.fingerprintMain.postDelayed(launchOnce,80);
+        }else{
+          startLoad.run();
+        }
+      };
+      BrowserCookieUi.ensureStagedCookiesImported(a,launchAfterCookies);
     }catch(RuntimeException failure){failSurface(tab,view,failure);}
   }
 
@@ -651,12 +655,15 @@ final class BrowserFingerprintController {
     exp.appLocaleMode=FingerprintEnvironmentPolicy.MODE_APP.equals(activeSpec.localeMode);
     exp.customLocaleOverride=FingerprintEnvironmentPolicy.isCustomLocaleMode(activeSpec.localeMode);
     exp.expectedCores=expectedCores;
-    exp.expectedDeviceMemory=dp.deviceMemory;
+    exp.expectedDeviceMemory=FingerprintEnvironmentPolicy.resolveDeviceMemory(activeSpec.deviceMemoryMode,dp.deviceMemory);
     exp.webglMode=activeSpec.webglMode;
     exp.expectedWebglVendor=dp.webglVendor;
     exp.expectedWebglRenderer=dp.webglRenderer;
-    exp.expectedScreenWidth=dp.screenWidth;
-    exp.expectedScreenHeight=dp.screenHeight;
+    int[] expScreen=activeSpec.desktop()
+        ?FingerprintEnvironmentPolicy.resolveScreenSize(activeSpec.resolutionMode,dp.screenWidth,dp.screenHeight)
+        :new int[]{dp.screenWidth,dp.screenHeight};
+    exp.expectedScreenWidth=expScreen[0];
+    exp.expectedScreenHeight=expScreen[1];
     exp.expectedWebgpuVendor=dp.webgpuVendor();
     exp.webrtcMode=activeSpec.webrtcMode;
     exp.geolocationMode=activeSpec.geolocationMode;

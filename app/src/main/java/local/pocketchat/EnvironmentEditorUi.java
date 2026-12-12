@@ -42,15 +42,16 @@ final class EnvironmentEditorUi {
       ReferenceUi.Modal prompt=new ReferenceUi.Modal(a,"有未应用的环境草稿");
       prompt.body.addView(ReferenceUi.modalWarning(a,"file","检测到尚未应用的草稿","继续编辑可恢复上次填写的内容；草稿不会改变运行中的环境。"),new LinearLayout.LayoutParams(-1,-2));
       LinearLayout secondaryCard=ReferenceUi.modalActionCard(a);
-      ReferenceUi.modalRowAction(secondaryCard,"new","编辑已保存配置",false,()->{prompt.dismiss();edit(a,current(a),tab,expected);});
+      ReferenceUi.modalRowAction(secondaryCard,"new","编辑已保存配置",false,()->{prompt.dismiss();edit(a,current(a),tab,expected,false);});
       LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.topMargin=a.dp(10);
       prompt.body.addView(secondaryCard,sp);
       prompt.cancel=()->{prompt.dismiss();returnToList(a);};
-      prompt.buttons("取消",prompt.cancel,"继续草稿",()->{prompt.dismiss();edit(a,draft,tab,expected);});
+      prompt.buttons("取消",prompt.cancel,"继续草稿",()->{prompt.dismiss();edit(a,draft,tab,expected,true);});
       prompt.show();
-    }else edit(a,current(a),tab,expected);
+    }else edit(a,current(a),tab,expected,false);
   }
-  static void edit(MainActivity a,JSONObject value){edit(a,value,BASIC,editorIdentity(a));}
+  static void edit(MainActivity a,JSONObject value){edit(a,value,BASIC,editorIdentity(a),false);}
+  static void edit(MainActivity a,JSONObject initial,int tab,EnvironmentSpec.Identity identity){edit(a,initial,tab,identity,false);}
 
   private static int tone(int light,int dark){return AppAppearance.dark()?dark:light;}
   private static int appleBlue(){return ReferenceUi.brandBlue();}
@@ -338,15 +339,17 @@ final class EnvironmentEditorUi {
     return body;
   }
 
-  static void edit(MainActivity a,JSONObject initial,int tab,EnvironmentSpec.Identity identity){
+  static void edit(MainActivity a,JSONObject initial,int tab,EnvironmentSpec.Identity identity,boolean fromDraft){
     // Old drafts may lack newly introduced metadata; inherit its current value.
     if(!editorCurrent(a,identity)){unavailable(a);returnToList(a);return;}
     JSONObject existing=current(a);final Runnable[] exit={null};final boolean[] saving={false},dialogClosed={false};final Dialog dialog=new ThemedDialog(a,AppAppearance.theme()){@Override public void onBackPressed(){if(exit[0]!=null)exit[0].run();else super.onBackPressed();}};
     final EnvironmentFingerprintFormUi.State fpState=EnvironmentFingerprintFormUi.State.createDefault(existing.optBoolean("desktopSite"));
-    fpState.cookiesText=initial.optString("cookiesText","");
+    final String legacyPlaintextCookies=fromDraft?initial.optString("cookiesText","").trim():"";
+    fpState.cookiesText=legacyPlaintextCookies;
     final ChromiumFingerprintStore.State[] fpLoaded={null};
     final String[] fpBaselineSpec={""};
-    final String initialCookies=fpState.cookiesText==null?"":fpState.cookiesText.trim();
+    final String[] initialCookiesRef={legacyPlaintextCookies};
+    final boolean[] cookiesUserTouched={false};
     LinearLayout root=DesignUi.screen(a),outer=editorBody(a,root,()->{if(exit[0]!=null)exit[0].run();});
     root.setFocusableInTouchMode(true);
     LinearLayout tabs=DesignUi.column(a);outer.addView(tabs);
@@ -365,7 +368,10 @@ final class EnvironmentEditorUi {
     notes.setGravity(Gravity.TOP|Gravity.START);
     ReferenceUi.readable(notes);
     DesignUi.addCard(basic,info);
-    EnvironmentFingerprintFormUi.renderCookiesSection(a,basic,fpState,null);
+    final boolean[] populatingDraftCookies={false};
+    final EditText cookiesInput=EnvironmentFingerprintFormUi.renderCookiesSection(a,basic,fpState,()->{
+      if(!populatingDraftCookies[0])cookiesUserTouched[0]=true;
+    });
 
     appleSection(network,"当前环境线路");
     LinearLayout net=editorCard(a);
@@ -423,16 +429,52 @@ final class EnvironmentEditorUi {
     Runnable[] loadFingerprint={null};
     loadFingerprint[0]=()->new Thread(()->{
       ChromiumFingerprintStore.State loaded=null;
+      String loadedDraftCookies="";
+      String loadedDraftSeed="";
       String err="";
       try{
-        loaded=ChromiumFingerprintStore.load(Profiles.context(a,identity.slot));
+        Context envCtx=Profiles.context(a,identity.slot);
+        loaded=ChromiumFingerprintStore.load(envCtx);
+        if(fromDraft){
+          loadedDraftCookies=EnvironmentBundleManager.loadEditorDraftCookies(envCtx);
+          loadedDraftSeed=EnvironmentBundleManager.loadEditorDraftSeed(envCtx);
+          // Migrate any legacy plaintext cookiesText out of SQLite into encrypted SecretStore.
+          if(initial.has("cookiesText")){
+            try{
+              if(loadedDraftCookies.isEmpty()&&!legacyPlaintextCookies.isEmpty()){
+                EnvironmentBundleManager.saveEditorDraftSecrets(envCtx,legacyPlaintextCookies,loadedDraftSeed);
+                loadedDraftCookies=legacyPlaintextCookies;
+              }
+              ProfileCatalog catalog=ProfileCatalog.get(a);
+              catalog.withIdentity(identity,()->{
+                JSONObject curDraft=J.parse(catalog.item(identity.slot).optString("draft"));
+                if(curDraft.has("cookiesText")){
+                  curDraft.remove("cookiesText");
+                  catalog.draft(identity.slot,curDraft);
+                }
+                return null;
+              });
+            }catch(Exception ignored){}
+          }
+        }
       }catch(Exception ex){
         err=ex.getMessage()==null?"读取指纹配置失败":ex.getMessage();
       }
       ChromiumFingerprintStore.State res=loaded;
+      String draftCookies=loadedDraftCookies;
+      String draftSeed=loadedDraftSeed;
       String fail=err;
       a.handler.post(()->{
         if(a.isDestroyed()||a.isFinishing()||dialogClosed[0])return;
+        if(fromDraft&&!draftCookies.isEmpty()&&!cookiesUserTouched[0]&&cookiesInput!=null){
+          populatingDraftCookies[0]=true;
+          try{
+            cookiesInput.setText(draftCookies);
+            initialCookiesRef[0]=draftCookies;
+          }finally{
+            populatingDraftCookies[0]=false;
+          }
+        }
         fpContainer.removeAllViews();
         if(res==null){
           LinearLayout errCard=ReferenceUi.modalWarning(a,"shield","暂无法读取指纹配置",fail);
@@ -446,11 +488,15 @@ final class EnvironmentEditorUi {
         ChromiumFingerprintSpec diskSpec=ChromiumFingerprintSpec.from(res.spec());
         fpBaselineSpec[0]=diskSpec.json().toString();
         fpState.applyLoaded(diskSpec,res.seed);
-        JSONObject draftFp=initial.optJSONObject("fingerprintSpec");
+        JSONObject draftFp=fromDraft?initial.optJSONObject("fingerprintSpec"):null;
         if(draftFp!=null){
           try{
             fpState.applyLoaded(ChromiumFingerprintSpec.from(draftFp),res.seed);
           }catch(Exception ignored){}
+        }
+        if(fromDraft&&!draftSeed.isEmpty()&&!draftSeed.equals(res.seed)){
+          fpState.seed=draftSeed;
+          fpState.seedRotated=true;
         }
         EnvironmentFingerprintFormUi.renderFingerprintControls(a,fpContainer,fpState,null);
       });
@@ -492,7 +538,8 @@ final class EnvironmentEditorUi {
       }
       try{
         String ck=fpState.cookiesText==null?"":fpState.cookiesText.trim();
-        if(!ck.isEmpty())value.put("cookiesText",ck);
+        value.put("hasCookieDraft",!ck.isEmpty());
+        value.put("hasSeedDraft",fpState.seedRotated);
         if(fpLoaded[0]!=null)value.put("fingerprintSpec",fpState.toSpecJson());
       }catch(Exception ignored){}
       return value;
@@ -500,14 +547,14 @@ final class EnvironmentEditorUi {
     final JSONObject baseline=read.get();
     exit[0]=()->{
       if(saving[0]){a.status("正在保存环境，请稍候");return;}
-      JSONObject value=read.get();boolean dirty=false;java.util.Iterator<String> keys=value.keys();while(keys.hasNext()){String key=keys.next();if("fingerprintSpec".equals(key)||"cookiesText".equals(key))continue;if(!java.util.Objects.equals(value.opt(key),baseline.opt(key))){dirty=true;break;}}
+      JSONObject value=read.get();boolean dirty=false;java.util.Iterator<String> keys=value.keys();while(keys.hasNext()){String key=keys.next();if("fingerprintSpec".equals(key)||"cookiesText".equals(key)||"hasCookieDraft".equals(key)||"hasSeedDraft".equals(key))continue;if(!java.util.Objects.equals(value.opt(key),baseline.opt(key))){dirty=true;break;}}
       if(!dirty&&fpLoaded[0]!=null){
         try{
           if(!fpState.toSpecJson().toString().equals(fpBaselineSpec[0])||fpState.seedRotated)dirty=true;
         }catch(Exception ignored){}
       }
       String curCookies=fpState.cookiesText==null?"":fpState.cookiesText.trim();
-      if(!dirty&&!curCookies.equals(initialCookies))dirty=true;
+      if(!dirty&&!curCookies.equals(initialCookiesRef[0]))dirty=true;
       if(!dirty){dialog.dismiss();return;}
       ReferenceUi.Modal prompt=new ReferenceUi.Modal(a,"退出前保留修改？").hideClose();
       prompt.body.addView(ReferenceUi.modalWarning(a,"file","当前修改尚未保存","存为草稿只会保存填写内容，不会改变运行中的环境。"),new LinearLayout.LayoutParams(-1,-2));
@@ -515,11 +562,11 @@ final class EnvironmentEditorUi {
       ReferenceUi.modalRowAction(discardCard,"trash","放弃本次修改",true,()->{prompt.dismiss();dialog.dismiss();});
       LinearLayout.LayoutParams dpLayout=new LinearLayout.LayoutParams(-1,-2);dpLayout.topMargin=a.dp(10);
       prompt.body.addView(discardCard,dpLayout);
-      prompt.buttons("继续编辑",prompt::dismiss,"存草稿并退出",()->{prompt.dismiss();if(saveDraft(a,identity,value))dialog.dismiss();});
+      prompt.buttons("继续编辑",prompt::dismiss,"存草稿并退出",()->{prompt.dismiss();if(saveDraftWithSecrets(a,identity,value,fpState))dialog.dismiss();});
       prompt.show();
     };
     Button netButton=softPrimary(a,"配置网络",()->{
-      if(!saveDraft(a,identity,read.get()))return;
+      if(!saveDraftWithSecrets(a,identity,read.get(),fpState))return;
       a.getIntent().removeExtra("returnToEnvironmentList");dialog.dismiss();a.status("编辑内容已保存为草稿");a.hub.select(AppHub.NETWORK);
     });
     Ui.Icon netArrow=new Ui.Icon("chevron-right",appleBlue());
@@ -559,7 +606,7 @@ final class EnvironmentEditorUi {
     Button cancelBtn=DesignUi.button(a,"取消",false,()->{ReferenceUi.hapticTick(actions);exit[0].run();});
     ReferenceUi.stylePill(cancelBtn,false,false);
     cancelBtn.setMinWidth(0);cancelBtn.setMinimumWidth(0);
-    Button draftBtn=softPrimary(a,"存草稿",()->{if(saveDraft(a,identity,read.get())){dialog.dismiss();a.status("环境草稿已保存，尚未应用");}});
+    Button draftBtn=softPrimary(a,"存草稿",()->{if(saveDraftWithSecrets(a,identity,read.get(),fpState)){dialog.dismiss();a.status("环境草稿已保存，尚未应用");}});
     draftBtn.setMinWidth(0);draftBtn.setMinimumWidth(0);draftBtn.setMinHeight(a.dp(48));draftBtn.setMinimumHeight(a.dp(48));
     Button saveBtn=solidPrimary(a,"保存环境",()->{
       if(saving[0])return;
@@ -599,6 +646,7 @@ final class EnvironmentEditorUi {
         }
       }
       if(!fpDirty&&cookiesRaw.isEmpty()){
+        clearDraftAfterSave(a,identity);
         done.accept(true);
         return;
       }
@@ -614,8 +662,10 @@ final class EnvironmentEditorUi {
             ChromiumFingerprintStore.saveWithSeed(envCtx,identity,loadedRef.revision,fpPayload,nextSeed);
           }
           if(!cookiesRaw.isEmpty()){
-            stagedCookies=EnvironmentFingerprintFormUi.stageCookiesIfPresent(envCtx,cookiesRaw);
+            stagedCookies=EnvironmentFingerprintFormUi.stageCookiesIfPresent(envCtx,identity,cookiesRaw);
           }
+          EnvironmentBundleManager.clearEditorDraftSecrets(envCtx);
+          try{ProfileCatalog.get(a).withIdentity(identity,()->{ProfileCatalog.get(a).draft(identity.slot,null);return null;});}catch(Exception ignored){}
         }catch(Exception ex){
           err=ex.getMessage()==null?"指纹或 Cookie 保存失败，请重试":ex.getMessage();
         }
@@ -692,15 +742,41 @@ final class EnvironmentEditorUi {
     trackLayout.bottomMargin=a.dp(12);
     tabs.addView(track,trackLayout);
   }
+  static boolean saveDraftWithSecrets(MainActivity a,EnvironmentSpec.Identity identity,JSONObject value,
+                                      EnvironmentFingerprintFormUi.State fpState){
+    if(a.isDestroyed()||a.isFinishing()||identity==null)return false;
+    try{
+      Context envCtx=Profiles.context(a,identity.slot);
+      String cookies=fpState!=null&&fpState.cookiesText!=null?fpState.cookiesText.trim():"";
+      String rotatedSeed=(fpState!=null&&fpState.seedRotated)?fpState.seed:"";
+      EnvironmentBundleManager.saveEditorDraftSecrets(envCtx,cookies,rotatedSeed);
+    }catch(Exception secretFail){
+      ReferenceUi.message(a,"环境草稿","加密草稿存储失败，请重试，未保存明文 Cookie。");
+      return false;
+    }
+    return saveDraft(a,identity,value);
+  }
+  static void clearDraftAfterSave(MainActivity a,EnvironmentSpec.Identity identity){
+    if(identity==null)return;
+    final Context appCtx=a.getApplicationContext();
+    new Thread(()->{
+      EnvironmentBundleManager.clearEditorDraftSecrets(Profiles.context(appCtx,identity.slot));
+      try{ProfileCatalog.get(appCtx).withIdentity(identity,()->{ProfileCatalog.get(appCtx).draft(identity.slot,null);return null;});}catch(Exception ignored){}
+    },"env-editor-draft-clear").start();
+  }
   static boolean saveDraft(MainActivity a,EnvironmentSpec.Identity identity,JSONObject value){
     if(a.isDestroyed()||a.isFinishing())return false;
     ProfileCatalog catalog=ProfileCatalog.get(a);
     try{
       catalog.withIdentity(identity,()->{
         // Preserve values from older drafts while updating fields this editor supports.
+        // Never persist plaintext cookiesText into SQLite.
         JSONObject draft=J.parse(catalog.item(identity.slot).optString("draft"));
+        draft.remove("cookiesText");
         for(Iterator<String> keys=value.keys();keys.hasNext();){
-          String key=keys.next();draft.put(key,value.get(key));
+          String key=keys.next();
+          if("cookiesText".equals(key))continue;
+          draft.put(key,value.get(key));
         }
         catalog.draft(identity.slot,draft);return null;
       });
