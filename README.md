@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.12（153）
+## 最新正式版 2.4.13（154）
 
-窗口创建与编辑升级全量指纹与预置 Cookie 配置：支持 Windows（电脑版）/ Android（手机版）双系统切换、实时指纹概要与一键随机指纹、桌面分辨率/设备内存/Do Not Track 真实覆写及预置 Cookies 自动导入，网络配置完整沿用 PocketChat 独立线路（315 项纯 JVM 回归与 Lint 0 错误全通过）。
+核心安全与可靠性深度加固：DNS 防泄露检测 fail-closed 强绑定环境代理/VPN、预置 Cookie 草稿加密与确认落盘门控、密码本零丢数据事务保护与严格 HTTPS 同源自动填充、应用锁防意外关闭及实时指纹自检真实性升级（322 项纯 JVM 回归与 Lint 0 错误全通过）。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.12 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.12-chromium/PocketChat-2.4.12-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.12-chromium)
-- [2.4.12 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.12-chromium)
+- [下载 2.4.13 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.13-chromium/PocketChat-2.4.13-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.13-chromium)
+- [2.4.13 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.13-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
