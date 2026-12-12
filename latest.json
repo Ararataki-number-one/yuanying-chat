@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.4.12",
-    "versionCode":  153,
+    "version":  "2.4.13",
+    "versionCode":  154,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133920068,
-    "sha256":  "40d831d54774754805e781eaacb2994810ca33b0963a39be7ffba46f15e28ee0",
+    "bytes":  133932356,
+    "sha256":  "c5860a8f028f20f22039213595df14c484af047854c7103f2d87ed6e360635b7",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.12-chromium/PocketChat-2.4.12-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **窗口创建与编辑升级全量指纹与预置 Cookie 配置**：\n  - **环境创建向导升级为 4 步流程**（基本信息 → 网络配置 → 指纹画像 → 确认创建）：创建时即可填写备注、粘贴预置会话 Cookies（兼容 Chrome Cookie-Editor / AdsPower JSON 与 Netscape 格式，打开环境时自动导入隔离的 `CefriumProfile`），并在「网络配置」步骤完整沿用 PocketChat 原有独立网络/代理配置。\n  - **环境编辑页同步内置完整指纹与 Cookie 配置**：在「基本信息」页支持直接预置/导入会话 Cookies，在「指纹浏览」页支持异步读写与修改当前环境全部指纹参数，且切换去「配置网络」或暂存草稿时自动保留未保存的指纹与 Cookie 修改。\n  - **Windows / Android 双系统切换 + 实时概要 + 一键随机指纹**：精简为 `Windows · 电脑版` 与 `Android · 手机版` 双栏切换，自动联动对应真实显卡/机型画像与桌面/移动端视图；顶部实时展示「指纹概要」（支持展开查看 User-Agent、WebGL、WebRTC、地理位置、语音与媒体设备、DNT、第三方 Cookie 等完整参数），点击「一键随机指纹」即可刷新 64 位环境种子并轮换同系统内一致的设备硬件与分辨率组合。\n  - **新增真实生效的底层指纹参数**：在 `ChromiumFingerprintSpec`、`ChromiumFingerprintRuntime`、`chromium-fingerprint.js` 及端内指纹面板全链路新增向后兼容的**桌面屏幕分辨率**（`1920×1080` / `2560×1440` / `1680×1050` / `1600×900` / `1440×900` / `1366×768` / `1280×720`）、**设备内存（`navigator.deviceMemory`）**与 **`Do Not Track`（主页面与 iframe 一致覆写）**，所有开关均真实生效。\n- **质量验证**：\n  - 通过 **315 项纯 JVM 主机回归测试**（新增系统家族分组、不重复随机轮换、内存/分辨率/DNT 校验用例）、Release R8 构建、Android Lint 0 错误校验、JS 语法检查、16KB 页对齐与 Android 15 模拟器浅色/深色实机界面核验。\n\n## 从 2.4.11 / 2.4.10 / 2.4.9 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.11 / 2.4.10，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e92%），实际仅需下载增量即可完成整包拼装与 SHA-256 校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.13-chromium/PocketChat-2.4.13-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **DNS 防泄露检测升级 fail-closed 强绑定**：\n  - 窗口管理页与浏览器内页的 DNS 泄露检测均严格绑定当前环境的内置 Mihomo 代理端口、外部显式代理或已校验通过的系统 VPN `Network`，仅在用户显式确认外部直连时才允许直连探测；线路未就绪时自动拦截探测并禁止回落 `Proxy.NO_PROXY`，彻底避免检测过程泄露本机真实 DNS。\n  - DoH 策略保存移至后台线程执行并返回写入确认，避免主线程 `fsync` 卡顿与静默失败。\n- **预置 Cookie 与环境草稿全链路加密闭环**：\n  - 环境编辑暂存草稿（含点击「配置网络」自动暂存）不再把 `cookiesText` 明文写入 SQLite，改为加密存入 `SecretStore` 独立草稿槽位并同步保留已随机化的指纹种子；保存环境后自动清理草稿与加密暂存，自动迁移清理历史遗留明文。\n  - 浏览器首次打开预置 Cookie 改为按槽位单飞导入，严格等待 `CefriumCookieManager.setCookie` 与 `flush()` 确认落盘后再按 `batchId` 清除暂存，并在首航加载前完成门控同步（无预置 Cookie 时零延迟），且重置环境登录时同步清理待导入与草稿加密槽位。\n- **密码本与 2FA 零丢数据保护与严格自动填充**：\n  - `EnvironmentVaultStore` 引入按槽位进程内锁与跨进程 `FileLock`、三态严格读取与写前加密备份，解密或 JSON 解析异常时拒绝覆盖原库并展示受保护告警；达到 200 条上限或密码超长时显式提示拒绝，杜绝静默覆盖与静默截断。\n  - 浏览器「一键填入」仅对同源 HTTPS 且域名匹配的凭据开放，点击注入前再次核验当前标签页、导航代数与实时 HTTPS Origin；密码输入框默认掩码并提供显示/隐藏切换，剪贴板复制凭据与 Cookie 标记系统敏感内容（`EXTRA_IS_SENSITIVE`）。\n- **应用锁 fail-closed 与指纹自检真实性修复**：\n  - 应用锁区分「系统明确未设锁屏」与「系统安全服务查询异常」，异常时保持锁定且绝不篡改关闭应用锁开关；全屏锁屏遮罩严格绑定当前 `Activity`，展示异常时自动退后台关闭受保护界面。\n  - 实时指纹自检接入自定义设备内存与桌面屏幕分辨率精确预期比对；Worker 与 WebRTC STUN 探针在超时、执行异常或受 CSP 阻止时如实标记「未完成核验（WARN）」，杜绝虚假 100 分。\n- **质量验证**：\n  - 通过 **322 项纯 JVM 主机回归测试**（新增密码本严格解析、超长拒绝、HTTPS Origin 自动填充、Worker/WebRTC 超时异常与自定义分辨率/内存核验用例）、Release R8 构建、Android Lint 0 错误校验、JS 语法检查与 16KB 页对齐校验。\n\n## 从 2.4.12 / 2.4.11 / 2.4.10 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.12 / 2.4.11，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e92%），实际仅需下载增量即可完成整包拼装与 SHA-256 校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "6a520b810eb0f7813c594d61b7112f28f01e30ca",
+    "sourceCommit":  "531e1d23c67a555c9a88ecb53eefc81f8d92d196",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.4.12-chromium",
-    "publishedAt":  "2026-12-07T12:11:41Z"
+    "releaseTag":  "v2.4.13-chromium",
+    "publishedAt":  "2026-12-12T03:47:48Z"
 }
