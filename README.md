@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.13（154）
+## 最新正式版 2.4.14（155）
 
-核心安全与可靠性深度加固：DNS 防泄露检测 fail-closed 强绑定环境代理/VPN、预置 Cookie 草稿加密与确认落盘门控、密码本零丢数据事务保护与严格 HTTPS 同源自动填充、应用锁防意外关闭及实时指纹自检真实性升级（322 项纯 JVM 回归与 Lint 0 错误全通过）。
+修复「网页窗口」标签页预览图不显示（升级 Chromium 原生 CDP 截屏 + Window PixelCopy + 环境隔离磁盘缓存），支持单个标签页原地关闭不隐藏弹窗、多选批量删除与一键关闭其他（328 项纯 JVM 回归与 Lint 0 错误全通过）。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.13 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.13-chromium/PocketChat-2.4.13-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.13-chromium)
-- [2.4.13 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.13-chromium)
+- [下载 2.4.14 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.14-chromium/PocketChat-2.4.14-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.14-chromium)
+- [2.4.14 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.14-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
