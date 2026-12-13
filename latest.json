@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.4.14",
-    "versionCode":  155,
+    "version":  "2.4.15",
+    "versionCode":  156,
     "abi":  "arm64-v8a",
     "minSdk":  26,
     "bytes":  133940548,
-    "sha256":  "6d502a6956ab8fc0cc86b8732143dde6727c5a3a5aeee12f972b83ce695f5195",
+    "sha256":  "71481bea61e344dcb1ba998b1bb7c8671f67ae707cf5d2bab2511a62d1834449",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.14-chromium/PocketChat-2.4.14-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **彻底修复「网页窗口」看不到标签页预览图**：\n  - 针对 Android 10–16 设备上 Chromium `SurfaceControl` 合成器导致 `SurfaceView` `PixelCopy` 返回空图的问题，重构为**三级缩略图捕获链路**：优先调用 Chromium 原生 DevTools **`Page.captureScreenshot`**（Viz `CopyOutputRequest`，无视 `SurfaceControl`、底部弹窗与 `FLAG_SECURE` 防截屏），自动回退至 `Activity Window PixelCopy`（精准裁切网页视口并合成子 `SurfaceControl`）与 `CefriumBrowser.captureBitmap`，并加入纯色空白帧自动过滤。\n  - 新增**按环境隔离的轻量磁盘缩略图缓存**（存入独立 `profile.getCacheDir()/tab-thumbs/`，绑定 `environmentId + generation + URL`，关闭标签页自动清理，重置登录/删环境随缓存目录清空），冷恢复或后台标签页打开「网页窗口」即可立刻展示真实网页预览；同步增强 SPA/流式页面（ChatGPT、Antigravity、Claude、Gemini）在加载完成、进度 ≥85% 及 URL/标题变化时的自动缩略图刷新。\n- **「网页窗口」支持原地连续关闭与批量删除标签页**：\n  - 点击单个标签页右上角 `×` 改为**原地关闭并即时刷新网格与容量条**，不再关闭「网页窗口」弹窗，连续清理多个标签页无需反复重新点开。\n  - 标签页 ≥2 个时新增顶部**「批量删除」**与**「关闭其他」**快捷操作（也支持长按任意标签卡片快速进入多选）：多选模式提供卡片勾选态、已选计数、`全选 / 取消全选` 与原子化批量关闭，一次性清理所选标签页并停留在窗口列表。\n- **质量验证**：\n  - 通过 **328 项纯 JVM 主机回归测试**（新增 `TabThumbnailPolicy` CDP 解析、采样缩放、空白帧过滤与环境隔离缓存键单测）、Release R8 构建、Android Lint 0 错误校验与 16KB 页对齐校验。\n\n## 从 2.4.13 / 2.4.12 / 2.4.11 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.13 / 2.4.12，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e92%），实际仅需下载增量即可完成整包拼装与 SHA-256 校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.15-chromium/PocketChat-2.4.15-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **「网页窗口」升级为全屏沉浸式 2 列竖屏卡片墙（Chrome / Safari 同款布局）**：\n  - 彻底告别局促的半屏底部弹窗，展开至边到边全屏空间（适配状态栏、刘海屏与底部手势条，浅色 / 深色双主题实时同步，横屏自动切换为 3–4 列网格）。\n  - 移除占位冗余的「标签容量进度条大卡片」，将当前标签计数收进顶部环境名旁紧凑胶囊（如 `2 / 8`），为每张网页预览释放更大可视面积。\n  - 完整保留并打磨全部高频管理动作：点击单卡 `×` **原地关闭不退出并保持当前滚动位置**、长按任意卡片或点击**「批量删除」**进入多选批量删除（按返回键优先退出多选态）、一键**「关闭其他」**，底部固定单手可达的**「+ 新建标签页」**操作栏。\n- **彻底修复标签页预览图左右与底部裁切问题（100% 完整宽幅竖屏显示）**：\n  - 将底层三级抓图链路的输出上限从 `420×336`（5:4 横图）升级为 **`480×768`**（5:8 自然竖屏比例，按真实视口比例等比缩放），保留 **100% 横向页面宽度**与 **90–100% 竖屏高度**。\n  - 预览框弃用 `CENTER_CROP`，改用自定义 **`TopWidthCropImageView`**（`MATRIX` 宽铺满顶对齐、0 左右裁切）搭配 `1 : 1.46` 自适应竖屏高卡，彻底消除标题首字母、侧边栏图标及右侧头像被切边的问题；选中与当前标签的钴蓝边框绘制在预览图外层，轮廓清晰不被遮挡。\n  - 磁盘缩略图缓存键升级至 `v2`，升级安装后自动绕过 `2.4.14` 遗留的横图缓存并即时抓取高清竖屏预览。\n- **质量验证**：\n  - 通过 **330 项纯 JVM 主机回归测试**（新增竖屏完整几何、等比缩放与零左右裁切投影断言）、Release R8 构建、Android Lint 0 错误校验与 16KB 页对齐校验。\n\n## 从 2.4.14 / 2.4.13 / 2.4.12 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.14 / 2.4.13，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e94%），实际仅需下载约 7.3 MB 增量即可完成整包拼装与 SHA-256 校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "131536221d12cd8e9ddf9edb38622208bbf13651",
+    "sourceCommit":  "7b8ed7ca9c610d9be53827b7339c44d129737a77",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.4.14-chromium",
-    "publishedAt":  "2026-12-13T05:47:29Z"
+    "releaseTag":  "v2.4.15-chromium",
+    "publishedAt":  "2026-12-13T15:06:33Z"
 }
