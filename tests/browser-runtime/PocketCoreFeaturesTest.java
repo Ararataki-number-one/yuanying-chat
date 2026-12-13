@@ -2084,14 +2084,25 @@ public final class PocketCoreFeaturesTest {
             && TabThumbnailPolicy.extractCdpScreenshotBase64("").isEmpty()
             && TabThumbnailPolicy.extractCdpScreenshotBase64(null).isEmpty());
 
-    // 2. Sample size & top-viewport crop calculation
-    check("computeDecodeSampleSize scales down large viewports by power of 2 without oversampling small ones",
-        TabThumbnailPolicy.computeDecodeSampleSize(1440, 2880, 420, 336) == 2
-            && TabThumbnailPolicy.computeDecodeSampleSize(2560, 1440, 420, 336) == 4
-            && TabThumbnailPolicy.computeDecodeSampleSize(420, 336, 420, 336) == 1);
-    check("computeTopCropHeight preserves 5:4 upper viewport crop on portrait and caps at height on landscape",
-        TabThumbnailPolicy.computeTopCropHeight(1080, 2200, 420, 336) == 864
-            && TabThumbnailPolicy.computeTopCropHeight(1920, 1080, 420, 336) == 1080);
+    // 2. Sample size, full-width portrait geometry & zero-horizontal-crop projection scale
+    check("computeDecodeSampleSize scales down large portrait & landscape viewports by power of 2 without oversampling",
+        TabThumbnailPolicy.computeDecodeSampleSize(1440, 2880, 480, 768) == 2
+            && TabThumbnailPolicy.computeDecodeSampleSize(2560, 1440, 480, 768) == 4
+            && TabThumbnailPolicy.computeDecodeSampleSize(480, 768, 480, 768) == 1);
+    check("computeTopCropHeight preserves tall portrait viewport up to 5:8 and keeps full landscape height",
+        TabThumbnailPolicy.computeTopCropHeight(1080, 2200, 480, 768) == 1728
+            && TabThumbnailPolicy.computeTopCropHeight(1080, 1400, 480, 768) == 1400
+            && TabThumbnailPolicy.computeTopCropHeight(1920, 1080, 480, 768) == 1080);
+    int[] gPortrait = TabThumbnailPolicy.computeThumbnailGeometry(1080, 1920);
+    int[] gShortPortrait = TabThumbnailPolicy.computeThumbnailGeometry(1080, 1400);
+    int[] gLandscape = TabThumbnailPolicy.computeThumbnailGeometry(2100, 900);
+    check("computeThumbnailGeometry preserves 100% width and natural aspect ratio without stretching",
+        gPortrait[0] == 1728 && gPortrait[1] == 480 && gPortrait[2] == 768
+            && gShortPortrait[0] == 1400 && gShortPortrait[1] == 480 && gShortPortrait[2] == 622
+            && gLandscape[0] == 900 && gLandscape[1] == 480 && gLandscape[2] == 206);
+    check("computeTopWidthFitScale projects 100% of thumbnail width into card preview with zero left/right crop",
+        Math.abs(TabThumbnailPolicy.computeTopWidthFitScale(540, 480) - 1.125f) < 0.0001f
+            && Math.abs(TabThumbnailPolicy.computeTopWidthFitScale(0, 480) - 1.0f) < 0.0001f);
 
     // 3. Blank-frame rejection vs real webpage contrast
     int[] allBlack = new int[30];

@@ -156,15 +156,14 @@ final class BrowserTabController {
     showSelected();a.updateChrome();persistOpenTabs();
   }
 
-  /** Crops the upper viewport of a raw webpage bitmap and downscales into a compact RGB_565 thumbnail (~275 KB). */
+  /** Scales a raw webpage bitmap preserving 100% horizontal width and true portrait aspect ratio (RGB_565). */
   static Bitmap downscaleTabThumbnail(Bitmap raw){
     if(raw==null||raw.isRecycled())return null;
     int sw=raw.getWidth(),sh=raw.getHeight();
     if(sw<=2||sh<=2)return null;
     try{
-      int targetW=Math.min(TAB_THUMB_WIDTH,sw);
-      int targetH=Math.max(1,(int)Math.round(targetW*(TAB_THUMB_HEIGHT/(double)TAB_THUMB_WIDTH)));
-      int cropH=TabThumbnailPolicy.computeTopCropHeight(sw,sh,targetW,targetH);
+      int[] geom=TabThumbnailPolicy.computeThumbnailGeometry(sw,sh);
+      int cropH=geom[0],targetW=geom[1],targetH=geom[2];
       Bitmap out=Bitmap.createBitmap(targetW,targetH,Bitmap.Config.RGB_565);
       Canvas canvas=new Canvas(out);
       Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -486,10 +485,9 @@ final class BrowserTabController {
         int bottom=Math.min(decorH,loc[1]+a.content.getHeight());
         int cw=right-left,ch=bottom-top;
         if(cw<=4||ch<=4){runTier3.run();return;}
-        int cropH=TabThumbnailPolicy.computeTopCropHeight(cw,ch,TAB_THUMB_WIDTH,TAB_THUMB_HEIGHT);
+        int[] geom=TabThumbnailPolicy.computeThumbnailGeometry(cw,ch);
+        int cropH=geom[0],outW=geom[1],outH=geom[2];
         Rect srcRect=new Rect(left,top,right,top+Math.min(ch,cropH));
-        int outW=Math.min(TAB_THUMB_WIDTH,cw);
-        int outH=Math.max(1,(int)Math.round(outW*(TAB_THUMB_HEIGHT/(double)TAB_THUMB_WIDTH)));
         final Bitmap dest=Bitmap.createBitmap(outW,outH,Bitmap.Config.ARGB_8888);
         PixelCopy.request(window,srcRect,dest,copyResult->{
           if(finished.get()||a.destroyed||copyResult!=PixelCopy.SUCCESS){

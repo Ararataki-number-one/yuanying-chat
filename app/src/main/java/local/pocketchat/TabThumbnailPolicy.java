@@ -10,17 +10,18 @@ import java.util.Locale;
 final class TabThumbnailPolicy {
   private TabThumbnailPolicy() {}
 
-  static final int TARGET_WIDTH = 420;
-  static final int TARGET_HEIGHT = 336;
+  static final int TARGET_WIDTH = 480;
+  static final int TARGET_HEIGHT = 768;
+  static final int CACHE_SCHEMA_VERSION = 2;
   static final int MAX_DISK_FILES = 24;
-  static final int JPEG_QUALITY = 76;
+  static final int JPEG_QUALITY = 78;
   static final long MIN_RECAPTURE_INTERVAL_MS = 1800L;
   static final long CDP_TIMEOUT_MS = 1600L;
   static final long OVERALL_TIMEOUT_MS = 3200L;
 
   static final String CDP_CAPTURE_METHOD = "Page.captureScreenshot";
   static final String CDP_CAPTURE_PARAMS =
-      "{\"format\":\"jpeg\",\"quality\":70,\"fromSurface\":true,\"optimizeForSpeed\":true}";
+      "{\"format\":\"jpeg\",\"quality\":76,\"fromSurface\":true,\"optimizeForSpeed\":true}";
 
   /**
    * Extracts the Base64 image payload from a Chromium DevTools Page.captureScreenshot response.
@@ -75,21 +76,43 @@ final class TabThumbnailPolicy {
   /** Computes a power-of-2 BitmapFactory inSampleSize avoiding excessive full-resolution allocations. */
   static int computeDecodeSampleSize(int srcWidth, int srcHeight, int reqWidth, int reqHeight) {
     if (srcWidth <= 0 || srcHeight <= 0 || reqWidth <= 0 || reqHeight <= 0) return 1;
+    int effectiveReqH = Math.min(reqHeight, Math.max(1, (int) Math.round(reqWidth * (srcHeight / (double) srcWidth))));
     int sample = 1;
-    while ((srcWidth / (sample * 2)) >= reqWidth && (srcHeight / (sample * 2)) >= reqHeight) {
+    while ((srcWidth / (sample * 2)) >= reqWidth && (srcHeight / (sample * 2)) >= effectiveReqH) {
       sample *= 2;
     }
     return sample;
   }
 
   /**
-   * Computes the upper-viewport crop rectangle height for a source bitmap of size {@code srcW x srcH}
-   * targeting {@code targetW x targetH} so page headers remain crisp at the top of the preview card.
+   * Computes the upper-viewport crop height for a source bitmap of size {@code srcW x srcH}
+   * capped by the maximum target aspect ratio ({@code targetH / targetW}) while preserving 100% of source width.
    */
   static int computeTopCropHeight(int srcWidth, int srcHeight, int targetWidth, int targetHeight) {
     if (srcWidth <= 0 || srcHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) return Math.max(1, srcHeight);
     int desired = (int) Math.round(srcWidth * (targetHeight / (double) targetWidth));
     return Math.min(srcHeight, Math.max(1, desired));
+  }
+
+  /**
+   * Computes {@code {cropHeight, outWidth, outHeight}} preserving 100% of the source horizontal width
+   * and exact proportional aspect ratio (zero stretching, zero horizontal clipping) up to TARGET_WIDTH x TARGET_HEIGHT.
+   */
+  static int[] computeThumbnailGeometry(int srcWidth, int srcHeight) {
+    if (srcWidth <= 0 || srcHeight <= 0) return new int[] {1, 1, 1};
+    int cropH = computeTopCropHeight(srcWidth, srcHeight, TARGET_WIDTH, TARGET_HEIGHT);
+    int outW = Math.min(TARGET_WIDTH, srcWidth);
+    int outH = Math.max(1, (int) Math.round(outW * (cropH / (double) srcWidth)));
+    return new int[] {cropH, outW, outH};
+  }
+
+  /**
+   * Computes the uniform width-fit matrix scale so a webpage thumbnail always displays 100% of its
+   * horizontal width top-aligned inside a card preview box without left/right cropping.
+   */
+  static float computeTopWidthFitScale(int viewWidth, int bitmapWidth) {
+    if (viewWidth <= 0 || bitmapWidth <= 0) return 1f;
+    return viewWidth / (float) bitmapWidth;
   }
 
   /**
@@ -135,7 +158,7 @@ final class TabThumbnailPolicy {
     if (cleanUrl.isEmpty()) return "";
     String env = environmentId == null ? "" : environmentId.trim();
     if (env.isEmpty() || generation < 0) return "";
-    String key = env + "|" + generation + "|" + cleanUrl;
+    String key = env + "|v" + CACHE_SCHEMA_VERSION + "|" + generation + "|" + cleanUrl;
     String digest = Sha256.hex(key.getBytes(StandardCharsets.UTF_8)).toLowerCase(Locale.ROOT);
     return "thumb_" + digest.substring(0, 24) + ".jpg";
   }
