@@ -276,7 +276,8 @@ final class BrowserSurfaceBinder {
       }
       @Override public void onUrlChanged(CefriumBrowser source,String url){
         if(!a.live(tab,source)||!BrowserAddressPolicy.allowed(url))return;
-        if(!url.equals(tab.url)){
+        boolean urlChanged=!url.equals(tab.url);
+        if(urlChanged){
           boolean crossOrigin=!BrowserStabilityPolicy.sameOrigin(tab.url,url);
           tab.url=url;
           if(crossOrigin){
@@ -284,7 +285,12 @@ final class BrowserSurfaceBinder {
             a.ensureFingerprintBinding(tab);
           }
         }
-        if(tab==a.selected)a.updateChrome();
+        if(tab==a.selected){
+          a.updateChrome();
+          if(urlChanged&&a.foreground&&!tab.loading&&!tab.failed&&a.tabController!=null){
+            a.tabController.scheduleDebouncedAutoCapture(tab,1200L);
+          }
+        }
       }
       @Override public void onLoadStart(CefriumBrowser source,String url){
         if(!a.beginPageNavigation(tab,source))return;
@@ -335,6 +341,9 @@ final class BrowserSurfaceBinder {
           if(value!=a.lastProgressValue){
             a.lastProgressValue=value;
             a.setLoadingProgress(value);
+          }
+          if(value>=85&&tab.committedPage&&!tab.failed&&(tab.thumbnail==null||tab.thumbnail.isRecycled())&&a.foreground&&a.tabController!=null){
+            a.tabController.captureTabThumbnail(tab,false,null);
           }
         }
       }
@@ -413,9 +422,16 @@ final class BrowserSurfaceBinder {
     view.setChromeClient(new CefriumChromeClient(){
       @Override public void onTitleChanged(CefriumBrowser source,String title){
         if(a.live(tab,source)){
-          tab.title=BrowserLibrary.title(title,tab.url);
+          String nextTitle=BrowserLibrary.title(title,tab.url);
+          boolean titleChanged=!nextTitle.equals(tab.title);
+          tab.title=nextTitle;
           if(!tab.loading&&!tab.failed&&BrowserAddressPolicy.allowed(tab.url))a.library.remember("history",tab.url,tab.title,200);
-          if(tab==a.selected)a.updateChrome();
+          if(tab==a.selected){
+            a.updateChrome();
+            if(titleChanged&&a.foreground&&!tab.loading&&!tab.failed&&a.tabController!=null){
+              a.tabController.scheduleDebouncedAutoCapture(tab,1200L);
+            }
+          }
         }
       }
       @Override public void onFullscreenChanged(CefriumBrowser source,boolean fullscreen){

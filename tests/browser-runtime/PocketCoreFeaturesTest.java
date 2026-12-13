@@ -36,6 +36,7 @@ public final class PocketCoreFeaturesTest {
     testQrScanPolicy();
     testExtendedFingerprintAndOsCatalog();
     testAuditSecurityHardening();
+    testTabThumbnailPolicy();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -2072,5 +2073,56 @@ public final class PocketCoreFeaturesTest {
     check("desktop custom resolution and custom deviceMemory mismatches fail verification",
         mismatchRep.items.stream().anyMatch(i -> "screen".equals(i.id) && FingerprintLiveReport.FAIL.equals(i.verdict))
             && mismatchRep.items.stream().anyMatch(i -> "memory".equals(i.id) && FingerprintLiveReport.FAIL.equals(i.verdict)));
+  }
+
+  private static void testTabThumbnailPolicy() {
+    // 1. CDP Page.captureScreenshot base64 extraction (direct, wrapped result, escaped slashes, error/empty)
+    check("extractCdpScreenshotBase64 parses direct and wrapped CDP JSON responses cleanly",
+        "/9j/4AAQ+abc==".equals(TabThumbnailPolicy.extractCdpScreenshotBase64("{\"data\":\"\\/9j\\/4AAQ+abc==\"}"))
+            && "iVBORw0KGgo=".equals(TabThumbnailPolicy.extractCdpScreenshotBase64("{\"id\":1,\"result\":{\"data\":\"iVBORw0KGgo=\\n\"}}"))
+            && TabThumbnailPolicy.extractCdpScreenshotBase64("{\"error\":{\"code\":-32000,\"message\":\"fail\"}}").isEmpty()
+            && TabThumbnailPolicy.extractCdpScreenshotBase64("").isEmpty()
+            && TabThumbnailPolicy.extractCdpScreenshotBase64(null).isEmpty());
+
+    // 2. Sample size & top-viewport crop calculation
+    check("computeDecodeSampleSize scales down large viewports by power of 2 without oversampling small ones",
+        TabThumbnailPolicy.computeDecodeSampleSize(1440, 2880, 420, 336) == 2
+            && TabThumbnailPolicy.computeDecodeSampleSize(2560, 1440, 420, 336) == 4
+            && TabThumbnailPolicy.computeDecodeSampleSize(420, 336, 420, 336) == 1);
+    check("computeTopCropHeight preserves 5:4 upper viewport crop on portrait and caps at height on landscape",
+        TabThumbnailPolicy.computeTopCropHeight(1080, 2200, 420, 336) == 864
+            && TabThumbnailPolicy.computeTopCropHeight(1920, 1080, 420, 336) == 1080);
+
+    // 3. Blank-frame rejection vs real webpage contrast
+    int[] allBlack = new int[30];
+    int[] allWhite = new int[30];
+    Arrays.fill(allWhite, 0xffffffff);
+    int[] realLightPage = new int[30];
+    Arrays.fill(realLightPage, 0xfff8f9fa);
+    realLightPage[4] = 0xff111827;
+    realLightPage[12] = 0xff0067d8;
+    int[] realDarkPage = new int[30];
+    Arrays.fill(realDarkPage, 0xff12151c);
+    realDarkPage[7] = 0xffe5e7eb;
+    realDarkPage[19] = 0xff60a5fa;
+    check("hasMeaningfulVisualContent rejects blank solid frames and accepts light/dark pages",
+        !TabThumbnailPolicy.hasMeaningfulVisualContent(allBlack)
+            && !TabThumbnailPolicy.hasMeaningfulVisualContent(allWhite)
+            && TabThumbnailPolicy.hasMeaningfulVisualContent(realLightPage)
+            && TabThumbnailPolicy.hasMeaningfulVisualContent(realDarkPage));
+
+    // 4. Environment-isolated cache filename & origin binding
+    String f1 = TabThumbnailPolicy.cacheFileName("env-a", 1, "https://chatgpt.com/c/123#msg-1");
+    String f2 = TabThumbnailPolicy.cacheFileName("env-a", 1, "https://chatgpt.com/c/123#msg-2");
+    String f3 = TabThumbnailPolicy.cacheFileName("env-a", 2, "https://chatgpt.com/c/123");
+    String f4 = TabThumbnailPolicy.cacheFileName("env-b", 1, "https://chatgpt.com/c/123");
+    check("cacheFileName strips hash fragment, isolates by environmentId & generation, and rejects non-HTTP",
+        !f1.isEmpty() && f1.equals(f2) && !f1.equals(f3) && !f1.equals(f4)
+            && f1.startsWith("thumb_") && f1.endsWith(".jpg")
+            && TabThumbnailPolicy.cacheFileName("env-a", 1, "about:blank").isEmpty()
+            && TabThumbnailPolicy.cacheFileName("", 1, "https://chatgpt.com/").isEmpty());
+    check("acceptsCapturedUrl allows same-origin SPA navigation and rejects cross-origin stale captures",
+        TabThumbnailPolicy.acceptsCapturedUrl("https://chatgpt.com/c/new", "https://chatgpt.com/c/old")
+            && !TabThumbnailPolicy.acceptsCapturedUrl("https://antigravity.google.com/", "https://chatgpt.com/"));
   }
 }

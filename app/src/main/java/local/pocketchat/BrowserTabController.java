@@ -2,27 +2,38 @@ package local.pocketchat;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.os.SystemClock;
+import android.util.Base64;
+import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import com.cefrium.CefriumBrowser;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Owns tab lifecycle, selection, hot-window hibernation, tab persistence, swipe switching,
- * and asynchronous RGB_565 thumbnail capture/recycling for BrowserActivity.
+ * and reliable 3-tier thumbnail capture (CDP Page.captureScreenshot -> Window PixelCopy -> SurfaceView fallback)
+ * backed by an environment-isolated disk cache in profile cacheDir.
  */
 @SuppressWarnings("deprecation")
 final class BrowserTabController {
-  private static final int TAB_THUMB_WIDTH=360,TAB_THUMB_HEIGHT=256;
+  private static final int TAB_THUMB_WIDTH=TabThumbnailPolicy.TARGET_WIDTH,TAB_THUMB_HEIGHT=TabThumbnailPolicy.TARGET_HEIGHT;
   private final BrowserActivity a;
   private String lastSavedTabsSignature="";
   private final ExecutorService thumbnailWorker=Executors.newSingleThreadExecutor(r->{
@@ -128,7 +139,7 @@ final class BrowserTabController {
     a.lastProgressValue=-1;
     if(a.selected!=null){
       BrowserActivity.Tab leaving=a.selected;
-      if(leaving.pendingThumbCapture!=null){a.fingerprintMain.removeCallbacks(leaving.pendingThumbCapture);leaving.pendingThumbCapture=null;}
+      cancelScheduledThumbCaptures(leaving);
       a.retireFingerprintBinding(leaving);
       if(leaving.web!=null&&!leaving.web.isClosed()){
         a.viewport.onTabDeselected(leaving);
@@ -145,7 +156,7 @@ final class BrowserTabController {
     showSelected();a.updateChrome();persistOpenTabs();
   }
 
-  /** Crops the upper viewport of a raw webpage bitmap and downscales into a compact RGB_565 thumbnail (~180 KB). */
+  /** Crops the upper viewport of a raw webpage bitmap and downscales into a compact RGB_565 thumbnail (~275 KB). */
   static Bitmap downscaleTabThumbnail(Bitmap raw){
     if(raw==null||raw.isRecycled())return null;
     int sw=raw.getWidth(),sh=raw.getHeight();
@@ -153,7 +164,7 @@ final class BrowserTabController {
     try{
       int targetW=Math.min(TAB_THUMB_WIDTH,sw);
       int targetH=Math.max(1,(int)Math.round(targetW*(TAB_THUMB_HEIGHT/(double)TAB_THUMB_WIDTH)));
-      int cropH=Math.min(sh,Math.max(1,(int)Math.round(sw*(targetH/(double)targetW))));
+      int cropH=TabThumbnailPolicy.computeTopCropHeight(sw,sh,targetW,targetH);
       Bitmap out=Bitmap.createBitmap(targetW,targetH,Bitmap.Config.RGB_565);
       Canvas canvas=new Canvas(out);
       Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -164,68 +175,404 @@ final class BrowserTabController {
     }
   }
 
-  /** Asynchronously captures and caches a compact visual preview for a live Chromium tab. */
+  private static boolean hasMeaningfulBitmap(Bitmap bmp){
+    if(bmp==null||bmp.isRecycled())return false;
+    int w=bmp.getWidth(),h=bmp.getHeight();
+    if(w<8||h<8)return false;
+    int cols=6,rows=5;
+    int[] samples=new int[cols*rows];
+    int idx=0;
+    for(int r=0;r<rows;r++){
+      int y=Math.min(h-1,Math.max(0,(int)(((r+0.5d)*h)/rows)));
+      for(int c=0;c<cols;c++){
+        int x=Math.min(w-1,Math.max(0,(int)(((c+0.5d)*w)/cols)));
+        samples[idx++]=bmp.getPixel(x,y);
+      }
+    }
+    return TabThumbnailPolicy.hasMeaningfulVisualContent(samples);
+  }
+
+  private File thumbCacheDir(){
+    File base=Profiles.context(a,Profiles.slot(a)).getCacheDir();
+    return new File(base,"tab-thumbs");
+  }
+
+  private File thumbCacheFile(EnvironmentSpec.Identity env,String url){
+    if(env==null)return null;
+    String name=TabThumbnailPolicy.cacheFileName(env.environmentId,env.generation,url);
+    if(name.isEmpty())return null;
+    return new File(thumbCacheDir(),name);
+  }
+
+  private void saveDiskThumbnailOnWorker(EnvironmentSpec.Identity env,String url,Bitmap bmp){
+    if(env==null||bmp==null||bmp.isRecycled())return;
+    File target=thumbCacheFile(env,url);
+    if(target==null)return;
+    try{
+      File dir=target.getParentFile();
+      if(dir!=null&&!dir.isDirectory())dir.mkdirs();
+      File tmp=new File(dir,target.getName()+".tmp");
+      try(FileOutputStream out=new FileOutputStream(tmp)){
+        if(!bmp.compress(Bitmap.CompressFormat.JPEG,TabThumbnailPolicy.JPEG_QUALITY,out)){
+          tmp.delete();
+          return;
+        }
+      }
+      if(!tmp.renameTo(target)){
+        try(FileOutputStream out=new FileOutputStream(target)){
+          bmp.compress(Bitmap.CompressFormat.JPEG,TabThumbnailPolicy.JPEG_QUALITY,out);
+        }
+        tmp.delete();
+      }
+      pruneDiskThumbnails(dir);
+    }catch(Exception ignored){}
+  }
+
+  private static void pruneDiskThumbnails(File dir){
+    if(dir==null||!dir.isDirectory())return;
+    File[] files=dir.listFiles((d,name)->name!=null&&name.endsWith(".jpg"));
+    if(files==null||files.length<=TabThumbnailPolicy.MAX_DISK_FILES)return;
+    Arrays.sort(files,Comparator.comparingLong(File::lastModified));
+    int excess=files.length-TabThumbnailPolicy.MAX_DISK_FILES;
+    for(int i=0;i<excess;i++){
+      try{files[i].delete();}catch(RuntimeException ignored){}
+    }
+  }
+
+  private void deleteDiskThumbnailIfUnused(String url){
+    String canonical=TabThumbnailPolicy.canonicalCacheUrl(url);
+    if(canonical.isEmpty()||a.openedEnvironment==null)return;
+    for(BrowserActivity.Tab other:a.tabs){
+      if(canonical.equals(TabThumbnailPolicy.canonicalCacheUrl(other.url)))return;
+    }
+    final EnvironmentSpec.Identity env=a.openedEnvironment;
+    try{
+      thumbnailWorker.execute(()->{
+        File f=thumbCacheFile(env,canonical);
+        if(f!=null&&f.isFile())try{f.delete();}catch(RuntimeException ignored){}
+      });
+    }catch(RejectedExecutionException ignored){}
+  }
+
+  /** Loads an isolated per-environment disk thumbnail for cold/restored/background tabs off the UI thread. */
+  void loadCachedThumbnailAsync(BrowserActivity.Tab tab,Runnable onLoaded){
+    if(a.destroyed||tab==null||!a.tabs.contains(tab)){if(onLoaded!=null)onLoaded.run();return;}
+    if(tab.thumbnail!=null&&!tab.thumbnail.isRecycled()){if(onLoaded!=null)onLoaded.run();return;}
+    final EnvironmentSpec.Identity env=a.openedEnvironment;
+    final String requestedUrl=tab.url;
+    if(env==null||TabThumbnailPolicy.canonicalCacheUrl(requestedUrl).isEmpty()){
+      if(onLoaded!=null)onLoaded.run();
+      return;
+    }
+    try{
+      thumbnailWorker.execute(()->{
+        Bitmap loaded=null;
+        try{
+          File f=thumbCacheFile(env,requestedUrl);
+          if(f!=null&&f.isFile()&&f.length()>64&&f.length()<1024*1024){
+            BitmapFactory.Options opts=new BitmapFactory.Options();
+            opts.inPreferredConfig=Bitmap.Config.RGB_565;
+            Bitmap decoded=BitmapFactory.decodeFile(f.getAbsolutePath(),opts);
+            if(decoded!=null&&!decoded.isRecycled()&&hasMeaningfulBitmap(decoded)){
+              loaded=decoded;
+              try{f.setLastModified(System.currentTimeMillis());}catch(RuntimeException ignored){}
+            }else if(decoded!=null&&!decoded.isRecycled()){
+              try{decoded.recycle();}catch(RuntimeException ignored){}
+            }
+          }
+        }catch(RuntimeException|OutOfMemoryError ignored){}
+        final Bitmap result=loaded;
+        a.fingerprintMain.post(()->{
+          if(!a.destroyed&&a.tabs.contains(tab)&&result!=null&&!result.isRecycled()
+              &&TabThumbnailPolicy.acceptsCapturedUrl(tab.url,requestedUrl)
+              &&(tab.thumbnail==null||tab.thumbnail.isRecycled())){
+            tab.thumbnail=result;
+          }
+          if(onLoaded!=null&&!a.destroyed)onLoaded.run();
+        });
+      });
+    }catch(RejectedExecutionException closed){
+      if(onLoaded!=null)onLoaded.run();
+    }
+  }
+
+  void cancelScheduledThumbCaptures(BrowserActivity.Tab tab){
+    if(tab==null)return;
+    if(tab.pendingThumbCapture!=null){a.fingerprintMain.removeCallbacks(tab.pendingThumbCapture);tab.pendingThumbCapture=null;}
+    if(tab.pendingThumbSettledCapture!=null){a.fingerprintMain.removeCallbacks(tab.pendingThumbSettledCapture);tab.pendingThumbSettledCapture=null;}
+  }
+
+  /** Schedules an initial fast capture + a settled SPA capture (for ChatGPT/Claude/Gemini/Antigravity hydration). */
+  void schedulePageSettledCaptures(BrowserActivity.Tab tab){
+    if(a.destroyed||tab==null||tab!=a.selected||!a.foreground)return;
+    cancelScheduledThumbCaptures(tab);
+    final String expectedUrl=tab.url;
+    Runnable fastTask=()->{
+      tab.pendingThumbCapture=null;
+      if(!a.destroyed&&a.foreground&&a.selected==tab&&!tab.loading&&!tab.failed
+          &&TabThumbnailPolicy.acceptsCapturedUrl(tab.url,expectedUrl)
+          &&(a.viewport==null||!a.viewport.imeAnimating)){
+        captureTabThumbnail(tab,true,null);
+      }
+    };
+    Runnable settledTask=()->{
+      tab.pendingThumbSettledCapture=null;
+      if(!a.destroyed&&a.foreground&&a.selected==tab&&!tab.loading&&!tab.failed
+          &&TabThumbnailPolicy.acceptsCapturedUrl(tab.url,expectedUrl)
+          &&(a.viewport==null||!a.viewport.imeAnimating)){
+        captureTabThumbnail(tab,true,null);
+      }
+    };
+    tab.pendingThumbCapture=fastTask;
+    tab.pendingThumbSettledCapture=settledTask;
+    a.fingerprintMain.postDelayed(fastTask,650L);
+    a.fingerprintMain.postDelayed(settledTask,2300L);
+  }
+
+  /** Debounced refresh when an SPA updates URL/title in-place without triggering a full page load. */
+  void scheduleDebouncedAutoCapture(BrowserActivity.Tab tab,long delayMs){
+    if(a.destroyed||tab==null||tab!=a.selected||!a.foreground||tab.loading||tab.failed)return;
+    if(tab.pendingThumbCapture!=null)a.fingerprintMain.removeCallbacks(tab.pendingThumbCapture);
+    final String expectedUrl=tab.url;
+    Runnable task=()->{
+      tab.pendingThumbCapture=null;
+      if(!a.destroyed&&a.foreground&&a.selected==tab&&!tab.loading&&!tab.failed
+          &&TabThumbnailPolicy.acceptsCapturedUrl(tab.url,expectedUrl)
+          &&(a.viewport==null||!a.viewport.imeAnimating)){
+        captureTabThumbnail(tab,true,null);
+      }
+    };
+    tab.pendingThumbCapture=task;
+    a.fingerprintMain.postDelayed(task,Math.max(300L,delayMs));
+  }
+
+  private boolean isWindowSecure(){
+    Window w=a.getWindow();
+    if(w==null)return false;
+    return (w.getAttributes().flags&WindowManager.LayoutParams.FLAG_SECURE)!=0;
+  }
+
+  private static Bitmap decodeAndScaleJpegBytes(byte[] encoded){
+    if(encoded==null||encoded.length<32)return null;
+    try{
+      BitmapFactory.Options bounds=new BitmapFactory.Options();
+      bounds.inJustDecodeBounds=true;
+      BitmapFactory.decodeByteArray(encoded,0,encoded.length,bounds);
+      if(bounds.outWidth<=2||bounds.outHeight<=2)return null;
+      BitmapFactory.Options opts=new BitmapFactory.Options();
+      opts.inSampleSize=TabThumbnailPolicy.computeDecodeSampleSize(
+          bounds.outWidth,bounds.outHeight,TAB_THUMB_WIDTH,TAB_THUMB_HEIGHT);
+      opts.inPreferredConfig=Bitmap.Config.RGB_565;
+      Bitmap decoded=BitmapFactory.decodeByteArray(encoded,0,encoded.length,opts);
+      if(decoded==null||decoded.isRecycled())return null;
+      try{
+        return downscaleTabThumbnail(decoded);
+      }finally{
+        if(!decoded.isRecycled())try{decoded.recycle();}catch(RuntimeException ignored){}
+      }
+    }catch(RuntimeException|OutOfMemoryError ignored){
+      return null;
+    }
+  }
+
+  private void flushThumbWaiters(BrowserActivity.Tab tab){
+    if(tab.thumbWaiters.isEmpty())return;
+    List<Runnable> callbacks=new ArrayList<>(tab.thumbWaiters);
+    tab.thumbWaiters.clear();
+    if(a.destroyed)return;
+    for(Runnable cb:callbacks){
+      if(cb!=null)try{cb.run();}catch(RuntimeException ignored){}
+    }
+  }
+
+  /**
+   * Asynchronously captures and caches a compact visual preview for a live Chromium tab.
+   * Uses a 3-tier pipeline so Android 10–16 SurfaceControl devices and FLAG_SECURE windows always work:
+   *   1) Chromium native DevTools Page.captureScreenshot (Viz CopyOutputRequest, works under SurfaceControl & Dialogs & FLAG_SECURE)
+   *   2) Activity Window PixelCopy on content bounds (composites child SurfaceControl layers without Dialog overlays)
+   *   3) CefriumBrowser.captureBitmap legacy SurfaceView fallback
+   */
   void captureTabThumbnail(BrowserActivity.Tab tab,boolean force,Runnable onUpdated){
     if(a.destroyed||tab==null||!a.tabs.contains(tab)){if(onUpdated!=null)onUpdated.run();return;}
     CefriumBrowser view=tab.web;
     if(view==null||view.isClosed()){if(onUpdated!=null)onUpdated.run();return;}
     long now=SystemClock.elapsedRealtime();
-    if(!force&&tab.thumbnail!=null&&!tab.thumbnail.isRecycled()&&now-tab.thumbnailCapturedAt<1800L){
+    if(!force&&tab.thumbnail!=null&&!tab.thumbnail.isRecycled()&&now-tab.thumbnailCapturedAt<TabThumbnailPolicy.MIN_RECAPTURE_INTERVAL_MS){
       if(onUpdated!=null)onUpdated.run();return;
     }
-    if(tab.thumbnailCapturing){if(onUpdated!=null)onUpdated.run();return;}
+    if(tab.thumbnailCapturing){
+      if(onUpdated!=null)tab.thumbWaiters.add(onUpdated);
+      return;
+    }
     tab.thumbnailCapturing=true;
-    final long navGen=tab.generation;
-    final Runnable safetyReset=()->{
-      if(tab.thumbnailCapturing)tab.thumbnailCapturing=false;
+    if(onUpdated!=null)tab.thumbWaiters.add(onUpdated);
+    final String capturedUrl=tab.url;
+    final EnvironmentSpec.Identity env=a.openedEnvironment;
+    final AtomicBoolean finished=new AtomicBoolean(false);
+    final Runnable[] safetyRef={null};
+
+    final java.util.function.Consumer<Bitmap> complete=result->{
+      if(!finished.compareAndSet(false,true))return;
+      a.fingerprintMain.post(()->{
+        if(safetyRef[0]!=null)a.fingerprintMain.removeCallbacks(safetyRef[0]);
+        tab.thumbnailCapturing=false;
+        if(!a.destroyed&&a.tabs.contains(tab)&&tab.web==view&&result!=null&&!result.isRecycled()
+            &&(TabThumbnailPolicy.acceptsCapturedUrl(tab.url,capturedUrl)||TabThumbnailPolicy.canonicalCacheUrl(capturedUrl).isEmpty())){
+          tab.thumbnail=result;
+          tab.thumbnailCapturedAt=SystemClock.elapsedRealtime();
+        }
+        flushThumbWaiters(tab);
+      });
     };
-    a.fingerprintMain.postDelayed(safetyReset,2500L);
+
+    Runnable safetyReset=()->complete.accept(null);
+    safetyRef[0]=safetyReset;
+    a.fingerprintMain.postDelayed(safetyReset,TabThumbnailPolicy.OVERALL_TIMEOUT_MS);
+
+    // Tier 3: legacy CefriumBrowser SurfaceView PixelCopy fallback
+    final Runnable runTier3=()->{
+      if(finished.get()||a.destroyed||view.isClosed()){complete.accept(null);return;}
+      try{
+        view.captureBitmap(raw->{
+          if(finished.get()||a.destroyed||raw==null||raw.isRecycled()){
+            if(raw!=null&&!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
+            complete.accept(null);
+            return;
+          }
+          try{
+            thumbnailWorker.execute(()->{
+              Bitmap scaled=null;
+              try{
+                if(!a.destroyed&&!finished.get()){
+                  Bitmap candidate=downscaleTabThumbnail(raw);
+                  if(candidate!=null&&hasMeaningfulBitmap(candidate)){
+                    scaled=candidate;
+                    saveDiskThumbnailOnWorker(env,capturedUrl,scaled);
+                  }else if(candidate!=null&&!candidate.isRecycled()){
+                    try{candidate.recycle();}catch(RuntimeException ignored){}
+                  }
+                }
+              }finally{
+                if(raw!=scaled&&!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
+              }
+              complete.accept(scaled);
+            });
+          }catch(RejectedExecutionException closed){
+            if(!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
+            complete.accept(null);
+          }
+        });
+      }catch(RuntimeException ignored){
+        complete.accept(null);
+      }
+    };
+
+    // Tier 2: Activity Window PixelCopy cropped to a.content (composites child SurfaceControl layers, excludes Dialog windows)
+    final Runnable runTier2=()->{
+      if(finished.get()||a.destroyed||view.isClosed()){complete.accept(null);return;}
+      Window window=a.getWindow();
+      boolean eligible=tab==a.selected&&a.foreground&&window!=null&&!isWindowSecure()
+          &&a.content!=null&&a.content.getVisibility()==View.VISIBLE
+          &&a.content.getWidth()>4&&a.content.getHeight()>4;
+      if(!eligible){runTier3.run();return;}
+      try{
+        View decor=window.getDecorView();
+        int decorW=decor.getWidth(),decorH=decor.getHeight();
+        int[] loc=new int[2];
+        a.content.getLocationInWindow(loc);
+        int left=Math.max(0,loc[0]);
+        int top=Math.max(0,loc[1]);
+        int right=Math.min(decorW,loc[0]+a.content.getWidth());
+        int bottom=Math.min(decorH,loc[1]+a.content.getHeight());
+        int cw=right-left,ch=bottom-top;
+        if(cw<=4||ch<=4){runTier3.run();return;}
+        int cropH=TabThumbnailPolicy.computeTopCropHeight(cw,ch,TAB_THUMB_WIDTH,TAB_THUMB_HEIGHT);
+        Rect srcRect=new Rect(left,top,right,top+Math.min(ch,cropH));
+        int outW=Math.min(TAB_THUMB_WIDTH,cw);
+        int outH=Math.max(1,(int)Math.round(outW*(TAB_THUMB_HEIGHT/(double)TAB_THUMB_WIDTH)));
+        final Bitmap dest=Bitmap.createBitmap(outW,outH,Bitmap.Config.ARGB_8888);
+        PixelCopy.request(window,srcRect,dest,copyResult->{
+          if(finished.get()||a.destroyed||copyResult!=PixelCopy.SUCCESS){
+            if(!dest.isRecycled())try{dest.recycle();}catch(RuntimeException ignored){}
+            runTier3.run();
+            return;
+          }
+          try{
+            thumbnailWorker.execute(()->{
+              Bitmap compact=null;
+              try{
+                if(!a.destroyed&&!finished.get()){
+                  Bitmap candidate=downscaleTabThumbnail(dest);
+                  if(candidate!=null&&hasMeaningfulBitmap(candidate)){
+                    compact=candidate;
+                    saveDiskThumbnailOnWorker(env,capturedUrl,compact);
+                  }else if(candidate!=null&&!candidate.isRecycled()){
+                    try{candidate.recycle();}catch(RuntimeException ignored){}
+                  }
+                }
+              }finally{
+                if(dest!=compact&&!dest.isRecycled())try{dest.recycle();}catch(RuntimeException ignored){}
+              }
+              if(compact!=null)complete.accept(compact);
+              else a.fingerprintMain.post(runTier3);
+            });
+          }catch(RejectedExecutionException closed){
+            if(!dest.isRecycled())try{dest.recycle();}catch(RuntimeException ignored){}
+            complete.accept(null);
+          }
+        },a.fingerprintMain);
+      }catch(RuntimeException|OutOfMemoryError ignored){
+        runTier3.run();
+      }
+    };
+
+    // Tier 1: Chromium native CDP Page.captureScreenshot (Viz CopyOutputRequest)
+    final AtomicBoolean cdpSettled=new AtomicBoolean(false);
+    final Runnable cdpTimeout=()->{
+      if(cdpSettled.compareAndSet(false,true)&&!finished.get()){
+        runTier2.run();
+      }
+    };
+    a.fingerprintMain.postDelayed(cdpTimeout,TabThumbnailPolicy.CDP_TIMEOUT_MS);
     try{
-      view.captureBitmap(raw->{
-        if(a.destroyed||raw==null||raw.isRecycled()){
-          if(raw!=null&&!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
-          a.fingerprintMain.post(()->{
-            a.fingerprintMain.removeCallbacks(safetyReset);
-            tab.thumbnailCapturing=false;
-            if(onUpdated!=null&&!a.destroyed)onUpdated.run();
-          });
+      view.executeDevToolsMethod(TabThumbnailPolicy.CDP_CAPTURE_METHOD,TabThumbnailPolicy.CDP_CAPTURE_PARAMS,(ok,resultJson)->{
+        if(!cdpSettled.compareAndSet(false,true))return;
+        a.fingerprintMain.removeCallbacks(cdpTimeout);
+        if(finished.get()||a.destroyed)return;
+        if(!ok||resultJson==null||resultJson.isEmpty()){
+          a.fingerprintMain.post(runTier2);
           return;
         }
         try{
           thumbnailWorker.execute(()->{
             Bitmap scaled=null;
             try{
-              if(!a.destroyed)scaled=downscaleTabThumbnail(raw);
-            }finally{
-              if(raw!=scaled&&!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
-            }
-            final Bitmap result=scaled;
-            a.fingerprintMain.post(()->{
-              a.fingerprintMain.removeCallbacks(safetyReset);
-              tab.thumbnailCapturing=false;
-              if(!a.destroyed&&a.tabs.contains(tab)&&tab.web==view&&tab.generation==navGen&&result!=null&&!result.isRecycled()){
-                Bitmap old=tab.thumbnail;
-                tab.thumbnail=result;
-                tab.thumbnailCapturedAt=SystemClock.elapsedRealtime();
-                if(old!=null&&old!=result&&!old.isRecycled())try{old.recycle();}catch(RuntimeException ignored){}
-              }else if(result!=null&&!result.isRecycled()){
-                try{result.recycle();}catch(RuntimeException ignored){}
+              if(!a.destroyed&&!finished.get()){
+                String b64=TabThumbnailPolicy.extractCdpScreenshotBase64(resultJson);
+                if(!b64.isEmpty()){
+                  byte[] jpeg=Base64.decode(b64,Base64.DEFAULT);
+                  Bitmap candidate=decodeAndScaleJpegBytes(jpeg);
+                  if(candidate!=null&&hasMeaningfulBitmap(candidate)){
+                    scaled=candidate;
+                    saveDiskThumbnailOnWorker(env,capturedUrl,scaled);
+                  }else if(candidate!=null&&!candidate.isRecycled()){
+                    try{candidate.recycle();}catch(RuntimeException ignored){}
+                  }
+                }
               }
-              if(onUpdated!=null&&!a.destroyed)onUpdated.run();
-            });
+            }catch(IllegalArgumentException|OutOfMemoryError ignored){}
+            if(scaled!=null)complete.accept(scaled);
+            else a.fingerprintMain.post(runTier2);
           });
         }catch(RejectedExecutionException closed){
-          if(!raw.isRecycled())try{raw.recycle();}catch(RuntimeException ignored){}
-          a.fingerprintMain.post(()->{
-            a.fingerprintMain.removeCallbacks(safetyReset);
-            tab.thumbnailCapturing=false;
-          });
+          complete.accept(null);
         }
       });
     }catch(RuntimeException ignored){
-      a.fingerprintMain.removeCallbacks(safetyReset);
-      tab.thumbnailCapturing=false;
-      if(onUpdated!=null)onUpdated.run();
+      if(cdpSettled.compareAndSet(false,true)){
+        a.fingerprintMain.removeCallbacks(cdpTimeout);
+        runTier2.run();
+      }
     }
   }
 
@@ -286,10 +633,10 @@ final class BrowserTabController {
 
   void recycleTabThumbnail(BrowserActivity.Tab tab){
     if(tab==null||tab.thumbnail==null)return;
-    Bitmap bmp=tab.thumbnail;
+    // Drop strong reference so NativeAllocationRegistry frees native pixels safely without risking
+    // Canvas drawing a recycled bitmap while a sheet transition animates out.
     tab.thumbnail=null;
     tab.thumbnailCapturedAt=0;
-    if(!bmp.isRecycled())try{bmp.recycle();}catch(RuntimeException ignored){}
   }
 
   void recycleBackgroundThumbnails(){
@@ -311,7 +658,8 @@ final class BrowserTabController {
   }
 
   void retire(BrowserActivity.Tab tab){
-    if(tab.pendingThumbCapture!=null){a.fingerprintMain.removeCallbacks(tab.pendingThumbCapture);tab.pendingThumbCapture=null;}
+    cancelScheduledThumbCaptures(tab);
+    tab.thumbWaiters.clear();
     if(a.surfaceBinder!=null)a.surfaceBinder.cancelPendingAuthTransition(tab);
     if(a.fp!=null)a.fp.clearTabOnRetire(tab);
     ChromiumFingerprintRuntime.Prepared prepared=tab.fingerprint;tab.fingerprint=null;tab.fingerprintPolicy=null;
@@ -346,20 +694,46 @@ final class BrowserTabController {
   }
 
   void closeTab(BrowserActivity.Tab tab){
-    if(!a.tabs.contains(tab))return;
-    int index=a.tabs.indexOf(tab);boolean active=tab==a.selected;BrowserActivity.Tab parent=tab.openerTab;
-    recycleTabThumbnail(tab);
-    retire(tab);a.tabs.remove(tab);
-    if(active){
+    if(tab==null)return;
+    closeTabs(java.util.Collections.singletonList(tab));
+  }
+
+  /** Atomically closes one or more tabs in a single selection/persistence/reap cycle. */
+  int closeTabs(java.util.Collection<BrowserActivity.Tab> targets){
+    if(targets==null||targets.isEmpty())return 0;
+    java.util.Set<BrowserActivity.Tab> targetSet=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    for(BrowserActivity.Tab t:targets)if(t!=null)targetSet.add(t);
+    List<BrowserActivity.Tab> toClose=new ArrayList<>();
+    for(BrowserActivity.Tab existing:a.tabs){
+      if(targetSet.contains(existing))toClose.add(existing);
+    }
+    if(toClose.isEmpty())return 0;
+
+    boolean removedActive=a.selected!=null&&targetSet.contains(a.selected);
+    int activeIdx=a.selected!=null?a.tabs.indexOf(a.selected):0;
+    BrowserActivity.Tab activeParent=a.selected!=null?a.selected.openerTab:null;
+    List<String> closedUrls=new ArrayList<>(toClose.size());
+    for(BrowserActivity.Tab tab:toClose){
+      closedUrls.add(tab.url);
+      recycleTabThumbnail(tab);
+      retire(tab);
+      a.tabs.remove(tab);
+    }
+    for(String closedUrl:closedUrls)deleteDiskThumbnailIfUnused(closedUrl);
+
+    if(a.tabs.isEmpty()){
       a.selected=null;
-      if(a.tabs.isEmpty())newTab(BrowserPreferences.home(a));
-      else if(parent!=null&&a.tabs.contains(parent))select(parent);
-      else select(a.tabs.get(Math.min(index,a.tabs.size()-1)));
+      newTab(BrowserPreferences.home(a));
+    }else if(removedActive){
+      a.selected=null;
+      if(activeParent!=null&&a.tabs.contains(activeParent))select(activeParent);
+      else select(a.tabs.get(Math.min(Math.max(0,activeIdx),a.tabs.size()-1)));
     }
     a.updateChrome();
     persistOpenTabs();
     a.fingerprintMain.removeCallbacks(reapRenderersTask);
     a.fingerprintMain.postDelayed(reapRenderersTask,600L);
+    return toClose.size();
   }
 
   void runBackgroundMaintenance(Context appCtx){

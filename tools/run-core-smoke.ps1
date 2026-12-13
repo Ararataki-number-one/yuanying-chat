@@ -53,6 +53,7 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\QrScanPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SavedTabsCodec.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\TabHibernationPolicy.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\TabThumbnailPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\TotpGenerator.java" `
         "$RepoRoot\tests\browser-runtime\AppUpdateTransferTest.java" `
         "$RepoRoot\tests\browser-runtime\AppUpdateParallelTest.java" `

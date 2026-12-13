@@ -67,70 +67,252 @@ final class BrowserSheetsUi {
 
   static void showTabs(BrowserActivity a){
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"网页窗口").asSheet();
-    LinearLayout cap=ReferenceUi.capacityBar(a,Profiles.display(a,Profiles.slot(a))+" · 标签容量",a.tabs.size(),BrowserActivity.MAX_TABS);
-    LinearLayout.LayoutParams capLp=new LinearLayout.LayoutParams(-1,-2);capLp.bottomMargin=a.dp(10);
-    dialog.body.addView(cap,capLp);
+    LinearLayout capHost=DesignUi.column(a);
+    dialog.body.addView(capHost,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout barHost=DesignUi.column(a);
+    dialog.body.addView(barHost,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout gridHost=DesignUi.column(a);
+    dialog.body.addView(gridHost,new LinearLayout.LayoutParams(-1,-2));
 
-    List<BrowserActivity.Tab> currentTabs=new ArrayList<>(a.tabs);
-    boolean canAdd=currentTabs.size()<BrowserActivity.MAX_TABS;
-    boolean showAddTile=canAdd&&(currentTabs.size()%2==1);
-    int totalCells=currentTabs.size()+(showAddTile?1:0);
-    int gap=a.dp(10);
-    final ImageView[] activeThumbRef={null};
-    final View[] activePlaceholderRef={null};
+    final boolean[] batchMode={false};
+    final java.util.Set<BrowserActivity.Tab> picked=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    final java.util.Map<BrowserActivity.Tab,ImageView> thumbViews=new java.util.IdentityHashMap<>();
+    final java.util.Map<BrowserActivity.Tab,View> placeholderViews=new java.util.IdentityHashMap<>();
+    final BrowserActivity.Tab[] lastCapturedActive={null};
 
-    LinearLayout grid=DesignUi.column(a);
-    for(int i=0;i<totalCells;i+=2){
-      LinearLayout row=DesignUi.row(a);
-      row.setClipChildren(false);row.setClipToPadding(false);
-      LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);
-      if(i>0)rowLp.topMargin=gap;
-      for(int col=0;col<2;col++){
-        int idx=i+col;
-        LinearLayout.LayoutParams cellLp=new LinearLayout.LayoutParams(0,-1,1);
-        if(col==1)cellLp.setMarginStart(gap);
-        if(idx<currentTabs.size()){
-          BrowserActivity.Tab tab=currentTabs.get(idx);
-          boolean active=tab==a.selected;
-          View card=buildTabPreviewCard(a,dialog,tab,active,active?activeThumbRef:null,active?activePlaceholderRef:null);
-          row.addView(card,cellLp);
-        }else if(showAddTile&&idx==currentTabs.size()){
-          View addCard=buildAddTabCard(a,()->{dialog.dismiss();a.newTab(BrowserPreferences.home(a));a.focusAddress();});
-          row.addView(addCard,cellLp);
+    final java.util.function.Consumer<BrowserActivity.Tab> applyThumb=target->{
+      if(!dialog.isShowing()||a.destroyed||target==null)return;
+      ImageView tv=thumbViews.get(target);
+      if(tv==null)return;
+      Bitmap bm=target.thumbnail;
+      if(bm!=null&&!bm.isRecycled()){
+        boolean wasHidden=tv.getVisibility()!=View.VISIBLE;
+        tv.setImageBitmap(bm);
+        tv.setVisibility(View.VISIBLE);
+        if(wasHidden&&ReferenceUi.animationsEnabled()){
+          tv.setAlpha(0f);
+          tv.animate().alpha(1f).setDuration(170).setInterpolator(ReferenceUi.DAMPED).start();
         }else{
-          row.addView(new View(a),cellLp);
+          tv.setAlpha(1f);
+        }
+        View ph=placeholderViews.get(target);
+        if(ph!=null)ph.setVisibility(View.GONE);
+      }
+    };
+
+    final Runnable[] refreshPreviewsRef={null};
+    refreshPreviewsRef[0]=()->{
+      if(!dialog.isShowing()||a.destroyed)return;
+      BrowserActivity.Tab current=a.selected;
+      List<BrowserActivity.Tab> snapshot=new ArrayList<>(a.tabs);
+      for(BrowserActivity.Tab tab:snapshot){
+        if(tab==current){
+          if((tab.thumbnail==null||tab.thumbnail.isRecycled())&&a.tabController!=null){
+            a.tabController.loadCachedThumbnailAsync(tab,()->applyThumb.accept(tab));
+          }
+          if(lastCapturedActive[0]!=current||tab.thumbnail==null||tab.thumbnail.isRecycled()){
+            lastCapturedActive[0]=current;
+            a.captureTabThumbnail(tab,true,()->applyThumb.accept(tab));
+          }
+        }else if(tab.thumbnail==null||tab.thumbnail.isRecycled()){
+          if(a.tabController!=null){
+            a.tabController.loadCachedThumbnailAsync(tab,()->{
+              applyThumb.accept(tab);
+              if(!dialog.isShowing()||a.destroyed)return;
+              if((tab.thumbnail==null||tab.thumbnail.isRecycled())&&tab.web!=null&&!tab.web.isClosed()){
+                a.captureTabThumbnail(tab,false,()->applyThumb.accept(tab));
+              }
+            });
+          }else if(tab.web!=null&&!tab.web.isClosed()){
+            a.captureTabThumbnail(tab,false,()->applyThumb.accept(tab));
+          }
         }
       }
-      grid.addView(row,rowLp);
-    }
-    dialog.body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
-    if(canAdd&&!showAddTile){
-      dialog.buttons("",()->{},"新建标签页",()->{dialog.dismiss();a.newTab(BrowserPreferences.home(a));a.focusAddress();});
-    }else if(!canAdd){
-      dialog.buttons("关闭",dialog::dismiss,"",()->{});
-    }
-    dialog.show();
-    ReferenceUi.staggerReveal(grid,32,160);
+    };
 
-    BrowserActivity.Tab current=a.selected;
-    if(current!=null&&activeThumbRef[0]!=null){
-      a.captureTabThumbnail(current,true,()->{
-        if(!dialog.isShowing()||a.destroyed)return;
-        Bitmap bm=current.thumbnail;
-        if(bm!=null&&!bm.isRecycled()){
-          boolean wasHidden=activeThumbRef[0].getVisibility()!=View.VISIBLE;
-          activeThumbRef[0].setImageBitmap(bm);
-          activeThumbRef[0].setVisibility(View.VISIBLE);
-          if(wasHidden&&ReferenceUi.animationsEnabled()){
-            activeThumbRef[0].setAlpha(0f);
-            activeThumbRef[0].animate().alpha(1f).setDuration(170).setInterpolator(ReferenceUi.DAMPED).start();
-          }else{
-            activeThumbRef[0].setAlpha(1f);
-          }
-          if(activePlaceholderRef[0]!=null)activePlaceholderRef[0].setVisibility(View.GONE);
+    final java.util.function.Consumer<Boolean>[] renderRef=new java.util.function.Consumer[1];
+    renderRef[0]=animateGrid->{
+      if(a.destroyed)return;
+      List<BrowserActivity.Tab> currentTabs=new ArrayList<>(a.tabs);
+      picked.retainAll(currentTabs);
+      if(currentTabs.size()<2&&batchMode[0]){
+        batchMode[0]=false;
+        picked.clear();
+      }
+
+      capHost.removeAllViews();
+      LinearLayout cap=ReferenceUi.capacityBar(a,Profiles.display(a,Profiles.slot(a))+" · 标签容量",currentTabs.size(),BrowserActivity.MAX_TABS);
+      LinearLayout.LayoutParams capLp=new LinearLayout.LayoutParams(-1,-2);
+      capLp.bottomMargin=a.dp(currentTabs.size()>=2?6:10);
+      capHost.addView(cap,capLp);
+
+      barHost.removeAllViews();
+      if(currentTabs.size()>=2){
+        LinearLayout bar=DesignUi.row(a);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(a.dp(2),0,a.dp(2),a.dp(8));
+        if(batchMode[0]){
+          TextView selCount=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(a,
+              "已选 "+picked.size()+" / "+currentTabs.size(),13,
+              picked.isEmpty()?ReferenceUi.secondaryInk():ReferenceUi.brandBlue(),true)));
+          selCount.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+          bar.addView(selCount,new LinearLayout.LayoutParams(0,-2,1));
+
+          boolean allPicked=!currentTabs.isEmpty()&&picked.size()==currentTabs.size();
+          Button selectAllBtn=ReferenceUi.link(a,allPicked?"取消全选":"全选",()->{
+            ReferenceUi.hapticTick(dialog.root);
+            if(allPicked)picked.clear();
+            else picked.addAll(currentTabs);
+            renderRef[0].accept(false);
+          });
+          selectAllBtn.setTextSize(13f);
+          selectAllBtn.setMinHeight(a.dp(36));selectAllBtn.setMinimumHeight(a.dp(36));
+          selectAllBtn.setPadding(a.dp(10),0,a.dp(10),0);
+          bar.addView(selectAllBtn,new LinearLayout.LayoutParams(-2,-2));
+
+          Button doneBtn=ReferenceUi.link(a,"完成",()->{
+            ReferenceUi.hapticTick(dialog.root);
+            batchMode[0]=false;picked.clear();
+            renderRef[0].accept(false);
+          });
+          doneBtn.setTextSize(13f);
+          doneBtn.setTextColor(ReferenceUi.secondaryInk());
+          doneBtn.setMinHeight(a.dp(36));doneBtn.setMinimumHeight(a.dp(36));
+          doneBtn.setPadding(a.dp(8),0,a.dp(2),0);
+          bar.addView(doneBtn,new LinearLayout.LayoutParams(-2,-2));
+        }else{
+          Button batchBtn=ReferenceUi.link(a,"批量删除",()->{
+            ReferenceUi.hapticTick(dialog.root);
+            batchMode[0]=true;picked.clear();
+            renderRef[0].accept(false);
+          });
+          batchBtn.setTextSize(12.5f);
+          batchBtn.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+          batchBtn.setTextColor(ReferenceUi.brandBlue());
+          batchBtn.setMinHeight(a.dp(34));batchBtn.setMinimumHeight(a.dp(34));
+          batchBtn.setPadding(a.dp(11),0,a.dp(11),0);
+          batchBtn.setBackground(new ReferenceSurfaces.AdaptiveSurface(a,999,0xffeef4ff,0xff1b2638,0x240067d8,0x366da4ff));
+          ReferenceUi.attachPressScale(batchBtn,0.95f);
+          bar.addView(batchBtn,new LinearLayout.LayoutParams(-2,a.dp(34)));
+
+          bar.addView(new View(a),new LinearLayout.LayoutParams(0,1,1));
+
+          Button closeOthersBtn=ReferenceUi.link(a,"关闭其他",()->{
+            List<BrowserActivity.Tab> others=new ArrayList<>();
+            for(BrowserActivity.Tab t:a.tabs)if(t!=a.selected)others.add(t);
+            if(others.isEmpty())return;
+            ReferenceUi.hapticTick(dialog.root);
+            int closed=a.closeTabs(others);
+            renderRef[0].accept(false);
+            if(closed>0)a.showGestureHud("已关闭 "+closed+" 个其他标签页");
+          });
+          closeOthersBtn.setTextSize(12.5f);
+          closeOthersBtn.setTextColor(ReferenceUi.redInk());
+          closeOthersBtn.setMinHeight(a.dp(34));closeOthersBtn.setMinimumHeight(a.dp(34));
+          closeOthersBtn.setPadding(a.dp(10),0,a.dp(4),0);
+          bar.addView(closeOthersBtn,new LinearLayout.LayoutParams(-2,a.dp(34)));
         }
-      });
-    }
+        barHost.addView(bar,new LinearLayout.LayoutParams(-1,-2));
+      }
+
+      thumbViews.clear();
+      placeholderViews.clear();
+      gridHost.removeAllViews();
+
+      boolean canAdd=!batchMode[0]&&currentTabs.size()<BrowserActivity.MAX_TABS;
+      boolean showAddTile=canAdd&&(currentTabs.size()%2==1);
+      int totalCells=currentTabs.size()+(showAddTile?1:0);
+      int gap=a.dp(10);
+
+      LinearLayout grid=DesignUi.column(a);
+      for(int i=0;i<totalCells;i+=2){
+        LinearLayout row=DesignUi.row(a);
+        row.setClipChildren(false);row.setClipToPadding(false);
+        LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);
+        if(i>0)rowLp.topMargin=gap;
+        for(int col=0;col<2;col++){
+          int idx=i+col;
+          LinearLayout.LayoutParams cellLp=new LinearLayout.LayoutParams(0,-1,1);
+          if(col==1)cellLp.setMarginStart(gap);
+          if(idx<currentTabs.size()){
+            BrowserActivity.Tab tab=currentTabs.get(idx);
+            boolean active=tab==a.selected;
+            boolean checked=batchMode[0]&&picked.contains(tab);
+            ImageView[] tOut={null};
+            View[] pOut={null};
+            View card=buildTabPreviewCard(a,dialog,tab,active,batchMode[0],checked,
+                ()->{
+                  ReferenceUi.hapticTick(dialog.root);
+                  a.closeTab(tab);
+                  renderRef[0].accept(false);
+                },
+                ()->{
+                  ReferenceUi.hapticTick(dialog.root);
+                  if(picked.contains(tab))picked.remove(tab);
+                  else picked.add(tab);
+                  renderRef[0].accept(false);
+                },
+                ()->{
+                  if(a.tabs.size()<2)return;
+                  ReferenceUi.hapticTick(dialog.root);
+                  batchMode[0]=true;
+                  picked.clear();
+                  picked.add(tab);
+                  renderRef[0].accept(false);
+                },
+                tOut,pOut);
+            if(tOut[0]!=null)thumbViews.put(tab,tOut[0]);
+            if(pOut[0]!=null)placeholderViews.put(tab,pOut[0]);
+            row.addView(card,cellLp);
+          }else if(showAddTile&&idx==currentTabs.size()){
+            View addCard=buildAddTabCard(a,()->{dialog.dismiss();a.newTab(BrowserPreferences.home(a));a.focusAddress();});
+            row.addView(addCard,cellLp);
+          }else{
+            row.addView(new View(a),cellLp);
+          }
+        }
+        grid.addView(row,rowLp);
+      }
+      gridHost.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+
+      if(batchMode[0]){
+        int count=picked.size();
+        String delLabel=count>0?("删除所选 ("+count+")"):"删除所选";
+        dialog.buttons("取消",()->{
+          batchMode[0]=false;picked.clear();
+          renderRef[0].accept(false);
+        },delLabel,()->{
+          if(picked.isEmpty())return;
+          int closed=a.closeTabs(new ArrayList<>(picked));
+          picked.clear();
+          batchMode[0]=false;
+          renderRef[0].accept(false);
+          if(closed>0)a.showGestureHud("已关闭 "+closed+" 个标签页");
+        });
+        Button delBtn=dialog.primary();
+        if(delBtn!=null){
+          delBtn.setEnabled(count>0);
+          delBtn.setAlpha(count>0?1f:0.45f);
+        }
+      }else if(canAdd&&!showAddTile){
+        dialog.buttons("",()->{},"新建标签页",()->{dialog.dismiss();a.newTab(BrowserPreferences.home(a));a.focusAddress();});
+      }else if(!canAdd){
+        dialog.buttons("关闭",dialog::dismiss,"",()->{});
+      }else{
+        dialog.buttons("",()->{},"",()->{});
+      }
+
+      if(dialog.isShowing()){
+        dialog.resize();
+        refreshPreviewsRef[0].run();
+      }
+      if(animateGrid)ReferenceUi.staggerReveal(grid,32,160);
+    };
+
+    renderRef[0].accept(false);
+    dialog.show();
+    ReferenceUi.staggerReveal(gridHost,32,160);
+    refreshPreviewsRef[0].run();
   }
 
   private static View buildAddTabCard(BrowserActivity a,Runnable onAdd){
@@ -161,13 +343,17 @@ final class BrowserSheetsUi {
   }
 
   private static View buildTabPreviewCard(BrowserActivity a,ReferenceUi.Modal dialog,BrowserActivity.Tab tab,boolean active,
+      boolean batchMode,boolean checked,Runnable onCloseInPlace,Runnable onTogglePick,Runnable onLongEnterBatch,
       ImageView[] thumbOut,View[] placeholderOut){
     String host=tabHost(tab.url);
     String titleText=tab.title==null||tab.title.trim().isEmpty()?host:tab.title.trim();
     LinearLayout card=DesignUi.column(a);
     card.setPadding(a.dp(9),a.dp(9),a.dp(9),a.dp(9));
-    android.graphics.drawable.Drawable bg=active
-        ?new ReferenceSurfaces.AdaptiveSurface(a,16,0xfff5f9ff,0xff162133,0x7c0067d8,0x846da4ff,Math.max(1,Math.round(ReferenceUi.dpF(a,1.1f))))
+    boolean highlighted=batchMode?checked:active;
+    android.graphics.drawable.Drawable bg=highlighted
+        ?new ReferenceSurfaces.AdaptiveSurface(a,16,0xfff2f7ff,0xff162236,
+            batchMode?0xa80067d8:0x7c0067d8,batchMode?0xb06da4ff:0x846da4ff,
+            Math.max(1,Math.round(ReferenceUi.dpF(a,batchMode?1.4f:1.1f))))
         :new ReferenceSurfaces.CardSurfaceDrawable(a,16f);
     card.setBackground(new RippleDrawable(
         ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x2682b3ff)),bg,
@@ -190,20 +376,37 @@ final class BrowserSheetsUi {
       LinearLayout.LayoutParams glp=new LinearLayout.LayoutParams(a.dp(14),a.dp(14));glp.setMarginEnd(a.dp(5));
       head.addView(glyph,glp);
     }
-    TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,titleText,13,active?ReferenceUi.brandBlue():ReferenceUi.inkPrimary(),true));
-    title.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
+    TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,titleText,13,highlighted?ReferenceUi.brandBlue():ReferenceUi.inkPrimary(),true));
+    title.setTypeface(highlighted?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
     title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);
     head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
 
-    Button closeBtn=ReferenceUi.iconButton(a,"close","关闭标签页 "+tab.url,()->{
-      ReferenceUi.hapticTick(dialog.root);dialog.dismiss();a.closeTab(tab);
-    });
-    int closeInset=a.dp(4);
-    closeBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x14111827,0x24ffffff)),
-        new InsetDrawable(new ReferenceUi.AdaptiveSurface(a,999,0x10111827,0x1affffff),closeInset,closeInset,closeInset,closeInset),
-        new InsetDrawable(new ReferenceUi.AdaptiveSurface(a,999,Color.WHITE,Color.WHITE),closeInset,closeInset,closeInset,closeInset)));
-    LinearLayout.LayoutParams cLp=new LinearLayout.LayoutParams(a.dp(32),a.dp(32));cLp.setMarginStart(a.dp(4));
-    head.addView(closeBtn,cLp);
+    if(batchMode){
+      FrameLayout checkWrap=new FrameLayout(a);
+      checkWrap.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      int badgeSz=a.dp(24);
+      FrameLayout badge=new FrameLayout(a);
+      badge.setBackground(checked
+          ?new ReferenceSurfaces.AdaptiveSurface(a,999,ReferenceUi.brandAccent(),ReferenceUi.brandAccent())
+          :new ReferenceSurfaces.AdaptiveSurface(a,999,0x00000000,0x00000000,0x44111827,0x55ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,1.4f)))));
+      if(checked){
+        ImageView tick=new ImageView(a);
+        tick.setImageDrawable(new Ui.Icon("check",Color.WHITE));
+        int tickSz=a.dp(14);
+        badge.addView(tick,new FrameLayout.LayoutParams(tickSz,tickSz,Gravity.CENTER));
+      }
+      checkWrap.addView(badge,new FrameLayout.LayoutParams(badgeSz,badgeSz,Gravity.CENTER));
+      LinearLayout.LayoutParams cLp=new LinearLayout.LayoutParams(a.dp(32),a.dp(32));cLp.setMarginStart(a.dp(4));
+      head.addView(checkWrap,cLp);
+    }else{
+      Button closeBtn=ReferenceUi.iconButton(a,"close","关闭标签页 "+tab.url,onCloseInPlace);
+      int closeInset=a.dp(4);
+      closeBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(ReferenceUi.tone(0x14111827,0x24ffffff)),
+          new InsetDrawable(new ReferenceUi.AdaptiveSurface(a,999,0x10111827,0x1affffff),closeInset,closeInset,closeInset,closeInset),
+          new InsetDrawable(new ReferenceUi.AdaptiveSurface(a,999,Color.WHITE,Color.WHITE),closeInset,closeInset,closeInset,closeInset)));
+      LinearLayout.LayoutParams cLp=new LinearLayout.LayoutParams(a.dp(32),a.dp(32));cLp.setMarginStart(a.dp(4));
+      head.addView(closeBtn,cLp);
+    }
     card.addView(head,new LinearLayout.LayoutParams(-1,-2));
 
     FrameLayout preview=new FrameLayout(a);
@@ -247,10 +450,17 @@ final class BrowserSheetsUi {
     hostLine.setPadding(a.dp(2),a.dp(6),a.dp(2),0);
     card.addView(hostLine,new LinearLayout.LayoutParams(-1,-2));
 
-    card.setClickable(true);card.setFocusable(true);card.setSelected(active);
-    card.setContentDescription((active?"当前标签页：":"切换标签页：")+titleText+"，"+host);
+    card.setClickable(true);card.setFocusable(true);card.setSelected(highlighted);
+    card.setContentDescription(batchMode
+        ?((checked?"已选中标签页：":"选择标签页：")+titleText+"，"+host)
+        :((active?"当前标签页：":"切换标签页：")+titleText+"，"+host));
     ReferenceUi.attachPressScale(card,0.965f);
-    card.setOnClickListener(v->{ReferenceUi.hapticClick(v);dialog.dismiss();if(a.tabs.contains(tab))a.select(tab);});
+    if(batchMode){
+      card.setOnClickListener(v->onTogglePick.run());
+    }else{
+      card.setOnClickListener(v->{ReferenceUi.hapticClick(v);dialog.dismiss();if(a.tabs.contains(tab))a.select(tab);});
+      card.setOnLongClickListener(v->{onLongEnterBatch.run();return true;});
+    }
     return card;
   }
 

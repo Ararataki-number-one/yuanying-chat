@@ -70,11 +70,12 @@ public class BrowserActivity extends ThemedActivity {
     boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied,googleAuthCompatActive,rendererUnresponsive,surfaceResumed;
     Boolean lastSyncedDarkMode;
     float lastAppliedZoom=Float.NaN;
-    Runnable pendingThumbCapture,pendingAuthTransition;
+    Runnable pendingThumbCapture,pendingThumbSettledCapture,pendingAuthTransition;
     final java.util.concurrent.atomic.AtomicInteger blockedCount=new java.util.concurrent.atomic.AtomicInteger();
     volatile Bitmap thumbnail;
     long thumbnailCapturedAt,lastUsedMono;
     boolean thumbnailCapturing;
+    final java.util.List<Runnable> thumbWaiters=new java.util.ArrayList<>();
     volatile ChromiumFingerprintRuntime.Prepared fingerprint;
     volatile ChromiumFingerprintStore.State fingerprintPolicy;
     volatile ChromiumFingerprintStore.Binding fingerprintBinding;
@@ -622,17 +623,8 @@ public class BrowserActivity extends ThemedActivity {
       if(liveTitle!=null&&!liveTitle.trim().isEmpty())tab.title=BrowserLibrary.title(liveTitle,url);
       library.remember("history",url,tab.title,200);
       persistOpenTabs();
-      if(tab==selected&&foreground){
-        if(tab.pendingThumbCapture!=null)fingerprintMain.removeCallbacks(tab.pendingThumbCapture);
-        final long doneGen=tab.generation;
-        Runnable task=()->{
-          tab.pendingThumbCapture=null;
-          if(!destroyed&&foreground&&selected==tab&&tab.generation==doneGen&&!tab.loading&&(viewport==null||!viewport.imeAnimating)){
-            captureTabThumbnail(tab,true,null);
-          }
-        };
-        tab.pendingThumbCapture=task;
-        fingerprintMain.postDelayed(task,1800L);
+      if(tab==selected&&foreground&&tabController!=null){
+        tabController.schedulePageSettledCaptures(tab);
       }
     }
     if(tab==selected)updateChrome();
@@ -1016,6 +1008,7 @@ public class BrowserActivity extends ThemedActivity {
 
   void retire(Tab tab){if(tabController!=null)tabController.retire(tab);}
   void closeTab(Tab tab){if(tabController!=null)tabController.closeTab(tab);}
+  int closeTabs(java.util.Collection<Tab> targets){return tabController!=null?tabController.closeTabs(targets):0;}
   void showTabs(){BrowserSheetsUi.showTabs(this);}
   void toolsSheet(){if(actionsUi!=null)actionsUi.toolsSheet();}
 
