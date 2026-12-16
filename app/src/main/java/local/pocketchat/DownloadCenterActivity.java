@@ -16,13 +16,14 @@ public class DownloadCenterActivity extends ThemedActivity {
     if(actions==null)actions=new SavedFileActions(this);
     if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
     root=DesignUi.screen(this);root.setClipChildren(false);root.setClipToPadding(false);
-    root.addView(DesignDownloads.header(this),new LinearLayout.LayoutParams(-1,-2));
-    problem=DownloadWorkspaceStyle.text(this,"",ReferenceUi.BODY_SIZE,DesignUi.RED,false);problem.setPadding(dp(20),dp(6),dp(20),dp(6));problem.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);problem.setVisibility(View.GONE);root.addView(problem,new LinearLayout.LayoutParams(-1,-2));
+    root.addView(DesignDownloads.header(this,()->{if(downloadsView!=null)downloadsView.toggleSearch();}),new LinearLayout.LayoutParams(-1,-2));
+    problem=DownloadWorkspaceStyle.text(this,"",ReferenceUi.BODY_SIZE,ReferenceUi.redInk(),false);problem.setPadding(dp(20),dp(6),dp(20),dp(6));problem.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);problem.setVisibility(View.GONE);root.addView(problem,new LinearLayout.LayoutParams(-1,-2));
     FrameLayout workspace=new FrameLayout(this);workspace.setClipChildren(false);workspace.setClipToPadding(false);
-    FrameLayout viewport=new FrameLayout(this);workspace.addView(viewport,new FrameLayout.LayoutParams(-1,-1));
+    FrameLayout viewport=new FrameLayout(this);viewport.setClipChildren(true);viewport.setClipToPadding(true);workspace.addView(viewport,new FrameLayout.LayoutParams(-1,-1));
     backdrop=new GlassBackdrop(this);backdrop.setBackground(new DesignUi.Stars(this));viewport.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
     ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
     box=DesignUi.column(this);box.setPadding(dp(20),dp(4),dp(20),dp(20));scroll.addView(box,new ScrollView.LayoutParams(-1,-2));backdrop.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    ReferenceUi.attachScrollTopEdge(viewport,scroll);
     navigationBar=DesignUi.workspaceNav(this,AppHub.DOWNLOADS,page->WorkspaceNavigation.selectPage(this,AppHub.DOWNLOADS,page),null);
     navigationBar.setBackground(EnvironmentWorkspaceStyle.scrollEdge(this));navigationBar.setClickable(true);navigationBar.setFocusable(false);
     workspaceFooter=DesignUi.column(this);workspaceFooter.setClipChildren(false);workspaceFooter.setClipToPadding(false);workspaceFooter.setClickable(true);workspaceFooter.addView(navigationBar,new LinearLayout.LayoutParams(-1,-2));

@@ -1,6 +1,5 @@
 package local.pocketchat;
 
-import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.InsetDrawable;
@@ -25,20 +24,22 @@ import org.json.JSONObject;
 final class EnvironmentDialogsUi {
   private EnvironmentDialogsUi(){}
 
-  static AlertDialog showBatchGroup(WindowHomeActivity a){
+  static ReferenceUi.Modal showBatchGroup(WindowHomeActivity a){
     if(a.selectedIds.isEmpty())return null;
     // Capture the selection when opening the form; later refreshes cannot widen its scope.
     List<EnvironmentSpec.Identity> selection=new ArrayList<>(a.selectedEnvironments.values());ProfileCatalog catalog=ProfileCatalog.get(a);
     String common=catalog.item(selection.get(0).slot).optString("group");boolean mixed=false;
     for(EnvironmentSpec.Identity identity:selection)if(!common.equals(catalog.item(identity.slot).optString("group")))mixed=true;
-    LinearLayout box=DesignUi.column(a);box.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(12));
+    int hidden=0;for(EnvironmentSpec.Identity identity:selection)if(!a.visibleIds.contains(identity.slot))hidden++;
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"批量分组")
+        .subtitle("已选 "+selection.size()+" 个环境"+(hidden>0?"（含筛选外 "+hidden+" 个）":""))
+        .asSheet();
     LinearLayout card=ReferenceUi.modalGroup(a);
     EditText group=ReferenceUi.modalInput(card,"目标分组",mixed?"":common,"最多 12 字，留空为未分组");
     group.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
     group.setImeOptions(EditorInfo.IME_ACTION_DONE);
-    box.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    int hidden=0;for(EnvironmentSpec.Identity identity:selection)if(!a.visibleIds.contains(identity.slot))hidden++;
-    ReferenceUi.modalFooterNote(box,"修改已选 "+selection.size()+" 个环境"+(hidden>0?"（含筛选外 "+hidden+" 个）":"")+"。备注和配置草稿保留。");
+    dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
+    ReferenceUi.modalFooterNote(dialog.body,"修改所选环境的分组标签；备注和配置草稿保持不变。");
     List<String> groups=new ArrayList<>();JSONArray rows=catalog.list();
     for(int i=0;i<rows.length();i++){
       JSONObject row=rows.optJSONObject(i);String value=row.optString("group");
@@ -103,17 +104,15 @@ final class EnvironmentDialogsUi {
           picker.show();
         });
         LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.topMargin=a.dp(10);
-        box.addView(pickCard,pp);
+        dialog.body.addView(pickCard,pp);
       }
     }
-    AlertDialog dialog=AppAppearance.dialog(a).setTitle("批量分组").setView(box)
-      .setPositiveButton("保存分组",null).setNegativeButton("取消",null).create();
-    dialog.show();
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-      ReferenceUi.hapticConfirm(v);
+    dialog.buttons("取消",dialog::dismiss,"保存分组",()->{
+      ReferenceUi.hapticConfirm(dialog.root);
       int changed=catalog.group(selection,group.getText().toString());
       dialog.dismiss();a.finishSelectionUpdate(changed,selection.size());
     });
+    dialog.show();
     return dialog;
   }
 

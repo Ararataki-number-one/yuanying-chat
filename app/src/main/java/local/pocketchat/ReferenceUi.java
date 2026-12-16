@@ -265,6 +265,8 @@ final class ReferenceUi {
   static int specKeyInk(){return tone(0xff565b66,0xffa4aab6);}
   static int brandAccent(){return tone(0xff0067d8,0xff6da4ff);}
   static int brandBlue(){return tone(0xff0052b4,0xff8cbaff);}
+  static final int ACTIVE_CHIP_LIGHT=0xff0067d8,ACTIVE_CHIP_DARK=0xff1a64d4;
+  static int activeChipSolid(){return tone(ACTIVE_CHIP_LIGHT,ACTIVE_CHIP_DARK);}
   static int brandBlueSolid(){return tone(0xff16171a,0xfff6f7f9);}
   static int primaryOnSolid(){return tone(0xffffffff,0xff111216);}
   static int greenInk(){return tone(0xff0f7344,0xff34d38b);}
@@ -474,12 +476,11 @@ final class ReferenceUi {
   }
 
   static Modal message(Activity a,String title,String value){
-    Modal d=new Modal(a,title);
+    Modal d=new Modal(a,title).asSheet();
     LinearLayout card=modalGroup(a);card.setPadding(dp(a,16),dp(a,14),dp(a,16),dp(a,14));
-    TextView bodyText=workspaceText(a,value,BODY_SIZE,TEXT,false);bodyText.setTextIsSelectable(true);
-    balancedBreaks(bodyText);
+    TextView bodyText=prose(workspaceText(a,value,BODY_SIZE,inkPrimary(),false));bodyText.setTextIsSelectable(true);
     card.addView(bodyText,new LinearLayout.LayoutParams(-1,-2));
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    d.buttons("关闭",d::dismiss,"",()->{});d.show();return d;
+    d.show();return d;
   }
 }

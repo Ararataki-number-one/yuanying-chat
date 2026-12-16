@@ -276,7 +276,7 @@ public class BrowserActivity extends ThemedActivity {
     congestionSwitchBtn.setMinHeight(dp(32));
     congestionSwitchBtn.setMinimumHeight(dp(32));
     congestionSwitchBtn.setPadding(dp(12),dp(4),dp(12),dp(4));
-    congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.tone(0xff0067d8,0xff2b6de0),16,android.graphics.Color.TRANSPARENT));
+    congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.activeChipSolid(),16,android.graphics.Color.TRANSPARENT));
     ReferenceUi.attachPressScale(congestionSwitchBtn,0.95f);
     LinearLayout.LayoutParams swLp=new LinearLayout.LayoutParams(-2,-2);swLp.setMarginStart(dp(8));
     congestionBar.addView(congestionSwitchBtn,swLp);
@@ -516,7 +516,7 @@ public class BrowserActivity extends ThemedActivity {
       if(networkUi!=null)networkUi.update();
       if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
       if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
-      if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.tone(0xff0067d8,0xff2b6de0),16,android.graphics.Color.TRANSPARENT));
+      if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.activeChipSolid(),16,android.graphics.Color.TRANSPARENT));
       if(findBar!=null)findBar.setBackgroundColor(ReferenceUi.frostBg());
       if(findText!=null){findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));}
       if(findCount!=null)findCount.setTextColor(ReferenceUi.secondaryInk());

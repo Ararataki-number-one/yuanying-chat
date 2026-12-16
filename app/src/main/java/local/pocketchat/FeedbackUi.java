@@ -36,34 +36,6 @@ final class FeedbackUi {
   private static int appleSecondary(){return ReferenceUi.secondaryInk();}
   private static int appleChevron(){return ReferenceUi.chevronInk();}
 
-  private static final class AppleSurface extends Drawable {
-    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF face=new RectF(),edge=new RectF();
-    private final float density,radiusDp;
-    private final int lightFill,darkFill,lightRim,darkRim;
-    AppleSurface(Context c,float radiusDp,int lightFill,int darkFill,int lightRim,int darkRim){
-      density=c.getResources().getDisplayMetrics().density;this.radiusDp=radiusDp;
-      this.lightFill=lightFill;this.darkFill=darkFill;this.lightRim=lightRim;this.darkRim=darkRim;
-    }
-    AppleSurface(Context c,float radiusDp,int lightFill,int darkFill){this(c,radiusDp,lightFill,darkFill,0,0);}
-    @Override protected void onBoundsChange(Rect b){face.set(b);edge.set(face);edge.inset(.28f*density,.28f*density);}
-    @Override public void draw(Canvas canvas){
-      if(face.isEmpty())return;
-      boolean dark=AppAppearance.dark();
-      float r=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
-      paint.setStyle(Paint.Style.FILL);paint.setColor(dark?darkFill:lightFill);
-      canvas.drawRoundRect(face,r,r,paint);
-      int rim=dark?darkRim:lightRim;
-      if(rim!=0){
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(.55f*density);paint.setColor(rim);
-        canvas.drawRoundRect(edge,Math.max(0f,r-.28f*density),Math.max(0f,r-.28f*density),paint);
-      }
-    }
-    @Override public void setAlpha(int a){paint.setAlpha(a);invalidateSelf();}
-    @Override public void setColorFilter(ColorFilter f){paint.setColorFilter(f);invalidateSelf();}
-    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-  }
-
   private static void styleAppleSheet(Activity a,ReferenceUi.Modal modal,boolean showClose){
     modal.root.setBackground(new ReferenceUi.CardSurfaceDrawable(a,24f,0xfff2f3f6,0xff121318));
     modal.root.setClipChildren(false);
@@ -441,7 +413,7 @@ final class FeedbackUi {
     button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,14.5f);
     button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);button.setLetterSpacing(0.015f);ReferenceUi.crisp(button);
     button.setTextColor(appleBlue());
-    Drawable face=new AppleSurface(activity,12,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff);
+    Drawable face=new ReferenceSurfaces.AdaptiveSurface(activity,12,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff);
     button.setBackground(new AppAppearance.GlassRipple(face,
         DesignUi.surface(activity,Color.WHITE,12,Color.TRANSPARENT)));
     ReferenceUi.attachPressScale(button,0.96f);
@@ -468,7 +440,7 @@ final class FeedbackUi {
   private static void divider(LinearLayout parent,int top,int bottom){
     Context context=parent.getContext();
     View line=new View(context);
-    line.setBackground(new AppleSurface(context,0,0x14111827,0x18ffffff));
+    line.setBackground(new ReferenceSurfaces.AdaptiveSurface(context,0,0x14111827,0x18ffffff));
     line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams spacing=new LinearLayout.LayoutParams(-1,
         Math.max(1,Math.round(ReferenceUi.dpF(context,0.5f))));

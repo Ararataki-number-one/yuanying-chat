@@ -113,14 +113,13 @@ final class SavedFileActions {
     });
     dialog.show();
   }
-  AlertDialog confirmDelete(JSONObject row){
+  ReferenceUi.Modal confirmDelete(JSONObject row){
     JSONObject selected=J.parse(row.toString());if(!selected.has("slot"))DownloadTasks.put(selected,"slot",Profiles.slot(a));String name=DownloadMetadataValues.name(selected);
     String warnDetail="会从保存位置永久删除这个文件，释放手机存储空间。";
     String keepDetail=name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")?"已安装的软件、其他下载文件与环境配置不受影响。":"其他已下载文件与隔离环境配置不受影响。";
-    LinearLayout box=DesignUi.column(a);box.setPadding(DesignUi.dp(a,20),DesignUi.dp(a,8),DesignUi.dp(a,20),DesignUi.dp(a,8));
-    box.addView(ReferenceUi.modalImpactPair(a,"将永久删除“"+name+"”",warnDetail,"其他内容不受影响",keepDetail),new LinearLayout.LayoutParams(-1,-2));
-    AlertDialog dialog=AppAppearance.dialog(a).setTitle("删除文件？").setView(box)
-        .setNegativeButton("取消",null).setPositiveButton("删除文件",(d,w)->remove(selected)).create();
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(a,"删除文件？").asSheet().hideClose();
+    dialog.body.addView(ReferenceUi.modalImpactPair(a,"将永久删除“"+name+"”",warnDetail,"其他内容不受影响",keepDetail),new LinearLayout.LayoutParams(-1,-2));
+    dialog.buttons("取消",dialog::dismiss,"删除文件",()->{dialog.dismiss();remove(selected);});
     dialog.show();return dialog;
   }
   void remove(JSONObject row){

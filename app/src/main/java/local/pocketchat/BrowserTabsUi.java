@@ -640,7 +640,7 @@ final class BrowserTabsUi {
       int badgeSz = a.dp(22);
       FrameLayout badge = new FrameLayout(a);
       badge.setBackground(checked
-          ? new ReferenceSurfaces.AdaptiveSurface(a, 999, 0xff0067d8, 0xff1a64d4)
+          ? new ReferenceSurfaces.AdaptiveSurface(a, 999, ReferenceUi.ACTIVE_CHIP_LIGHT, ReferenceUi.ACTIVE_CHIP_DARK)
           : new ReferenceSurfaces.AdaptiveSurface(a, 999, 0x00000000, 0x00000000, 0x48111827, 0x58ffffff,
               Math.max(1, Math.round(ReferenceUi.dpF(a, 1.4f)))));
       if (checked) {

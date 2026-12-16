@@ -17,22 +17,39 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
   final int slot;
   final TextView clock,flag,connection,region,ip,source,homePage,notes,group,progress,browser,language,zone,agent;
   final ImageView statusDot;
-  final LinearLayout statusPill,body,footer;
-  final Button check,query,audit,enterButton;
+  final LinearLayout statusPill,headerHost,body,footer;
+  final Button check,query,audit,enterButton,copyIpBtn;
+  final View notesDivider,notesRow,groupDivider,groupRow;
   final List<LinearLayout> cards=new ArrayList<>();
-  boolean paletteDark;
+  String lastCopyableIp="";
+  boolean paletteDark,ipCopiedFeedback;
   int lastTone=-99;
+  private final Runnable resetCopyIpIcon=new Runnable(){
+    @Override public void run(){
+      ipCopiedFeedback=false;
+      updateCopyIpGlyph();
+    }
+  };
   EnvironmentOverviewDashboard(MainActivity a,int slot,Runnable inspect,Runnable queryIp,Runnable inspectIdentity,Runnable details,Runnable enter){
     this(a,slot,inspect,queryIp,inspectIdentity,details,enter,null);
   }
   EnvironmentOverviewDashboard(MainActivity a,int slot,Runnable inspect,Runnable queryIp,Runnable inspectIdentity,Runnable details,Runnable enter,Runnable back){
     super(a);this.a=a;this.slot=slot;setOrientation(VERTICAL);setBackgroundColor(ReferenceUi.canvasBg());setContentDescription("环境仪表盘");
+    headerHost=new LinearLayout(a){@Override protected void onMeasure(int width,int height){super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),a.dp(760)),MeasureSpec.EXACTLY),height);}};
+    headerHost.setOrientation(VERTICAL);headerHost.setPadding(a.dp(18),a.dp(12),a.dp(18),a.dp(6));
+    headerHost.setClipChildren(false);headerHost.setClipToPadding(false);
+    FrameLayout headerCentered=new FrameLayout(a);
+    headerCentered.setClipChildren(false);headerCentered.setClipToPadding(false);
+    headerCentered.addView(headerHost,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+    addView(headerCentered,new LinearLayout.LayoutParams(-1,-2));
+
     body=new LinearLayout(a){@Override protected void onMeasure(int width,int height){super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),a.dp(760)),MeasureSpec.EXACTLY),height);}};
-    body.setOrientation(VERTICAL);body.setPadding(a.dp(18),a.dp(14),a.dp(18),a.dp(24));
+    body.setOrientation(VERTICAL);body.setPadding(a.dp(18),a.dp(4),a.dp(18),a.dp(24));
     FrameLayout centered=new FrameLayout(a);centered.addView(body,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
     ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setClipToPadding(false);NativeControls.prepare(scroll);scroll.addView(centered);
     FrameLayout viewport=new FrameLayout(a);
     viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    ReferenceUi.attachScrollTopEdge(viewport,scroll);
     View bottomFade=new View(a);bottomFade.setBackground(EnvironmentWorkspaceStyle.scrollEdge(a));
     bottomFade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     viewport.addView(bottomFade,new FrameLayout.LayoutParams(-1,a.dp(22),Gravity.BOTTOM));
@@ -59,9 +76,9 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
     TextView badge=ReferenceUi.mono(ReferenceUi.microTag(a,String.format(Locale.ROOT,"%02d",slot+1),0));
     header.addView(badge,new LinearLayout.LayoutParams(-2,-2));
-    body.addView(header);
+    headerHost.addView(header);
     clock=ReferenceUi.tabular(ReferenceUi.workspaceText(a,"",12,ReferenceUi.secondaryInk(),false));
-    clock.setPadding(a.dp(back!=null?52:2),a.dp(6),0,a.dp(8));body.addView(clock);
+    clock.setPadding(a.dp(back!=null?52:2),a.dp(5),0,a.dp(2));headerHost.addView(clock);
 
     LinearLayout hero=card(body);
     FrameLayout heroHead=new FrameLayout(a);
@@ -84,8 +101,22 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
 
     region=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"地区未取得",15,ReferenceUi.inkPrimary(),true));
     region.setTypeface(ReferenceUi.TYPE_SEMIBOLD);region.setPadding(0,a.dp(18),0,a.dp(5));heroCopy.addView(region);
+    LinearLayout ipRow=DesignUi.row(a);ipRow.setGravity(Gravity.CENTER_VERTICAL);
     ip=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(a,"IP：查询中…",21,ReferenceUi.inkPrimary(),true)));
-    ip.setTextDirection(View.TEXT_DIRECTION_LTR);ip.setTextIsSelectable(true);heroCopy.addView(ip);
+    ip.setTextDirection(View.TEXT_DIRECTION_LTR);ip.setTextIsSelectable(true);
+    ipRow.addView(ip,new LinearLayout.LayoutParams(-2,-2));
+    copyIpBtn=ReferenceUi.iconButton(a,"clipboard","复制出口 IP",this::copyExitIp);
+    copyIpBtn.setMinimumWidth(0);copyIpBtn.setMinimumHeight(0);
+    copyIpBtn.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x160067d8,0x286da4ff)),
+        new ReferenceSurfaces.AdaptiveSurface(a,10,0xfff2f4f8,0xff232732,0x16111827,0x22ffffff),
+        new ReferenceSurfaces.AdaptiveSurface(a,10,Color.WHITE,Color.WHITE)));
+    ReferenceUi.attachPressScale(copyIpBtn,0.90f);
+    copyIpBtn.setVisibility(View.GONE);
+    LinearLayout.LayoutParams cipLp=new LinearLayout.LayoutParams(a.dp(34),a.dp(34));
+    cipLp.setMarginStart(a.dp(8));
+    ipRow.addView(copyIpBtn,cipLp);
+    heroCopy.addView(ipRow,new LinearLayout.LayoutParams(-1,-2));
     source=ReferenceUi.tabular(ReferenceUi.prose(ReferenceUi.workspaceText(a,"线路核验结果会在这里显示",12,ReferenceUi.secondaryInk(),false)));
     source.setPadding(0,a.dp(8),0,a.dp(16));heroCopy.addView(source);
     heroHead.addView(heroCopy,new FrameLayout.LayoutParams(-1,-2));hero.addView(heroHead);
@@ -100,7 +131,13 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
 
     LinearLayout window=card(body);heading(window,"窗口信息",null);
     homePage=row(window,"默认主页",BrowserHomePresets.summary(BrowserPreferences.home(Profiles.context(a,slot)),BrowserPreferences.customHomeSites(a)),false,false);
-    notes=row(window,"备注","—",true,false);group=row(window,"分组","未分组",true,false);progress=row(window,"网络状态","正在准备环境",true,false);
+    notesDivider=addSpecDivider(window);
+    notes=row(window,"备注","",false,false);
+    notesRow=window.getChildAt(window.getChildCount()-1);
+    groupDivider=addSpecDivider(window);
+    group=row(window,"分组","",false,false);
+    groupRow=window.getChildAt(window.getChildCount()-1);
+    progress=row(window,"网络状态","正在准备环境",true,false);
 
     LinearLayout identity=card(body);
     audit=DesignUi.button(a,"指纹检测 ↗",false,()->{ReferenceUi.hapticClick(identity);inspectIdentity.run();});
@@ -147,13 +184,42 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
   TextView label(String text,int size,int color,boolean bold){return ReferenceUi.text(a,text,size,color,bold);}
   LinearLayout card(LinearLayout parent){LinearLayout v=DesignUi.column(a);v.setPadding(a.dp(18),a.dp(16),a.dp(18),a.dp(14));v.setBackground(new ReferenceUi.CardSurfaceDrawable(a,20f));cards.add(v);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=a.dp(12);parent.addView(v,p);return v;}
   void heading(LinearLayout card,String text,Button action){LinearLayout row=DesignUi.row(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,0,0,a.dp(6));TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,text,15,ReferenceUi.inkPrimary(),true));title.setTypeface(ReferenceUi.TYPE_SEMIBOLD);if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);row.addView(title,new LinearLayout.LayoutParams(0,-2,1));if(action!=null)row.addView(action,new LinearLayout.LayoutParams(-2,-2));card.addView(row);}
-  TextView row(LinearLayout card,String title,String value,boolean divider,boolean monoValue){
-    if(divider){
-      View rule=ReferenceUi.modalDivider(a,0);
-      LinearLayout.LayoutParams rlp=(LinearLayout.LayoutParams)rule.getLayoutParams();
-      rlp.setMarginStart(0);rlp.setMarginEnd(0);
-      card.addView(rule,rlp);
+  private View addSpecDivider(LinearLayout card){
+    View rule=ReferenceUi.modalDivider(a,0);
+    LinearLayout.LayoutParams rlp=(LinearLayout.LayoutParams)rule.getLayoutParams();
+    rlp.setMarginStart(0);rlp.setMarginEnd(0);
+    card.addView(rule,rlp);
+    return rule;
+  }
+  private void copyExitIp(){
+    if(lastCopyableIp.isEmpty())return;
+    try{
+      android.content.ClipboardManager cm=(android.content.ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+      if(cm!=null){
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("出口 IP",lastCopyableIp));
+        ReferenceUi.hapticConfirm(copyIpBtn);
+        ipCopiedFeedback=true;
+        updateCopyIpGlyph();
+        removeCallbacks(resetCopyIpIcon);
+        postDelayed(resetCopyIpIcon,1600L);
+      }
+    }catch(RuntimeException ignored){}
+  }
+  private void updateCopyIpGlyph(){
+    if(copyIpBtn instanceof Ui.IconButton){
+      Ui.Icon ic=((Ui.IconButton)copyIpBtn).icon;
+      ic.name=ipCopiedFeedback?"check":"clipboard";
+      ic.color=ipCopiedFeedback?ReferenceUi.greenInk():ReferenceUi.secondaryInk();
+      copyIpBtn.setContentDescription(ipCopiedFeedback?"已复制出口 IP":"复制出口 IP");
+      copyIpBtn.invalidate();
     }
+  }
+  @Override protected void onDetachedFromWindow(){
+    removeCallbacks(resetCopyIpIcon);
+    super.onDetachedFromWindow();
+  }
+  TextView row(LinearLayout card,String title,String value,boolean divider,boolean monoValue){
+    if(divider)addSpecDivider(card);
     LinearLayout row=DesignUi.row(a);row.setGravity(Gravity.TOP);row.setPadding(0,a.dp(10),0,a.dp(10));
     TextView name=ReferenceUi.workspaceText(a,title,12,ReferenceUi.specKeyInk(),false);
     name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12.5f);
@@ -216,6 +282,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
       styleHeroActions();
       styleAuditPill();
       ReferenceUi.stylePill(enterButton,true,false);
+      updateCopyIpGlyph();
       lastTone=-99;
       invalidate();
     }
@@ -225,9 +292,20 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     updateAnimated(region,v.region.isEmpty()?(v.checking?"正在检测出口地区…":"地区未取得"):v.region+(v.regionSource.isEmpty()?"":" · "+v.regionSource));
     update(flag,flag(v.regionCode,v.region));
     updateAnimated(ip,"IP："+v.ipValue);
+    lastCopyableIp=v.ip==null?"":v.ip.trim();
+    int copyVis=lastCopyableIp.isEmpty()?View.GONE:View.VISIBLE;
+    if(copyIpBtn.getVisibility()!=copyVis){copyIpBtn.setVisibility(copyVis);updateCopyIpGlyph();}
     update(source,v.ip.isEmpty()?(v.checking?v.connection:"尚未取得当前线路核验结果"):(v.verified?"已核验":"上次查询")+" · "+v.ipTime+(v.ipSource.isEmpty()?"":"\n"+v.ipSource));
     update(homePage,BrowserHomePresets.summary(BrowserPreferences.home(Profiles.context(a,slot)),BrowserPreferences.customHomeSites(a)));
-    update(notes,metadata.optString("notes").isEmpty()?"—":EnvironmentOverviewInfo.clean(metadata.optString("notes")));update(group,metadata.optString("group").isEmpty()?"未分组":EnvironmentOverviewInfo.clean(metadata.optString("group")));update(progress,v.connection);
+    String cleanNotes=metadata==null||metadata.optString("notes").trim().isEmpty()?"":EnvironmentOverviewInfo.clean(metadata.optString("notes"));
+    String cleanGroup=metadata==null||metadata.optString("group").trim().isEmpty()?"":EnvironmentOverviewInfo.clean(metadata.optString("group"));
+    int notesVis=cleanNotes.isEmpty()?View.GONE:View.VISIBLE;
+    notesDivider.setVisibility(notesVis);notesRow.setVisibility(notesVis);
+    if(!cleanNotes.isEmpty())update(notes,cleanNotes);
+    int groupVis=cleanGroup.isEmpty()?View.GONE:View.VISIBLE;
+    groupDivider.setVisibility(groupVis);groupRow.setVisibility(groupVis);
+    if(!cleanGroup.isEmpty())update(group,cleanGroup);
+    update(progress,v.connection);
     update(browser,v.browser);update(language,v.language);update(zone,v.zone);update(agent,v.agent);
   }
   static String flag(String region){return flag("",region);}

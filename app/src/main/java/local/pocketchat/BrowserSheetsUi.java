@@ -161,11 +161,14 @@ final class BrowserSheetsUi {
     int zoomPct=a.zoomPercent();
     int gap=a.dp(8);
 
-    // Luminous environment identity header card
+    // Interactive environment identity header card (1-tap quick switch environment)
     LinearLayout envHeader=DesignUi.row(a);
     envHeader.setGravity(Gravity.CENTER_VERTICAL);
-    envHeader.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(a,16f));
-    envHeader.setPadding(a.dp(12),a.dp(10),a.dp(12),a.dp(10));
+    envHeader.setBackground(new RippleDrawable(
+        ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
+        new ReferenceSurfaces.CardSurfaceDrawable(a,16f),
+        new ReferenceSurfaces.AdaptiveSurface(a,16,Color.WHITE,Color.WHITE)));
+    envHeader.setPadding(a.dp(12),a.dp(10),a.dp(10),a.dp(10));
     int slot=Profiles.slot(a);
     EnvironmentWorkspaceStyle.Emblem envEmblem=new EnvironmentWorkspaceStyle.Emblem(a,false);
     envEmblem.bind(slot);
@@ -177,17 +180,24 @@ final class BrowserSheetsUi {
     envCopy.addView(envCaption);
     String rawVer=CefriumEngine.chromiumVersion();
     String major=rawVer!=null&&rawVer.contains(".")?rawVer.substring(0,rawVer.indexOf('.')):"158";
-    TextView envSub=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(a,"隔离槽 "+String.format(Locale.ROOT,"%02d",slot+1)+" · Chromium "+major,11,ReferenceUi.secondaryInk(),false)));
+    String subLine="隔离槽 "+String.format(Locale.ROOT,"%02d",slot+1)+" · Chromium "+major+(zoomPct!=100?" · "+zoomPct+"%":"");
+    TextView envSub=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(a,subLine,11,ReferenceUi.secondaryInk(),false)));
     envSub.setPadding(0,a.dp(2),0,0);ReferenceUi.single(envSub);
     envCopy.addView(envSub);
     envHeader.addView(envCopy,new LinearLayout.LayoutParams(0,-2,1));
-    TextView modeTag=ReferenceUi.microTag(a,desktop?"电脑版":"手机版",desktop?2:0);
-    envHeader.addView(modeTag,new LinearLayout.LayoutParams(-2,-2));
-    if(zoomPct!=100){
-      TextView zTag=ReferenceUi.microTag(a,zoomPct+"%",2);
-      LinearLayout.LayoutParams zLp=new LinearLayout.LayoutParams(-2,-2);zLp.setMarginStart(a.dp(6));
-      envHeader.addView(zTag,zLp);
-    }
+    TextView switchHint=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"切换",12,ReferenceUi.brandBlue(),true));
+    switchHint.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    LinearLayout.LayoutParams shLp=new LinearLayout.LayoutParams(-2,-2);shLp.setMarginStart(a.dp(6));
+    envHeader.addView(switchHint,shLp);
+    ImageView switchChev=new ImageView(a);
+    switchChev.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.brandBlue()));
+    switchChev.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams scLp=new LinearLayout.LayoutParams(a.dp(14),a.dp(14));scLp.setMarginStart(a.dp(2));
+    envHeader.addView(switchChev,scLp);
+    envHeader.setClickable(true);envHeader.setFocusable(true);
+    envHeader.setContentDescription("当前环境 "+Profiles.display(a,slot)+"，点按快速切换环境");
+    ReferenceUi.attachPressScale(envHeader,0.98f);
+    envHeader.setOnClickListener(v->{ReferenceUi.hapticClick(v);dialog.dismiss();EnvironmentSwitcherUi.show(a);});
     LinearLayout.LayoutParams ehLp=new LinearLayout.LayoutParams(-1,-2);ehLp.bottomMargin=a.dp(12);
     dialog.body.addView(envHeader,ehLp);
 
@@ -217,7 +227,6 @@ final class BrowserSheetsUi {
     // Section 1: Environment & Privacy
     ReferenceUi.modalSection(dialog.body,"环境与隐私");
     LinearLayout envGroup=ReferenceUi.modalGroup(a);
-    ReferenceUi.modalRowAction(envGroup,"scan","扫一扫（识别网址或 2FA）",false,()->{dialog.dismiss();a.openQrScanner();});
     ReferenceUi.modalRowAction(envGroup,"globe","此环境的网络设置",false,()->{dialog.dismiss();a.openNetworkSettings();});
     ReferenceUi.modalRowAction(envGroup,"shield","Chromium 指纹配置与当前网页自测",false,()->{dialog.dismiss();a.showFingerprintSettings();});
     String langVal=a.currentLanguageLabel();
@@ -238,11 +247,6 @@ final class BrowserSheetsUi {
     ReferenceUi.modalRowAction(wsGroup,"backup","打包迁移此环境 (.pcenv)",false,()->{dialog.dismiss();a.showBundleExport();});
     ReferenceUi.modalRowAction(wsGroup,"shortcut","添加到手机桌面快捷方式",false,()->{dialog.dismiss();a.pinCurrentEnvironmentShortcut();});
     ReferenceUi.modalRowAction(wsGroup,"window","环境管理",false,()->{dialog.dismiss();a.showEnvironments();});
-    ReferenceUi.modalRowAction(wsGroup,"download","下载中心",false,()->{
-      dialog.dismiss();
-      try{a.startActivity(new Intent(a,DownloadCenterActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
-      catch(RuntimeException ignored){}
-    });
     dialog.body.addView(wsGroup,new LinearLayout.LayoutParams(-1,-2));
 
     // Section 3: App & System
@@ -409,7 +413,6 @@ final class BrowserSheetsUi {
         });
     dialog.body.addView(group,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(dialog.body,"旋转或切换方向时不重载当前网页，电脑版视口与缩放自动平滑适配。");
-    dialog.buttons("关闭",dialog::dismiss,"",()->{});
     dialog.show();
   }
 
@@ -472,6 +475,7 @@ final class BrowserSheetsUi {
         arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(a.dp(14),a.dp(14));ap.setMarginStart(a.dp(8));item.addView(arrow,ap);
         item.setClickable(true);item.setFocusable(true);
+        ReferenceUi.attachPressScale(item,0.988f);
         item.setOnClickListener(v->{ReferenceUi.hapticClick(v);dialog.dismiss();a.go(targetUrl);});
         group.addView(item,new LinearLayout.LayoutParams(-1,-2));
       }
@@ -489,12 +493,12 @@ final class BrowserSheetsUi {
         dialog.body.addView(clearCard,cp);
       }
     }
-    dialog.buttons("关闭",dialog::dismiss,"",()->{});dialog.show();
+    dialog.show();
   }
 
   static void showEngineInfo(BrowserActivity a){
     String fpShort=a.fp==null||a.fp.state==null?"待确认":"v"+a.fp.state.revision;
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"独立 Chromium 内核");
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"独立 Chromium 内核").asSheet();
     LinearLayout spec=ReferenceUi.modalGroup(a);
     LinearLayout strip=ReferenceUi.specStrip(a,new String[][]{{"引擎","Blink / V8"},{"隔离","独立 Profile"},{"指纹版本",fpShort}});
     LinearLayout.LayoutParams stp=new LinearLayout.LayoutParams(-1,-2);stp.setMargins(a.dp(12),a.dp(12),a.dp(12),a.dp(2));
@@ -511,7 +515,7 @@ final class BrowserSheetsUi {
     };
     for(String[] s:sections)ReferenceUi.modalTopicItem(notes,s[0],s[1],s[2]);
     d.body.addView(notes,new LinearLayout.LayoutParams(-1,-2));
-    d.buttons("关闭",d::dismiss,"",()->{});d.show();
+    d.show();
   }
 
   static void showSitePermissions(BrowserActivity a){
@@ -671,6 +675,10 @@ final class BrowserSheetsUi {
   }
 
   static void addQuickAddressChips(BrowserActivity a,LinearLayout parent,String currentUrl,java.util.function.Consumer<String> onSelect){
+    addQuickAddressChips(a,parent,currentUrl,onSelect,null);
+  }
+
+  static void addQuickAddressChips(BrowserActivity a,LinearLayout parent,String currentUrl,java.util.function.Consumer<String> onSelect,Runnable onCopied){
     java.util.LinkedHashMap<String,String> chips=new java.util.LinkedHashMap<>();
     String clipRaw=clipboardText(a);
     String pasteTarget=null;
@@ -718,7 +726,8 @@ final class BrowserSheetsUi {
         chips.put(u,lbl);
       }
     }
-    if(pasteTarget==null&&chips.isEmpty())return;
+    boolean canCopyCurrent=currentUrl!=null&&(currentUrl.startsWith("http://")||currentUrl.startsWith("https://"));
+    if(pasteTarget==null&&!canCopyCurrent&&chips.isEmpty())return;
     android.widget.HorizontalScrollView hsv=new android.widget.HorizontalScrollView(a);
     hsv.setHorizontalScrollBarEnabled(false);
     LinearLayout row=DesignUi.row(a);
@@ -726,6 +735,19 @@ final class BrowserSheetsUi {
     if(pasteTarget!=null){
       final String target=pasteTarget;
       row.addView(quickChip(a,"粘贴并前往","clipboard",true,()->onSelect.accept(target)));
+    }
+    if(canCopyCurrent){
+      final String copyUrl=currentUrl;
+      row.addView(quickChip(a,"复制当前网址","clipboard",pasteTarget==null,()->{
+        try{
+          ClipboardManager cm=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+          if(cm!=null){
+            cm.setPrimaryClip(ClipData.newPlainText("网址",copyUrl));
+            a.showGestureHud("已复制当前网址");
+          }
+        }catch(RuntimeException ignored){}
+        if(onCopied!=null)onCopied.run();
+      }));
     }
     for(java.util.Map.Entry<String,String> entry:chips.entrySet()){
       final String target=entry.getKey();

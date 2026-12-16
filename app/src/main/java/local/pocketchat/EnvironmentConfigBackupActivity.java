@@ -54,34 +54,6 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
   private static int appleSecondary(){return ReferenceUi.secondaryInk();}
   private static int appleChevron(){return ReferenceUi.chevronInk();}
 
-  private static final class AppleSurface extends Drawable {
-    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF face=new RectF(),edge=new RectF();
-    private final float density,radiusDp;
-    private final int lightFill,darkFill,lightRim,darkRim;
-    AppleSurface(Context c,float radiusDp,int lightFill,int darkFill,int lightRim,int darkRim){
-      density=c.getResources().getDisplayMetrics().density;this.radiusDp=radiusDp;
-      this.lightFill=lightFill;this.darkFill=darkFill;this.lightRim=lightRim;this.darkRim=darkRim;
-    }
-    AppleSurface(Context c,float radiusDp,int lightFill,int darkFill){this(c,radiusDp,lightFill,darkFill,0,0);}
-    @Override protected void onBoundsChange(Rect b){face.set(b);edge.set(face);edge.inset(.25f*density,.25f*density);}
-    @Override public void draw(Canvas canvas){
-      if(face.isEmpty())return;
-      boolean dark=AppAppearance.dark();
-      float r=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
-      paint.setStyle(Paint.Style.FILL);paint.setColor(dark?darkFill:lightFill);
-      canvas.drawRoundRect(face,r,r,paint);
-      int rim=dark?darkRim:lightRim;
-      if(rim!=0){
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(.5f*density);paint.setColor(rim);
-        canvas.drawRoundRect(edge,Math.max(0f,r-.25f*density),Math.max(0f,r-.25f*density),paint);
-      }
-    }
-    @Override public void setAlpha(int a){paint.setAlpha(a);invalidateSelf();}
-    @Override public void setColorFilter(ColorFilter f){paint.setColorFilter(f);invalidateSelf();}
-    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-  }
-
   private void appleSection(LinearLayout parent,String title){
     TextView h=new TextView(this);h.setText(title);h.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12f);
     h.setTypeface(ReferenceUi.TYPE_SEMIBOLD);h.setLetterSpacing(0.045f);h.setTextColor(tone(0xff4e535e,0xff949ba8));ReferenceUi.crisp(h);
@@ -137,7 +109,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     String ch=trimmed.isEmpty()?"环":trimmed.substring(0,trimmed.offsetByCodePoints(0,1));
     TextView badge=ReferenceUi.workspaceText(this,ch,14,tone(0xff4a4e59,0xffd0d4de),true);
     badge.setGravity(Gravity.CENTER);
-    badge.setBackground(new AppleSurface(this,9,0xfff6f7f9,0xff232732,0x12111827,0x1affffff));
+    badge.setBackground(new ReferenceSurfaces.AdaptiveSurface(this,9,0xfff6f7f9,0xff232732,0x12111827,0x1affffff));
     badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     int sz=dp(32);
     row.removeViewAt(0);
@@ -149,13 +121,21 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
   }
 
   private void showHome(){
+    if(Build.VERSION.SDK_INT>=30){
+      getWindow().setDecorFitsSystemWindows(false);
+      getWindow().setStatusBarColor(Color.TRANSPARENT);
+      getWindow().setNavigationBarColor(Color.TRANSPARENT);
+      if(Build.VERSION.SDK_INT>=29)getWindow().setNavigationBarContrastEnforced(false);
+    }
     LinearLayout root=DesignUi.screen(this);
     root.setClipChildren(false);root.setClipToPadding(false);
     root.setBackgroundColor(ReferenceUi.canvasBg());
     LinearLayout body=DesignUi.column(this);
-    body.setPadding(dp(16),dp(8),dp(16),dp(24));
+    int padH=dp(16),padT=dp(8),baseB=dp(24);
+    body.setPadding(padH,padT,padH,baseB);
     ScrollView scroll=new ScrollView(this);
     scroll.setFillViewport(true);
+    scroll.setClipToPadding(false);
     NativeControls.prepare(scroll);
     scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
     FrameLayout header=ReferenceUi.horologyHeader(this,"环境打包与迁移",".pcenv 全量加密迁移 · 兼容旧版模板",this::finish,scroll);
@@ -163,7 +143,18 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     FrameLayout viewport=new FrameLayout(this);
     viewport.setClipChildren(true);viewport.setClipToPadding(true);
     viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    ReferenceUi.attachScrollTopEdge(viewport,scroll);
     root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
+    if(Build.VERSION.SDK_INT>=30){
+      root.setFitsSystemWindows(false);
+      root.setOnApplyWindowInsetsListener((v,ins)->{
+        android.graphics.Insets safe=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+        v.setPadding(safe.left,safe.top,safe.right,0);
+        body.setPadding(padH,padT,padH,baseB+safe.bottom);
+        return ins;
+      });
+      root.requestApplyInsets();
+    }
 
     LinearLayout actions=SettingsWorkspaceStyle.group(this);
     polishSettingsGroup(actions);
@@ -230,8 +221,8 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     int bp=dp(5);
     badge.setPadding(bp,bp,bp,bp);
     badge.setBackground(included
-        ?new AppleSurface(this,7,0x1a15804e,0x2934d38b)
-        :new AppleSurface(this,7,0x14111827,0x1fffffff));
+        ?new ReferenceSurfaces.AdaptiveSurface(this,7,0x1a15804e,0x2934d38b)
+        :new ReferenceSurfaces.AdaptiveSurface(this,7,0x14111827,0x1fffffff));
     badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams iconLayout=new LinearLayout.LayoutParams(dp(24),dp(24));
     iconLayout.setMarginEnd(dp(8));

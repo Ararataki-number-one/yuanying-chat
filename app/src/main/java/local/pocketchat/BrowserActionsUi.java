@@ -92,6 +92,7 @@ final class BrowserActionsUi {
     sheet.action("refresh","下拉刷新",a.pullToRefreshEnabled?"已开启":"已关闭",a.pullToRefreshEnabled,a::togglePullToRefresh);
     sheet.action("rotate","屏幕方向",BrowserOrientationPolicy.label(a.orientationMode),!BrowserOrientationPolicy.MODE_AUTO.equals(a.orientationMode),a::showOrientationSheet);
     sheet.action(curTab.desktop?"desktop":"phone","网页模式",curTab.desktop?"电脑版":"手机版",curTab.desktop,()->a.requestFingerprintDesktop(!curTab.desktop));
+    sheet.action("lock","密码本/2FA","一键填充",false,a::showVaultSheet);
     sheet.action("shield","网站权限",a::sitePermissions);sheet.show();
   }
 
@@ -222,6 +223,8 @@ final class BrowserActionsUi {
     BrowserSheetsUi.addQuickAddressChips(a,dialog.body,currentUrl,target->{
       if(dialog.isShowing())dialog.dismiss();
       a.go(target);
+    },()->{
+      if(dialog.isShowing())dialog.dismiss();
     });
     addressDialog=dialog;addressEditor=input;
     Runnable submit=()->{
@@ -260,6 +263,7 @@ final class BrowserActionsUi {
     input.requestFocus();input.selectAll();
     input.post(()->{
       if(addressDialog==dialog&&dialog.isShowing()&&input.isFocused()){
+        input.selectAll();
         InputMethodManager imm=(InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE);
         if(imm!=null)imm.showSoftInput(input,InputMethodManager.SHOW_IMPLICIT);
       }

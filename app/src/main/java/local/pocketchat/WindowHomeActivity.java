@@ -28,8 +28,11 @@ public class WindowHomeActivity extends ThemedActivity {
   EnvironmentHomeSnapshot snapshot;
   EnvironmentRefreshQueue<EnvironmentHomeSnapshot> snapshotQueue;
   final java.util.concurrent.ExecutorService snapshotWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{Thread thread=new Thread(r,"environment-workspace-read");thread.setDaemon(true);return thread;});
-  LinearLayout environmentList,maintenanceRows,emptyRows,quickAddHost;
-  String quickAddSignature="";
+  LinearLayout environmentList,maintenanceRows,emptyRows,filterRow;
+  HorizontalScrollView filterScroll;
+  String activeFilter="",filterStamp="";
+  private static final String FILTER_FAVORITE="__favorite__";
+  private Runnable clearNoticeTask;
   GlassBackdrop backdrop;
   ScrollView workspaceScroll;
   LinearLayout workspaceContent,workspaceFooter,navigationBar;
@@ -43,7 +46,31 @@ public class WindowHomeActivity extends ThemedActivity {
 
   boolean keyboardVisible;
   int dp(int n){return DesignUi.dp(this,n);}
-  void showProblem(String message){snapshotReadIssue=SNAPSHOT_READ_PROBLEM.equals(message);problem.setText(message);problem.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);}
+  void showProblem(String message){showNotice(message,true);}
+  void showNotice(String message,boolean error){
+    if(clearNoticeTask!=null){handler.removeCallbacks(clearNoticeTask);clearNoticeTask=null;}
+    snapshotReadIssue=error&&SNAPSHOT_READ_PROBLEM.equals(message);
+    if(message==null||message.isEmpty()){
+      problem.setText("");
+      problem.setVisibility(View.GONE);
+      return;
+    }
+    problem.setText(message);
+    problem.setTextColor(error?ReferenceUi.redInk():ReferenceUi.greenInk());
+    problem.setPadding(dp(14),dp(10),dp(14),dp(10));
+    problem.setBackground(new ReferenceSurfaces.AdaptiveSurface(this,12,
+        error?0x16dc2626:0x160f7344,error?0x26ff7a82:0x2634d38b,
+        error?0x26dc2626:0x260f7344,error?0x38ff7a82:0x3834d38b));
+    problem.setVisibility(View.VISIBLE);
+    if(!error){
+      final String shown=message;
+      clearNoticeTask=()->{
+        clearNoticeTask=null;
+        if(!isDestroyed()&&problem!=null&&shown.contentEquals(problem.getText()))showNotice("",false);
+      };
+      handler.postDelayed(clearNoticeTask,3200L);
+    }
+  }
 
   @Override public void onCreate(Bundle state){
     super.onCreate(state);
@@ -78,11 +105,17 @@ public class WindowHomeActivity extends ThemedActivity {
     root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
     preparation=DesignUi.progress(this,"正在创建环境…","完成后会打开新环境，请稍候。");
     preparation.setVisibility(View.GONE);DesignUi.addCard(box,preparation);
-    problem=workspaceText("",ReferenceUi.BODY_SIZE,DesignUi.RED,false);problem.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);problem.setVisibility(View.GONE);box.addView(problem);
+    problem=ReferenceUi.prose(workspaceText("",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false));problem.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);problem.setVisibility(View.GONE);
+    LinearLayout.LayoutParams probLp=new LinearLayout.LayoutParams(-1,-2);probLp.bottomMargin=dp(8);
+    box.addView(problem,probLp);
+    filterScroll=new HorizontalScrollView(this);filterScroll.setHorizontalScrollBarEnabled(false);filterScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    filterRow=DesignUi.row(this);filterRow.setPadding(0,0,0,dp(10));
+    filterScroll.addView(filterRow,new HorizontalScrollView.LayoutParams(-2,-2));
+    filterScroll.setVisibility(View.GONE);
+    box.addView(filterScroll,new LinearLayout.LayoutParams(-1,-2));
     cards=DesignUi.column(this);box.addView(cards);
     maintenanceRows=DesignUi.column(this);cards.addView(maintenanceRows);
     environmentList=DesignUi.column(this);cards.addView(environmentList,new LinearLayout.LayoutParams(-1,-2));
-    quickAddHost=DesignUi.column(this);cards.addView(quickAddHost,new LinearLayout.LayoutParams(-1,-2));
     emptyRows=DesignUi.column(this);cards.addView(emptyRows);
 
     workspaceFooter=DesignUi.column(this);workspaceFooter.setClipChildren(false);workspaceFooter.setClipToPadding(false);workspaceFooter.setClickable(true);
@@ -212,7 +245,7 @@ public class WindowHomeActivity extends ThemedActivity {
       }
     }
   }
-  @Override public void onBackPressed(){if(selecting){setSelecting(false);return;}super.onBackPressed();}
+  @Override public void onBackPressed(){if(selecting){setSelecting(false);return;}if(!activeFilter.isEmpty()){activeFilter="";renderCached();return;}super.onBackPressed();}
   Set<Integer> live(){return snapshot==null?Collections.emptySet():snapshot.running;}
   int lastWindow(){return AppSettings.recentSlot(this);}
   static boolean matches(JSONObject row,String query,String group){
@@ -250,8 +283,22 @@ public class WindowHomeActivity extends ThemedActivity {
     String previousMaintenance=maintenanceSignature;renderMaintenance(rows);
     cachedCustomHomes=BrowserPreferences.customHomeSites(this);
     boolean structure=!previousMaintenance.equals(maintenanceSignature);
-    visibleIds.clear();Set<String> retained=new HashSet<>();int index=0;
+    renderFilterBar(ordered);
+    List<JSONObject> displayed=new ArrayList<>(ordered.size());
     for(JSONObject row:ordered){
+      if(activeFilter.isEmpty()
+          ||(FILTER_FAVORITE.equals(activeFilter)&&row.optBoolean("favorite"))
+          ||(!FILTER_FAVORITE.equals(activeFilter)&&activeFilter.equals(row.optString("group")))){
+        displayed.add(row);
+      }
+    }
+    if(displayed.isEmpty()&&!activeFilter.isEmpty()){
+      activeFilter="";
+      renderFilterBar(ordered);
+      displayed.addAll(ordered);
+    }
+    visibleIds.clear();Set<String> retained=new HashSet<>();int index=0;
+    for(JSONObject row:displayed){
       String key=EnvironmentPresentation.key(row);retained.add(key);EnvironmentRowView holder=rowViews.get(key);
       if(holder==null){holder=new EnvironmentRowView(this);rowViews.put(key,holder);structure=true;}
       holder.value=row;visibleIds.add(row.optInt("slot"));holder.bind(row,running,now,value.defaultSlot);
@@ -271,8 +318,10 @@ public class WindowHomeActivity extends ThemedActivity {
     int maintenance=0;for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row.optBoolean("resetting")||row.optBoolean("deleting"))maintenance++;}
     int activeCount=0;
     for(JSONObject row:ordered)if(EnvironmentPresentation.active(row,running))activeCount++;
-    setText(count,ordered.isEmpty()&&maintenance>0?maintenance+" 个环境待完成维护":ordered.size()+" 个环境 · "+activeCount+" 个运行中");
-    renderQuickAddCard(ordered.size());
+    String summaryText=ordered.isEmpty()&&maintenance>0?maintenance+" 个环境待完成维护"
+        :!activeFilter.isEmpty()?displayed.size()+" 个筛选结果 · 共 "+ordered.size()+" 个环境"
+        :ordered.size()+" / "+Profiles.MAX+" 个环境 · "+activeCount+" 个运行中";
+    setText(count,summaryText);
     if(!ordered.isEmpty())ReferenceUi.staggerReveal(cards,32,120);
     String empty=ordered.isEmpty()?(maintenance>0?"maintenance":"empty"):"";
     if(!empty.equals(emptySignature)){
@@ -286,50 +335,65 @@ public class WindowHomeActivity extends ThemedActivity {
         ||selectionBar.getVisibility()==View.VISIBLE&&selectionBar.isLayoutRequested()))
       restoreEnvironmentPosition(workspaceScroll,anchor,anchorTop,positionToken);
   }
-  private void renderQuickAddCard(int total){
-    if(quickAddHost==null)return;
-    int remaining=Math.max(0,Profiles.MAX-total);
-    boolean show=!selecting&&total>0&&remaining>0;
-    String sig=(AppAppearance.dark()?"D|":"L|")+show+"|"+remaining;
-    if(sig.equals(quickAddSignature))return;
-    quickAddSignature=sig;
-    quickAddHost.removeAllViews();
-    if(!show){quickAddHost.setVisibility(View.GONE);return;}
-    quickAddHost.setVisibility(View.VISIBLE);
-    LinearLayout card=DesignUi.row(this);
-    card.setGravity(Gravity.CENTER_VERTICAL);
-    card.setPadding(dp(13),dp(11),dp(14),dp(11));
-    card.setBackground(new android.graphics.drawable.RippleDrawable(
-        android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
-        new ReferenceSurfaces.DashedGlassDrawable(this,16f),
-        new ReferenceSurfaces.AdaptiveSurface(this,16,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
-    FrameLayout plusSlot=new FrameLayout(this);
-    ImageView plusIcon=new ImageView(this);
-    plusIcon.setImageDrawable(new ReferenceSurfaces.IconTileDrawable(this,"plus",30,false,false));
-    plusIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    plusSlot.addView(plusIcon,new FrameLayout.LayoutParams(dp(30),dp(30),Gravity.CENTER));
-    card.addView(plusSlot,new LinearLayout.LayoutParams(dp(40),dp(32)));
-    TextView title=ReferenceUi.crisp(workspaceText("新建独立隔离环境",14,ReferenceUi.inkPrimary(),true));
-    title.setTypeface(ReferenceUi.TYPE_MEDIUM);
-    title.setSingleLine(true);title.setEllipsize(TextUtils.TruncateAt.END);
-    title.setPadding(dp(12),0,dp(8),0);
-    card.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-    TextView quota=ReferenceUi.tabular(workspaceText("还可建 "+remaining+" 个",ReferenceUi.STATUS_SIZE,ReferenceUi.secondaryInk(),false));
-    quota.setSingleLine(true);
-    LinearLayout.LayoutParams qlp=new LinearLayout.LayoutParams(-2,-2);qlp.setMarginEnd(dp(6));
-    card.addView(quota,qlp);
-    ImageView chev=new ImageView(this);
-    chev.setImageDrawable(new Ui.Icon("chevron-right",ReferenceUi.chevronInk()));
-    chev.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    card.addView(chev,new LinearLayout.LayoutParams(dp(13),dp(13)));
-    card.setClickable(true);card.setFocusable(true);
-    card.setMinimumHeight(dp(48));
-    card.setContentDescription("新建独立隔离环境，还可创建 "+remaining+" 个");
-    ReferenceUi.attachPressScale(card,0.985f);
-    card.setOnClickListener(v->{ReferenceUi.hapticClick(v);createWindow();});
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-    lp.topMargin=dp(8);
-    quickAddHost.addView(card,lp);
+  private void renderFilterBar(List<JSONObject> ordered){
+    if(filterScroll==null||filterRow==null)return;
+    boolean hasFav=false;
+    List<String> groups=new ArrayList<>();
+    for(JSONObject row:ordered){
+      if(row.optBoolean("favorite"))hasFav=true;
+      String g=row.optString("group").trim();
+      if(!g.isEmpty()&&!groups.contains(g))groups.add(g);
+    }
+    if(FILTER_FAVORITE.equals(activeFilter)&&!hasFav)activeFilter="";
+    else if(!activeFilter.isEmpty()&&!FILTER_FAVORITE.equals(activeFilter)&&!groups.contains(activeFilter))activeFilter="";
+    boolean show=ordered.size()>=2&&(hasFav||!groups.isEmpty());
+    StringBuilder sb=new StringBuilder((AppAppearance.dark()?"D|":"L|")+show+"|"+activeFilter+"|"+hasFav+"|");
+    for(String g:groups)sb.append(g).append(';');
+    String nextStamp=sb.toString();
+    if(nextStamp.equals(filterStamp))return;
+    filterStamp=nextStamp;
+    filterScroll.setVisibility(show?View.VISIBLE:View.GONE);
+    filterRow.removeAllViews();
+    if(!show)return;
+    List<String[]> items=new ArrayList<>();
+    items.add(new String[]{"","全部"});
+    if(hasFav)items.add(new String[]{FILTER_FAVORITE,"★ 收藏"});
+    for(String g:groups)items.add(new String[]{g,g});
+    int padH=dp(13),padV=dp(6),gap=dp(7);
+    for(int i=0;i<items.size();i++){
+      final String key=items.get(i)[0];
+      final String label=items.get(i)[1];
+      boolean on=key.equals(activeFilter);
+      Button chip=new Button(this);
+      chip.setAllCaps(false);
+      chip.setText(label);
+      chip.setTextSize(12.5f);
+      chip.setTypeface(on?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
+      chip.setTextColor(on?ReferenceUi.primaryOnSolid():ReferenceUi.inkPrimary());
+      chip.setMinHeight(dp(34));chip.setMinimumHeight(dp(34));
+      chip.setMinWidth(0);chip.setMinimumWidth(0);
+      chip.setPadding(padH,padV,padH,padV);
+      chip.setSingleLine(true);
+      ReferenceUi.crisp(chip);
+      ReferenceSurfaces.AdaptiveSurface face=on
+          ?new ReferenceSurfaces.AdaptiveSurface(this,17,0xff16171a,0xfff6f7f9)
+          :new ReferenceSurfaces.AdaptiveSurface(this,17,0xffffffff,0xff1b1e26,0x16111827,0x1cffffff);
+      chip.setBackground(new android.graphics.drawable.RippleDrawable(
+          android.content.res.ColorStateList.valueOf(on?ReferenceUi.tone(0x24ffffff,0x1c111827):ReferenceUi.tone(0x140067d8,0x2482b3ff)),
+          face,new ReferenceSurfaces.AdaptiveSurface(this,17,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
+      chip.setSelected(on);
+      chip.setContentDescription("按环境筛选："+label+(on?"，当前已选":""));
+      ReferenceUi.attachPressScale(chip,0.94f);
+      chip.setOnClickListener(v->{
+        ReferenceUi.hapticTick(v);
+        if(key.equals(activeFilter))return;
+        activeFilter=key;
+        renderCached();
+      });
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
+      if(i>0)lp.setMarginStart(gap);
+      filterRow.addView(chip,lp);
+    }
   }
   static void setText(TextView view,String text){if(!android.text.TextUtils.equals(view.getText(),text))view.setText(text);}
   void renderMaintenance(JSONArray rows){
@@ -393,7 +457,7 @@ public class WindowHomeActivity extends ThemedActivity {
     refresh();
     if(changed<expected)showProblem(changed==0?"所选环境已变化，请刷新后重新选择":"部分环境已变化，已更新仍匹配的环境");
   }
-  AlertDialog batchGroup(){return EnvironmentDialogsUi.showBatchGroup(this);}
+  ReferenceUi.Modal batchGroup(){return EnvironmentDialogsUi.showBatchGroup(this);}
   void menu(int id){
     ProfileCatalog catalog=ProfileCatalog.get(this);
     JSONObject row=catalog.item(id);
@@ -405,28 +469,39 @@ public class WindowHomeActivity extends ThemedActivity {
     String meta="环境 "+String.format(Locale.ROOT,"%02d",id+1)+(group.isEmpty()?"":" · "+group)+(isDef?" · 默认启动":"");
     ReferenceUi.Modal panel=new ReferenceUi.Modal(this,row.optString("name")).subtitle(meta).asSheet();
 
-    // Group 1: Environment Management
-    ReferenceUi.modalSection(panel.body,"环境管理");
+    // High-frequency 3-tile dock right at top for 1-tap access
+    LinearLayout quickDock=DesignUi.row(this);
+    quickDock.setClipChildren(false);quickDock.setClipToPadding(false);
+    int tileGap=dp(8);
+    LinearLayout netTile=ReferenceUi.quickActionTile(this,"globe","网络配置",false,()->{panel.dismiss();openWindow(id,"network");});
+    LinearLayout editTile=ReferenceUi.quickActionTile(this,"new","编辑环境",false,()->{panel.dismiss();openWindow(id,"edit");});
+    LinearLayout vaultTile=ReferenceUi.quickActionTile(this,"lock","密码本/2FA",false,()->{panel.dismiss();EnvironmentVaultUi.showForEnvironment(this,shown.slot);});
+    quickDock.addView(netTile,new LinearLayout.LayoutParams(0,-2,1));
+    LinearLayout.LayoutParams editLp=new LinearLayout.LayoutParams(0,-2,1);editLp.setMarginStart(tileGap);
+    quickDock.addView(editTile,editLp);
+    LinearLayout.LayoutParams vaultLp=new LinearLayout.LayoutParams(0,-2,1);vaultLp.setMarginStart(tileGap);
+    quickDock.addView(vaultTile,vaultLp);
+    LinearLayout.LayoutParams dockLp=new LinearLayout.LayoutParams(-1,-2);dockLp.bottomMargin=dp(6);
+    panel.body.addView(quickDock,dockLp);
+
+    // Group 1: Environment Preferences
+    ReferenceUi.modalSection(panel.body,"常用设置");
     LinearLayout manageGroup=ReferenceUi.modalGroup(this);
     String currentHomeUrl=BrowserPreferences.home(Profiles.context(this,id));
     BrowserHomePresets.Preset currentHomePreset=BrowserHomePresets.match(currentHomeUrl);
     String currentHomeLabel=BrowserHomePresets.label(currentHomeUrl,cachedCustomHomes);
     ReferenceUi.modalSelectorRow(manageGroup,currentHomePreset!=null?currentHomePreset.glyph:"home","默认主页",currentHomeLabel,false,()->{panel.dismiss();BrowserSettingsUi.showForEnvironment(this,shown,this::refresh);});
-    ReferenceUi.modalRowAction(manageGroup,"new","编辑环境",false,()->{panel.dismiss();openWindow(id,"edit");});
     ReferenceUi.modalRowAction(manageGroup,"tag","分组与备注",false,()->{panel.dismiss();metadata(row);});
     ReferenceUi.modalRowAction(manageGroup,"star",isFav?"取消收藏":"收藏环境",false,()->{panel.dismiss();saveMenuChoice(catalog,shown,()->catalog.favorite(shown.slot,!isFav));});
     if(!isDef){
       ReferenceUi.modalRowAction(manageGroup,"window","设为默认启动环境",false,()->{panel.dismiss();saveMenuChoice(catalog,shown,()->AppSettings.defaultSlot(this,shown.slot));});
     }
-    ReferenceUi.modalRowAction(manageGroup,"grid","选择此环境",false,()->{panel.dismiss();toggleSelection(row);});
     ReferenceUi.modalRowAction(manageGroup,"info","环境详情",false,()->{panel.dismiss();openExpected(row,"overview",true);});
     panel.body.addView(manageGroup,new LinearLayout.LayoutParams(-1,-2));
 
-    // Group 2: Network, Vault & Migration
-    ReferenceUi.modalSection(panel.body,"网络、凭据与迁移");
+    // Group 2: Migration & Shortcut
+    ReferenceUi.modalSection(panel.body,"迁移与快捷方式");
     LinearLayout opsGroup=ReferenceUi.modalGroup(this);
-    ReferenceUi.modalRowAction(opsGroup,"globe","网络配置",false,()->{panel.dismiss();openWindow(id,"network");});
-    ReferenceUi.modalRowAction(opsGroup,"lock","密码本与 2FA",false,()->{panel.dismiss();EnvironmentVaultUi.showForEnvironment(this,shown.slot);});
     ReferenceUi.modalRowAction(opsGroup,"backup","打包迁移 (.pcenv)",false,()->{
       panel.dismiss();
       startActivity(new Intent(this,EnvironmentConfigBackupActivity.class)
@@ -437,7 +512,7 @@ public class WindowHomeActivity extends ThemedActivity {
     ReferenceUi.modalRowAction(opsGroup,"shortcut","固定到手机桌面",false,()->{
       panel.dismiss();
       boolean ok=EnvironmentShortcutHelper.pinEnvironmentShortcut(this,shown.slot);
-      showProblem(ok?"已向系统桌面请求添加「"+row.optString("name")+"」快捷方式":"当前桌面暂不支持固定快捷方式");
+      showNotice(ok?"已向系统桌面请求添加「"+row.optString("name")+"」快捷方式":"当前桌面暂不支持固定快捷方式",!ok);
     });
     panel.body.addView(opsGroup,new LinearLayout.LayoutParams(-1,-2));
 
@@ -449,7 +524,7 @@ public class WindowHomeActivity extends ThemedActivity {
     panel.body.addView(dangerGroup,new LinearLayout.LayoutParams(-1,-2));
 
     panel.show();
-    ReferenceUi.staggerReveal(manageGroup,18,110);
+    ReferenceUi.staggerReveal(quickDock,24,80);
   }
   void saveMenuChoice(ProfileCatalog catalog,EnvironmentSpec.Identity shown,ProfileCatalog.IdentityAction<Boolean> change){
     try{

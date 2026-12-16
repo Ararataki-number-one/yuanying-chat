@@ -115,7 +115,7 @@ final class ChromiumFingerprintUi {
     if(activity.isFinishing()||activity.isDestroyed())return;
     final ChromiumFingerprintSpec selected;
     try{selected=ChromiumFingerprintSpec.from(current.spec());}
-    catch(Exception unavailable){DesignUi.message(activity,"Chromium 指纹设置","配置暂时无法读取，原配置已保留。");return;}
+    catch(Exception unavailable){ReferenceUi.message(activity,"Chromium 指纹设置","配置暂时无法读取，原配置已保留。");return;}
     int dp=DesignUi.dp(activity,1);
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(activity,"Chromium 指纹设置")
         .subtitle(Profiles.display(activity,current.identity.slot)+" · 配置版本 "+current.revision)
@@ -349,7 +349,7 @@ final class ChromiumFingerprintUi {
     if(hasLiveReport){
       ReferenceUi.modalRowAction(diagGroup,"file","查看上次实时检测报告",false,()->{dialog.dismiss();callback.viewLastReport();});
     }
-    ReferenceUi.modalRowAction(diagGroup,"info","保护范围与确认状态",false,()->DesignUi.message(activity,"Chromium 保护范围",details(receipt)));
+    ReferenceUi.modalRowAction(diagGroup,"info","保护范围与确认状态",false,()->ReferenceUi.message(activity,"Chromium 保护范围",details(receipt)));
     ReferenceUi.modalRowAction(diagGroup,"refresh","更换此环境的保护种子",false,()->confirm(activity,dialog,
         "更换保护种子？","此环境所有 Chromium 标签页将重新加载，未提交的网页内容可能丢失。新的种子会改变后续网页的 Canvas/WebGL/Audio/硬件画像；登录数据会保留。",()->callback.save(current.spec(),true)));
     form.addView(diagGroup,new LinearLayout.LayoutParams(-1,-2));
@@ -382,7 +382,7 @@ final class ChromiumFingerprintUi {
           "geolocationMode",geoVals.get(geoIdx[0]),
           "workers",workerIdx[0]==1?"restrict":"allow");
       try{ChromiumFingerprintSpec.from(specification);}
-      catch(Exception invalid){DesignUi.message(activity,"配置无法保存","请选择有效的 Chromium 指纹配置。");return;}
+      catch(Exception invalid){ReferenceUi.message(activity,"配置无法保存","请选择有效的 Chromium 指纹配置。");return;}
       confirm(activity,dialog,"应用指纹设置？","此环境所有 Chromium 标签页将重新加载，未提交的网页内容可能丢失。",()->callback.save(specification,false));
     });
     dialog.show();

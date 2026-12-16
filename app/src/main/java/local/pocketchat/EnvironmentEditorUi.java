@@ -60,32 +60,11 @@ final class EnvironmentEditorUi {
   private static int appleSecondary(){return ReferenceUi.secondaryInk();}
   private static int appleChevron(){return ReferenceUi.chevronInk();}
 
-  private static final class AppleSurface extends Drawable {
-    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF face=new RectF(),edge=new RectF();
-    private final float density,radiusDp;
-    private final int lightFill,darkFill,lightRim,darkRim;
-    AppleSurface(Context c,float radiusDp,int lightFill,int darkFill,int lightRim,int darkRim){
-      density=c.getResources().getDisplayMetrics().density;this.radiusDp=radiusDp;
-      this.lightFill=lightFill;this.darkFill=darkFill;this.lightRim=lightRim;this.darkRim=darkRim;
-    }
-    AppleSurface(Context c,float radiusDp,int lightFill,int darkFill){this(c,radiusDp,lightFill,darkFill,0,0);}
-    @Override protected void onBoundsChange(Rect b){face.set(b);edge.set(face);edge.inset(.28f*density,.28f*density);}
-    @Override public void draw(Canvas canvas){
-      if(face.isEmpty())return;
-      boolean dark=AppAppearance.dark();
-      float r=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
-      paint.setStyle(Paint.Style.FILL);paint.setColor(dark?darkFill:lightFill);
-      canvas.drawRoundRect(face,r,r,paint);
-      int rim=dark?darkRim:lightRim;
-      if(rim!=0){
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(.55f*density);paint.setColor(rim);
-        canvas.drawRoundRect(edge,Math.max(0f,r-.28f*density),Math.max(0f,r-.28f*density),paint);
-      }
-    }
-    @Override public void setAlpha(int a){paint.setAlpha(a);invalidateSelf();}
-    @Override public void setColorFilter(ColorFilter f){paint.setColorFilter(f);invalidateSelf();}
-    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+  private static Drawable sharedSurface(Context c,int radiusDp,int lightFill,int darkFill,int lightRim,int darkRim){
+    return new ReferenceSurfaces.AdaptiveSurface(c,radiusDp,lightFill,darkFill,lightRim,darkRim,Math.max(1,Math.round(ReferenceUi.dpF(c,0.65f))));
+  }
+  private static Drawable sharedSurface(Context c,int radiusDp,int lightFill,int darkFill){
+    return new ReferenceSurfaces.AdaptiveSurface(c,radiusDp,lightFill,darkFill);
   }
 
   private static void appleSection(LinearLayout parent,String title){
@@ -112,9 +91,9 @@ final class EnvironmentEditorUi {
   }
   private static Drawable glyphTile(Context c,String glyph){
     switch(glyph){
-      case "browser": return new AppleSurface(c,9,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff);
-      case "shield": return new AppleSurface(c,9,0xfff1fbf5,0xff13221c,0x240f7344,0x3334d38b);
-      default: return new AppleSurface(c,9,0xfff4f5f8,0xff232732,0x12111827,0x1affffff);
+      case "browser": return sharedSurface(c,9,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff);
+      case "shield": return sharedSurface(c,9,0xfff1fbf5,0xff13221c,0x240f7344,0x3334d38b);
+      default: return sharedSurface(c,9,0xfff4f5f8,0xff232732,0x12111827,0x1affffff);
     }
   }
 
@@ -164,7 +143,7 @@ final class EnvironmentEditorUi {
     button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);button.setLetterSpacing(0.015f);ReferenceUi.crisp(button);
     button.setTag(ReferenceControls.HOROLOGY_PRIMARY_PILL_TAG,Boolean.TRUE);
     button.setTextColor(ReferenceUi.primaryOnSolid());
-    Drawable face=new AppleSurface(context,14,0xff16171a,0xfff6f7f9,0x16ffffff,0x18000000);
+    Drawable face=sharedSurface(context,14,0xff16171a,0xfff6f7f9,0x16ffffff,0x18000000);
     button.setBackground(new RippleDrawable(
         ColorStateList.valueOf(tone(0x24ffffff,0x1a000000)),face,DesignUi.surface(context,Color.WHITE,14,Color.TRANSPARENT)));
     ReferenceUi.attachPressScale(button,0.96f);
@@ -177,7 +156,7 @@ final class EnvironmentEditorUi {
     button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,14.5f);
     button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);button.setLetterSpacing(0.015f);ReferenceUi.crisp(button);
     button.setTextColor(appleBlue());
-    Drawable face=new AppleSurface(context,12,0xffeef0f4,0xff272c37,0x18111827,0x26ffffff);
+    Drawable face=sharedSurface(context,12,0xffeef0f4,0xff272c37,0x18111827,0x26ffffff);
     button.setBackground(new RippleDrawable(ColorStateList.valueOf(tone(0x12111827,0x20ffffff)),face,
         DesignUi.surface(context,Color.WHITE,12,Color.TRANSPARENT)));
     ReferenceUi.attachPressScale(button,0.96f);
@@ -187,7 +166,7 @@ final class EnvironmentEditorUi {
   private static void cardDivider(LinearLayout parent,int topDp){
     Context context=parent.getContext();
     View line=new View(context);
-    line.setBackground(new AppleSurface(context,0,0x14111827,0x18ffffff));
+    line.setBackground(sharedSurface(context,0,0x14111827,0x18ffffff));
     line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(context,0.5f))));
     if(topDp>0)params.topMargin=DesignUi.dp(context,topDp);
@@ -219,7 +198,7 @@ final class EnvironmentEditorUi {
       TextView tag=new TextView(context);tag.setText("必填");tag.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,11f);
       tag.setTypeface(ReferenceUi.TYPE_SEMIBOLD);tag.setLetterSpacing(0.025f);tag.setTextColor(appleBlue());ReferenceUi.crisp(tag);
       tag.setPadding(DesignUi.dp(context,6),DesignUi.dp(context,2),DesignUi.dp(context,6),DesignUi.dp(context,2));
-      tag.setBackground(new AppleSurface(context,7,0xffeef4ff,0xff1b2638));
+      tag.setBackground(sharedSurface(context,7,0xffeef4ff,0xff1b2638));
       LinearLayout.LayoutParams tagLayout=new LinearLayout.LayoutParams(-2,-2);
       tagLayout.setMarginStart(DesignUi.dp(context,6));
       left.addView(tag,tagLayout);
@@ -297,8 +276,8 @@ final class EnvironmentEditorUi {
         shortcut.setTypeface(selected?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
         shortcut.setLetterSpacing(0.015f);ReferenceUi.crisp(shortcut);
         Drawable face=selected
-            ?new AppleSurface(context,7,0xffeef4ff,0xff1b2638,0x280067d8,0x3d6da4ff)
-            :new AppleSurface(context,7,0xfff6f7f9,0xff232732,0x12111827,0x18ffffff);
+            ?sharedSurface(context,7,0xffeef4ff,0xff1b2638,0x280067d8,0x3d6da4ff)
+            :sharedSurface(context,7,0xfff6f7f9,0xff232732,0x12111827,0x18ffffff);
         int vInset=DesignUi.dp(context,7);
         shortcut.setBackground(new AppAppearance.GlassRipple(
             new InsetDrawable(face,0,vInset,0,vInset),

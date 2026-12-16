@@ -158,7 +158,7 @@ final class AppHub {
     if(identity.equals(rendered)&&panel.getChildCount()>0){ViewGroup old=(ViewGroup)panel.getChildAt(0);if(old.getChildCount()>1&&old.getChildAt(1) instanceof ScrollView)oldY=old.getChildAt(1).getScrollY();}
     rendered=identity;final int restoreY=oldY;LinearLayout screen=DesignUi.screen(a),box;
     if(downloadsPage){
-      screen.addView(DesignDownloads.header(a),new LinearLayout.LayoutParams(-1,-2));
+      screen.addView(DesignDownloads.header(a,()->{if(downloadController!=null)downloadController.toggleSearch();}),new LinearLayout.LayoutParams(-1,-2));
       FrameLayout viewport=new FrameLayout(a);viewport.setClipChildren(true);viewport.setClipToPadding(true);
       box=DesignUi.column(a);box.setPadding(a.dp(20),a.dp(4),a.dp(20),a.dp(20));
       ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setClipToPadding(false);
@@ -228,11 +228,11 @@ final class AppHub {
   void networkFor(int slot){networkTab=0;networkWorkspace.focus(slot);select(NETWORK);}
   void text(String title,String value){ReferenceUi.message(a,title,value);}
   private void topicSheet(String title,String[][] sections){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,title);
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,title).asSheet();
     LinearLayout card=ReferenceUi.modalGroup(a);
     for(String[] s:sections)ReferenceUi.modalTopicItem(card,s[0],s[1],s[2]);
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    d.buttons("关闭",d::dismiss,"",()->{});d.show();
+    d.show();
   }
   void about(){
     LinearLayout box=layout("关于元婴期院士","版本信息、功能说明与隐私边界",false);

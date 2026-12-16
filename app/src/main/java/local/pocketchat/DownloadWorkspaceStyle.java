@@ -54,8 +54,8 @@ final class DownloadWorkspaceStyle {
   }
 
   static int savedColor(String name){
-    if("image".equals(savedGlyph(name)))return DesignUi.GREEN;
-    return name.toLowerCase(Locale.ROOT).endsWith(".pdf")?ReferenceUi.ORANGE:DesignUi.CYAN;
+    if("image".equals(savedGlyph(name)))return ReferenceUi.greenInk();
+    return name.toLowerCase(Locale.ROOT).endsWith(".pdf")?ReferenceUi.amberInk():ReferenceUi.brandBlue();
   }
 
   static void empty(LinearLayout box,String title,String detail,String action,Runnable run){

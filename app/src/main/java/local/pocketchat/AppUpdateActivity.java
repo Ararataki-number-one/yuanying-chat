@@ -50,6 +50,7 @@ public class AppUpdateActivity extends ThemedActivity {
     FrameLayout viewport=new FrameLayout(this);
     viewport.setClipChildren(true);viewport.setClipToPadding(true);
     viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+    ReferenceUi.attachScrollTopEdge(viewport,scroll);
     root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
     if(Build.VERSION.SDK_INT>=30){
       root.setFitsSystemWindows(false);
@@ -72,34 +73,6 @@ public class AppUpdateActivity extends ThemedActivity {
   private static int appleSecondary(){return ReferenceUi.secondaryInk();}
   private static int appleChevron(){return ReferenceUi.chevronInk();}
   private static int appleSeparator(){return tone(0x14111827,0x18ffffff);}
-
-  private static final class AppleSurface extends Drawable {
-    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF face=new RectF(),edge=new RectF();
-    private final float density,radiusDp;
-    private final int lightFill,darkFill,lightRim,darkRim;
-    AppleSurface(Context c,float radiusDp,int lightFill,int darkFill,int lightRim,int darkRim){
-      density=c.getResources().getDisplayMetrics().density;this.radiusDp=radiusDp;
-      this.lightFill=lightFill;this.darkFill=darkFill;this.lightRim=lightRim;this.darkRim=darkRim;
-    }
-    AppleSurface(Context c,float radiusDp,int lightFill,int darkFill){this(c,radiusDp,lightFill,darkFill,0,0);}
-    @Override protected void onBoundsChange(Rect b){face.set(b);edge.set(face);edge.inset(.25f*density,.25f*density);}
-    @Override public void draw(Canvas canvas){
-      if(face.isEmpty())return;
-      boolean dark=AppAppearance.dark();
-      float r=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
-      paint.setStyle(Paint.Style.FILL);paint.setColor(dark?darkFill:lightFill);
-      canvas.drawRoundRect(face,r,r,paint);
-      int rim=dark?darkRim:lightRim;
-      if(rim!=0){
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(.5f*density);paint.setColor(rim);
-        canvas.drawRoundRect(edge,Math.max(0f,r-.25f*density),Math.max(0f,r-.25f*density),paint);
-      }
-    }
-    @Override public void setAlpha(int a){paint.setAlpha(a);invalidateSelf();}
-    @Override public void setColorFilter(ColorFilter f){paint.setColorFilter(f);invalidateSelf();}
-    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-  }
 
   private static final class AlertIcon extends Drawable {
     private final Paint stroke=new Paint(Paint.ANTI_ALIAS_FLAG),fill=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -197,7 +170,7 @@ public class AppUpdateActivity extends ThemedActivity {
     button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,14.5f);
     button.setTypeface(ReferenceUi.TYPE_SEMIBOLD);button.setLetterSpacing(0.015f);ReferenceUi.crisp(button);
     button.setTextColor(appleBlue());
-    Drawable face=new AppleSurface(this,12,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff);
+    Drawable face=new ReferenceSurfaces.AdaptiveSurface(this,12,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff);
     button.setBackground(new AppAppearance.GlassRipple(face,
         DesignUi.surface(this,Color.WHITE,12,Color.TRANSPARENT)));
     ReferenceUi.attachPressScale(button,0.96f);
@@ -248,11 +221,11 @@ public class AppUpdateActivity extends ThemedActivity {
     boolean paused="paused".equals(state);
     int iconTone=failed?appleRedText():complete?appleGreenText():paused?ReferenceUi.amberAccent():active?appleBlue():appleSecondary();
     Drawable badgeBg=failed
-        ?new AppleSurface(this,14,0xfffff3f4,0xff241518,0x26dc2626,0x33ff7a82)
-        :complete?new AppleSurface(this,14,0xfff1fbf5,0xff13221c,0x2415804e,0x3334d38b)
-        :paused?new AppleSurface(this,14,0xfffff8f0,0xff261c12,0x28d97706,0x38ff9248)
-        :active?new AppleSurface(this,14,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff)
-        :new AppleSurface(this,14,0xfff4f5f8,0xff232732,0x12111827,0x1affffff);
+        ?new ReferenceSurfaces.AdaptiveSurface(this,14,0xfffff3f4,0xff241518,0x26dc2626,0x33ff7a82)
+        :complete?new ReferenceSurfaces.AdaptiveSurface(this,14,0xfff1fbf5,0xff13221c,0x2415804e,0x3334d38b)
+        :paused?new ReferenceSurfaces.AdaptiveSurface(this,14,0xfffff8f0,0xff261c12,0x28d97706,0x38ff9248)
+        :active?new ReferenceSurfaces.AdaptiveSurface(this,14,0xffeef4ff,0xff1b2638,0x200067d8,0x336da4ff)
+        :new ReferenceSurfaces.AdaptiveSurface(this,14,0xfff4f5f8,0xff232732,0x12111827,0x1affffff);
     String glyph=complete?"check":"paused".equals(state)?"pause":"download";
     ImageView icon=DesignUi.icon(this,glyph,iconTone,44);
     if(failed)icon.setImageDrawable(new AlertIcon(iconTone));
@@ -299,8 +272,8 @@ public class AppUpdateActivity extends ThemedActivity {
       TextView badge=new TextView(this);badge.setText(badgeLabel);badge.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,11f);
       badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);badge.setLetterSpacing(0.025f);badge.setTextColor(stable?appleSecondary():appleBlue());ReferenceUi.crisp(badge);
       badge.setBackground(stable
-          ?new AppleSurface(this,7,0x14111827,0x1effffff)
-          :new AppleSurface(this,7,0xffeef4ff,0xff1b2638));
+          ?new ReferenceSurfaces.AdaptiveSurface(this,7,0x14111827,0x1effffff)
+          :new ReferenceSurfaces.AdaptiveSurface(this,7,0xffeef4ff,0xff1b2638));
       badge.setPadding(DesignUi.dp(this,7),DesignUi.dp(this,3),DesignUi.dp(this,7),DesignUi.dp(this,3));
       LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);
       bp.setMarginStart(DesignUi.dp(this,8));
@@ -520,7 +493,7 @@ public class AppUpdateActivity extends ThemedActivity {
       row.setGravity(Gravity.CENTER_VERTICAL);
       row.setMinimumHeight(DesignUi.dp(this,56));
       row.setPadding(DesignUi.dp(this,16),DesignUi.dp(this,10),DesignUi.dp(this,16),DesignUi.dp(this,10));
-      row.setBackground(new AppAppearance.GlassRipple(new AppleSurface(this,0,0,0),DesignUi.surface(this,Color.WHITE,0,Color.TRANSPARENT)));
+      row.setBackground(new AppAppearance.GlassRipple(new ReferenceSurfaces.AdaptiveSurface(this,0,0,0),DesignUi.surface(this,Color.WHITE,0,Color.TRANSPARENT)));
       row.setEnabled(enabled);
       row.setSelected(isSelected);
       row.setAlpha(enabled?1f:.45f);
@@ -588,7 +561,7 @@ public class AppUpdateActivity extends ThemedActivity {
       LinearLayout gutter=DesignUi.column(this);gutter.setGravity(Gravity.CENTER_HORIZONTAL);
       if(!isLatest){
         View railTop=new View(this);
-        railTop.setBackground(new AppleSurface(this,999,0x1e111827,0x28ffffff));
+        railTop.setBackground(new ReferenceSurfaces.AdaptiveSurface(this,999,0x1e111827,0x28ffffff));
         railTop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams rtp=new LinearLayout.LayoutParams(Math.max(1,DesignUi.dp(this,1)),DesignUi.dp(this,12));
         rtp.bottomMargin=DesignUi.dp(this,3);
@@ -602,7 +575,7 @@ public class AppUpdateActivity extends ThemedActivity {
       gutter.addView(node,np);
       if(!isLast){
         View rail=new View(this);
-        rail.setBackground(new AppleSurface(this,999,0x1e111827,0x28ffffff));
+        rail.setBackground(new ReferenceSurfaces.AdaptiveSurface(this,999,0x1e111827,0x28ffffff));
         rail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(Math.max(1,DesignUi.dp(this,1)),0,1);
         rp.topMargin=DesignUi.dp(this,3);
@@ -698,10 +671,19 @@ public class AppUpdateActivity extends ThemedActivity {
   }
   static String mb(long bytes){return String.format(Locale.getDefault(),"%.1f",bytes/1048576.0);}
   void installIssue(String message){installMessage=message;rendered="";refresh();}
-  AlertDialog confirmDeletePackage(Bundle shown){
-    LinearLayout box=DesignUi.column(this);box.setPadding(DesignUi.dp(this,20),DesignUi.dp(this,8),DesignUi.dp(this,20),DesignUi.dp(this,8));
-    box.addView(ReferenceUi.modalImpactPair(this,"将删除已下载的更新安装包","已下载的安装包将被移除并释放对应存储空间，之后可随时重新下载。","更新偏好与通道设置会保留","自动检查、更新通道与当前版本不受影响。"),new LinearLayout.LayoutParams(-1,-2));
-    return AppAppearance.dialog(this).setTitle("删除安装包？").setView(box).setNegativeButton("保留安装包",null).setPositiveButton("删除安装包",(dialog,which)->{pendingInstall=0;permissionPending=false;Bundle extras=new Bundle();extras.putLong("code",shown.getLong("code"));extras.putString("packageUri",shown.getString("packageUri",shown.getString("uri","")));Bundle result=AppUpdates.call(this,"deletePackage",extras);installMessage=result.getString("deleteError","");rendered="";refresh();}).show();
+  ReferenceUi.Modal confirmDeletePackage(Bundle shown){
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"删除安装包？").asSheet().hideClose();
+    dialog.body.addView(ReferenceUi.modalImpactPair(this,"将删除已下载的更新安装包","已下载的安装包将被移除并释放对应存储空间，之后可随时重新下载。","更新偏好与通道设置会保留","自动检查、更新通道与当前版本不受影响。"),new LinearLayout.LayoutParams(-1,-2));
+    dialog.buttons("保留安装包",dialog::dismiss,"删除安装包",()->{
+      dialog.dismiss();
+      pendingInstall=0;permissionPending=false;
+      Bundle extras=new Bundle();
+      extras.putLong("code",shown.getLong("code"));
+      extras.putString("packageUri",shown.getString("packageUri",shown.getString("uri","")));
+      Bundle result=AppUpdates.call(this,"deletePackage",extras);
+      installMessage=result.getString("deleteError","");rendered="";refresh();
+    });
+    dialog.show();return dialog;
   }
   void install(){Bundle status=AppUpdates.call(this,"status",null);String target=status.getString("uri","");if(target.isEmpty()){installIssue("安装包尚未准备好，请重新下载");return;}
     if(!getPackageManager().canRequestPackageInstalls()){

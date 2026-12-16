@@ -141,7 +141,7 @@ final class EnvironmentRowView {
     checkHost.setVisibility(a.selecting?View.VISIBLE:View.GONE);
     emblem.setVisibility(a.selecting?View.GONE:View.VISIBLE);emblem.bind(id);
     checkRing.setBackground(isChecked
-        ?new ReferenceUi.AdaptiveSurface(a,999,0xff0067d8,0xff3b82f6)
+        ?new ReferenceUi.AdaptiveSurface(a,999,ReferenceUi.ACTIVE_CHIP_LIGHT,ReferenceUi.ACTIVE_CHIP_DARK)
         :new ReferenceUi.AdaptiveSurface(a,999,0x00000000,0x00000000,0x44111827,0x48ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,1.5f)))));
     checkMark.setVisibility(isChecked?View.VISIBLE:View.GONE);
     if(a.selecting&&isChecked&&!wasChecked)ReferenceUi.popCheck(checkMark);

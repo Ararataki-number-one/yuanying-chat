@@ -239,12 +239,12 @@ final class AppLockManager {
     }
     DeviceSecurity sec = checkDeviceSecurity(a);
     if (sec == DeviceSecurity.NOT_SET) {
-      DesignUi.message(a, "未设置系统锁屏", "请先在手机「系统设置 → 安全」中设置指纹、面容或锁屏密码，再开启应用锁。");
+      ReferenceUi.message(a, "未设置系统锁屏", "请先在手机「系统设置 → 安全」中设置指纹、面容或锁屏密码，再开启应用锁。");
       if (onCancel != null) onCancel.run();
       return;
     }
     if (sec == DeviceSecurity.UNKNOWN) {
-      DesignUi.message(a, "安全验证暂不可用", "无法查询系统锁屏状态，为保障隔离环境安全已保持锁定，请稍后重试。");
+      ReferenceUi.message(a, "安全验证暂不可用", "无法查询系统锁屏状态，为保障隔离环境安全已保持锁定，请稍后重试。");
       if (onCancel != null) onCancel.run();
       return;
     }

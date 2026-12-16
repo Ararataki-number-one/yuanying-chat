@@ -91,7 +91,7 @@ final class BrowserSettingsUi {
   }
 
   private static void unavailable(Activity activity){
-    DesignUi.message(activity,TITLE,"此环境暂不可用，请返回环境管理后重试。");
+    ReferenceUi.message(activity,TITLE,"此环境暂不可用，请返回环境管理后重试。");
   }
 
   static void show(Activity activity){show(activity,()->{});}

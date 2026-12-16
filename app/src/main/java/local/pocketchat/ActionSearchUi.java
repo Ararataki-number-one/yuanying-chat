@@ -23,13 +23,15 @@ final class ActionSearchUi {
   private static String glyphFor(String id){
     if(id==null)return "info";
     switch(id){
-      case "chat":return "browser";
+      case "chat":case "tabs":return "browser";
       case "switch":case "environments":return "window";
+      case "vault":return "lock";
+      case "cookies":return "tag";
+      case "dns":case "fingerprint":case "permissions":return "shield";
       case "drafts":return "file";
       case "history":case "focus":return "book";
       case "connection":case "network":case "ip":return "globe";
       case "edit":return "new";
-      case "permissions":return "shield";
       case "zoom":return "search";
       case "reload":return "refresh";
       case "downloads":case "updates":return "download";
@@ -42,9 +44,9 @@ final class ActionSearchUi {
   private static String categoryFor(String id){
     if(id==null)return "系统";
     switch(id){
-      case "chat":case "switch":case "drafts":case "history":case "focus":
-      case "edit":case "permissions":case "zoom":case "reload":return "会话";
-      case "connection":case "network":case "ip":return "网络";
+      case "chat":case "switch":case "tabs":case "vault":case "cookies":case "fingerprint":
+      case "drafts":case "history":case "focus":case "edit":case "permissions":case "zoom":case "reload":return "会话";
+      case "connection":case "network":case "ip":case "dns":return "网络";
       default:return "系统";
     }
   }
@@ -94,7 +96,16 @@ final class ActionSearchUi {
   }
   static List<Command> commands(Activity a){
     List<Command> out=new ArrayList<>();
-    if(a instanceof MainActivity){
+    if(a instanceof BrowserActivity){
+      BrowserActivity browser=(BrowserActivity)a;
+      add(out,"switch","快速切换环境","切换到其他隔离环境","切换 环境 窗口 switch",()->EnvironmentSwitcherUi.show(browser));
+      add(out,"tabs","网页窗口与标签","查看、切换或批量管理标签页","标签 页 窗口 tabs",browser::showTabs);
+      add(out,"vault","密码本与 2FA","本环境加密账号与动态验证码","密码 账号 2fa totp vault",()->EnvironmentVaultUi.showForBrowser(browser));
+      add(out,"cookies","Cookie 导入与导出","管理当前环境的登录态 Cookie","cookie 登录 导入 导出",()->BrowserCookieUi.show(browser));
+      add(out,"network","此环境的网络设置","管理当前环境的代理与线路","线路 代理 订阅 节点 network proxy",browser::openNetworkSettings);
+      add(out,"dns","DNS 防泄露与 DoH","检测当前出口 DNS 与 DoH 配置","dns doh 泄露 隐私",()->DnsLeakUi.showForBrowser(browser));
+      add(out,"fingerprint","Chromium 指纹与自测","查看或调整指纹策略与网页自检","指纹 伪装 自检 ua webgl",browser::showFingerprintSettings);
+    }else if(a instanceof MainActivity){
       MainActivity workspace=(MainActivity)a;
       if(workspace.hub!=null){
         add(out,"chat","返回浏览器","继续当前环境网页","浏览器 网页 返回 browser",workspace::openBoundBrowser);
@@ -119,19 +130,30 @@ final class ActionSearchUi {
     while(dialog.head.getChildCount()>0){View child=dialog.head.getChildAt(0);android.view.ViewGroup.LayoutParams params=child.getLayoutParams();dialog.head.removeView(child);heading.addView(child,params);}
     dialog.head.setOrientation(LinearLayout.VERTICAL);dialog.head.addView(heading,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout field=DesignUi.column(a);field.setPadding(0,DesignUi.dp(a,6),0,DesignUi.dp(a,8));
-    FrameLayout searchHost=new FrameLayout(a);
-    EditText search=new EditText(a);search.setSingleLine(true);NativeControls.prepare(search);
-    search.setTextSize(15);search.setTextColor(DesignUi.TEXT);search.setHintTextColor(ReferenceUi.secondaryInk());
-    search.setHint("搜索草稿、网络、下载…");search.setContentDescription("搜索应用操作");
-    search.setImeOptions(EditorInfo.IME_ACTION_GO);search.setMinHeight(DesignUi.dp(a,46));
-    search.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,10),DesignUi.dp(a,14),DesignUi.dp(a,10));
-    search.setBackground(new ReferenceUi.FieldWell(a));
-    Ui.Icon lens=new Ui.Icon("search",ReferenceUi.secondaryInk());lens.setBounds(0,0,DesignUi.dp(a,17),DesignUi.dp(a,17));
-    search.setCompoundDrawables(lens,null,null,null);search.setCompoundDrawablePadding(DesignUi.dp(a,8));
-    searchHost.addView(search,new FrameLayout.LayoutParams(-1,-2));
-    Button clear=ReferenceUi.iconButton(a,"close","清除搜索内容",()->{ReferenceUi.hapticTick(search);search.setText("");});clear.setVisibility(View.GONE);
-    searchHost.addView(clear,new FrameLayout.LayoutParams(DesignUi.dp(a,46),DesignUi.dp(a,46),Gravity.END|Gravity.CENTER_VERTICAL));
-    field.addView(searchHost,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout searchRow=DesignUi.row(a);
+    searchRow.setGravity(Gravity.CENTER_VERTICAL);
+    searchRow.setAddStatesFromChildren(true);
+    searchRow.setBackground(new ReferenceUi.FieldWell(a));
+    searchRow.setPadding(DesignUi.dp(a,12),0,DesignUi.dp(a,6),0);
+    searchRow.setMinimumHeight(DesignUi.dp(a,48));
+    ImageView lensView=new ImageView(a);
+    lensView.setImageDrawable(new Ui.Icon("search",ReferenceUi.secondaryInk()));
+    lensView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams lensLp=new LinearLayout.LayoutParams(DesignUi.dp(a,16),DesignUi.dp(a,16));
+    lensLp.setMarginEnd(DesignUi.dp(a,8));
+    searchRow.addView(lensView,lensLp);
+    EditText search=new EditText(a);search.setSingleLine(true);NativeControls.prepare(search,true);
+    search.setBackground(null);
+    search.setTextSize(15);search.setTextColor(ReferenceUi.inkPrimary());search.setHintTextColor(ReferenceUi.secondaryInk());
+    search.setHint("搜索环境、网络、下载、更新…");search.setContentDescription("搜索应用操作");
+    search.setImeOptions(EditorInfo.IME_ACTION_GO);search.setMinHeight(DesignUi.dp(a,48));
+    search.setPadding(0,DesignUi.dp(a,10),0,DesignUi.dp(a,10));
+    searchRow.addView(search,new LinearLayout.LayoutParams(0,-2,1));
+    Button clear=ReferenceUi.iconButton(a,"close","清除搜索内容",()->{ReferenceUi.hapticTick(search);search.setText("");});
+    clear.setMinimumWidth(0);clear.setMinimumHeight(0);
+    clear.setVisibility(View.GONE);
+    searchRow.addView(clear,new LinearLayout.LayoutParams(DesignUi.dp(a,46),DesignUi.dp(a,46)));
+    field.addView(searchRow,new LinearLayout.LayoutParams(-1,-2));
     TextView count=ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
     count.setFontFeatureSettings("tnum");count.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,8),DesignUi.dp(a,4),0);
     count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);field.addView(count);
@@ -141,7 +163,7 @@ final class ActionSearchUi {
     Runnable render=()->{String query=search.getText().toString();List<ActionSearchPolicy.Item> result=ActionSearchPolicy.search(items,query,recent);shown.clear();shown.addAll(result);dialog.body.removeAllViews();
       count.setText(result.size()+" 项操作"+(search.length()==0&&!recent.isEmpty()?" · 最近使用优先":""));
       if(result.isEmpty()){
-        LinearLayout emptyCard=ReferenceUi.modalEmpty(a,"search","没有匹配的操作","试试“网络”“文件”或“设置”。");
+        LinearLayout emptyCard=ReferenceUi.modalEmpty(a,"search","没有匹配的操作","试试“环境”“网络”“下载”或“备份”。");
         if(search.length()>0){
           Button reset=DesignUi.button(a,"清空搜索条件",false,()->{ReferenceUi.hapticTick(search);search.setText("");});
           ReferenceUi.stylePill(reset,false,false);
@@ -162,9 +184,9 @@ final class ActionSearchUi {
         dialog.body.addView(group,new LinearLayout.LayoutParams(-1,-2));
       }
       dialog.resize();};
-    search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){clear.setVisibility(s.length()==0?View.GONE:View.VISIBLE);search.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,10),DesignUi.dp(a,s.length()==0?14:48),DesignUi.dp(a,10));render.run();}public void afterTextChanged(Editable e){}});
+    search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){clear.setVisibility(s.length()==0?View.GONE:View.VISIBLE);render.run();}public void afterTextChanged(Editable e){}});
     search.setOnEditorActionListener((view,action,event)->{boolean enter=event!=null&&event.getAction()==KeyEvent.ACTION_DOWN&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER;if((action==EditorInfo.IME_ACTION_GO||enter)&&!shown.isEmpty()){execute.accept(shown.get(0).id);return true;}return false;});
     render.run();dialog.show();ReferenceUi.staggerReveal(dialog.body,18,120);search.requestFocus();
-    dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+    if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
   }
 }

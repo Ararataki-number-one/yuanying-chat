@@ -10,34 +10,29 @@ import java.util.*;
 final class DesignSettingsUi {
   static void render(Activity a,LinearLayout box,Runnable refresh){
     renderIdentityHero(a,box,refresh);
-    SettingsWorkspaceStyle.section(box,"启动与外观","");
+    SettingsWorkspaceStyle.section(box,"启动、显示与安全","");
     LinearLayout appearance=SettingsWorkspaceStyle.group(a);box.addView(appearance);
     int defaultSlot=AppSettings.defaultSlot(a);
     group(a,appearance,"默认环境与启动入口","默认："+(defaultSlot<0?"暂不可用":Profiles.display(a,defaultSlot)),"window",()->defaultEntry(a,refresh));
-    group(a,appearance,"白天与黑夜","网页深色同步 · 品牌启动页","appearance",()->appearance(a,refresh));
+    group(a,appearance,"显示与启动页","网页随深浅色同步 · 查看品牌启动页","appearance",()->appearance(a,refresh));
     group(a,appearance,"应用锁与隐私防窥",AppLockManager.settingsSummary(a),"shield",()->AppLockManager.showSettingsSheet(a,refresh));
-    SettingsWorkspaceStyle.section(box,"当前环境","仅当前环境");
-    LinearLayout environment=SettingsWorkspaceStyle.group(a);box.addView(environment);
+    SettingsWorkspaceStyle.section(box,"环境、下载与备份","");
+    LinearLayout workspaceGroup=SettingsWorkspaceStyle.group(a);box.addView(workspaceGroup);
     EnvironmentSpec.Identity target=BrowserSettingsUi.workspaceIdentity(a);
     String browserDetail="环境暂不可用";
     if(target!=null){
       Context profile=Profiles.context(a,target.slot);
       browserDetail=Profiles.display(a,target.slot)+" · 主页 "+BrowserPreferences.homeLabel(profile);
     }
-    group(a,environment,BrowserSettingsUi.TITLE,browserDetail,"browser",()->BrowserSettingsUi.openWorkspace(a,target,refresh));
-    SettingsWorkspaceStyle.section(box,"下载与通知","");
-    LinearLayout background=SettingsWorkspaceStyle.group(a);box.addView(background);
-    group(a,background,"下载完成提醒",AppSettings.backgroundCompletionNotice(a)?"离开应用后提醒下载完成":"已关闭","bell",()->completionReminders(a,refresh));
-    group(a,background,"通知与电池设置","下载提醒与代理连接","battery",()->FeatureDialogs.backgroundSettings(a));
-    SettingsWorkspaceStyle.section(box,"配置备份","");
-    LinearLayout backup=SettingsWorkspaceStyle.group(a);box.addView(backup);
-    group(a,backup,"环境配置备份","密码加密模板与偏好 · 恢复为新环境","backup",()->a.startActivity(new android.content.Intent(a,EnvironmentConfigBackupActivity.class)));
-    SettingsWorkspaceStyle.section(box,"帮助与应用","");
+    group(a,workspaceGroup,BrowserSettingsUi.TITLE,browserDetail,"browser",()->BrowserSettingsUi.openWorkspace(a,target,refresh));
+    group(a,workspaceGroup,"环境配置备份","密码加密模板与偏好 · 恢复为新环境","backup",()->a.startActivity(new android.content.Intent(a,EnvironmentConfigBackupActivity.class)));
+    group(a,workspaceGroup,"下载完成提醒",AppSettings.backgroundCompletionNotice(a)?"离开应用后提醒下载完成":"已关闭","bell",()->completionReminders(a,refresh));
+    group(a,workspaceGroup,"通知与电池设置","下载提醒与代理连接","battery",()->FeatureDialogs.backgroundSettings(a));
+    SettingsWorkspaceStyle.section(box,"帮助与更新","");
     LinearLayout help=SettingsWorkspaceStyle.group(a);box.addView(help);
-    group(a,help,"问题与建议","提交反馈 · 查看处理进度","feedback",()->FeedbackUi.open(a));
-    group(a,help,"导出诊断报告","已脱敏系统与线路诊断 · 一键复制或分享","activity",()->DiagnosticReport.show(a));
     group(a,help,"应用更新",AppUpdateManager.settingsSummary(a),"download",()->AppUpdates.open(a));
-    group(a,help,"关于与使用帮助","版本与使用说明","info",()->about(a));
+    group(a,help,"导出诊断报告","已脱敏系统与线路诊断 · 一键复制或分享","activity",()->DiagnosticReport.show(a));
+    group(a,help,"问题与建议","提交反馈 · 查看处理进度","feedback",()->FeedbackUi.open(a));
     group(a,help,"功能支持范围","查看支持的功能","shield",()->capabilities(a));
   }
   private static void renderIdentityHero(Activity a,LinearLayout box,Runnable refresh){
@@ -278,7 +273,7 @@ final class DesignSettingsUi {
     d.show();
   }
   static void appearance(Activity a,Runnable refresh){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"白天与黑夜").asSheet();
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"显示与启动页").asSheet();
     LinearLayout modes=ReferenceUi.modalGroup(a);
     final Runnable[] renderModes={null};
     String[] modeHints={"随系统深浅色与定时设置自动切换","始终使用浅色应用界面","始终使用深色应用界面"};

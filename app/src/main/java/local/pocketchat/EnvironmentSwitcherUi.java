@@ -66,14 +66,34 @@ final class EnvironmentSwitcherUi {
 
     LinearLayout list=DesignUi.column(activity);
     panel.body.addView(list,new LinearLayout.LayoutParams(-1,-2));
+    if(!(activity instanceof WindowHomeActivity)){
+      LinearLayout manageCard=ReferenceUi.modalActionCard(activity);
+      ReferenceUi.modalRowAction(manageCard,"window","管理或新建环境",false,()->{
+        panel.dismiss();
+        activity.startActivity(new Intent(activity,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+      });
+      LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(-1,-2);
+      mlp.topMargin=DesignUi.dp(activity,10);
+      panel.body.addView(manageCard,mlp);
+    }
     ReferenceUi.modalFooterNote(panel.body,"切换后使用所选环境的网页与线路设置。");
 
     Runnable render=()->{
       list.removeAllViews();
       String q=search.getText().toString();
       clearBtn.setVisibility(q.isEmpty()?View.GONE:View.VISIBLE);
-      JSONArray source=ProfileCatalog.get(activity).list();List<JSONObject> rows=new ArrayList<>();
-      for(int i=0;i<source.length();i++){JSONObject row=source.optJSONObject(i);if(EnvironmentWorkspacePolicy.eligible(row)&&EnvironmentWorkspacePolicy.matches(row,q))rows.add(row);}
+      JSONArray source=ProfileCatalog.get(activity).list();
+      int eligibleTotal=0;
+      List<JSONObject> rows=new ArrayList<>();
+      for(int i=0;i<source.length();i++){
+        JSONObject row=source.optJSONObject(i);
+        if(!EnvironmentWorkspacePolicy.eligible(row))continue;
+        eligibleTotal++;
+        if(EnvironmentWorkspacePolicy.matches(row,q))rows.add(row);
+      }
+      boolean showSearch=eligibleTotal>=4||!q.isEmpty();
+      searchRow.setVisibility(showSearch?View.VISIBLE:View.GONE);
+      message.setPadding(DesignUi.dp(activity,4),DesignUi.dp(activity,showSearch?12:2),DesignUi.dp(activity,4),DesignUi.dp(activity,6));
       rows.sort((left,right)->{int recent=Long.compare(right.optLong("opened"),left.optLong("opened"));return recent!=0?recent:Integer.compare(left.optInt("slot"),right.optInt("slot"));});
       message.setText((q.isEmpty()?"最近使用优先":"搜索结果")+" · "+rows.size()+" 个环境");
       if(rows.isEmpty()){
@@ -89,11 +109,21 @@ final class EnvironmentSwitcherUi {
         return;
       }
       Set<Integer> running=live(activity);long now=System.currentTimeMillis();
+      List<BrowserHomePresets.CustomSite> customHomes=BrowserPreferences.customHomeSites(activity);
       LinearLayout card=ReferenceUi.modalGroup(activity);
       boolean prevCurrent=false;
       for(int i=0;i<rows.size();i++){
         JSONObject row=rows.get(i);
-        int slot=row.optInt("slot");String group=row.optString("group");String detail=(group.isEmpty()?"未分组":group)+" · "+EnvironmentWorkspacePolicy.task(row,running,now);
+        int slot=row.optInt("slot");
+        String group=row.optString("group").trim();
+        String homeLabel=BrowserHomePresets.label(BrowserPreferences.home(Profiles.context(activity,slot)),customHomes);
+        String modeLabel=row.optBoolean("desktopSite")?"电脑版":"手机版";
+        boolean isRunning=EnvironmentPresentation.active(row,running);
+        String task=EnvironmentWorkspacePolicy.task(row,running,now);
+        StringBuilder detailBuf=new StringBuilder(homeLabel).append(" · ").append(modeLabel);
+        if(!group.isEmpty())detailBuf.append(" · ").append(group);
+        if(!isRunning&&!task.isEmpty())detailBuf.append(" · ").append(task);
+        String detail=detailBuf.toString();
         boolean current=(activity instanceof MainActivity||activity instanceof BrowserActivity)&&Profiles.slot(activity)==slot;
         if(i>0&&!current&&!prevCurrent)card.addView(ReferenceUi.modalDivider(activity,64));
         prevCurrent=current;
@@ -106,7 +136,7 @@ final class EnvironmentSwitcherUi {
         item.setMinimumHeight(DesignUi.dp(activity,60));
         item.setSelected(current);
         item.setClickable(true);item.setFocusable(true);
-        item.setContentDescription("切换到 "+name+"，"+detail);
+        item.setContentDescription("切换到 "+name+"，"+detail+(isRunning?"，运行中":""));
         item.setAccessibilityDelegate(new View.AccessibilityDelegate(){
           @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){
             super.onInitializeAccessibilityNodeInfo(host,info);
@@ -137,10 +167,29 @@ final class EnvironmentSwitcherUi {
         nameView.setSingleLine(true);nameView.setEllipsize(TextUtils.TruncateAt.END);
         titleLine.addView(nameView,new LinearLayout.LayoutParams(0,-2,1));
 
+        if(row.optBoolean("favorite")){
+          ImageView star=new ImageView(activity);
+          Ui.Icon starIcon=new Ui.Icon("star",ReferenceUi.amberAccent());
+          starIcon.solid=true;
+          star.setImageDrawable(starIcon);
+          star.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+          LinearLayout.LayoutParams stLp=new LinearLayout.LayoutParams(DesignUi.dp(activity,12),DesignUi.dp(activity,12));
+          stLp.setMarginStart(DesignUi.dp(activity,5));
+          titleLine.addView(star,stLp);
+        }
         if(current){
           TextView curTag=ReferenceUi.microTag(activity,"当前",1);
           LinearLayout.LayoutParams tagLp=new LinearLayout.LayoutParams(-2,-2);tagLp.setMarginStart(DesignUi.dp(activity,6));
           titleLine.addView(curTag,tagLp);
+        }else if(isRunning){
+          TextView runBadge=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"运行中",ReferenceUi.STATUS_SIZE,ReferenceUi.greenInk(),true));
+          runBadge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+          runBadge.setPadding(DesignUi.dp(activity,6),DesignUi.dp(activity,2),DesignUi.dp(activity,6),DesignUi.dp(activity,2));
+          runBadge.setCompoundDrawablePadding(DesignUi.dp(activity,4));
+          runBadge.setCompoundDrawables(new ReferenceSurfaces.HaloDotDrawable(activity,ReferenceUi.greenInk()),null,null,null);
+          runBadge.setBackground(new ReferenceSurfaces.AdaptiveSurface(activity,9,0x180f7344,0x2834d38b));
+          LinearLayout.LayoutParams runLp=new LinearLayout.LayoutParams(-2,-2);runLp.setMarginStart(DesignUi.dp(activity,6));
+          titleLine.addView(runBadge,runLp);
         }
         copy.addView(titleLine,new LinearLayout.LayoutParams(-1,-2));
 

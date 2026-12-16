@@ -128,6 +128,42 @@ final class EnvironmentVaultUi {
     hostLp.bottomMargin = dp * 4;
     body.addView(stripHost, hostLp);
 
+    LinearLayout searchRow = DesignUi.row(a);
+    searchRow.setGravity(Gravity.CENTER_VERTICAL);
+    searchRow.setAddStatesFromChildren(true);
+    searchRow.setBackground(new ReferenceUi.FieldWell(a));
+    searchRow.setPadding(dp * 12, 0, dp * 6, 0);
+    searchRow.setMinimumHeight(dp * 44);
+    searchRow.setVisibility(View.GONE);
+    android.widget.ImageView lens = new android.widget.ImageView(a);
+    lens.setImageDrawable(new Ui.Icon("search", ReferenceUi.secondaryInk()));
+    lens.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    LinearLayout.LayoutParams lensLp = new LinearLayout.LayoutParams(dp * 16, dp * 16);
+    lensLp.setMarginEnd(dp * 8);
+    searchRow.addView(lens, lensLp);
+    EditText searchInput = new EditText(a);
+    NativeControls.prepare(searchInput, true);
+    searchInput.setHint("搜索站点、名称或账号");
+    searchInput.setContentDescription("搜索本环境已保存凭据");
+    searchInput.setSingleLine(true);
+    searchInput.setBackground(null);
+    searchInput.setTextSize(14f);
+    searchInput.setTextColor(ReferenceUi.inkPrimary());
+    searchInput.setHintTextColor(ReferenceUi.secondaryInk());
+    searchInput.setPadding(0, dp * 9, 0, dp * 9);
+    searchInput.setMinHeight(dp * 44);
+    searchRow.addView(searchInput, new LinearLayout.LayoutParams(0, -2, 1));
+    Button clearSearchBtn = ReferenceUi.iconButton(a, "close", "清空凭据搜索", () -> {
+      ReferenceUi.hapticTick(searchInput);
+      searchInput.setText("");
+    });
+    clearSearchBtn.setMinimumWidth(0); clearSearchBtn.setMinimumHeight(0);
+    clearSearchBtn.setVisibility(View.GONE);
+    searchRow.addView(clearSearchBtn, new LinearLayout.LayoutParams(dp * 42, dp * 42));
+    LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(-1, -2);
+    srLp.topMargin = dp * 8;
+    body.addView(searchRow, srLp);
+
     LinearLayout listHost = DesignUi.column(a);
     body.addView(listHost, new LinearLayout.LayoutParams(-1, -2));
 
@@ -191,11 +227,84 @@ final class EnvironmentVaultUi {
 
     final Runnable[] renderRef = {null};
     final boolean[] vaultReadError = {false};
+    final List<EnvironmentVaultCodec.Entry>[] loadedEntries = new List[]{Collections.emptyList()};
+    Runnable renderFiltered = () -> {
+      if (!alive[0] || a.isFinishing() || a.isDestroyed() || vaultReadError[0]) return;
+      clearTotpSlots(liveTotpViews);
+      List<EnvironmentVaultCodec.Entry> all = loadedEntries[0];
+      String rawQ = searchInput.getText() == null ? "" : searchInput.getText().toString();
+      String q = rawQ.trim().toLowerCase(Locale.ROOT);
+      clearSearchBtn.setVisibility(rawQ.isEmpty() ? View.GONE : View.VISIBLE);
+      boolean showSearch = all.size() >= 4 || !rawQ.isEmpty();
+      searchRow.setVisibility(showSearch ? View.VISIBLE : View.GONE);
+
+      List<EnvironmentVaultCodec.Entry> filtered = new ArrayList<>();
+      for (EnvironmentVaultCodec.Entry e : all) {
+        if (q.isEmpty()
+            || e.title.toLowerCase(Locale.ROOT).contains(q)
+            || e.domain.toLowerCase(Locale.ROOT).contains(q)
+            || e.username.toLowerCase(Locale.ROOT).contains(q)
+            || e.note.toLowerCase(Locale.ROOT).contains(q)) {
+          filtered.add(e);
+        }
+      }
+
+      listHost.removeAllViews();
+      if (all.isEmpty()) {
+        LinearLayout empty = ReferenceUi.modalEmpty(a, "lock", "此环境尚无保存的账号或 2FA",
+            "添加本环境专属的网站账号密码或 otpauth:// 2FA 密钥后，可一键安全填入当前网页，杜绝多账号跨环境串号。");
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
+        ep.topMargin = dp * 10;
+        listHost.addView(empty, ep);
+      } else if (filtered.isEmpty()) {
+        LinearLayout empty = ReferenceUi.modalEmpty(a, "search", "没有匹配的账号或 2FA",
+            "试试按网站域名、备注或用户名关键词重新筛选。");
+        Button resetBtn = DesignUi.button(a, "清空搜索", false, () -> {
+          ReferenceUi.hapticTick(searchInput);
+          searchInput.setText("");
+        });
+        ReferenceUi.stylePill(resetBtn, false, false);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+        rlp.topMargin = dp * 12;
+        empty.addView(resetBtn, rlp);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
+        ep.topMargin = dp * 10;
+        listHost.addView(empty, ep);
+      } else {
+        ReferenceUi.modalSection(listHost, !q.isEmpty()
+            ? ("匹配结果 · " + filtered.size() + " 条")
+            : (currentHost.isEmpty() ? "本环境已保存凭据" : "凭据列表（当前站点优先）"));
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < filtered.size(); i++) {
+          EnvironmentVaultCodec.Entry e = filtered.get(i);
+          boolean matched = !currentHost.isEmpty() && EnvironmentVaultCodec.matchesHost(e.domain, currentHost);
+          View card = buildEntryCard(a, slot, e, matched, browserActivity, autofillTarget, dialog, now, liveTotpViews, () -> {
+            if (renderRef[0] != null) renderRef[0].run();
+          });
+          LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+          if (i > 0) cp.topMargin = dp * 10;
+          listHost.addView(card, cp);
+        }
+      }
+      if (dialog.isShowing()) {
+        dialog.resize();
+        if (q.isEmpty()) ReferenceUi.staggerReveal(listHost, 28, 160);
+      }
+      ticker.removeCallbacks(tickTask);
+      if (!liveTotpViews.isEmpty()) ticker.postDelayed(tickTask, 1000L);
+    };
+    searchInput.addTextChangedListener(new TextWatcher() {
+      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+      @Override public void onTextChanged(CharSequence s, int start, int before, int count) { renderFiltered.run(); }
+      @Override public void afterTextChanged(Editable s) {}
+    });
+
     java.util.function.Consumer<EnvironmentVaultStore.LoadResult> applyLoadResult = res -> {
       if (!alive[0] || a.isFinishing() || a.isDestroyed()) return;
       clearTotpSlots(liveTotpViews);
       if (res == null || res.status == EnvironmentVaultStore.LoadStatus.READ_ERROR) {
         vaultReadError[0] = true;
+        searchRow.setVisibility(View.GONE);
         String errText = (res != null && !res.error.isEmpty()) ? res.error : "密钥库或加密存储暂不可读";
         stripHost.removeAllViews();
         LinearLayout errStrip = ReferenceUi.specStrip(a, new String[][]{
@@ -233,6 +342,7 @@ final class EnvironmentVaultUi {
       Button addBtn = dialog.primary();
       if (addBtn != null) { addBtn.setEnabled(true); addBtn.setAlpha(1f); }
       List<EnvironmentVaultCodec.Entry> all = EnvironmentVaultCodec.sortForHost(res.entries, currentHost);
+      loadedEntries[0] = all;
       int totpCount = 0;
       int matchCount = 0;
       for (EnvironmentVaultCodec.Entry e : all) {
@@ -249,33 +359,7 @@ final class EnvironmentVaultUi {
       strip.setBackground(new ReferenceUi.CardSurfaceDrawable(a, 16f));
       stripHost.addView(strip, new LinearLayout.LayoutParams(-1, -2));
 
-      listHost.removeAllViews();
-      if (all.isEmpty()) {
-        LinearLayout empty = ReferenceUi.modalEmpty(a, "lock", "此环境尚无保存的账号或 2FA",
-            "添加本环境专属的网站账号密码或 otpauth:// 2FA 密钥后，可一键安全填入当前网页，杜绝多账号跨环境串号。");
-        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
-        ep.topMargin = dp * 10;
-        listHost.addView(empty, ep);
-      } else {
-        ReferenceUi.modalSection(listHost, currentHost.isEmpty() ? "本环境已保存凭据" : "凭据列表（当前站点优先）");
-        long now = System.currentTimeMillis();
-        for (int i = 0; i < all.size(); i++) {
-          EnvironmentVaultCodec.Entry e = all.get(i);
-          boolean matched = !currentHost.isEmpty() && EnvironmentVaultCodec.matchesHost(e.domain, currentHost);
-          View card = buildEntryCard(a, slot, e, matched, browserActivity, autofillTarget, dialog, now, liveTotpViews, () -> {
-            if (renderRef[0] != null) renderRef[0].run();
-          });
-          LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
-          if (i > 0) cp.topMargin = dp * 10;
-          listHost.addView(card, cp);
-        }
-      }
-      if (dialog.isShowing()) {
-        dialog.resize();
-        ReferenceUi.staggerReveal(listHost, 28, 160);
-      }
-      ticker.removeCallbacks(tickTask);
-      if (!liveTotpViews.isEmpty()) ticker.postDelayed(tickTask, 1000L);
+      renderFiltered.run();
     };
 
     Runnable render = () -> {
@@ -304,7 +388,7 @@ final class EnvironmentVaultUi {
         ? "已启用防截屏与生物识别保护；所有凭据仅留存在当前隔离环境本地。"
         : "防截屏已自动开启；建议在「设置 → 应用锁」开启生物识别以叠加解锁验证。";
     ReferenceUi.modalFooterNote(body, foot);
-    dialog.buttons("关闭", dialog::dismiss, "新增账号 / 2FA", () -> {
+    dialog.buttons("", () -> {}, "新增账号 / 2FA", () -> {
       if (vaultReadError[0]) {
         notifyMsg(a, browserActivity, "请先重试读取原加密密码本后再新增");
         return;
@@ -319,7 +403,7 @@ final class EnvironmentVaultUi {
 
   private static int totpToneColor(int remainingSec) {
     if (remainingSec <= 5) return ReferenceUi.redInk();
-    if (remainingSec <= 10) return ReferenceUi.amberAccent();
+    if (remainingSec <= 10) return ReferenceUi.amberInk();
     return ReferenceUi.brandAccent();
   }
 
