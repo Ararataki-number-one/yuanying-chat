@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.16（157）
+## 最新正式版 2.4.17（158）
 
-三轮 Horology UX/UI 深度去重降噪与交互升级：环境主页渐进式分组/收藏筛选条与顶栏配额、卡片 3 磁贴快捷栏、下载/网络/设置首屏去重（修复网络路由目的地硬编码）、浏览器菜单一键切环境与对称 4×3 十二宫格工具栏、环境仪表盘吸顶顶栏与一键复制 IP、密码本渐进式搜索与高对比 2FA 倒计时，全应用统一 Horology 底部抽屉并清零私有表面类副本（330 项纯 JVM 回归与 Lint 0 错误全通过）。
+彻底修复「网页窗口」多个标签页串图显示同一张预览图的 Bug：修正缩略图缓存从 Sha256.hex 改为真 256 位 Sha256.hash 摘要、升级每标签页独立 v3 缓存并自动清理旧缓存、补齐抓图实时网址与跨站失效门禁及 SurfaceView 可见性同步，同时持久化恢复标签页标题（337 项纯 JVM 回归与 Lint 0 错误全通过）。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.16 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.16-chromium/PocketChat-2.4.16-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.16-chromium)
-- [2.4.16 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.16-chromium)
+- [下载 2.4.17 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.17-chromium/PocketChat-2.4.17-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.17-chromium)
+- [2.4.17 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.17-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
