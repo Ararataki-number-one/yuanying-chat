@@ -91,9 +91,9 @@ final class BrowserTabsUi {
       if (activeDialogRef.get() == dialog) activeDialogRef.clear();
     });
 
-    // Trigger live screenshot of the active tab immediately so it is ready as the switcher opens.
+    // Trigger live screenshot of the active tab only when its live surface is committed and matches tab.url.
     final BrowserActivity.Tab initialCurrent = a.selected;
-    if (initialCurrent != null) {
+    if (initialCurrent != null && initialCurrent.committedPage && !initialCurrent.failed) {
       lastCapturedActive[0] = initialCurrent;
       a.captureTabThumbnail(initialCurrent, true, () -> {
         if (!dialog.isShowing() || a.destroyed) return;
@@ -182,23 +182,25 @@ final class BrowserTabsUi {
       List<BrowserActivity.Tab> snapshot = new ArrayList<>(a.tabs);
       for (BrowserActivity.Tab tab : snapshot) {
         if (tab == current) {
-          if ((tab.thumbnail == null || tab.thumbnail.isRecycled()) && a.tabController != null) {
+          if (!hasValidThumbnail(tab) && a.tabController != null) {
             a.tabController.loadCachedThumbnailAsync(tab, () -> applyThumb.accept(tab));
           }
-          if (lastCapturedActive[0] != current || tab.thumbnail == null || tab.thumbnail.isRecycled()) {
+          if (tab.committedPage && !tab.failed
+              && (lastCapturedActive[0] != current || !hasValidThumbnail(tab))) {
             lastCapturedActive[0] = current;
             a.captureTabThumbnail(tab, true, () -> applyThumb.accept(tab));
           }
-        } else if (tab.thumbnail == null || tab.thumbnail.isRecycled()) {
+        } else if (!hasValidThumbnail(tab)) {
           if (a.tabController != null) {
             a.tabController.loadCachedThumbnailAsync(tab, () -> {
               applyThumb.accept(tab);
               if (!dialog.isShowing() || a.destroyed) return;
-              if ((tab.thumbnail == null || tab.thumbnail.isRecycled()) && tab.web != null && !tab.web.isClosed()) {
+              if (!hasValidThumbnail(tab) && tab.committedPage && !tab.failed && !tab.loading
+                  && tab.web != null && !tab.web.isClosed()) {
                 a.captureTabThumbnail(tab, false, () -> applyThumb.accept(tab));
               }
             });
-          } else if (tab.web != null && !tab.web.isClosed()) {
+          } else if (tab.committedPage && !tab.failed && !tab.loading && tab.web != null && !tab.web.isClosed()) {
             a.captureTabThumbnail(tab, false, () -> applyThumb.accept(tab));
           }
         }
@@ -549,10 +551,17 @@ final class BrowserTabsUi {
     refreshPreviews.run();
   }
 
+  private static boolean hasValidThumbnail(BrowserActivity.Tab tab) {
+    if (tab == null) return false;
+    Bitmap bm = tab.thumbnail;
+    return bm != null && !bm.isRecycled()
+        && TabThumbnailPolicy.matchesTabThumbnailUrl(tab.url, tab.thumbnailUrl);
+  }
+
   private static void applyBitmapToCard(BrowserActivity.Tab tab, ImageView tv, View ph, boolean allowFade) {
     if (tab == null || tv == null) return;
-    Bitmap bm = tab.thumbnail;
-    if (bm != null && !bm.isRecycled()) {
+    if (hasValidThumbnail(tab)) {
+      Bitmap bm = tab.thumbnail;
       boolean wasHidden = tv.getVisibility() != View.VISIBLE;
       tv.setImageBitmap(bm);
       tv.setVisibility(View.VISIBLE);
@@ -563,6 +572,10 @@ final class BrowserTabsUi {
         tv.setAlpha(1f);
       }
       if (ph != null) ph.setVisibility(View.GONE);
+    } else {
+      tv.setImageDrawable(null);
+      tv.setVisibility(View.GONE);
+      if (ph != null) ph.setVisibility(View.VISIBLE);
     }
   }
 
@@ -677,8 +690,8 @@ final class BrowserTabsUi {
     AspectFrameLayout preview = new AspectFrameLayout(a, previewAspect);
     preview.setBackground(new ReferenceSurfaces.AdaptiveSurface(a, 0, 0xfff3f4f8, 0xff111319));
 
-    Bitmap cached = tab.thumbnail;
-    boolean hasBitmap = cached != null && !cached.isRecycled();
+    boolean hasBitmap = hasValidThumbnail(tab);
+    Bitmap cached = hasBitmap ? tab.thumbnail : null;
     TopWidthCropImageView thumb = new TopWidthCropImageView(a);
     thumb.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     if (hasBitmap) {

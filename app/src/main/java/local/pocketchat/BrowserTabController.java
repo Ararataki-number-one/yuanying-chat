@@ -9,6 +9,7 @@ import android.graphics.Rect;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.view.PixelCopy;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -36,6 +37,7 @@ final class BrowserTabController {
   private static final int TAB_THUMB_WIDTH=TabThumbnailPolicy.TARGET_WIDTH,TAB_THUMB_HEIGHT=TabThumbnailPolicy.TARGET_HEIGHT;
   private final BrowserActivity a;
   private String lastSavedTabsSignature="";
+  private boolean legacyThumbsPurged;
   private final ExecutorService thumbnailWorker=Executors.newSingleThreadExecutor(r->{
     Thread t=new Thread(r,"browser-thumbnail-io");
     t.setDaemon(true);
@@ -118,19 +120,43 @@ final class BrowserTabController {
       return;
     }
     ArrayList<String> urls=new ArrayList<>(a.tabs.size());
+    ArrayList<String> ids=new ArrayList<>(a.tabs.size());
+    ArrayList<String> titles=new ArrayList<>(a.tabs.size());
     StringBuilder sig=new StringBuilder();
     int selIdx=Math.max(0,a.tabs.indexOf(a.selected));
     sig.append(selIdx).append('|');
     for(BrowserActivity.Tab tab:a.tabs){
       if(tab.url!=null&&BrowserAddressPolicy.allowed(tab.url)){
+        String ttl=tab.title==null?"":tab.title;
         urls.add(tab.url);
-        sig.append(tab.url).append('\n');
+        ids.add(tab.thumbId);
+        titles.add(ttl);
+        sig.append(tab.thumbId).append('\t').append(tab.url).append('\t').append(ttl).append('\n');
       }
     }
     String nextSig=sig.toString();
     if(nextSig.equals(lastSavedTabsSignature))return;
     lastSavedTabsSignature=nextSig;
-    a.library.saveTabs(a.openedEnvironment,urls,selIdx);
+    a.library.saveTabs(a.openedEnvironment,urls,ids,titles,selIdx);
+  }
+
+  private static void setContainerAndSurfaceVisibility(View container,int visibility){
+    if(container==null)return;
+    if(container.getVisibility()!=visibility)container.setVisibility(visibility);
+    syncChildSurfaceVisibility(container,visibility);
+  }
+
+  private static void syncChildSurfaceVisibility(View view,int visibility){
+    if(view instanceof SurfaceView){
+      if(view.getVisibility()!=visibility)view.setVisibility(visibility);
+      return;
+    }
+    if(view instanceof ViewGroup){
+      ViewGroup group=(ViewGroup)view;
+      for(int i=0;i<group.getChildCount();i++){
+        syncChildSurfaceVisibility(group.getChildAt(i),visibility);
+      }
+    }
   }
 
   void select(BrowserActivity.Tab tab){
@@ -140,14 +166,14 @@ final class BrowserTabController {
     if(a.selected!=null){
       BrowserActivity.Tab leaving=a.selected;
       cancelScheduledThumbCaptures(leaving);
+      if(leaving.thumbnailCapturing)leaving.thumbnailEpoch++;
       a.retireFingerprintBinding(leaving);
       if(leaving.web!=null&&!leaving.web.isClosed()){
         a.viewport.onTabDeselected(leaving);
         a.files.cancelFor(leaving.web);a.permissions.onNavigation(leaving.web);
         if(a.surfaceBinder!=null)a.surfaceBinder.pauseTabSurface(leaving,leaving.web);
         try{
-          FrameLayout prevContainer=leaving.web.getSurfaceContainer();
-          if(prevContainer!=null&&prevContainer.getVisibility()!=View.GONE)prevContainer.setVisibility(View.GONE);
+          setContainerAndSurfaceVisibility(leaving.web.getSurfaceContainer(),View.GONE);
         }catch(RuntimeException ignored){}
       }
     }
@@ -196,16 +222,44 @@ final class BrowserTabController {
     return new File(base,"tab-thumbs");
   }
 
-  private File thumbCacheFile(EnvironmentSpec.Identity env,String url){
+  private File thumbCacheFile(EnvironmentSpec.Identity env,String tabId,String url){
     if(env==null)return null;
-    String name=TabThumbnailPolicy.cacheFileName(env.environmentId,env.generation,url);
+    String name=TabThumbnailPolicy.cacheFileName(env.environmentId,env.generation,tabId,url);
     if(name.isEmpty())return null;
     return new File(thumbCacheDir(),name);
   }
 
-  private void saveDiskThumbnailOnWorker(EnvironmentSpec.Identity env,String url,Bitmap bmp){
+  private void purgeLegacyDiskThumbnailsOnWorker(){
+    File dir=thumbCacheDir();
+    if(!dir.isDirectory())return;
+    File[] files=dir.listFiles();
+    if(files==null)return;
+    for(File f:files){
+      if(f!=null&&f.isFile()&&TabThumbnailPolicy.isLegacyCacheFile(f.getName())){
+        try{f.delete();}catch(RuntimeException ignored){}
+      }
+    }
+  }
+
+  private void ensureLegacyDiskThumbnailsPurged(){
+    if(legacyThumbsPurged)return;
+    legacyThumbsPurged=true;
+    try{
+      thumbnailWorker.execute(this::purgeLegacyDiskThumbnailsOnWorker);
+    }catch(RejectedExecutionException ignored){}
+  }
+
+  private void saveDiskThumbnailAsync(EnvironmentSpec.Identity env,String tabId,String url,Bitmap bmp){
     if(env==null||bmp==null||bmp.isRecycled())return;
-    File target=thumbCacheFile(env,url);
+    ensureLegacyDiskThumbnailsPurged();
+    try{
+      thumbnailWorker.execute(()->saveDiskThumbnailOnWorker(env,tabId,url,bmp));
+    }catch(RejectedExecutionException ignored){}
+  }
+
+  private void saveDiskThumbnailOnWorker(EnvironmentSpec.Identity env,String tabId,String url,Bitmap bmp){
+    if(env==null||bmp==null||bmp.isRecycled())return;
+    File target=thumbCacheFile(env,tabId,url);
     if(target==null)return;
     try{
       File dir=target.getParentFile();
@@ -238,28 +292,42 @@ final class BrowserTabController {
     }
   }
 
-  private void deleteDiskThumbnailIfUnused(String url){
+  private void deleteDiskThumbnailIfUnused(String tabId,String url){
     String canonical=TabThumbnailPolicy.canonicalCacheUrl(url);
     if(canonical.isEmpty()||a.openedEnvironment==null)return;
-    for(BrowserActivity.Tab other:a.tabs){
-      if(canonical.equals(TabThumbnailPolicy.canonicalCacheUrl(other.url)))return;
-    }
     final EnvironmentSpec.Identity env=a.openedEnvironment;
     try{
       thumbnailWorker.execute(()->{
-        File f=thumbCacheFile(env,canonical);
+        File f=thumbCacheFile(env,tabId,canonical);
         if(f!=null&&f.isFile())try{f.delete();}catch(RuntimeException ignored){}
       });
     }catch(RejectedExecutionException ignored){}
   }
 
-  /** Loads an isolated per-environment disk thumbnail for cold/restored/background tabs off the UI thread. */
+  /** Cancels pending/in-flight captures and drops any previous-site preview on cross-origin navigation. */
+  void invalidateTabThumbnailForNavigation(BrowserActivity.Tab tab){
+    if(tab==null)return;
+    cancelScheduledThumbCaptures(tab);
+    tab.thumbnailEpoch++;
+    tab.thumbnail=null;
+    tab.thumbnailUrl="";
+    tab.thumbnailCapturedAt=0;
+  }
+
+  /** Loads an isolated per-environment, per-tab disk thumbnail for cold/restored/background tabs off the UI thread. */
   void loadCachedThumbnailAsync(BrowserActivity.Tab tab,Runnable onLoaded){
     if(a.destroyed||tab==null||!a.tabs.contains(tab)){if(onLoaded!=null)onLoaded.run();return;}
-    if(tab.thumbnail!=null&&!tab.thumbnail.isRecycled()){if(onLoaded!=null)onLoaded.run();return;}
+    ensureLegacyDiskThumbnailsPurged();
+    if(tab.thumbnail!=null&&!tab.thumbnail.isRecycled()
+        &&TabThumbnailPolicy.matchesTabThumbnailUrl(tab.url,tab.thumbnailUrl)){
+      if(onLoaded!=null)onLoaded.run();
+      return;
+    }
     final EnvironmentSpec.Identity env=a.openedEnvironment;
-    final String requestedUrl=tab.url;
-    if(env==null||TabThumbnailPolicy.canonicalCacheUrl(requestedUrl).isEmpty()){
+    final String tabId=tab.thumbId;
+    final String requestedUrl=TabThumbnailPolicy.canonicalCacheUrl(tab.url);
+    final long capturedEpoch=tab.thumbnailEpoch;
+    if(env==null||requestedUrl.isEmpty()){
       if(onLoaded!=null)onLoaded.run();
       return;
     }
@@ -267,7 +335,7 @@ final class BrowserTabController {
       thumbnailWorker.execute(()->{
         Bitmap loaded=null;
         try{
-          File f=thumbCacheFile(env,requestedUrl);
+          File f=thumbCacheFile(env,tabId,requestedUrl);
           if(f!=null&&f.isFile()&&f.length()>64&&f.length()<1024*1024){
             BitmapFactory.Options opts=new BitmapFactory.Options();
             opts.inPreferredConfig=Bitmap.Config.RGB_565;
@@ -283,9 +351,11 @@ final class BrowserTabController {
         final Bitmap result=loaded;
         a.fingerprintMain.post(()->{
           if(!a.destroyed&&a.tabs.contains(tab)&&result!=null&&!result.isRecycled()
-              &&TabThumbnailPolicy.acceptsCapturedUrl(tab.url,requestedUrl)
-              &&(tab.thumbnail==null||tab.thumbnail.isRecycled())){
+              &&tab.thumbnailEpoch==capturedEpoch
+              &&TabThumbnailPolicy.matchesTabThumbnailUrl(tab.url,requestedUrl)
+              &&(tab.thumbnail==null||tab.thumbnail.isRecycled()||!TabThumbnailPolicy.matchesTabThumbnailUrl(tab.url,tab.thumbnailUrl))){
             tab.thumbnail=result;
+            tab.thumbnailUrl=requestedUrl;
           }
           if(onLoaded!=null&&!a.destroyed)onLoaded.run();
         });
@@ -395,8 +465,15 @@ final class BrowserTabController {
     if(a.destroyed||tab==null||!a.tabs.contains(tab)){if(onUpdated!=null)onUpdated.run();return;}
     CefriumBrowser view=tab.web;
     if(view==null||view.isClosed()){if(onUpdated!=null)onUpdated.run();return;}
+    String liveUrl=BrowserActivity.safeUrl(view);
+    if(!TabThumbnailPolicy.canCaptureLiveSurface(tab.url,liveUrl,tab.committedPage,tab.failed)){
+      if(onUpdated!=null)onUpdated.run();
+      return;
+    }
     long now=SystemClock.elapsedRealtime();
-    if(!force&&tab.thumbnail!=null&&!tab.thumbnail.isRecycled()&&now-tab.thumbnailCapturedAt<TabThumbnailPolicy.MIN_RECAPTURE_INTERVAL_MS){
+    if(!force&&tab.thumbnail!=null&&!tab.thumbnail.isRecycled()
+        &&TabThumbnailPolicy.matchesTabThumbnailUrl(tab.url,tab.thumbnailUrl)
+        &&now-tab.thumbnailCapturedAt<TabThumbnailPolicy.MIN_RECAPTURE_INTERVAL_MS){
       if(onUpdated!=null)onUpdated.run();return;
     }
     if(tab.thumbnailCapturing){
@@ -405,7 +482,10 @@ final class BrowserTabController {
     }
     tab.thumbnailCapturing=true;
     if(onUpdated!=null)tab.thumbWaiters.add(onUpdated);
-    final String capturedUrl=tab.url;
+    final String capturedUrl=TabThumbnailPolicy.canonicalCacheUrl(liveUrl);
+    final String tabId=tab.thumbId;
+    final long capturedEpoch=tab.thumbnailEpoch;
+    final long capturedNavGen=tab.generation;
     final EnvironmentSpec.Identity env=a.openedEnvironment;
     final AtomicBoolean finished=new AtomicBoolean(false);
     final Runnable[] safetyRef={null};
@@ -415,10 +495,16 @@ final class BrowserTabController {
       a.fingerprintMain.post(()->{
         if(safetyRef[0]!=null)a.fingerprintMain.removeCallbacks(safetyRef[0]);
         tab.thumbnailCapturing=false;
-        if(!a.destroyed&&a.tabs.contains(tab)&&tab.web==view&&result!=null&&!result.isRecycled()
-            &&(TabThumbnailPolicy.acceptsCapturedUrl(tab.url,capturedUrl)||TabThumbnailPolicy.canonicalCacheUrl(capturedUrl).isEmpty())){
+        boolean stillValid=!a.destroyed&&a.tabs.contains(tab)&&tab.web==view
+            &&tab.thumbnailEpoch==capturedEpoch&&tab.generation==capturedNavGen
+            &&result!=null&&!result.isRecycled()
+            &&TabThumbnailPolicy.canCaptureLiveSurface(tab.url,BrowserActivity.safeUrl(view),tab.committedPage,tab.failed)
+            &&TabThumbnailPolicy.matchesTabThumbnailUrl(tab.url,capturedUrl);
+        if(stillValid){
           tab.thumbnail=result;
+          tab.thumbnailUrl=capturedUrl;
           tab.thumbnailCapturedAt=SystemClock.elapsedRealtime();
+          saveDiskThumbnailAsync(env,tabId,capturedUrl,result);
         }
         flushThumbWaiters(tab);
       });
@@ -428,9 +514,18 @@ final class BrowserTabController {
     safetyRef[0]=safetyReset;
     a.fingerprintMain.postDelayed(safetyReset,TabThumbnailPolicy.OVERALL_TIMEOUT_MS);
 
-    // Tier 3: legacy CefriumBrowser SurfaceView PixelCopy fallback
+    // Tier 3: legacy CefriumBrowser SurfaceView PixelCopy fallback (strictly for the visible active tab)
     final Runnable runTier3=()->{
-      if(finished.get()||a.destroyed||view.isClosed()){complete.accept(null);return;}
+      if(finished.get()||a.destroyed||view.isClosed()||tab.thumbnailEpoch!=capturedEpoch||tab.generation!=capturedNavGen){
+        complete.accept(null);return;
+      }
+      FrameLayout surfaceContainer=null;
+      try{surfaceContainer=view.getSurfaceContainer();}catch(RuntimeException ignored){}
+      boolean eligible=TabThumbnailPolicy.canUseSurfaceViewCapture(
+          tab==a.selected,tab.committedPage,tab.loading,tab.failed,tab.surfaceResumed)
+          &&surfaceContainer!=null&&surfaceContainer.getParent()==a.content&&surfaceContainer.getVisibility()==View.VISIBLE
+          &&TabThumbnailPolicy.canCaptureLiveSurface(tab.url,BrowserActivity.safeUrl(view),tab.committedPage,tab.failed);
+      if(!eligible){complete.accept(null);return;}
       try{
         view.captureBitmap(raw->{
           if(finished.get()||a.destroyed||raw==null||raw.isRecycled()){
@@ -446,7 +541,6 @@ final class BrowserTabController {
                   Bitmap candidate=downscaleTabThumbnail(raw);
                   if(candidate!=null&&hasMeaningfulBitmap(candidate)){
                     scaled=candidate;
-                    saveDiskThumbnailOnWorker(env,capturedUrl,scaled);
                   }else if(candidate!=null&&!candidate.isRecycled()){
                     try{candidate.recycle();}catch(RuntimeException ignored){}
                   }
@@ -466,13 +560,23 @@ final class BrowserTabController {
       }
     };
 
-    // Tier 2: Activity Window PixelCopy cropped to a.content (composites child SurfaceControl layers, excludes Dialog windows)
+    // Tier 2: Activity Window PixelCopy cropped to a.content (strictly for a settled, committed active tab)
     final Runnable runTier2=()->{
-      if(finished.get()||a.destroyed||view.isClosed()){complete.accept(null);return;}
+      if(finished.get()||a.destroyed||view.isClosed()||tab.thumbnailEpoch!=capturedEpoch||tab.generation!=capturedNavGen){
+        complete.accept(null);return;
+      }
       Window window=a.getWindow();
-      boolean eligible=tab==a.selected&&a.foreground&&window!=null&&!isWindowSecure()
-          &&a.content!=null&&a.content.getVisibility()==View.VISIBLE
-          &&a.content.getWidth()>4&&a.content.getHeight()>4;
+      FrameLayout surfaceContainer=null;
+      try{surfaceContainer=view.getSurfaceContainer();}catch(RuntimeException ignored){}
+      boolean startStageVisible=a.startStage!=null&&a.startStage.getVisibility()==View.VISIBLE;
+      long shownAgeMs=tab.surfaceShownMono>0?Math.max(0L,SystemClock.elapsedRealtime()-tab.surfaceShownMono):0L;
+      boolean eligible=TabThumbnailPolicy.canUseWindowPixelCopy(
+          tab==a.selected,a.foreground,isWindowSecure(),startStageVisible,
+          tab.committedPage,tab.loading,tab.failed,tab.surfaceResumed,shownAgeMs)
+          &&window!=null&&a.content!=null&&a.content.getVisibility()==View.VISIBLE
+          &&a.content.getWidth()>4&&a.content.getHeight()>4
+          &&surfaceContainer!=null&&surfaceContainer.getParent()==a.content&&surfaceContainer.getVisibility()==View.VISIBLE
+          &&TabThumbnailPolicy.canCaptureLiveSurface(tab.url,BrowserActivity.safeUrl(view),tab.committedPage,tab.failed);
       if(!eligible){runTier3.run();return;}
       try{
         View decor=window.getDecorView();
@@ -503,7 +607,6 @@ final class BrowserTabController {
                   Bitmap candidate=downscaleTabThumbnail(dest);
                   if(candidate!=null&&hasMeaningfulBitmap(candidate)){
                     compact=candidate;
-                    saveDiskThumbnailOnWorker(env,capturedUrl,compact);
                   }else if(candidate!=null&&!candidate.isRecycled()){
                     try{candidate.recycle();}catch(RuntimeException ignored){}
                   }
@@ -524,7 +627,7 @@ final class BrowserTabController {
       }
     };
 
-    // Tier 1: Chromium native CDP Page.captureScreenshot (Viz CopyOutputRequest)
+    // Tier 1: Chromium native CDP Page.captureScreenshot (Viz CopyOutputRequest, bound directly to this tab's WebContents)
     final AtomicBoolean cdpSettled=new AtomicBoolean(false);
     final Runnable cdpTimeout=()->{
       if(cdpSettled.compareAndSet(false,true)&&!finished.get()){
@@ -552,7 +655,6 @@ final class BrowserTabController {
                   Bitmap candidate=decodeAndScaleJpegBytes(jpeg);
                   if(candidate!=null&&hasMeaningfulBitmap(candidate)){
                     scaled=candidate;
-                    saveDiskThumbnailOnWorker(env,capturedUrl,scaled);
                   }else if(candidate!=null&&!candidate.isRecycled()){
                     try{candidate.recycle();}catch(RuntimeException ignored){}
                   }
@@ -586,15 +688,17 @@ final class BrowserTabController {
     FrameLayout container=view.getSurfaceContainer();
     for(int i=0;i<a.content.getChildCount();i++){
       View child=a.content.getChildAt(i);
-      if(child!=container&&child.getVisibility()!=View.GONE)child.setVisibility(View.GONE);
+      if(child!=container)setContainerAndSurfaceVisibility(child,View.GONE);
     }
     boolean newlyAttached=container.getParent()!=a.content;
     if(newlyAttached){
       if(container.getParent() instanceof ViewGroup)((ViewGroup)container.getParent()).removeView(container);
       a.content.addView(container,new FrameLayout.LayoutParams(-1,-1));
     }
-    if(container.getVisibility()!=View.VISIBLE)container.setVisibility(View.VISIBLE);
+    boolean becameVisible=newlyAttached||container.getVisibility()!=View.VISIBLE;
+    setContainerAndSurfaceVisibility(container,View.VISIBLE);
     container.bringToFront();
+    if(becameVisible||tab.surfaceShownMono==0L)tab.surfaceShownMono=SystemClock.elapsedRealtime();
     if(a.surfaceBinder!=null){
       if(a.foreground){
         a.surfaceBinder.resumeTabSurface(tab,view);
@@ -630,10 +734,12 @@ final class BrowserTabController {
   }
 
   void recycleTabThumbnail(BrowserActivity.Tab tab){
-    if(tab==null||tab.thumbnail==null)return;
+    if(tab==null)return;
     // Drop strong reference so NativeAllocationRegistry frees native pixels safely without risking
     // Canvas drawing a recycled bitmap while a sheet transition animates out.
+    tab.thumbnailEpoch++;
     tab.thumbnail=null;
+    tab.thumbnailUrl="";
     tab.thumbnailCapturedAt=0;
   }
 
@@ -710,14 +816,14 @@ final class BrowserTabController {
     boolean removedActive=a.selected!=null&&targetSet.contains(a.selected);
     int activeIdx=a.selected!=null?a.tabs.indexOf(a.selected):0;
     BrowserActivity.Tab activeParent=a.selected!=null?a.selected.openerTab:null;
-    List<String> closedUrls=new ArrayList<>(toClose.size());
+    List<String[]> closedEntries=new ArrayList<>(toClose.size());
     for(BrowserActivity.Tab tab:toClose){
-      closedUrls.add(tab.url);
+      closedEntries.add(new String[]{tab.thumbId,tab.url});
       recycleTabThumbnail(tab);
       retire(tab);
       a.tabs.remove(tab);
     }
-    for(String closedUrl:closedUrls)deleteDiskThumbnailIfUnused(closedUrl);
+    for(String[] closed:closedEntries)deleteDiskThumbnailIfUnused(closed[0],closed[1]);
 
     if(a.tabs.isEmpty()){
       a.selected=null;
@@ -735,6 +841,7 @@ final class BrowserTabController {
   }
 
   void runBackgroundMaintenance(Context appCtx){
+    ensureLegacyDiskThumbnailsPurged();
     try{
       thumbnailWorker.execute(()->{try{AppPrefs.maintainCache(appCtx);}catch(RuntimeException ignored){}});
     }catch(RuntimeException ignored){}

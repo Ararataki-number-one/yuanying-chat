@@ -1,6 +1,5 @@
 package local.pocketchat;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
@@ -12,10 +11,12 @@ final class TabThumbnailPolicy {
 
   static final int TARGET_WIDTH = 480;
   static final int TARGET_HEIGHT = 768;
-  static final int CACHE_SCHEMA_VERSION = 2;
+  static final int CACHE_SCHEMA_VERSION = 3;
+  static final String CACHE_FILE_PREFIX = "thumb_v" + CACHE_SCHEMA_VERSION + "_";
   static final int MAX_DISK_FILES = 24;
   static final int JPEG_QUALITY = 78;
   static final long MIN_RECAPTURE_INTERVAL_MS = 1800L;
+  static final long WINDOW_PIXELCOPY_SETTLE_MS = 450L;
   static final long CDP_TIMEOUT_MS = 1600L;
   static final long OVERALL_TIMEOUT_MS = 3200L;
 
@@ -154,13 +155,78 @@ final class TabThumbnailPolicy {
 
   /** Builds an isolated, deterministic cache filename bound to environment identity, generation, and URL. */
   static String cacheFileName(String environmentId, int generation, String url) {
+    return cacheFileName(environmentId, generation, "", url);
+  }
+
+  /**
+   * Builds a per-tab isolated cache filename bound to environment identity, generation, tab ID, and URL
+   * so two tabs sharing the same URL or origin can never overwrite or cross-contaminate each other's preview.
+   */
+  static String cacheFileName(String environmentId, int generation, String tabId, String url) {
     String cleanUrl = canonicalCacheUrl(url);
     if (cleanUrl.isEmpty()) return "";
     String env = environmentId == null ? "" : environmentId.trim();
     if (env.isEmpty() || generation < 0) return "";
-    String key = env + "|v" + CACHE_SCHEMA_VERSION + "|" + generation + "|" + cleanUrl;
-    String digest = Sha256.hex(key.getBytes(StandardCharsets.UTF_8)).toLowerCase(Locale.ROOT);
-    return "thumb_" + digest.substring(0, 24) + ".jpg";
+    String cleanTab = tabId == null ? "" : tabId.trim();
+    String key = cleanTab.isEmpty()
+        ? (env + "|v" + CACHE_SCHEMA_VERSION + "|" + generation + "|" + cleanUrl)
+        : (env + "|v" + CACHE_SCHEMA_VERSION + "|" + generation + "|tab:" + cleanTab + "|" + cleanUrl);
+    String digest = Sha256.hash(key).toLowerCase(Locale.ROOT);
+    return CACHE_FILE_PREFIX + digest.substring(0, 24) + ".jpg";
+  }
+
+  /** Returns true for older pre-v3 thumbnail cache files that should be purged on upgrade. */
+  static boolean isLegacyCacheFile(String fileName) {
+    if (fileName == null || !fileName.endsWith(".jpg")) return false;
+    return !fileName.startsWith(CACHE_FILE_PREFIX);
+  }
+
+  /**
+   * Returns true only when Chromium's live rendered document matches the tab's URL origin and has
+   * committed without load failure, preventing a pending cross-origin navigation from capturing the
+   * previous page's pixels under the new URL.
+   */
+  static boolean canCaptureLiveSurface(String tabUrl, String liveWebUrl, boolean committedPage, boolean failed) {
+    if (!committedPage || failed) return false;
+    String expected = canonicalCacheUrl(tabUrl);
+    String actual = canonicalCacheUrl(liveWebUrl);
+    if (expected.isEmpty() || actual.isEmpty()) return false;
+    return BrowserStabilityPolicy.sameOrigin(expected, actual);
+  }
+
+  /** Returns true when a stored thumbnail's recorded URL still matches the tab's current origin. */
+  static boolean matchesTabThumbnailUrl(String tabUrl, String thumbnailUrl) {
+    return acceptsCapturedUrl(tabUrl, thumbnailUrl);
+  }
+
+  /**
+   * Window PixelCopy composites the foreground Activity window; restrict it strictly to a settled,
+   * committed, visible, non-loading selected tab so it can never capture a previous tab's SurfaceControl
+   * frame or the startup overlay.
+   */
+  static boolean canUseWindowPixelCopy(
+      boolean isSelected,
+      boolean foreground,
+      boolean windowSecure,
+      boolean startStageVisible,
+      boolean committedPage,
+      boolean loading,
+      boolean failed,
+      boolean surfaceResumed,
+      long surfaceShownAgeMs) {
+    return isSelected && foreground && !windowSecure && !startStageVisible
+        && committedPage && !loading && !failed && surfaceResumed
+        && surfaceShownAgeMs >= WINDOW_PIXELCOPY_SETTLE_MS;
+  }
+
+  /** SurfaceView PixelCopy is only valid for the currently visible, resumed, committed selected tab. */
+  static boolean canUseSurfaceViewCapture(
+      boolean isSelected,
+      boolean committedPage,
+      boolean loading,
+      boolean failed,
+      boolean surfaceResumed) {
+    return isSelected && committedPage && !loading && !failed && surfaceResumed;
   }
 
   /** Returns true when a finished async capture still belongs to the tab's current site/origin. */

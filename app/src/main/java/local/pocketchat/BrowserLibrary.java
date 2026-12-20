@@ -151,20 +151,47 @@ final class BrowserLibrary {
 
   static final class SavedTabs {
     final java.util.List<String> urls;
+    final java.util.List<String> tabIds;
+    final java.util.List<String> titles;
     final int selected;
-    SavedTabs(java.util.List<String> urls,int selected){this.urls=urls;this.selected=selected;}
+    SavedTabs(java.util.List<String> urls,int selected){
+      this(urls,Collections.emptyList(),Collections.emptyList(),selected);
+    }
+    SavedTabs(java.util.List<String> urls,java.util.List<String> tabIds,java.util.List<String> titles,int selected){
+      this.urls=urls;
+      this.tabIds=tabIds==null?Collections.emptyList():tabIds;
+      this.titles=titles==null?Collections.emptyList():titles;
+      this.selected=selected;
+    }
   }
 
   void saveTabs(EnvironmentSpec.Identity identity,java.util.List<String> urls,int selected){
+    saveTabs(identity,urls,null,null,selected);
+  }
+
+  void saveTabs(EnvironmentSpec.Identity identity,java.util.List<String> urls,java.util.List<String> tabIds,java.util.List<String> titles,int selected){
     if(identity==null)return;
-    final java.util.List<String> snapshot=new ArrayList<>(urls);
+    final java.util.List<String> urlSnap=new ArrayList<>(urls);
+    final java.util.List<String> idSnap=tabIds==null?Collections.emptyList():new ArrayList<>(tabIds);
+    final java.util.List<String> titleSnap=titles==null?Collections.emptyList():new ArrayList<>(titles);
     IO.execute(()->{
       try{
-        SavedTabsCodec.Result prepared=SavedTabsCodec.prepare(identity.environmentId,identity.generation,snapshot,selected,BrowserActivity.MAX_TABS);
+        SavedTabsCodec.Result prepared=SavedTabsCodec.prepare(identity.environmentId,identity.generation,urlSnap,selected,BrowserActivity.MAX_TABS);
         if(prepared==null){prefs.edit().remove("savedTabs").apply();return;}
         JSONArray arr=new JSONArray();
-        for(String u:prepared.urls)arr.put(u);
-        JSONObject payload=J.obj("id",identity.environmentId,"gen",identity.generation,"selected",prepared.selected,"urls",arr);
+        JSONArray idArr=new JSONArray();
+        JSONArray titleArr=new JSONArray();
+        int keep=0;
+        for(int i=0;i<urlSnap.size()&&keep<BrowserActivity.MAX_TABS;i++){
+          String u=urlSnap.get(i);
+          if(u!=null&&BrowserAddressPolicy.allowed(u)){
+            arr.put(u);
+            idArr.put(i<idSnap.size()&&idSnap.get(i)!=null?idSnap.get(i):"");
+            titleArr.put(i<titleSnap.size()&&titleSnap.get(i)!=null?titleSnap.get(i):"");
+            keep++;
+          }
+        }
+        JSONObject payload=J.obj("id",identity.environmentId,"gen",identity.generation,"selected",prepared.selected,"urls",arr,"tabIds",idArr,"titles",titleArr);
         prefs.edit().putString("savedTabs",payload.toString()).apply();
       }catch(RuntimeException ignored){}
     });
@@ -178,11 +205,22 @@ final class BrowserLibrary {
       JSONObject obj=new JSONObject(raw);
       JSONArray arr=obj.optJSONArray("urls");
       if(arr==null||arr.length()==0)return null;
+      JSONArray idArr=obj.optJSONArray("tabIds");
+      JSONArray titleArr=obj.optJSONArray("titles");
       java.util.ArrayList<String> stored=new java.util.ArrayList<>(arr.length());
-      for(int i=0;i<arr.length();i++)stored.add(arr.optString(i,""));
+      java.util.ArrayList<String> keptIds=new java.util.ArrayList<>(arr.length());
+      java.util.ArrayList<String> keptTitles=new java.util.ArrayList<>(arr.length());
+      for(int i=0;i<arr.length();i++){
+        String u=arr.optString(i,"");
+        stored.add(u);
+        if(keptIds.size()<BrowserActivity.MAX_TABS&&BrowserAddressPolicy.allowed(u)){
+          keptIds.add(idArr!=null&&i<idArr.length()?idArr.optString(i,""):"");
+          keptTitles.add(titleArr!=null&&i<titleArr.length()?titleArr.optString(i,""):"");
+        }
+      }
       SavedTabsCodec.Result restored=SavedTabsCodec.restore(identity.environmentId,identity.generation,
           obj.optString("id"),obj.optInt("gen",-1),stored,obj.optInt("selected",0),BrowserActivity.MAX_TABS);
-      return restored==null?null:new SavedTabs(new java.util.ArrayList<>(restored.urls),restored.selected);
+      return restored==null?null:new SavedTabs(new java.util.ArrayList<>(restored.urls),keptIds,keptTitles,restored.selected);
     }catch(JSONException|RuntimeException ignored){return null;}
   }
 

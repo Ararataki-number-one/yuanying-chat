@@ -2135,5 +2135,53 @@ public final class PocketCoreFeaturesTest {
     check("acceptsCapturedUrl allows same-origin SPA navigation and rejects cross-origin stale captures",
         TabThumbnailPolicy.acceptsCapturedUrl("https://chatgpt.com/c/new", "https://chatgpt.com/c/old")
             && !TabThumbnailPolicy.acceptsCapturedUrl("https://antigravity.google.com/", "https://chatgpt.com/"));
+
+    // 5. Per-tab & real-UUID URL hash isolation, legacy v1/v2 purge, and cross-origin/PixelCopy capture safety gates
+    String realUuid = "c856863d-0c8c-48b3-a7b3-75de3c48262b";
+    String uuidSiteA = TabThumbnailPolicy.cacheFileName(realUuid, 1, "https://antigravity.google.com/");
+    String uuidSiteB = TabThumbnailPolicy.cacheFileName(realUuid, 1, "https://fzu503.com/");
+    String uuidGen2 = TabThumbnailPolicy.cacheFileName(realUuid, 2, "https://antigravity.google.com/");
+    check("cacheFileName uses true SHA-256 digest so long UUID environments never collide across URLs or generations",
+        uuidSiteA.startsWith(TabThumbnailPolicy.CACHE_FILE_PREFIX)
+            && !uuidSiteA.equals(uuidSiteB)
+            && !uuidSiteA.equals(uuidGen2)
+            && !uuidSiteB.equals(uuidGen2));
+    String tab1File = TabThumbnailPolicy.cacheFileName(realUuid, 1, "tab-1", "https://antigravity.google.com/");
+    String tab2File = TabThumbnailPolicy.cacheFileName(realUuid, 1, "tab-2", "https://antigravity.google.com/");
+    check("per-tab cacheFileName isolates distinct tabs sharing the same URL under v3 prefix",
+        tab1File.startsWith(TabThumbnailPolicy.CACHE_FILE_PREFIX)
+            && tab2File.startsWith(TabThumbnailPolicy.CACHE_FILE_PREFIX)
+            && !tab1File.equals(tab2File)
+            && !tab1File.equals(uuidSiteA)
+            && !tab1File.equals(f1));
+    check("isLegacyCacheFile flags pre-v3 thumbnail files for upgrade purge while keeping v3 files",
+        TabThumbnailPolicy.isLegacyCacheFile("thumb_0123456789abcdef01234567.jpg")
+            && !TabThumbnailPolicy.isLegacyCacheFile(tab1File)
+            && !TabThumbnailPolicy.isLegacyCacheFile("notes.txt"));
+    check("canCaptureLiveSurface blocks uncommitted, failed, blank, and cross-origin live-URL mismatches",
+        !TabThumbnailPolicy.canCaptureLiveSurface("https://antigravity.google.com/", "https://fzu503.com/", true, false)
+            && !TabThumbnailPolicy.canCaptureLiveSurface("https://antigravity.google.com/", "about:blank", true, false)
+            && !TabThumbnailPolicy.canCaptureLiveSurface("https://antigravity.google.com/", "https://antigravity.google.com/", false, false)
+            && !TabThumbnailPolicy.canCaptureLiveSurface("https://antigravity.google.com/", "https://antigravity.google.com/", true, true)
+            && TabThumbnailPolicy.canCaptureLiveSurface("https://antigravity.google.com/app", "https://antigravity.google.com/", true, false));
+    check("matchesTabThumbnailUrl blocks rendering a previous site's thumbnail on a cross-origin tab",
+        !TabThumbnailPolicy.matchesTabThumbnailUrl("https://antigravity.google.com/", "https://fzu503.com/")
+            && !TabThumbnailPolicy.matchesTabThumbnailUrl("https://antigravity.google.com/", "")
+            && TabThumbnailPolicy.matchesTabThumbnailUrl("https://fzu503.com/control", "https://fzu503.com/"));
+    check("canUseWindowPixelCopy requires settled, visible, committed, non-loading active tab without overlay",
+        !TabThumbnailPolicy.canUseWindowPixelCopy(false, true, false, false, true, false, false, true, 1000L)
+            && !TabThumbnailPolicy.canUseWindowPixelCopy(true, true, false, true, true, false, false, true, 1000L)
+            && !TabThumbnailPolicy.canUseWindowPixelCopy(true, true, false, false, false, false, false, true, 1000L)
+            && !TabThumbnailPolicy.canUseWindowPixelCopy(true, true, false, false, true, true, false, true, 1000L)
+            && !TabThumbnailPolicy.canUseWindowPixelCopy(true, true, false, false, true, false, false, true, 200L)
+            && !TabThumbnailPolicy.canUseWindowPixelCopy(true, true, true, false, true, false, false, true, 1000L)
+            && TabThumbnailPolicy.canUseWindowPixelCopy(true, true, false, false, true, false, false, true, 500L));
+    check("canUseSurfaceViewCapture strictly rejects hidden/background, loading, paused, or failed tabs",
+        !TabThumbnailPolicy.canUseSurfaceViewCapture(false, true, false, false, true)
+            && !TabThumbnailPolicy.canUseSurfaceViewCapture(true, false, false, false, true)
+            && !TabThumbnailPolicy.canUseSurfaceViewCapture(true, true, true, false, true)
+            && !TabThumbnailPolicy.canUseSurfaceViewCapture(true, true, false, true, true)
+            && !TabThumbnailPolicy.canUseSurfaceViewCapture(true, true, false, false, false)
+            && TabThumbnailPolicy.canUseSurfaceViewCapture(true, true, false, false, true));
   }
 }

@@ -56,6 +56,9 @@ final class BrowserSurfaceBinder {
         if(a.destroyed||!a.live(tab,source)||tab.generation!=navGen)return;
         if(reloadUrl){
           if(!a.fingerprintTraffic(tab,source)||!BrowserAddressPolicy.allowed(url))return;
+          if(!BrowserStabilityPolicy.sameOrigin(tab.url,url)&&a.tabController!=null){
+            a.tabController.invalidateTabThumbnailForNavigation(tab);
+          }
           tab.url=url;
           tab.committedPage=false;
           tab.lastDesktopOrigin="";
@@ -281,6 +284,8 @@ final class BrowserSurfaceBinder {
           boolean crossOrigin=!BrowserStabilityPolicy.sameOrigin(tab.url,url);
           tab.url=url;
           if(crossOrigin){
+            tab.committedPage=false;
+            if(a.tabController!=null)a.tabController.invalidateTabThumbnailForNavigation(tab);
             a.beforeFingerprintNavigation(tab);
             a.ensureFingerprintBinding(tab);
           }
@@ -303,6 +308,7 @@ final class BrowserSurfaceBinder {
             tab.committedPage=false;
             tab.lastViewportSignature="";
             tab.lastZoomHost="";
+            if(a.tabController!=null)a.tabController.invalidateTabThumbnailForNavigation(tab);
           }
         }
         if(!a.fingerprintTraffic(tab,source)||!BrowserAddressPolicy.allowed(url)&&!"about:blank".equals(url)){
@@ -319,8 +325,13 @@ final class BrowserSurfaceBinder {
         if(!a.live(tab,source))return;
         String curUrl=BrowserActivity.safeUrl(source);
         if(BrowserAddressPolicy.allowed(curUrl)){
+          if(!curUrl.equals(tab.url)){
+            if(!BrowserStabilityPolicy.sameOrigin(tab.url,curUrl)&&a.tabController!=null){
+              a.tabController.invalidateTabThumbnailForNavigation(tab);
+            }
+            tab.url=curUrl;
+          }
           tab.committedPage=true;
-          if(!curUrl.equals(tab.url))tab.url=curUrl;
         }
         if(GoogleAuthCompatPolicy.isGoogleAuthUrl(curUrl)!=tab.googleAuthCompatActive){
           scheduleDeferredGoogleAuthNavigation(tab,source,curUrl,false);
@@ -342,7 +353,9 @@ final class BrowserSurfaceBinder {
             a.lastProgressValue=value;
             a.setLoadingProgress(value);
           }
-          if(value>=85&&tab.committedPage&&!tab.failed&&(tab.thumbnail==null||tab.thumbnail.isRecycled())&&a.foreground&&a.tabController!=null){
+          if(value>=85&&a.foreground&&a.tabController!=null
+              &&(tab.thumbnail==null||tab.thumbnail.isRecycled()||!TabThumbnailPolicy.matchesTabThumbnailUrl(tab.url,tab.thumbnailUrl))
+              &&TabThumbnailPolicy.canCaptureLiveSurface(tab.url,BrowserActivity.safeUrl(source),tab.committedPage,tab.failed)){
             a.tabController.captureTabThumbnail(tab,false,null);
           }
         }

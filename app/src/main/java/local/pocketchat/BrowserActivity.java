@@ -72,8 +72,10 @@ public class BrowserActivity extends ThemedActivity {
     float lastAppliedZoom=Float.NaN;
     Runnable pendingThumbCapture,pendingThumbSettledCapture,pendingAuthTransition;
     final java.util.concurrent.atomic.AtomicInteger blockedCount=new java.util.concurrent.atomic.AtomicInteger();
+    final String thumbId;
     volatile Bitmap thumbnail;
-    long thumbnailCapturedAt,lastUsedMono;
+    volatile String thumbnailUrl="";
+    long thumbnailCapturedAt,thumbnailEpoch,surfaceShownMono,lastUsedMono;
     boolean thumbnailCapturing;
     final java.util.List<Runnable> thumbWaiters=new java.util.ArrayList<>();
     volatile ChromiumFingerprintRuntime.Prepared fingerprint;
@@ -82,7 +84,13 @@ public class BrowserActivity extends ThemedActivity {
     volatile boolean fingerprintReady;
     boolean fingerprintValidating,fingerprintStarted,fingerprintBindingPending,fingerprintBindingReady;
     long surfaceGeneration;String fingerprintProviderPackage="",fingerprintProviderVersion="",fingerprintError="",fingerprintNavigation;
-    Tab(String url){this.url=url;this.lastUsedMono=SystemClock.elapsedRealtime();}
+    Tab(String url){this(url,null,"");}
+    Tab(String url,String thumbId,String title){
+      this.url=url;
+      this.thumbId=(thumbId!=null&&!thumbId.trim().isEmpty())?thumbId.trim():java.util.UUID.randomUUID().toString();
+      this.title=title==null?"":title;
+      this.lastUsedMono=SystemClock.elapsedRealtime();
+    }
   }
 
   int profileSlot(){return 0;}
@@ -166,14 +174,31 @@ public class BrowserActivity extends ThemedActivity {
     if(state!=null&&openedEnvironment.environmentId.equals(state.getString(EnvironmentOverviewUi.ID))
         &&openedEnvironment.generation==state.getInt(EnvironmentOverviewUi.GENERATION,-1)
         &&state.getStringArrayList("browser.urls")!=null){
-      ArrayList<String> urls=state.getStringArrayList("browser.urls");int at=state.getInt("browser.selected");
-      for(String url:urls)if(tabs.size()<MAX_TABS&&BrowserAddressPolicy.allowed(url))tabs.add(new Tab(url));
+      ArrayList<String> urls=state.getStringArrayList("browser.urls");
+      ArrayList<String> ids=state.getStringArrayList("browser.tabIds");
+      ArrayList<String> titles=state.getStringArrayList("browser.titles");
+      int at=state.getInt("browser.selected");
+      for(int i=0;i<urls.size();i++){
+        String url=urls.get(i);
+        if(tabs.size()<MAX_TABS&&BrowserAddressPolicy.allowed(url)){
+          String tid=ids!=null&&i<ids.size()?ids.get(i):null;
+          String ttl=titles!=null&&i<titles.size()?titles.get(i):"";
+          tabs.add(new Tab(url,tid,ttl));
+        }
+      }
       if(!tabs.isEmpty())select(tabs.get(Math.max(0,Math.min(at,tabs.size()-1))));
     }
     if(tabs.isEmpty()&&initial==null&&BrowserPreferences.restoreTabs(this)){
       BrowserLibrary.SavedTabs saved=library.restoreTabs(openedEnvironment);
       if(saved!=null&&!saved.urls.isEmpty()){
-        for(String url:saved.urls)if(tabs.size()<MAX_TABS&&BrowserAddressPolicy.allowed(url))tabs.add(new Tab(url));
+        for(int i=0;i<saved.urls.size();i++){
+          String url=saved.urls.get(i);
+          if(tabs.size()<MAX_TABS&&BrowserAddressPolicy.allowed(url)){
+            String tid=i<saved.tabIds.size()?saved.tabIds.get(i):null;
+            String ttl=i<saved.titles.size()?saved.titles.get(i):"";
+            tabs.add(new Tab(url,tid,ttl));
+          }
+        }
         if(!tabs.isEmpty())select(tabs.get(Math.max(0,Math.min(saved.selected,tabs.size()-1))));
       }
     }
@@ -616,6 +641,9 @@ public class BrowserActivity extends ThemedActivity {
     }
     tab.loading=false;
     if(!tab.failed&&BrowserAddressPolicy.allowed(url)){
+      if(!BrowserStabilityPolicy.sameOrigin(tab.url,url)&&tabController!=null){
+        tabController.invalidateTabThumbnailForNavigation(tab);
+      }
       tab.committedPage=true;
       tab.url=url;
       syncDesktopViewport(tab,source);
@@ -809,6 +837,12 @@ public class BrowserActivity extends ThemedActivity {
       if(!beginPageNavigation(tab,view))return;
       long navigation=tab.generation;
       if(!pageNavigationCurrent(tab,view,tab,navigation))return;
+      boolean crossOrigin=!BrowserStabilityPolicy.sameOrigin(tab.url,url);
+      if(crossOrigin){
+        tab.committedPage=false;
+        tab.title="";
+        if(tabController!=null)tabController.invalidateTabThumbnailForNavigation(tab);
+      }
       tab.url=url;tab.savedNavigation=null;
       if(view!=null&&fingerprintTraffic(tab,view)){
         tab.fingerprintNavigation=null;
@@ -1225,8 +1259,14 @@ public class BrowserActivity extends ThemedActivity {
   }
 
   @Override protected void onSaveInstanceState(Bundle state){
-    ArrayList<String> urls=new ArrayList<>();for(Tab tab:tabs)urls.add(tab.url);
-    state.putStringArrayList("browser.urls",urls);state.putInt("browser.selected",tabs.indexOf(selected));
+    ArrayList<String> urls=new ArrayList<>();
+    ArrayList<String> ids=new ArrayList<>();
+    ArrayList<String> titles=new ArrayList<>();
+    for(Tab tab:tabs){urls.add(tab.url);ids.add(tab.thumbId);titles.add(tab.title==null?"":tab.title);}
+    state.putStringArrayList("browser.urls",urls);
+    state.putStringArrayList("browser.tabIds",ids);
+    state.putStringArrayList("browser.titles",titles);
+    state.putInt("browser.selected",tabs.indexOf(selected));
     if(openedEnvironment!=null){state.putString(EnvironmentOverviewUi.ID,openedEnvironment.environmentId);state.putInt(EnvironmentOverviewUi.GENERATION,openedEnvironment.generation);}
     super.onSaveInstanceState(state);
   }
