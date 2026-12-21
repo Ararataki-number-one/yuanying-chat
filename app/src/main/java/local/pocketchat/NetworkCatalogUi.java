@@ -199,13 +199,13 @@ final class NetworkCatalogUi {
     boolean editing=existing!=null;ReferenceUi.Modal d=new ReferenceUi.Modal(a,(editing?"编辑":"添加")+NetworkWorkspaceUi.roleName(role)+"订阅");
     LinearLayout form=ReferenceUi.modalGroup(a);
     EditText name=ReferenceUi.modalInput(form,"订阅名称",editing?existing.optString("name"):"","例如：工作"+NetworkWorkspaceUi.roleName(role),true);
-    EditText url=ReferenceUi.mono(ReferenceUi.modalInput(form,"订阅地址",editing?existing.optString("url"):"","https://…",true));
+    EditText url=ReferenceUi.mono(ReferenceUi.modalInput(form,"订阅地址",editing?existing.optString("url"):"","https:// 或 http:// 订阅地址",true));
     url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
     url.setImeOptions(EditorInfo.IME_ACTION_DONE);
     d.body.addView(form,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(d.body,NetworkCatalog.EXIT.equals(role)
-        ?"Clash / Mihomo 格式。可指定其中的 SOCKS5 节点作为固定出口，出口不会参与随机选择。"
-        :"支持 Clash / Mihomo 订阅格式。");
+        ?"支持 Clash / Mihomo 格式（HTTPS / HTTP）。可指定其中的 SOCKS5 节点作为固定出口，出口不会参与随机选择。"
+        :"支持 Clash / Mihomo 订阅格式（HTTPS / HTTP）。");
     TextView error=ReferenceUi.modalErrorBanner(d.body);final boolean[] saving={false};
     d.buttons("取消",d::dismiss,"保存订阅",()->{
       if(saving[0])return;String title=name.getText().toString().trim(),address=url.getText().toString().trim();if(title.isEmpty()){ReferenceUi.fieldError(name,error,"请填写订阅名称后再保存。");d.resize();return;}
@@ -219,7 +219,7 @@ final class NetworkCatalogUi {
     });d.show();
   }
 
-  String sourceEditError(Exception error){String message=error.getMessage();return message==null||message.contains("://")?"订阅无法保存，请检查名称和 HTTPS 地址后重试。":message;}
+  String sourceEditError(Exception error){String message=error.getMessage();return message==null||message.contains("://")?"订阅无法保存，请检查名称和 HTTP/HTTPS 地址后重试。":message;}
 
   void exitForm(JSONObject existing,Runnable next){
     boolean editing=existing!=null;ReferenceUi.Modal d=new ReferenceUi.Modal(a,editing?"编辑固定出口":"添加固定出口");
@@ -266,7 +266,7 @@ final class NetworkCatalogUi {
     ui.windowDialogs.field(d,"更新于",ui.updated(source.optLong("lastSuccessAt",source.optLong("updatedAt"))));
     if(!isLocal){
       String subUrl=source.optString("url");
-      boolean secure=subUrl.startsWith("https://");
+      boolean secure=subUrl.regionMatches(true,0,"https://",0,8);
       kvCard.addView(ReferenceUi.modalDivider(a,16));
       LinearLayout urlBlock=DesignUi.column(a);urlBlock.setPadding(dp(12),dp(10),dp(12),dp(12));
       LinearLayout uHead=DesignUi.row(a);uHead.setGravity(Gravity.CENTER_VERTICAL);uHead.setPadding(dp(4),0,dp(4),dp(8));

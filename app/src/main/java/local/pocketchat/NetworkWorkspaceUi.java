@@ -147,7 +147,10 @@ final class NetworkWorkspaceUi {
       ReferenceUi.attachPressScale(row,0.985f);
       row.setOnClickListener(v->{ReferenceUi.hapticTick(v);details(item);});row.setFocusable(true);
       String description=s.name+"，"+connectionLabel+"，"+s.mainline()+"，"+windowSubline(s);
-      if(running!=null&&"internal".equals(running.optString("mode")))description+="，入口："+displayEntry(running)+"，固定出口："+displayExit(running)+"，目的地："+destinationLabel;
+      if(running!=null&&"internal".equals(running.optString("mode"))){
+        boolean runningEntryOnly=NetworkRoutePolicy.isEntryOnlyExit(running.optString("exitSource"));
+        description+="，入口："+displayEntry(running)+(runningEntryOnly?"，出站：入口直出":"，固定出口："+displayExit(running))+"，目的地："+destinationLabel;
+      }
       if(item.optBoolean("pendingNetwork"))description+="，等待应用："+pendingSummary(item);
       row.setContentDescription(description+"，查看窗口详情");
       LinearLayout.LayoutParams card=new LinearLayout.LayoutParams(-1,-2);if(count>0)card.topMargin=dp(10);group.addView(row,card);count++;
@@ -175,8 +178,10 @@ final class NetworkWorkspaceUi {
     LinearLayout route=DesignUi.column(a);route.setPadding(0,dp(8),0,dp(2));
     View divider=new View(a);divider.setBackgroundColor(AppAppearance.color(DesignUi.LINE));
     LinearLayout.LayoutParams rule=new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2));rule.bottomMargin=dp(7);route.addView(divider,rule);
-    String[] labels={"入口","固定出口","目的地"},values={displayEntry(running),displayExit(running),destinationLabel};
-    String[] countries={NetworkCountryHint.code(running.optString("entry")),exitCountry(running),""};
+    boolean entryOnly=NetworkRoutePolicy.isEntryOnlyExit(running.optString("exitSource"));
+    String[] labels=entryOnly?new String[]{"入口","目的地"}:new String[]{"入口","固定出口","目的地"};
+    String[] values=entryOnly?new String[]{displayEntry(running),destinationLabel}:new String[]{displayEntry(running),displayExit(running),destinationLabel};
+    String[] countries=entryOnly?new String[]{NetworkCountryHint.code(running.optString("entry")),""}:new String[]{NetworkCountryHint.code(running.optString("entry")),exitCountry(running),""};
     for(int i=0;i<labels.length;i++){
       LinearLayout stage=DesignUi.row(a);stage.setGravity(Gravity.TOP);stage.setMinimumHeight(dp(26));
       View marker=NetworkWorkspaceStyle.routeMark(a,i,i==labels.length-1);stage.addView(marker,new LinearLayout.LayoutParams(dp(20),-1));
@@ -257,18 +262,20 @@ final class NetworkWorkspaceUi {
   static String entryModeLabel(String mode){return NetworkOptimizationPolicy.label(mode);}
   static JSONObject runningConfiguration(WindowNetworkState state){JSONObject value=state.runtime.optJSONObject("runningConfiguration");long at=state.runtime.optLong("at");return state.runtime.optBoolean("uiLive")&&at>0&&state.now>=at-60000&&state.now-at<45000&&value!=null&&!state.environmentId.isEmpty()&&state.environmentId.equals(value.optString("environmentId"))&&state.environmentGeneration==value.optLong("generation",-1)&&!value.optString("mode").isEmpty()&&!value.optString("configurationFingerprint").isEmpty()?value:null;}
   static String displayEntry(JSONObject config){String entry=config.optString("entry");return entry.isEmpty()?"入口待确认":nodeName(entry);}
-  static String displayExit(JSONObject config){String exit=config.optString("exitName");if("subscription".equals(config.optString("exitSource")))exit=config.optString("exitNodeName",exit);if(exit.isEmpty())exit=config.optString("exitHost");return exit.isEmpty()?"固定出口待确认":nodeName(exit);}
+  static String displayExit(JSONObject config){if(NetworkRoutePolicy.isEntryOnlyExit(config.optString("exitSource")))return "入口直出（无固定出口）";String exit=config.optString("exitName");if("subscription".equals(config.optString("exitSource")))exit=config.optString("exitNodeName",exit);if(exit.isEmpty())exit=config.optString("exitHost");return exit.isEmpty()?"固定出口待确认":nodeName(exit);}
   static String externalName(JSONObject config){Object proxy=config.opt("proxy");return Boolean.TRUE.equals(proxy)||proxy instanceof String&&!((String)proxy).isEmpty()?"应用专用代理":"手机网络 / VPN";}
   static JSONObject metadata(JSONObject item){JSONObject value=item==null?null:item.optJSONObject("uiMetadata");return value==null?new JSONObject():value;}
   static String version(long value){return value>0?"v"+value:"待确认";}
   static String metadataSummary(JSONObject item){JSONObject meta=metadata(item);if(!meta.optBoolean("available"))return "配置版本暂时无法读取";return "已保存 "+version(meta.optLong("desiredRevision"))+" · 网页配置已确认 "+version(meta.optLong("appliedRevision"));}
   static String pendingCandidateId(JSONObject pending,JSONObject marker){return marker==null?pending.length()==0?"":"legacy:"+NativeNetwork.hash(pending.toString()):marker.optString("id");}
-  static String pendingSummary(JSONObject item){JSONObject config=item.optJSONObject("pendingConfig");if(!metadata(item).optBoolean("pendingReady",true))return "保存状态待恢复";if(config==null)return "配置待确认";return "external".equals(item.optString("pendingAction"))?externalName(config):entryModeLabel(config.optString("entryMode"))+" · "+displayEntry(config)+" → "+displayExit(config);}
+  static String pendingSummary(JSONObject item){JSONObject config=item.optJSONObject("pendingConfig");if(!metadata(item).optBoolean("pendingReady",true))return "保存状态待恢复";if(config==null)return "配置待确认";if("external".equals(item.optString("pendingAction")))return externalName(config);if(NetworkRoutePolicy.isEntryOnlyExit(config.optString("exitSource")))return entryModeLabel(config.optString("entryMode"))+" · "+displayEntry(config)+"（仅入口）";return entryModeLabel(config.optString("entryMode"))+" · "+displayEntry(config)+" → "+displayExit(config);}
   CharSequence pendingPresentation(JSONObject item){
     JSONObject config=item.optJSONObject("pendingConfig");
     if(!metadata(item).optBoolean("pendingReady",true)||config==null||"external".equals(item.optString("pendingAction")))return "等待应用 · "+pendingSummary(item);
     android.text.SpannableStringBuilder text=new android.text.SpannableStringBuilder("等待应用 · "+entryModeLabel(config.optString("entryMode"))+" · ");
-    NetworkCountryIcon.append(text,a,displayEntry(config),NetworkCountryHint.code(config.optString("entry")));text.append(" → ");
+    NetworkCountryIcon.append(text,a,displayEntry(config),NetworkCountryHint.code(config.optString("entry")));
+    if(NetworkRoutePolicy.isEntryOnlyExit(config.optString("exitSource"))){text.append("（仅入口）");return text;}
+    text.append(" → ");
     NetworkCountryIcon.append(text,a,displayExit(config),exitCountry(config));return text;
   }
   static String exitCountry(JSONObject config){
@@ -294,7 +301,7 @@ final class NetworkWorkspaceUi {
     JSONObject source=catalog.subscription(role,ref);return source!=null&&id.equals(source.optString("id"));
   }
   boolean manualReference(JSONObject config,String id){
-    if(config==null||"subscription".equals(config.optString("exitSource")))return false;
+    if(config==null||"subscription".equals(config.optString("exitSource"))||NetworkRoutePolicy.isEntryOnlyExit(config.optString("exitSource")))return false;
     JSONObject row=catalog.exit(config.optString("exitLibraryId",NetworkCatalog.exitId(config)));return row!=null&&id.equals(row.optString("id"));
   }
   int uses(String id){return referenceCount(null,id);}

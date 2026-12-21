@@ -594,7 +594,9 @@ public class NetworkUiProvider extends ContentProvider {
     if(refresh)n.refreshLatency(true);
     long now=System.currentTimeMillis();
     JSONObject settings=n.settings==null?new JSONObject():n.settings;
-    String exitNode=NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName");
+    boolean entryOnly=NativeNetwork.entryOnlyExit(settings);
+    result.putBoolean("entryOnly",entryOnly);
+    String exitNode=entryOnly?"":(NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName"));
     if(exitNode.startsWith("Exit|"))exitNode=exitNode.substring(5);
     exitNode=exitNode==null?"":exitNode.trim();
     result.putString("exitNode",exitNode);
@@ -605,8 +607,8 @@ public class NetworkUiProvider extends ContentProvider {
       NetworkRegion.lookupAsync(profile,exitIp,new java.net.Proxy(java.net.Proxy.Type.HTTP,new java.net.InetSocketAddress("127.0.0.1",n.proxyPort)),null);
     }
     if(exitCode.isEmpty()){
-      String declared=settings.optString("exitRegion","");
-      String hint=NetworkCountryHint.code(exitNode,declared);
+      String declared=entryOnly?"":settings.optString("exitRegion","");
+      String hint=entryOnly?NetworkCountryHint.code(n.currentEntry):NetworkCountryHint.code(exitNode,declared);
       if(!hint.isEmpty()){
         exitCode=hint;
         if(exitRegion.isEmpty())exitRegion=NodeRegion.country(hint);

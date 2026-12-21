@@ -359,6 +359,7 @@ final class ReferenceUi {
   static void fieldError(EditText field,TextView banner,String message){ReferenceControls.fieldError(field,banner,message);}
   static LinearLayout stepRail(Context c,String[] steps,int current,java.util.function.IntConsumer jump){return ReferenceControls.stepRail(c,steps,current,jump);}
   static LinearLayout routeTopologyStrip(Context c,String entryName,String entryMeta,String exitName,String exitMeta,int statusTone){return ReferenceControls.routeTopologyStrip(c,entryName,entryMeta,exitName,exitMeta,statusTone);}
+  static LinearLayout routeTopologyStrip(Context c,String entryName,String entryMeta,String exitTag,String exitName,String exitMeta,int statusTone){return ReferenceControls.routeTopologyStrip(c,entryName,entryMeta,exitTag,exitName,exitMeta,statusTone);}
   static LinearLayout specStrip(Context c,String[][] pairs){return ReferenceControls.specStrip(c,pairs);}
   static LinearLayout capacityBar(Context c,String label,int used,int max){return ReferenceControls.capacityBar(c,label,used,max);}
   static LinearLayout permissionPostureStrip(Context c,String[][] items){return ReferenceControls.permissionPostureStrip(c,items);}

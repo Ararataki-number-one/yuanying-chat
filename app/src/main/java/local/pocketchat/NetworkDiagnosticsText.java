@@ -25,7 +25,8 @@ final class NetworkDiagnosticsText {
     JSONObject website=runtime.optJSONObject("website");
     String response=current&&website!=null&&window.entry.equals(website.optString("entry"))
       ?WebsiteProbe.line(website,window.now):"网站响应未测";
-    return text+"\n线路模式：入口 → 固定出口 → 检测网站\n检测方式：HEAD"
+    String routeDesc=NativeNetwork.entryOnlyExit(window.config)?"订阅入口 → 检测网站（单跳）":"入口 → 固定出口 → 检测网站";
+    return text+"\n线路模式："+routeDesc+"\n检测方式：HEAD"
       +"\nChatGPT 网站："+response+"\n网站首响应只反映网络响应耗时。";
   }
 

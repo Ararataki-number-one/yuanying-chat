@@ -22,17 +22,18 @@ final class EnvironmentSpecMigration {
     String url=network.optString("subscriptionUrl"),entry=network.optString("entry");
     String entrySource=network.optString("entrySubscriptionId",network.optString("entrySourceId",url.isEmpty()?"":"entry-source-"+hash(url)));
     String entryNode=network.optString("entryNodeKey",network.optString("entryNodeId",entry.isEmpty()?"":"legacy-entry-"+hash(entry)));
-    String exitFingerprint=network.optString("exitHost").isEmpty()?"":hash(network.optString("exitHost")+":"+network.optInt("exitPort")+":"+network.optString("exitUser")+":"+network.optString("exitPassword"));
-    boolean subscribed="subscription".equals(network.optString("exitSource"));
-    String exitSource=subscribed?network.optString("exitSubscriptionId"):network.optString("exitLibraryId",network.optString("exitSourceId",""));
-    String exitNode=subscribed?network.optString("exitNodeKey"):network.optString("exitNodeId",exitFingerprint);
+    boolean entryOnly=NetworkRoutePolicy.isEntryOnlyExit(network.optString("exitSource"));
+    String exitFingerprint=entryOnly||network.optString("exitHost").isEmpty()?"":hash(network.optString("exitHost")+":"+network.optInt("exitPort")+":"+network.optString("exitUser")+":"+network.optString("exitPassword"));
+    boolean subscribed=!entryOnly&&"subscription".equals(network.optString("exitSource"));
+    String exitSource=entryOnly?"none":subscribed?network.optString("exitSubscriptionId"):network.optString("exitLibraryId",network.optString("exitSourceId",""));
+    String exitNode=entryOnly?"":subscribed?network.optString("exitNodeKey"):network.optString("exitNodeId",exitFingerprint);
     String selection=network.optString("entryMode");
     if(!selection.isEmpty()&&!"manual".equals(selection)&&!"latency".equals(selection)&&!"random".equals(selection))throw new IllegalArgumentException("Invalid legacy entry selection");
     // Hash the credential-bearing old proxy string rather than copying it.
-    String subscribedIdentity=subscribed&&!exitNode.isEmpty()?hash("subscription|"+exitSource+"|"+exitNode):exitFingerprint;
+    String subscribedIdentity=entryOnly?NetworkRoutePolicy.entryOnlyExitIdentity(url,network.optString("entrySubscriptionId")):subscribed&&!exitNode.isEmpty()?hash("subscription|"+exitSource+"|"+exitNode):exitFingerprint;
     String credentialRevision=network.optString("exitCredentialRevision",network.optString("credentialRevision","internal".equals(networkMode)?subscribedIdentity:externalProxy==null||externalProxy.isEmpty()?"":hash(externalProxy)));
     String entryRevision=network.optString("entryConfigRevision",sourceRevision(network,"entry",true));
-    String exitRevision=network.optString("exitConfigRevision",subscribed?sourceRevision(network,"exit",false):exitFingerprint);
+    String exitRevision=network.optString("exitConfigRevision",entryOnly?"none":subscribed?sourceRevision(network,"exit",false):exitFingerprint);
     EnvironmentSpec.NetworkBinding route=new EnvironmentSpec.NetworkBinding(networkMode,entrySource,entryNode,exitSource,exitNode,selection,credentialRevision,entryRevision,exitRevision);
     return EnvironmentSpec.initial(identity,new EnvironmentSpec.Configuration(browser,route));
   }

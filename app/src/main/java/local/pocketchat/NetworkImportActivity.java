@@ -30,23 +30,23 @@ public final class NetworkImportActivity extends ThemedActivity {
   @Override protected void onDestroy(){if(workspace!=null)workspace.close();super.onDestroy();}
   void menu(){
     ReferenceUi.Modal d=new ReferenceUi.Modal(this,"导入网络").asSheet();current=d;d.cancel=this::finish;
-    d.body.addView(ReferenceUi.modalInfo(this,"shield","先预览分享配置","打开 .pocketnet 文件，或粘贴别人分享的配置。"),new LinearLayout.LayoutParams(-1,-2));
+    d.body.addView(ReferenceUi.modalInfo(this,"shield","先预览配置或订阅","打开 .pocketnet 文件，或粘贴分享配置、HTTP/HTTPS 订阅链接。"),new LinearLayout.LayoutParams(-1,-2));
     LinearLayout card=ReferenceUi.modalGroup(this);
     TextView err=ReferenceUi.modalErrorBanner(d.body);
     ReferenceUi.modalRowAction(card,"file","选择分享文件",false,()->{
       try{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");startActivityForResult(intent,PICK);}
-      catch(ActivityNotFoundException e){ReferenceUi.fieldError(null,err,"此设备没有文件选择器，请粘贴配置导入。");ReferenceUi.hapticReject(d.root);d.resize();}
+      catch(ActivityNotFoundException e){ReferenceUi.fieldError(null,err,"此设备没有文件选择器，请粘贴配置或订阅链接导入。");ReferenceUi.hapticReject(d.root);d.resize();}
     });
-    ReferenceUi.modalRowAction(card,"clipboard","粘贴配置",false,()->{d.dismiss();paste();});
+    ReferenceUi.modalRowAction(card,"clipboard","粘贴配置或订阅链接",false,()->{d.dismiss();paste();});
     LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=DesignUi.dp(this,10);
     d.body.addView(card,1,cp);
     d.show();
   }
   void paste(){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(this,"粘贴网络配置");current=d;
+    ReferenceUi.Modal d=new ReferenceUi.Modal(this,"粘贴配置或订阅链接");current=d;
     d.cancel=()->{d.dismiss();menu();};
     LinearLayout card=ReferenceUi.modalGroup(this);
-    EditText input=ReferenceUi.mono(ReferenceUi.modalInput(card,"分享配置","","粘贴收到的配置",true));
+    EditText input=ReferenceUi.mono(ReferenceUi.modalInput(card,"分享配置或订阅链接","","粘贴 .pocketnet 配置或 http(s):// 订阅地址",true));
     input.setSingleLine(false);input.setMinLines(4);input.setMaxLines(7);input.setGravity(Gravity.TOP|Gravity.START);
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     TextView err=ReferenceUi.modalErrorBanner(d.body);
@@ -57,7 +57,7 @@ public final class NetworkImportActivity extends ThemedActivity {
     });
     d.buttons("取消",d.cancel,"预览",()->{
       String text=input.getText().toString();
-      if(text.trim().isEmpty()){ReferenceUi.fieldError(input,err,"请先粘贴收到的分享配置文本。");d.resize();return;}
+      if(text.trim().isEmpty()){ReferenceUi.fieldError(input,err,"请先粘贴分享配置文本或订阅链接。");d.resize();return;}
       ReferenceUi.hapticClick(d.root);d.dismiss();parse(text);
     });
     d.show();
@@ -80,13 +80,13 @@ public final class NetworkImportActivity extends ThemedActivity {
     if(isFinishing()||isDestroyed())return;
     if(current!=null)current.dismiss();
     ReferenceUi.Modal d=new ReferenceUi.Modal(this,"无法导入");current=d;d.cancel=this::finish;
-    d.body.addView(ReferenceUi.modalWarning(this,"info","分享配置无法读取","文件不可读取、配置不完整或版本不支持。请重新选择 .pocketnet 分享文件，或让发送方重新分享。"),new LinearLayout.LayoutParams(-1,-2));
+    d.body.addView(ReferenceUi.modalWarning(this,"info","配置或链接无法读取","文件不可读取、配置不完整或地址格式不支持。请检查 .pocketnet 分享文件，或粘贴完整的 HTTP/HTTPS 订阅链接。"),new LinearLayout.LayoutParams(-1,-2));
     d.buttons("关闭",this::finish,"重新选择",()->{d.dismiss();menu();});d.show();
   }
   void preview(NetworkShareCodec.Bundle bundle){
     ReferenceUi.Modal d=new ReferenceUi.Modal(this,"导入预览");current=d;d.cancel=this::finish;
     String entrySpec=!bundle.subscriptionUrl.isEmpty()?"入口订阅":bundle.entry!=null?"单入口节点":"无入口";
-    String exitSpec=bundle.exit!=null?"1 个出口":"无出口";
+    String exitSpec=bundle.exit!=null?"1 个出口":"可选（可仅用入口）";
     LinearLayout summaryCard=ReferenceUi.modalGroup(this);
     LinearLayout spec=ReferenceUi.specStrip(this,new String[][]{{"入口类型",entrySpec},{"固定出口",exitSpec},{"生效方式","需手动应用"}});
     LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.setMargins(DesignUi.dp(this,12),DesignUi.dp(this,12),DesignUi.dp(this,12),DesignUi.dp(this,2));
@@ -101,7 +101,9 @@ public final class NetworkImportActivity extends ThemedActivity {
       d.body.addView(subNote,snp);
     }
 
-    LinearLayout safe=ReferenceUi.modalBanner(this,"shield","固定出口需重新核验","保存到网络库后，可为指定环境应用这条线路。",true);
+    LinearLayout safe=bundle.exit!=null
+        ?ReferenceUi.modalBanner(this,"shield","固定出口需重新核验","保存到网络库后，可为指定环境应用这条线路。",true)
+        :ReferenceUi.modalBanner(this,"shield","单入口即可直接启用","保存到网络库后，可直接以单入口模式应用，也可再搭配固定出口使用。",true);
     LinearLayout.LayoutParams sfp=new LinearLayout.LayoutParams(-1,-2);sfp.topMargin=DesignUi.dp(this,10);
     d.body.addView(safe,sfp);
 
@@ -131,20 +133,22 @@ public final class NetworkImportActivity extends ThemedActivity {
     if(i==2){NetworkWorkspaceUi.libraryWork(()->{try{NetworkCatalog catalog=new NetworkCatalog(this);JSONObject ids=catalog.importLocalSources(records[0],payloads[0],records[1],payloads[1]);runOnUiThread(()->{if(isFinishing()||isDestroyed()||!d.isShowing())return;ReferenceUi.hapticConfirm(d.root);d.dismiss();if(configure)chooseEnvironment(ids);else finish();});}catch(Exception e){runOnUiThread(()->saveError(d,status,error,retry));}});return;}
     if(i==0&&!b.subscriptionUrl.isEmpty()){
       status.setText("正在读取入口订阅…");NativeNetwork.previewSubscription(this,NetworkCatalog.ENTRY,b.subscriptionUrl,null,(ok,message,names,details,bytes)->{
-        if(isFinishing()||isDestroyed()||!d.isShowing())return;if(!ok||names==null||names.length()==0||details==null||details.length()!=names.length()||bytes==null){saveError(d,status,error,retry);return;}
+        if(isFinishing()||isDestroyed()||!d.isShowing())return;if(!ok||names==null||names.length()==0||details==null||details.length()!=names.length()||bytes==null){saveError(d,status,error,retry,message);return;}
         records[0]=J.obj("name",b.name,"sourceType","subscription","url",b.subscriptionUrl,"nodes",names,"nodeDetails",details);payloads[0]=bytes;parseNode(b,1,records,payloads,d,status,error,configure,retry);
       });return;
     }
     JSONObject node=i==0?b.entry:b.exit;if(node==null){parseNode(b,i+1,records,payloads,d,status,error,configure,retry);return;}
     byte[] raw=NetworkShareCodec.provider(node);NativeNetwork.previewSubscription(this,i==0?NetworkCatalog.ENTRY:NetworkCatalog.EXIT,"",raw,(ok,message,names,details,bytes)->{
-      if(isFinishing()||isDestroyed()||!d.isShowing())return;if(!ok||names==null||names.length()!=1||details==null||details.length()!=1){saveError(d,status,error,retry);return;}
+      if(isFinishing()||isDestroyed()||!d.isShowing())return;if(!ok||names==null||names.length()!=1||details==null||details.length()!=1){saveError(d,status,error,retry,message);return;}
       records[i]=J.obj("name",node.optString("name"),"nodes",names,"nodeDetails",details);payloads[i]=raw;parseNode(b,i+1,records,payloads,d,status,error,configure,retry);
     });
   }
-  void saveError(ReferenceUi.Modal d,TextView status,TextView error,Runnable retry){
+  void saveError(ReferenceUi.Modal d,TextView status,TextView error,Runnable retry){saveError(d,status,error,retry,"");}
+  void saveError(ReferenceUi.Modal d,TextView status,TextView error,Runnable retry,String reason){
     if(isFinishing()||isDestroyed()||!d.isShowing())return;
     retry.run();status.setVisibility(View.GONE);
-    ReferenceUi.fieldError(null,error,"订阅或节点未能导入。请检查配置后重试。");
+    String safeReason=reason!=null&&!reason.trim().isEmpty()&&!reason.contains("://")?reason.trim():"订阅或节点未能导入。请检查配置后重试。";
+    ReferenceUi.fieldError(null,error,safeReason);
     ReferenceUi.hapticReject(d.root);d.primary().setEnabled(true);d.resize();
   }
   void chooseEnvironment(JSONObject ids){

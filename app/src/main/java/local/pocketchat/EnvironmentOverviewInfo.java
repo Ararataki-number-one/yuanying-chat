@@ -41,7 +41,8 @@ final class EnvironmentOverviewInfo {
     }
     value.connected=true;
     value.connection=network.message==null||network.message.isEmpty()?"内置网络已连接":clean(network.message);
-    value.ipLabel="固定出口 IP";
+    boolean entryOnly=NativeNetwork.entryOnlyExit(network.settings);
+    value.ipLabel=entryOnly?"出口 IP":"固定出口 IP";
     String address=network.exitIp;
     long verifiedAt=network.lastVerified;
     if(address==null||address.isEmpty()||verifiedAt<=0)return;
@@ -49,12 +50,13 @@ final class EnvironmentOverviewInfo {
     value.verified=network.connectionAdmission()==NetworkHealthPolicy.Admission.VERIFIED;
     value.ipValue=(value.verified?"":"上次核实 ")+value.ip;
     String source=Uri.parse(network.exitCheckUrl()).getHost();
-    value.ipSource="固定出口核验 · "+(source==null?"来源未记录":clean(source));
+    value.ipSource=(entryOnly?"入口出口核验 · ":"固定出口核验 · ")+(source==null?"来源未记录":clean(source));
     value.ipTime=time(verifiedAt);
-    populateRegion(context,value,address,network.settings);
+    populateRegion(context,value,address,network.settings,network.currentEntry);
   }
 
-  private static void populateRegion(Context context,Snapshot value,String address,JSONObject settings){
+  private static void populateRegion(Context context,Snapshot value,String address,JSONObject settings){populateRegion(context,value,address,settings,"");}
+  private static void populateRegion(Context context,Snapshot value,String address,JSONObject settings,String currentEntry){
     JSONObject region=NetworkRegion.read(context);
     if(address!=null&&!address.isEmpty()&&address.equals(region.optString("ip"))&&System.currentTimeMillis()-region.optLong("at")<NetworkRegion.REGION_TTL){
       value.region=clean(region.optString("region"));
@@ -66,13 +68,14 @@ final class EnvironmentOverviewInfo {
       }
     }
     if(value.region.isEmpty()&&settings!=null){
-      String declared=clean(settings.optString("exitRegion"));
-      String exitName=NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName");
+      boolean entryOnly=NativeNetwork.entryOnlyExit(settings);
+      String declared=entryOnly?"":clean(settings.optString("exitRegion"));
+      String exitName=entryOnly?(currentEntry==null?"":currentEntry):(NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName"));
       String code=NetworkCountryHint.code(exitName,declared);
       if(!code.isEmpty()){
         value.regionCode=code;
         value.region=NodeRegion.country(code);
-        value.regionSource="出口节点标注";
+        value.regionSource=entryOnly?"入口节点标注":"出口节点标注";
       }else if(!declared.isEmpty()){
         value.region=declared;
         value.regionSource="出口节点标注";
@@ -104,7 +107,7 @@ final class EnvironmentOverviewInfo {
           String remoteIp=clean(remote.getString("exitIp",""));
           long remoteAt=remote.getLong("verifiedAt",0L);
           if(value.connected&&!remoteIp.isEmpty()&&remoteAt>0){
-            value.ipLabel="固定出口 IP";value.ip=remoteIp;
+            value.ipLabel=remote.getBoolean("entryOnly",false)?"出口 IP":"固定出口 IP";value.ip=remoteIp;
             value.verified=!remote.getBoolean("degraded");
             value.ipValue=(value.verified?"":"上次核实 ")+value.ip;
             value.ipTime=time(remoteAt);
@@ -149,7 +152,7 @@ final class EnvironmentOverviewInfo {
       if(route.remoteInternal!=null){
         String remoteIp=clean(route.remoteInternal.exitIp);
         if(!remoteIp.isEmpty()&&route.remoteInternal.verifiedAt>0){
-          value.ipLabel="固定出口 IP";value.ip=remoteIp;
+          value.ipLabel=route.remoteInternal.entryOnly?"出口 IP":"固定出口 IP";value.ip=remoteIp;
           value.verified=!route.remoteInternal.degraded;
           value.ipValue=(value.verified?"":"上次核实 ")+value.ip;
           value.ipTime=time(route.remoteInternal.verifiedAt);
@@ -168,15 +171,16 @@ final class EnvironmentOverviewInfo {
       value.connection="线路状态待核实";
       return value;
     }
-    value.ipLabel="固定出口 IP";
+    boolean entryOnly=NativeNetwork.entryOnlyExit(network.settings);
+    value.ipLabel=entryOnly?"出口 IP":"固定出口 IP";
     if(address.isEmpty()||verifiedAt<=0)return value;
     value.ip=clean(address);
     value.verified=network.connectionAdmission()==NetworkHealthPolicy.Admission.VERIFIED;
     value.ipValue=(value.verified?"":"上次核实 ")+value.ip;
     String source=Uri.parse(network.exitCheckUrl()).getHost();
-    value.ipSource="固定出口核验 · "+(source==null?"来源未记录":clean(source));
+    value.ipSource=(entryOnly?"入口出口核验 · ":"固定出口核验 · ")+(source==null?"来源未记录":clean(source));
     value.ipTime=time(verifiedAt);
-    populateRegion(context,value,address,network.settings);
+    populateRegion(context,value,address,network.settings,network.currentEntry);
     return value;
   }
 

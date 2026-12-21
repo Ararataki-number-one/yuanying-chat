@@ -173,7 +173,9 @@ final class NetworkCatalog {
     });
   }
   String importSharedSubscription(JSONObject latest,JSONObject item,byte[] bytes)throws Exception{
-    String address=item.optString("url"),title=item.optString("name","入口订阅");validateSource(ENTRY,title,address);
+    String rawAddress=item.optString("url"),address=NetworkRoutePolicy.normalizeSubscriptionUrl(rawAddress);
+    if(address.isEmpty())address=rawAddress==null?"":rawAddress.trim();
+    String title=item.optString("name","入口订阅");validateSource(ENTRY,title,address);
     JSONArray names=copy(item.optJSONArray("nodes"));if(bytes==null||bytes.length==0||bytes.length>16*1024*1024||names.length()==0||item.optJSONArray("nodeDetails")==null||item.optJSONArray("nodeDetails").length()!=names.length())throw new IOException("入口订阅未完成解析");
     Set<String> seen=new HashSet<>();for(int i=0;i<names.length();i++)if(names.optString(i).isEmpty()||!seen.add(names.optString(i)))throw new IOException("订阅节点名称无效或重复");
     JSONArray rows=latest.optJSONArray(key(ENTRY));JSONObject row=null;for(int i=0;i<rows.length();i++){JSONObject candidate=rows.optJSONObject(i);if(!local(candidate)&&address.equals(candidate.optString("url"))){row=candidate;break;}}
@@ -185,13 +187,19 @@ final class NetworkCatalog {
   }
   JSONObject addSubscription(String name,String url)throws Exception{return addSubscription(ENTRY,name,url);}
   JSONObject addSubscription(String role,String name,String url)throws Exception{
-    String title=name==null?"":name.trim(),address=url==null?"":url.trim();validateSource(role,title,address);
+    String title=name==null?"":name.trim();
+    String normalized=NetworkRoutePolicy.normalizeSubscriptionUrl(url);
+    String address=normalized.isEmpty()?(url==null?"":url.trim()):normalized;
+    validateSource(role,title,address);
     return write(latest->{JSONArray all=latest.optJSONArray(key(role));JSONObject row=null;for(int i=0;i<all.length();i++)if(address.equals(all.optJSONObject(i).optString("url"))){row=all.optJSONObject(i);break;}
       if(row==null){row=J.obj("id",UUID.randomUUID().toString(),"role",role,"name",title,"url",address,"urlHash",NativeNetwork.hash(address),"owner",Profiles.slot(c),"nodes",new JSONArray(),"nodeDetails",new JSONArray(),"revision",1L,"addressRevision",1L,"stale",true);alias(row,row.optString("urlHash"));all.put(row);}else{put(row,"name",title);bump(row);}return copy(row);
     });
   }
   JSONObject editSubscription(String role,String id,String name,String url)throws Exception{
-    String title=name==null?"":name.trim(),address=url==null?"":url.trim();validateSource(role,title,address);
+    String title=name==null?"":name.trim();
+    String normalized=NetworkRoutePolicy.normalizeSubscriptionUrl(url);
+    String address=normalized.isEmpty()?(url==null?"":url.trim()):normalized;
+    validateSource(role,title,address);
     return write(latest->{JSONObject row=require(latest,role,id);if(local(row))throw new IOException("本地分享节点没有订阅地址");JSONArray all=latest.optJSONArray(key(role));for(int i=0;i<all.length();i++){JSONObject other=all.optJSONObject(i);if(other!=row&&address.equals(other.optString("url")))throw new IOException("此订阅地址已存在");}
       put(row,"name",title);if(!address.equals(row.optString("url"))){
         // Detach any v1 owner cache before changing the address. The owner may

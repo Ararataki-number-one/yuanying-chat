@@ -67,11 +67,12 @@ final class NetworkShareUi {
   }
   static void choose(Activity a,WindowNetworkState state,EnvironmentSpec.Identity owner,JSONArray sources){
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"分享线路").asSheet();
-    d.note("入口订阅只分享地址；整条线路包含入口订阅地址与固定出口，无需选择入口节点。");
-    final String[] scope={"route"};final int[] selected={0};
-    final String[] scopeKeys={"entry","exit","route"};
-    final String[] scopeLabels={"入口订阅","固定出口","整条线路（推荐）"};
-    final String[] scopeHints={"仅分享入口订阅地址","仅分享当前固定出口节点","同时分享入口订阅与固定出口"};
+    boolean entryOnly=NativeNetwork.entryOnlyExit(state.config);
+    d.note(entryOnly?"当前为单入口线路，可直接分享入口订阅地址。":"入口订阅只分享地址；整条线路包含入口订阅地址与固定出口，无需选择入口节点。");
+    final String[] scope={entryOnly?"entry":"route"};final int[] selected={0};
+    final String[] scopeKeys=entryOnly?new String[]{"entry"}:new String[]{"entry","exit","route"};
+    final String[] scopeLabels=entryOnly?new String[]{"入口订阅（推荐）"}:new String[]{"入口订阅","固定出口","整条线路（推荐）"};
+    final String[] scopeHints=entryOnly?new String[]{"仅分享当前入口订阅地址"}:new String[]{"仅分享入口订阅地址","仅分享当前固定出口节点","同时分享入口订阅与固定出口"};
     ReferenceUi.modalSection(d.body,"分享范围");
     LinearLayout scopeGroup=ReferenceUi.modalGroup(a);
     final Runnable[] renderScopes={null};

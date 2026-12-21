@@ -66,14 +66,15 @@ final class NetworkWindowDialogsUi {
 
   void details(JSONObject item){
     WindowNetworkState s=ui.state(item);ReferenceUi.Modal d=new ReferenceUi.Modal(a,"窗口详情 · "+s.name);JSONObject running=NetworkWorkspaceUi.runningConfiguration(s);
+    boolean runningEntryOnly=running!=null&&NetworkRoutePolicy.isEntryOnlyExit(running.optString("exitSource"));
     if(running!=null&&"internal".equals(running.optString("mode"))){
       LinearLayout kvCard=modalSectionGroup(d,"net.kv");
-      LinearLayout topo=ReferenceUi.routeTopologyStrip(a,NetworkWorkspaceUi.displayEntry(running),running.optString("subscriptionName","入口订阅"),NetworkWorkspaceUi.displayExit(running),s.ip.isEmpty()?(s.region.isEmpty()?"待核验":s.region):s.ip,s.connected?ReferenceUi.greenInk():ReferenceUi.amberAccent());
+      LinearLayout topo=ReferenceUi.routeTopologyStrip(a,NetworkWorkspaceUi.displayEntry(running),running.optString("subscriptionName","入口订阅"),runningEntryOnly?"出站方式":"固定出口",runningEntryOnly?"入口直出":NetworkWorkspaceUi.displayExit(running),s.ip.isEmpty()?(s.region.isEmpty()?"待核验":s.region):s.ip,s.connected?ReferenceUi.greenInk():ReferenceUi.amberAccent());
       LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-1,-2);tp.setMargins(dp(12),dp(12),dp(12),dp(4));
       kvCard.addView(topo,tp);
     }
     field(d,"网络状态",s.state);field(d,"运行线路",ui.windowSubline(s));field(d,"出口地区",s.region.isEmpty()?"未标注":s.region);field(d,"出口 IP",s.ip.isEmpty()?"未核验":s.ip);field(d,s.internal?"完整线路延迟":"连接响应",s.latency);
-    if(running!=null&&"internal".equals(running.optString("mode"))){JSONObject site=s.runtime.optJSONObject("website");field(d,"ChatGPT 网站响应",site!=null&&running.optString("entry").equals(site.optString("entry"))?WebsiteProbe.line(site,System.currentTimeMillis()):"网站响应未测");field(d,"运行入口订阅",running.optString("subscriptionName","待确认"));field(d,"运行入口选择",NetworkWorkspaceUi.entryModeLabel(running.optString("entryMode")));field(d,"运行入口",NetworkWorkspaceUi.displayEntry(running));field(d,"运行固定出口",NetworkWorkspaceUi.displayExit(running));field(d,"出口核验",running.optBoolean("verified")?ui.updated(s.runtime.optLong("verifiedAt")):"核验未完成");}
+    if(running!=null&&"internal".equals(running.optString("mode"))){JSONObject site=s.runtime.optJSONObject("website");field(d,"ChatGPT 网站响应",site!=null&&running.optString("entry").equals(site.optString("entry"))?WebsiteProbe.line(site,System.currentTimeMillis()):"网站响应未测");field(d,"运行入口订阅",running.optString("subscriptionName","待确认"));field(d,"运行入口选择",NetworkWorkspaceUi.entryModeLabel(running.optString("entryMode")));field(d,"运行入口",NetworkWorkspaceUi.displayEntry(running));field(d,runningEntryOnly?"出站方式":"运行固定出口",runningEntryOnly?"仅入口直出（无固定出口）":NetworkWorkspaceUi.displayExit(running));field(d,"出口核验",running.optBoolean("verified")?ui.updated(s.runtime.optLong("verifiedAt")):"核验未完成");}
     field(d,"配置版本",NetworkWorkspaceUi.metadataSummary(item));
     if(item.optBoolean("pendingNetwork")){
       field(d,"待应用配置",NetworkWorkspaceUi.pendingSummary(item));
@@ -290,21 +291,22 @@ final class NetworkWindowDialogsUi {
     TextView context=ReferenceUi.prose(ReferenceUi.workspaceText(a,NetworkWorkspaceUi.editingContext(item,"apply".equals(pending.optString("action"))),ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));context.setPadding(0,0,0,dp(10));
     render[0]=()->{
       draft.normalize(ui.catalog);d.body.removeAllViews();d.body.addView(context);JSONObject source=ui.catalog.subscription(NetworkCatalog.ENTRY,draft.subscriptionId),manual=ui.catalog.exit(draft.exitId),exitSource=ui.catalog.subscription(NetworkCatalog.EXIT,draft.exitSubscriptionId);
+      boolean entryOnly=draft.entryOnly();
       String entryNodeDisp=draft.entry.isEmpty()?("latency".equals(draft.mode)?"自动优选":"待选择"):NetworkWorkspaceUi.nodeName(draft.entry);
       String sourceDisp=source==null?"待选订阅":source.optString("name");
-      String exitNodeDisp=!draft.exitSubscriptionId.isEmpty()?(draft.exitNodeName.isEmpty()?"待选节点":NetworkWorkspaceUi.nodeName(draft.exitNodeName)):(manual==null?"待选出口":manual.optString("name"));
-      String exitMetaDisp=!draft.exitSubscriptionId.isEmpty()?(exitSource==null?"订阅已删":exitSource.optString("name")):(manual==null?"固定出口":(manual.optString("verifiedIp").isEmpty()?"SOCKS5":manual.optString("verifiedIp")));
-      boolean routeReady=source!=null&&((!draft.exitSubscriptionId.isEmpty()&&exitSource!=null&&!draft.exitNodeName.isEmpty())||manual!=null);
-      LinearLayout topoPreview=ReferenceUi.routeTopologyStrip(a,entryNodeDisp,sourceDisp,exitNodeDisp,exitMetaDisp,routeReady?ReferenceUi.brandAccent():ReferenceUi.amberAccent());
+      String exitNodeDisp=entryOnly?"入口直出":!draft.exitSubscriptionId.isEmpty()?(draft.exitNodeName.isEmpty()?"待选节点":NetworkWorkspaceUi.nodeName(draft.exitNodeName)):(manual==null?"待选出口":manual.optString("name"));
+      String exitMetaDisp=entryOnly?"无固定出口（单跳）":!draft.exitSubscriptionId.isEmpty()?(exitSource==null?"订阅已删":exitSource.optString("name")):(manual==null?"固定出口":(manual.optString("verifiedIp").isEmpty()?"SOCKS5":manual.optString("verifiedIp")));
+      boolean routeReady=source!=null&&(entryOnly||(!draft.exitSubscriptionId.isEmpty()&&exitSource!=null&&!draft.exitNodeName.isEmpty())||manual!=null);
+      LinearLayout topoPreview=ReferenceUi.routeTopologyStrip(a,entryNodeDisp,sourceDisp,entryOnly?"出站方式":"固定出口",exitNodeDisp,exitMetaDisp,routeReady?ReferenceUi.brandAccent():ReferenceUi.amberAccent());
       topoPreview.setBackground(new ReferenceUi.CardSurfaceDrawable(a,16f));
       LinearLayout.LayoutParams topoLp=new LinearLayout.LayoutParams(-1,-2);topoLp.bottomMargin=dp(10);
       d.body.addView(topoPreview,topoLp);
       routeRow(d,"入口订阅",source==null?"请选择订阅":source.optString("name"),NetworkWorkspaceUi.sourceCountry(source),"source",()->{if(!saving[0]&&!preparing[0])selectSubscription(draft,render[0]);});
       String entrance=NetworkWorkspaceUi.entryModeLabel(draft.mode)+(draft.entry.isEmpty()?("latency".equals(draft.mode)?" · 连接后优选":" · 待选择"):" · "+NetworkWorkspaceUi.nodeName(draft.entry));
       routeRow(d,"入口选择",entrance,NetworkCountryHint.code(draft.entry),"node",()->{if(!saving[0]&&!preparing[0])selectEntry(draft,render[0]);});
-      String exit=!draft.exitSubscriptionId.isEmpty()?(exitSource==null?"出口订阅已删除":exitSource.optString("name")+" · "+(draft.exitNodeName.isEmpty()?"请选择节点":NetworkWorkspaceUi.nodeName(draft.exitNodeName))):(manual==null?"请选择固定出口":manual.optString("name"));
-      String country=!draft.exitSubscriptionId.isEmpty()?NetworkCountryHint.code(draft.exitNodeName):manual==null?"":NetworkCountryHint.code(manual.optString("name"),manual.optString("region"));
-      routeRow(d,"固定出口",exit,country,"node",()->{if(!saving[0]&&!preparing[0])selectExit(draft,render[0]);});d.body.addView(error,errLp);d.resize();
+      String exit=entryOnly?"不使用固定出口（仅用入口直出）":!draft.exitSubscriptionId.isEmpty()?(exitSource==null?"出口订阅已删除":exitSource.optString("name")+" · "+(draft.exitNodeName.isEmpty()?"请选择节点":NetworkWorkspaceUi.nodeName(draft.exitNodeName))):(manual==null?"请选择固定出口":manual.optString("name"));
+      String country=entryOnly?"":!draft.exitSubscriptionId.isEmpty()?NetworkCountryHint.code(draft.exitNodeName):manual==null?"":NetworkCountryHint.code(manual.optString("name"),manual.optString("region"));
+      routeRow(d,"固定出口（可选）",exit,country,entryOnly?"globe":"node",()->{if(!saving[0]&&!preparing[0])selectExit(draft,render[0]);});d.body.addView(error,errLp);d.resize();
     };
     d.buttons("取消",d::dismiss,"保存并应用",()->{
       if(saving[0]||preparing[0])return;final JSONObject candidate;
@@ -362,11 +364,13 @@ final class NetworkWindowDialogsUi {
   }
 
   ReferenceUi.Modal selectExit(NetworkDraft draft,Runnable changed){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"选择固定出口");JSONArray sources=ui.catalog.subscriptions(NetworkCatalog.EXIT),manual=ui.catalog.exits();
+    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"选择固定出口").asSheet();JSONArray sources=ui.catalog.subscriptions(NetworkCatalog.EXIT),manual=ui.catalog.exits();
+    ReferenceUi.modalSection(d.body,"出站模式");
+    countryChoice(d,"不使用固定出口（仅用入口）","单跳模式 · 直接经所选入口节点出站","","globe",draft.entryOnly(),()->{draft.clearExit();d.dismiss();changed.run();});
     if(sources.length()>0)ReferenceUi.modalSection(d.body,"出口订阅");
     for(int i=0;i<sources.length();i++){
       JSONObject source=sources.optJSONObject(i);String id=source.optString("id");
-      countryChoice(d,source.optString("name"),ui.catalogUi.sourceSummary(source,NetworkCatalog.EXIT),NetworkWorkspaceUi.sourceCountry(source),"source",id.equals(draft.exitSubscriptionId),()->{
+      countryChoice(d,source.optString("name"),ui.catalogUi.sourceSummary(source,NetworkCatalog.EXIT),NetworkWorkspaceUi.sourceCountry(source),"source",!draft.entryOnly()&&id.equals(draft.exitSubscriptionId),()->{
         d.dismiss();Runnable choose=()->{JSONObject current=ui.catalog.subscription(NetworkCatalog.EXIT,id);if(current!=null)selectExitNode(draft,current,changed);};
         if(ui.catalogUi.sourceNeedsRead(source))ui.loadPool(NetworkCatalog.EXIT,source,false,choose);else choose.run();
       });
@@ -374,18 +378,15 @@ final class NetworkWindowDialogsUi {
     if(manual.length()>0)ReferenceUi.modalSection(d.body,"手动出口");
     for(int i=0;i<manual.length();i++){
       JSONObject e=manual.optJSONObject(i);String ip=e.optString("verifiedIp");
-      countryChoice(d,e.optString("name"),ip.isEmpty()?"SOCKS5 · IP 待核验":ip,NetworkCountryHint.code(e.optString("name"),e.optString("region")),"node",e.optString("id").equals(draft.exitId),()->{draft.manualExit(e.optString("id"),ui.catalog);d.dismiss();changed.run();});
+      countryChoice(d,e.optString("name"),ip.isEmpty()?"SOCKS5 · IP 待核验":ip,NetworkCountryHint.code(e.optString("name"),e.optString("region")),"node",!draft.entryOnly()&&e.optString("id").equals(draft.exitId),()->{draft.manualExit(e.optString("id"),ui.catalog);d.dismiss();changed.run();});
     }
     if(sources.length()==0&&manual.length()==0){
-      d.body.addView(ReferenceUi.modalEmpty(a,"node","暂无固定出口","添加出口订阅或手动 SOCKS5 出口，再为当前窗口指定一个固定出口。"),new LinearLayout.LayoutParams(-1,-2));
-      d.buttons("取消",d::dismiss,"添加新出口",()->{d.dismiss();ui.catalogUi.addExitSource(()->selectExit(draft,changed));});
-    }else{
-      d.asSheet();
-      LinearLayout addCard=ReferenceUi.modalActionCard(a);
-      ReferenceUi.modalRowAction(addCard,"plus","添加新出口",false,()->{d.dismiss();ui.catalogUi.addExitSource(()->selectExit(draft,changed));});
-      LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=dp(10);
-      d.body.addView(addCard,ap);
+      ReferenceUi.modalFooterNote(d.body,"当前未添加固定出口，可直接保持“不使用固定出口（仅用入口）”；如需固定出口 IP，可添加出口订阅或手动 SOCKS5 出口。");
     }
+    LinearLayout addCard=ReferenceUi.modalActionCard(a);
+    ReferenceUi.modalRowAction(addCard,"plus","添加新出口",false,()->{d.dismiss();ui.catalogUi.addExitSource(()->selectExit(draft,changed));});
+    LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=dp(10);
+    d.body.addView(addCard,ap);
     d.show();return d;
   }
 
@@ -402,9 +403,9 @@ final class NetworkWindowDialogsUi {
   }
 
   void operate(WindowNetworkState expected,String action){
-    boolean internal=expected.internal;
-    String title=action.equals("rescanAndSelectFastest")?"测速并切最快入口":action.equals("rescan")?"批量测速入口":action.equals("measure")?(internal?"完整线路测速":"连接响应测速"):action.equals("verify")?"核验出口":"重新连接";
-    String progress=action.equals("rescanAndSelectFastest")?"正在批量测速全部入口并切换至最低延迟节点…":action.equals("rescan")?"正在探测当前允许池中的全部入口节点，并优选最稳线路…":action.equals("measure")?(internal?"正在测量入口与固定出口的完整线路…":"正在测量当前连接的响应…"):"正在检查此窗口网络…";
+    boolean internal=expected.internal,entryOnly=NativeNetwork.entryOnlyExit(expected.config);
+    String title=action.equals("rescanAndSelectFastest")?"测速并切最快入口":action.equals("rescan")?"批量测速入口":action.equals("measure")?(internal?(entryOnly?"入口线路测速":"完整线路测速"):"连接响应测速"):action.equals("verify")?"核验出口":"重新连接";
+    String progress=action.equals("rescanAndSelectFastest")?"正在批量测速全部入口并切换至最低延迟节点…":action.equals("rescan")?"正在探测当前允许池中的全部入口节点，并优选最稳线路…":action.equals("measure")?(internal?(entryOnly?"正在测量当前入口线路延迟…":"正在测量入口与固定出口的完整线路…"):"正在测量当前连接的响应…"):"正在检查此窗口网络…";
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,title);d.body.addView(DesignUi.modalProgress(a,progress,""));d.buttons("收起",d::dismiss,"",()->{});d.show();
     NetworkBridge.run(a,expected.slot,action,null,null,NetworkWorkspaceUi.identity(expected),(ok,message,snapshot)->{if(!ui.active())return;ui.reload();if(d.isShowing()){boolean current=ui.diagnosticWindowCurrent(expected);d.body.removeAllViews();d.body.addView(ReferenceUi.modalBanner(a,current&&ok?"check":"info",current&&ok?"已完成":"检查结果",current?message:"环境已变化，请重新打开网络设置。",current&&ok),new LinearLayout.LayoutParams(-1,-2));d.buttons("关闭",d::dismiss,"",()->{});d.resize();}});
   }
@@ -417,7 +418,7 @@ final class NetworkWindowDialogsUi {
     boolean isProxy=configured&&!expected.internal&&ext!=null&&!ext.optString("proxy").isEmpty();
     boolean isPhone=configured&&!expected.internal&&!isProxy;
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"网络方式").subtitle(expected.name).asSheet();
-    choice(d,"订阅入口 + 固定出口","独立入口节点 + 固定出口 IP",isInternal,()->{d.dismiss();editInternal(item);});
+    choice(d,"内置订阅线路","仅用入口订阅，或入口 + 固定出口双跳",isInternal,()->{d.dismiss();editInternal(item);});
     choice(d,"手机网络 / 手机 VPN","沿用手机当前网络或系统 VPN",isPhone,()->{d.dismiss();external(item,false);});
     choice(d,"应用专用代理","仅为此环境指定 HTTP / SOCKS 代理",isProxy,()->{d.dismiss();external(item,true);});
     d.show();

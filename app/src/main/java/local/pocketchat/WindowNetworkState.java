@@ -27,7 +27,7 @@ final class WindowNetworkState {
     subscription=internal?hasObserved?observed.optString("subscriptionName"):NetworkCatalog.subscriptionName(config):(runtime.has("proxy")?runtime.optBoolean("proxy"):!prefs.proxy.isEmpty())?"应用代理":"手机网络 / VPN";
     entryMode=NetworkOptimizationPolicy.label(shown.optString("entryMode"));
     boolean sameExit=internal&&(hasObserved?observed.optString("exitId"):NativeNetwork.exitIdentity(config)).equals(runtime.optString("exitId")),sameSubscription=internal&&(hasObserved?observed.optString("subscriptionId"):NativeNetwork.hash(config.optString("subscriptionUrl"))).equals(runtime.optString("subscriptionId"));
-    ip=sameExit?runtime.optBoolean("blocked")&&!runtime.optString("observedIp").isEmpty()?runtime.optString("observedIp"):runtime.optString("ip"):!internal?runtime.optString("ip"):"";String identified=NetworkRegion.region(Profiles.context(c,slot),ip);region=runtime.optBoolean("blocked")?"":!identified.isEmpty()?identified:internal?shown.optString("exitRegion"):"";entry=sameSubscription?runtime.optString("entry"):shown.optString("entry");
+    ip=sameExit?runtime.optBoolean("blocked")&&!runtime.optString("observedIp").isEmpty()?runtime.optString("observedIp"):runtime.optString("ip"):!internal?runtime.optString("ip"):"";String identified=NetworkRegion.region(Profiles.context(c,slot),ip);entry=sameSubscription?runtime.optString("entry"):shown.optString("entry");String fallbackRegion=internal?shown.optString("exitRegion"):"";if(fallbackRegion.isEmpty()&&internal&&NetworkRoutePolicy.isEntryOnlyExit(shown.optString("exitSource"))){String hint=NetworkCountryHint.code(entry);if(!hint.isEmpty())fallbackRegion=NodeRegion.country(hint);}region=runtime.optBoolean("blocked")?"":!identified.isEmpty()?identified:fallbackRegion;
     long measured=runtime.optLong("delayAt");boolean measuredHere=internal?sameExit&&sameSubscription&&entry.equals(runtime.optString("delayEntry")):!runtime.optString("route").isEmpty()&&runtime.optString("route").equals(runtime.optString("delayRoute"));int delay=runtime.optInt("delay",-1);
     String measuredText=LatencyProbePolicy.label(runtime.optString("delayKind","unknown"),delay);
     latency=!measuredHere||measured<=0?"延迟未测":delay<=0?"探测未通过":!connected||now-measured>=LatencyRefreshPolicy.INTERVAL||now<measured-60000?measuredText+"（上次）":measuredText;
@@ -36,7 +36,7 @@ final class WindowNetworkState {
   int color(){return connected&&state.equals("正常")?ReferenceUi.GREEN:state.equals("离线")||state.equals("出口异常")?ReferenceUi.RED:state.equals("需检查")||state.equals("连接中")||state.equals("核验待恢复")?ReferenceUi.ORANGE:ReferenceUi.MUTED;}
   String mainline(){return (region.isEmpty()?"地区未标注":region)+" · "+(ip.isEmpty()?"IP 未核验":connected?ip:"上次 "+ip)+" · "+latency;}
   String strip(){return mainline()+" · "+(state.equals("正常")?"已连接":state);}
-  String subline(){if(!internal)return subscription;if(config.optString("subscriptionUrl").isEmpty())return "尚未选择订阅与固定出口";return subscription+" · "+entryMode+" · "+(entry.isEmpty()?"入口待选择":NativeNetwork.display(entry));}
+  String subline(){if(!internal)return subscription;if(config.optString("subscriptionUrl").isEmpty())return "尚未选择订阅入口";return subscription+" · "+entryMode+" · "+(entry.isEmpty()?"入口待选择":NativeNetwork.display(entry));}
   /** Present only a route admitted by its current owner. */
   private static JSONObject runningCore(NativeNetwork n,NetworkCoreApplication proof){
     if(n==null||proof==null)return new JSONObject();
@@ -45,11 +45,13 @@ final class WindowNetworkState {
     NetworkHealthPolicy.Admission admission=n.connectionAdmission();
     if(n.starting||n.transport==null||settings==null||receipt==null||!admission.usable()
         ||receipt.configuration.isEmpty()||!receipt.configuration.equals(NativeNetwork.transportFingerprint(settings)))return new JSONObject();
-    String exit=NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName");
-    if(exit.trim().isEmpty())exit=settings.optString("exitHost");
+    boolean entryOnly=NativeNetwork.entryOnlyExit(settings);
+    String exit=entryOnly?"":(NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName"));
+    if(!entryOnly&&exit.trim().isEmpty())exit=settings.optString("exitHost");
     JSONObject result=J.obj("environmentId",proof.identity.environmentId,"generation",proof.identity.generation,
         "mode","internal","configurationFingerprint",receipt.configuration,"entry",receipt.entry,
         "entryMode",settings.optString("entryMode"),"subscriptionName",NetworkCatalog.subscriptionName(settings),
+        "exitSource",settings.optString("exitSource"),
         "exitName",exit,"exitRegion",settings.optString("exitRegion"),"exitId",receipt.fingerprint,
         "subscriptionId",NativeNetwork.hash(settings.optString("subscriptionUrl")),
         "verified",admission==NetworkHealthPolicy.Admission.VERIFIED,"scope","core");

@@ -37,6 +37,7 @@ public final class PocketCoreFeaturesTest {
     testExtendedFingerprintAndOsCatalog();
     testAuditSecurityHardening();
     testTabThumbnailPolicy();
+    testNetworkRoutePolicy();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -2183,5 +2184,88 @@ public final class PocketCoreFeaturesTest {
             && !TabThumbnailPolicy.canUseSurfaceViewCapture(true, true, false, true, true)
             && !TabThumbnailPolicy.canUseSurfaceViewCapture(true, true, false, false, false)
             && TabThumbnailPolicy.canUseSurfaceViewCapture(true, true, false, false, true));
+  }
+
+  private static void testNetworkRoutePolicy() {
+    // 1. Accepts both plaintext HTTP (including IPv4/IPv6 + custom port) and HTTPS subscription URLs
+    String httpIpSub = "http://203.0.113.48:18080/sub/demo-token-abcdef/tokyo-nodes.yaml";
+    String httpsSub = "https://sub.example.com/api/v1/client/subscribe?token=abc%2F123&flag=clash";
+    String httpIpv6Sub = "http://[2001:db8::10]:8443/sub/nodes.yaml";
+    String upperHttp = "  HTTP://203.0.113.48:18080/sub/CaseSensitiveToken/tokyo-nodes.yaml  ";
+    check("accepts HTTP IP:port YAML subscription URL",
+        NetworkRoutePolicy.isValidSubscriptionUrl(httpIpSub)
+            && httpIpSub.equals(NetworkRoutePolicy.normalizeSubscriptionUrl(httpIpSub))
+            && NetworkRoutePolicy.isSubscriptionUrlCandidate(httpIpSub));
+    check("accepts HTTPS query subscription URL and IPv6 HTTP URL",
+        NetworkRoutePolicy.isValidSubscriptionUrl(httpsSub)
+            && NetworkRoutePolicy.isValidSubscriptionUrl(httpIpv6Sub)
+            && NetworkRoutePolicy.isValidSubscriptionUrl("https://localhost/"));
+    check("normalizes uppercase scheme without altering case-sensitive path token",
+        "http://203.0.113.48:18080/sub/CaseSensitiveToken/tokyo-nodes.yaml"
+            .equals(NetworkRoutePolicy.normalizeSubscriptionUrl(upperHttp)));
+    check("derives friendly subscription name from YAML filename or host",
+        "tokyo-nodes".equals(NetworkRoutePolicy.defaultSubscriptionName(httpIpSub))
+            && "sub.example.com".equals(NetworkRoutePolicy.defaultSubscriptionName(httpsSub))
+            && "203.0.113.48".equals(NetworkRoutePolicy.defaultSubscriptionName(
+                "http://203.0.113.48:18080/sub/0123456789abcdef0123456789abcdef.yaml")));
+
+    // 2. Strictly rejects non-HTTP(S) schemes, userinfo, invalid ports, whitespace/control chars, empty host
+    String[] badUrls = {
+        null, "", "   ",
+        "ftp://203.0.113.48/sub.yaml",
+        "file:///etc/hosts",
+        "pocketnet:12345678-1234-1234-1234-1234567890ab",
+        "http://user:pass@203.0.113.48:18080/sub.yaml",
+        "https://user@sub.example.com/sub.yaml",
+        "http://203.0.113.48:0/sub.yaml",
+        "http://203.0.113.48:65536/sub.yaml",
+        "http://203.0.113.48:/sub.yaml",
+        "http://203.0.113.48:abc/sub.yaml",
+        "http:///sub/tokyo-nodes.yaml",
+        "http://203.0.113.48:18080/sub/tokyo-nodes.yaml\nextra",
+        "http://203.0.113.48:18080/sub/with space.yaml"
+    };
+    boolean allBadRejected = true;
+    for (String bad : badUrls) {
+      if (NetworkRoutePolicy.isValidSubscriptionUrl(bad)) {
+        allBadRejected = false;
+        break;
+      }
+    }
+    check("rejects non-HTTP(S), embedded credentials, bad ports, empty host, and control/whitespace chars",
+        allBadRejected && !NetworkRoutePolicy.isSubscriptionUrlCandidate("{\"format\":\"pocketchat-network\"}"));
+
+    // 3. Entry-only mode vs fixed-exit IP pinning policy
+    check("identifies entry-only mode and preserves fixed-exit pinning for manual/subscription/legacy",
+        NetworkRoutePolicy.isEntryOnlyExit(NetworkRoutePolicy.EXIT_SOURCE_NONE)
+            && !NetworkRoutePolicy.requiresFixedExitPinning(NetworkRoutePolicy.EXIT_SOURCE_NONE)
+            && NetworkRoutePolicy.requiresFixedExitPinning(NetworkRoutePolicy.EXIT_SOURCE_MANUAL)
+            && NetworkRoutePolicy.requiresFixedExitPinning(NetworkRoutePolicy.EXIT_SOURCE_SUBSCRIPTION)
+            && NetworkRoutePolicy.requiresFixedExitPinning(""));
+    check("entry-only mode allows exit IP changes across entry switches without false ExitMismatch",
+        !NetworkRoutePolicy.shouldRejectExitIpChange(
+            NetworkRoutePolicy.EXIT_SOURCE_NONE, "fp-1", "fp-1", "203.0.113.1", "198.51.100.2"));
+    check("manual, subscription, and legacy fixed-exit modes still strictly block unexpected IP changes",
+        NetworkRoutePolicy.shouldRejectExitIpChange(
+            NetworkRoutePolicy.EXIT_SOURCE_MANUAL, "fp-1", "fp-1", "203.0.113.1", "198.51.100.2")
+            && NetworkRoutePolicy.shouldRejectExitIpChange(
+                NetworkRoutePolicy.EXIT_SOURCE_SUBSCRIPTION, "fp-1", "fp-1", "203.0.113.1", "198.51.100.2")
+            && NetworkRoutePolicy.shouldRejectExitIpChange(
+                "", "fp-1", "fp-1", "203.0.113.1", "198.51.100.2")
+            && !NetworkRoutePolicy.shouldRejectExitIpChange(
+                NetworkRoutePolicy.EXIT_SOURCE_MANUAL, "fp-1", "fp-1", "203.0.113.1", "203.0.113.1")
+            && !NetworkRoutePolicy.shouldRejectExitIpChange(
+                NetworkRoutePolicy.EXIT_SOURCE_MANUAL, "fp-old", "fp-new", "203.0.113.1", "198.51.100.2"));
+
+    // 4. Deterministic non-empty entry-only fingerprint scoped by subscription identity
+    String fpA1 = NetworkRoutePolicy.entryOnlyExitIdentity(httpIpSub, "sub-id-a");
+    String fpA2 = NetworkRoutePolicy.entryOnlyExitIdentity("https://other.example/sub", "sub-id-a");
+    String fpB = NetworkRoutePolicy.entryOnlyExitIdentity(httpIpSub, "sub-id-b");
+    String fpUrlOnly = NetworkRoutePolicy.entryOnlyExitIdentity(httpIpSub, "");
+    check("entryOnlyExitIdentity produces stable 64-hex SHA-256 isolated per subscription",
+        fpA1.matches("[0-9a-f]{64}")
+            && fpA1.equals(fpA2)
+            && !fpA1.equals(fpB)
+            && !fpA1.equals(fpUrlOnly));
   }
 }

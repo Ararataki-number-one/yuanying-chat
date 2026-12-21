@@ -50,8 +50,36 @@ public final class NetworkSourcesHostTest {
     NetworkDraft reselected=new NetworkDraft(0,good,catalog);reselected.subscription(sid,catalog);JSONObject current=reselected.candidate(catalog);catalog.deleteSubscription("exit",xid);rejects("A deleted exit source invalidates pending references",()->NetworkSourceSelection.resolve(catalog,copy(current)));check("Deleting a shared source does not erase active per-environment payloads",v1.get("subscription")!=null&&v1.settings().toString().equals(manualConfig.toString()));
     NetworkDraft manualReselected=new NetworkDraft(0,manualConfig,catalog);manualReselected.subscription(sid,catalog);JSONObject manualCurrent=manualReselected.candidate(catalog);NetworkDraft openManualDraft=new NetworkDraft(0,manualCurrent,catalog);catalog.editExit(manual.getString("id"),"Edited","日本","127.0.0.1",19001,"fixture","fixture");rejects("Editing a manual endpoint invalidates its old pending candidate",()->NetworkSourceSelection.resolve(catalog,copy(manualCurrent)));rejects("An open draft cannot silently adopt edited manual credentials",()->openManualDraft.candidate(catalog));openManualDraft.manualExit(manual.getString("id"),catalog);check("Explicit manual-exit reselection permits the edited endpoint",openManualDraft.candidate(catalog).optInt("exitPort")==19001);
     check("All draft and library operations keep the original environment's settings untouched",new SecretStore(c).settings().toString().equals(legacy.toString()));check("Identity migration does not change the baseline's stored route",NetworkChanges.hash(c).equals(baseline));
-    aliasChecks();metadataChecks();snapshotLeaseChecks();
+    aliasChecks();metadataChecks();snapshotLeaseChecks();entryOnlyAndHttpChecks();
     System.out.println(J.obj("passed",checks.length(),"total",checks.length(),"checks",checks,"actualAndroidExecution",false,"actualNativeExecution",false,"actualCrossProcessSourceLease",true,"actualCrossProcessActiveSnapshotLease",true,"scope","Production source/draft/snapshot logic, host atomic plain-file storage, independent JVM source and private-snapshot leases, and explicit NativeNetwork validation stub. Android encryption, IPC, provider parsing and actual network application require their separate Android gates.").toString());
+  }
+  static void entryOnlyAndHttpChecks()throws Exception{
+    Context context=new Context(Files.createTempDirectory("network-entry-only-").toFile(),0);SecretStore vault=new SecretStore(context);NetworkCatalog catalog=new NetworkCatalog(context);
+    JSONObject httpSub=catalog.addSubscription("entry","Tokyo Nodes","HTTP://203.0.113.48:18080/sub/demo-token/tokyo-nodes.yaml");
+    String sid=httpSub.getString("id");
+    check("HTTP IP:port subscription is accepted and scheme-normalized",httpSub.getString("url").equals("http://203.0.113.48:18080/sub/demo-token/tokyo-nodes.yaml"));
+    parsed(catalog,"entry",sid,"http-tokyo-v1",detail("Entry|JP-01",A,"VLESS"),detail("Entry|JP-02",B,"Trojan"));
+    NetworkDraft fresh=new NetworkDraft(0,new JSONObject(),catalog);
+    check("Brand-new environment draft defaults to entry-only mode without requiring any fixed exit",fresh.entryOnly());
+    fresh.subscription(sid,catalog);fresh.allowEntry("Entry|JP-01",true,catalog);fresh.allowEntry("Entry|JP-02",true,catalog);
+    JSONObject entryOnlyConfig=fresh.candidate(catalog);
+    check("Entry-only candidate emits exitSource=none and omits fixed-exit fields","none".equals(entryOnlyConfig.optString("exitSource"))&&!entryOnlyConfig.has("exitHost")&&!entryOnlyConfig.has("exitSubscriptionId"));
+    NetworkSourceSelection.Sources resolved=NetworkSourceSelection.resolve(catalog,copy(entryOnlyConfig));
+    check("Entry-only resolution loads entry bytes with null exit source",Arrays.equals(resolved.entryBytes,bytes("http-tokyo-v1"))&&resolved.exit==null&&resolved.exitBytes==null);
+    new NetworkSourceSelection.ActiveSnapshot(vault).write(resolved,copy(entryOnlyConfig));
+    check("ActiveSnapshot writes entry-only settings cleanly with no exit-subscription files",Arrays.equals(vault.get("subscription"),bytes("http-tokyo-v1"))&&vault.get("exit-subscription")==null&&"none".equals(vault.settings().optString("exitSource")));
+    NetworkDraft reopened=new NetworkDraft(0,vault.settings(),catalog);
+    check("Reopening a saved entry-only environment preserves entry-only mode",reopened.entryOnly()&&reopened.candidate(catalog).optString("exitSource").equals("none"));
+    JSONObject manual=catalog.addExit("Fixed JP","日本","127.0.0.1",19500,"u","p");
+    reopened.manualExit(manual.getString("id"),catalog);
+    JSONObject dualConfig=reopened.candidate(catalog);
+    check("Adding a fixed exit switches draft out of entry-only mode","manual".equals(dualConfig.optString("exitSource"))&&dualConfig.optInt("exitPort")==19500);
+    catalog.deleteExit(manual.getString("id"));
+    NetworkDraft orphanedFixed=new NetworkDraft(0,dualConfig,catalog);
+    check("Deleted fixed exit never silently downgrades to entry-only mode",!orphanedFixed.entryOnly());
+    rejects("Deleted fixed exit still rejects save until user reselects or clears exit",()->orphanedFixed.candidate(catalog));
+    orphanedFixed.clearExit();
+    check("Explicit clearExit transitions deleted-exit draft cleanly to entry-only mode",orphanedFixed.entryOnly()&&"none".equals(orphanedFixed.candidate(catalog).optString("exitSource")));
   }
   static void aliasChecks()throws Exception{
     Context context=new Context(Files.createTempDirectory("network-source-alias-").toFile(),0);NetworkCatalog catalog=new NetworkCatalog(context);JSONObject source=catalog.addSubscription("entry","Alias entries","https://fixture.invalid/alias-entry"),exit=catalog.addSubscription("exit","Alias exits","https://fixture.invalid/alias-exit"),manual=catalog.addExit("Manual","","127.0.0.1",19200,"","");String sid=source.getString("id"),xid=exit.getString("id");

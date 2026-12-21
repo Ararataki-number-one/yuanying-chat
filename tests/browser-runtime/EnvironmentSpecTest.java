@@ -99,6 +99,9 @@ public final class EnvironmentSpecTest {
     JSONObject legacyAuto=J.parse(manual.toString());legacyAuto.put("entryMode","");EnvironmentSpec auto=EnvironmentSpecMigration.fromLegacy(identity,false,1,"internal",legacyAuto,"");
     check("Existing empty automatic entry mode is preserved",auto.desired().network.selectionMode.isEmpty());
     check("Legacy automatic entry mode survives sealed model roundtrip",EnvironmentSpec.read(auto.bytes()).desired().network.selectionMode.isEmpty());
+    JSONObject entryOnly=J.obj("subscriptionUrl","http://203.0.113.48:18080/sub/demo/tokyo-nodes.yaml","entrySubscriptionId","entry-http-1","entrySubscriptionAddressRevision",1,"entryMode","latency","entryPoolKeys",J.arr(entryKey),"exitSource","none");
+    EnvironmentSpec.NetworkBinding entryOnlyRoute=EnvironmentSpecMigration.fromLegacy(identity,false,1,"internal",entryOnly,"").desired().network;
+    check("Entry-only HTTP route migrates with exitSourceId=none and deterministic identity","none".equals(entryOnlyRoute.exitSourceId)&&entryOnlyRoute.exitNodeId.isEmpty()&&"none".equals(entryOnlyRoute.exitConfigRevision)&&entryOnlyRoute.credentialRevision.equals(NetworkRoutePolicy.entryOnlyExitIdentity("http://203.0.113.48:18080/sub/demo/tokyo-nodes.yaml","entry-http-1")));
     check("Same generation with another UUID is a different environment",!identity.equals(new EnvironmentSpec.Identity(identity.slot,identity.generation,UUID.randomUUID().toString())));
     check("Same UUID with another generation is stale",!identity.equals(new EnvironmentSpec.Identity(identity.slot,identity.generation+1,identity.environmentId)));
     System.out.println("{\"passed\":"+checks+",\"scope\":\"production immutable environment model and legacy-settings migration on JVM; Android DB/Keystore/Gecko not covered\"}");

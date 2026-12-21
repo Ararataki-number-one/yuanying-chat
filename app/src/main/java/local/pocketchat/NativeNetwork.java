@@ -142,19 +142,22 @@ class NativeNetwork {
   static final String PROBE="https://www.gstatic.com/generate_204";
   NativeNetwork(Context c){this(c,new File(c.getNoBackupFilesDir(),"network-runtime"),true);}
   NativeNetwork(Context c,File directory,boolean monitor){context=c.getApplicationContext();quality=new RouteQuality(context);websiteQuality=new RouteQuality(context,"website-quality");dns=new NetworkDns(context);traffic=new TrafficMonitor(this);secrets=new SecretStore(c);root=directory;root.mkdirs();diagnostics=NetworkDiagnosticStore.forContext(context,root.getName().equals("network-runtime")?NetworkDiagnostics.Source.CONTROL:NetworkDiagnostics.Source.PREVIEW);transport=root.getName().equals("network-runtime")?new NetworkTransportClient(context,this::transportChanged):null;if(monitor){ChromiumRouteLease.addListener(this::pauseBackgroundWhenBusy);worker.scheduleWithFixedDelay(()->runHealth(),30,30,TimeUnit.SECONDS);}}
-  static void validateSourceUrl(String url,String role)throws Exception{URI u=new URI(url);if(!"https".equals(u.getScheme())||u.getHost()==null||u.getUserInfo()!=null)throw new IOException("请填写 HTTPS 格式的"+role+"订阅地址");}
+  static void validateSourceUrl(String url,String role)throws Exception{if(!NetworkRoutePolicy.isValidSubscriptionUrl(url))throw new IOException("请填写有效的 HTTP/HTTPS 格式"+role+"订阅地址");}
   static void validateBoundSource(JSONObject config,String prefix,String field,String label)throws Exception{
     String url=config.optString(field),id=config.optString(prefix+"SubscriptionId");
     if(id.matches("[0-9a-f-]{36}")&&url.equals("pocketnet:"+id))return;
     validateSourceUrl(url,label);
   }
-  static boolean subscribedExit(JSONObject s){return "subscription".equals(s.optString("exitSource"));}
+  static boolean entryOnlyExit(JSONObject s){return s!=null&&NetworkRoutePolicy.isEntryOnlyExit(s.optString("exitSource"));}
+  static boolean hasFixedExit(JSONObject s){return !entryOnlyExit(s);}
+  static boolean subscribedExit(JSONObject s){return s!=null&&NetworkRoutePolicy.EXIT_SOURCE_SUBSCRIPTION.equals(s.optString("exitSource"));}
   static void validate(JSONObject s)throws Exception{
     validateBoundSource(s,"entry","subscriptionUrl","入口");
+    if(entryOnlyExit(s))return;
     if(subscribedExit(s)){validateBoundSource(s,"exit","exitSubscriptionUrl","出口");if(s.optString("exitSubscriptionId").isEmpty()||!s.optString("exitNodeKey").matches("[0-9a-f]{64}")||!s.optString("exitNodeName").startsWith("Exit|")||s.optString("exitNodeName").length()<=5)throw new IOException("请选择出口订阅中的固定 SOCKS5 节点");return;}
     String host=s.optString("exitHost");if(host.isEmpty()||host.matches(".*[\\s/\\\\@].*"))throw new IOException("请填写有效的固定出口地址");int port=s.optInt("exitPort");if(port<1||port>65535)throw new IOException("固定出口端口应为 1–65535");
   }
-  static String exitIdentity(JSONObject s){return subscribedExit(s)?hash("subscription|"+s.optString("exitSubscriptionId")+"|"+s.optString("exitNodeKey")):NetworkCatalog.exitId(s);}
+  static String exitIdentity(JSONObject s){return entryOnlyExit(s)?NetworkRoutePolicy.entryOnlyExitIdentity(s.optString("subscriptionUrl"),s.optString("entrySubscriptionId")):subscribedExit(s)?hash("subscription|"+s.optString("exitSubscriptionId")+"|"+s.optString("exitNodeKey")):NetworkCatalog.exitId(s);}
   /** Legacy entry caches remain readable; new snapshots bind bytes and source address. */
   static boolean sourceCacheMatches(JSONObject s,String role,JSONObject meta,byte[] bytes){
     boolean entry=NetworkCatalog.ENTRY.equals(role);String prefix=entry?"entry":"exit",url=s.optString(entry?"subscriptionUrl":"exitSubscriptionUrl"),id=s.optString(prefix+"SubscriptionId");
@@ -308,7 +311,7 @@ class NativeNetwork {
   static final class RetainedRouteFailure extends IOException {final ExitRouteReceipt receipt;RetainedRouteFailure(String text,ExitRouteReceipt receipt){super(text);this.receipt=receipt;}}
   RetainedRouteFailure retained(String text){report(text);return new RetainedRouteFailure(text,verifiedRoute);}
   boolean retainedFailure(Exception failure){return failure instanceof RetainedRouteFailure&&((RetainedRouteFailure)failure).receipt!=null&&verifiedRoute==((RetainedRouteFailure)failure).receipt&&verifiedRouteCurrent();}
-  static String transportFingerprint(JSONObject s){List<String> pool=EntrySelection.strings(s.optJSONArray("entryPool"));Collections.sort(pool);JSONObject route=J.obj("subscription",s.optString("subscriptionUrl"),"host",s.optString("exitHost"),"port",s.optInt("exitPort"),"user",s.optString("exitUser"),"password",s.optString("exitPassword"),"mode",s.optString("entryMode"),"pool",new JSONArray(pool),"entry",s.optString("entry"));if(s.has("entrySubscriptionId")||subscribedExit(s)){for(String key:new String[]{"entrySubscriptionId","entrySubscriptionAddressRevision","entryNodeKey","exitSource","exitSubscriptionId","exitSubscriptionUrl","exitSubscriptionAddressRevision","exitNodeKey","exitNodeName"})NetworkCatalog.put(route,key,s.opt(key));List<String> keys=NetworkSourceSelection.keys(s.optJSONArray("entryPoolKeys"));Collections.sort(keys);NetworkCatalog.put(route,"entryPoolKeys",new JSONArray(keys));JSONObject refs=s.optJSONObject("entryPoolNodeKeys"),ordered=new JSONObject();for(String name:pool)if(refs!=null)NetworkCatalog.put(ordered,name,refs.optString(name));NetworkCatalog.put(route,"entryPoolNodeKeys",ordered);}return hash(route.toString());}
+  static String transportFingerprint(JSONObject s){List<String> pool=EntrySelection.strings(s.optJSONArray("entryPool"));Collections.sort(pool);JSONObject route=J.obj("subscription",s.optString("subscriptionUrl"),"host",s.optString("exitHost"),"port",s.optInt("exitPort"),"user",s.optString("exitUser"),"password",s.optString("exitPassword"),"mode",s.optString("entryMode"),"pool",new JSONArray(pool),"entry",s.optString("entry"));if(s.has("entrySubscriptionId")||subscribedExit(s)||entryOnlyExit(s)){for(String key:new String[]{"entrySubscriptionId","entrySubscriptionAddressRevision","entryNodeKey","exitSource","exitSubscriptionId","exitSubscriptionUrl","exitSubscriptionAddressRevision","exitNodeKey","exitNodeName"})NetworkCatalog.put(route,key,s.opt(key));List<String> keys=NetworkSourceSelection.keys(s.optJSONArray("entryPoolKeys"));Collections.sort(keys);NetworkCatalog.put(route,"entryPoolKeys",new JSONArray(keys));JSONObject refs=s.optJSONObject("entryPoolNodeKeys"),ordered=new JSONObject();for(String name:pool)if(refs!=null)NetworkCatalog.put(ordered,name,refs.optString(name));NetworkCatalog.put(route,"entryPoolNodeKeys",ordered);}return hash(route.toString());}
   boolean adoptTransport()throws Exception{
     bindDiagnostics();if(transport==null)return false;JSONObject state=transport.call("snapshot","");JSONObject value=secrets.settings();
     if(!state.optBoolean("alive")||!transportFingerprint(value).equals(state.optString("configuration")))return false;JSONObject meta=J.parse(new String(new android.util.AtomicFile(new File(root,"transport.json")).readFully(),StandardCharsets.UTF_8));if(!meta.optBoolean("ready"))return false;
@@ -319,7 +322,7 @@ class NativeNetwork {
     String scope=fingerprint+":"+hash(settings.optString("subscriptionUrl"));quality.configure(MEASUREMENT_PROFILE+":"+scope);websiteQuality.configure("chatgpt-head-v1:"+scope);dns.configure(scope);activeDns=dns.primary(System.currentTimeMillis());
     JSONArray restoredNodes=readProvider();validateEntryIdentities(restoredNodes);if(subscribedExit(settings))validateExitProvider("ExitSource","FixedExit");List<String> provider=providerNames(restoredNodes);EntrySelection.validate(settings,provider);names=EntrySelection.strings(meta.optJSONArray("names"));if(names.isEmpty()||!provider.containsAll(names))return false;totalEntries=names.size();
     JSONObject selected=api("GET","/proxies/EntryChoice",null,3000);currentEntry=selected.optString("now");List<String> configured=EntrySelection.strings(selected.optJSONArray("all"));if(!configured.isEmpty())names.retainAll(configured);activeDns=config.getJSONObject("dns").getJSONArray("nameserver").getString(0).replace("#FixedExit","");if(!names.contains(currentEntry))return false;
-    report("正在恢复独立网络连接并核实固定出口…");verifyExit();ready=true;recoveryBlocked=false;startupPath="service-adopted";return true;
+    report(entryOnlyExit(settings)?"正在恢复独立网络连接并核实出口…":"正在恢复独立网络连接并核实固定出口…");verifyExit();ready=true;recoveryBlocked=false;startupPath="service-adopted";return true;
   }
   void startNow()throws Exception{
     bindDiagnostics();clearReadyState();long startupBegan=android.os.SystemClock.elapsedRealtime();startupBeganAt=startupBegan;startupDuration=coreDuration=providerDuration=0;startupPath="";optimizationRounds=0;optimizationFailures=0;nextOptimizationAt=0;
@@ -386,7 +389,7 @@ class NativeNetwork {
     firstVerifiedRoute(rejected,bootstrap,null);
   }
   void firstVerifiedRoute(String rejected,StartupRoute bootstrap,RecoveryRoute recovery)throws Exception{
-    report("正在寻找可用入口并核实固定出口…");
+    report(entryOnlyExit(settings)?"正在寻找可用入口并核实出口…":"正在寻找可用入口并核实固定出口…");
     final List<String> candidates=new ArrayList<>(names);final String epoch=token;
     // Startup normally has no parent maintenance scope. Own every candidate's
     // controller socket until the search ends, including successful searches.
@@ -468,7 +471,7 @@ class NativeNetwork {
     reader.worker.execute(()->{JSONArray nodes=new JSONArray(),details=new JSONArray();byte[] provider=null;String error="";try{
       if(!NetworkCatalog.ENTRY.equals(role)&&!NetworkCatalog.EXIT.equals(role))throw new IOException("订阅类型无效");
       if(cache==null&&url.startsWith("pocketnet:"))throw new IOException("本地分享缓存不可用，请重新导入");
-      reader.settings=J.obj("subscriptionUrl",url);reader.token=UUID.randomUUID().toString();reader.controllerPort=freePort();reader.proxyPort=freePort();
+      reader.settings=J.obj("subscriptionUrl",url,"exitSource",NetworkRoutePolicy.EXIT_SOURCE_NONE);reader.token=UUID.randomUUID().toString();reader.controllerPort=freePort();reader.proxyPort=freePort();
       if(cache!=null)try(FileOutputStream out=new FileOutputStream(new File(reader.root,"subscription.yaml"))){out.write(cache);}
       JSONObject config=reader.config(true,cache==null);config.put("proxies",new JSONArray());config.put("proxy-groups",new JSONArray());String prefix=NetworkCatalog.EXIT.equals(role)?"Exit|":"Entry|";
       config.getJSONObject("proxy-providers").getJSONObject("Subscription").getJSONObject("override").put("additional-prefix",prefix);
@@ -571,6 +574,7 @@ class NativeNetwork {
   JSONObject exit(String name,String group){JSONObject result=J.obj("name",name,"type","socks5","server",settings.optString("exitHost"),"port",settings.optInt("exitPort"),"username",settings.optString("exitUser"),"password",settings.optString("exitPassword"),"udp",false,"dialer-proxy",group);if("FixedExit".equals(name)){NetworkCatalog.put(result,"pocket-preconnect",true);NetworkCatalog.put(result,"pocket-preconnect-capacity",4);NetworkCatalog.put(result,"pocket-preconnect-epoch-file",new File(root,ExitPreconnectEpoch.FILE).getAbsolutePath());}return result;}
   static String literalRegex(String s){StringBuilder b=new StringBuilder();for(char c:s.toCharArray()){if(c=='`'){b.append("\\x60");continue;}if("\\.+*?()|[]{}^$".indexOf(c)>=0)b.append('\\');b.append(c);}return b.toString();}
   void configuredExit(String name,String entryGroup,String providerName,JSONObject providers,JSONArray proxies,JSONArray groups){
+    if(entryOnlyExit(settings)){groups.put(J.obj("name",name,"type","select","proxies",J.arr(entryGroup),"disable-udp",true,"empty-fallback","REJECT","interval",0,"hidden",true));return;}
     if(!subscribedExit(settings)){proxies.put(exit(name,entryGroup));return;}
     JSONObject override=J.obj("pocket-config-fingerprint",settings.optString("exitNodeKey"),"dialer-proxy",entryGroup,"udp",false,"proxy-name",J.arr(J.obj("pattern","^.*$","target",name)),"pocket-preconnect",name.equals("FixedExit"));
     if(name.equals("FixedExit")){NetworkCatalog.put(override,"pocket-preconnect-epoch-file",new File(root,ExitPreconnectEpoch.FILE).getAbsolutePath());NetworkCatalog.put(override,"pocket-preconnect-capacity",4);}
@@ -859,9 +863,13 @@ class NativeNetwork {
     catch(IOException interrupted){maintenanceCheck();if(Thread.currentThread().isInterrupted()||!exitTransportInterrupted(interrupted))throw interrupted;throw new ExitCheckUnavailable("transport-reset-or-eof",interrupted);}
     finally{untrack(c);if(!reusable)c.disconnect();}
     maintenanceCheck();JSONObject state=transport==null?null:transport.state;if(!attempted.matches(this,state))throw new IOException("网络实例已变化，出口核验结果未应用");
-    observedExitIp=ip;lastObserved=System.currentTimeMillis();byte[] stored=secrets.get("exit-baseline");JSONObject old=stored==null?new JSONObject():J.parse(new String(stored,StandardCharsets.UTF_8));
-    if(fingerprint.equals(old.optString("fingerprint"))&&!ip.equals(old.optString("ip"))){verifiedRoute=null;recoveryBlocked=true;if(exitIp.isEmpty())exitIp=old.optString("ip");throw new ExitMismatch();}
-    if(!fingerprint.equals(old.optString("fingerprint")))secrets.put("exit-baseline",J.obj("fingerprint",fingerprint,"ip",ip).toString().getBytes(StandardCharsets.UTF_8));
+    observedExitIp=ip;lastObserved=System.currentTimeMillis();
+    String exitSource=settings==null?"":settings.optString("exitSource");
+    if(NetworkRoutePolicy.requiresFixedExitPinning(exitSource)){
+      byte[] stored=secrets.get("exit-baseline");JSONObject old=stored==null?new JSONObject():J.parse(new String(stored,StandardCharsets.UTF_8));
+      if(NetworkRoutePolicy.shouldRejectExitIpChange(exitSource,old.optString("fingerprint"),fingerprint,old.optString("ip"),ip)){verifiedRoute=null;recoveryBlocked=true;if(exitIp.isEmpty())exitIp=old.optString("ip");throw new ExitMismatch();}
+      if(!fingerprint.equals(old.optString("fingerprint")))secrets.put("exit-baseline",J.obj("fingerprint",fingerprint,"ip",ip).toString().getBytes(StandardCharsets.UTF_8));
+    }
     exitIp=ip;lastVerified=System.currentTimeMillis();verifiedRoute=attempted;admission=NetworkHealthPolicy.Admission.VERIFIED;exitCheckFailures=0;nextExitCheckAt=0;context.getSharedPreferences("chat",0).edit().putString("lastGoodEntry",currentEntry).apply();scheduleProofRefresh(attempted);if(proxyPort>0)NetworkRegion.lookupAsync(context,ip,new Proxy(Proxy.Type.HTTP,new InetSocketAddress("127.0.0.1",proxyPort)),this::routeChanged);return ip;
   }
   synchronized void measureLatency(Callback cb){
@@ -1011,13 +1019,13 @@ class NativeNetwork {
                         stopNow(switchFailure instanceof ExitMismatch?NetworkDiagnostics.Reason.EXIT_MISMATCH:NetworkDiagnostics.Reason.HEALTH_FAILED);
                         if(switchFailure instanceof ExitMismatch)recoveryBlocked=true;
                       }
-                      text=message==null||message.isEmpty()?"固定出口核验未通过，连接已停止":message;
+                      text=message==null||message.isEmpty()?(entryOnlyExit(settings)?"出口核验未通过，连接已停止":"固定出口核验未通过，连接已停止"):message;
                       break;
                     }
                   }
                 }
                 if(!ok&&verifiedRouteCurrent()){
-                  text="测速完成（"+good+"/"+batch.size()+" 可用），但更低延迟入口未通过固定出口核验，已保留原线路"+(lastFailure.isEmpty()?"":"："+lastFailure);
+                  text="测速完成（"+good+"/"+batch.size()+" 可用），但更低延迟入口未通过"+(entryOnlyExit(settings)?"出口核验":"固定出口核验")+"，已保留原线路"+(lastFailure.isEmpty()?"":"："+lastFailure);
                 }
               }finally{
                 switchingEntry=false;

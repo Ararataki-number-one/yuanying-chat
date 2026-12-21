@@ -17,7 +17,7 @@ final class NetworkSharePreparation {
       if("OWNER_CHANGED".equals(code))reason="环境已变化，请重新打开分享";
       else if("VERSION_CHANGED".equals(code))reason="所选配置版本已变化，请重新打开分享";
       else if("ENTRY_SELECTION_REQUIRED".equals(code))reason="请先选择本次分享的入口";
-      else if("NO_SUBSCRIPTION_ADDRESS".equals(code))reason="没有可分享的 HTTPS 订阅地址；本地导入的入口可选择单节点分享";
+      else if("NO_SUBSCRIPTION_ADDRESS".equals(code))reason="没有可分享的 HTTP/HTTPS 订阅地址；本地导入的入口可选择单节点分享";
       return prefix+reason+"。";
     }
     JSONObject json(){return J.obj("stage",stage,"reason",code,"side",side);}

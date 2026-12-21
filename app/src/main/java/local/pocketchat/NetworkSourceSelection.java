@@ -67,7 +67,9 @@ final class NetworkSourceSelection {
     List<String> required=config.optString("entryMode").isEmpty()?names(entry):"manual".equals(config.optString("entryMode"))?Collections.singletonList(config.optString("entry")):EntrySelection.strings(config.optJSONArray("entryPool"));
     for(String name:required)if(fingerprint(entry,name).isEmpty())throw new IOException("请先读取入口订阅的节点，再保存；原连接继续使用");
     JSONObject exit=null;
-    if("subscription".equals(config.optString("exitSource"))){exit=source(catalog,NetworkCatalog.EXIT,config);String key=config.optString("exitNodeKey");JSONObject selected=node(exit,key,config.optString("exitNodeName"));if(key.isEmpty()||!socks5(selected))throw new IOException("固定出口已变化或不支持，请重新选择 SOCKS5 出口");NetworkCatalog.put(config,"exitNodeName",selected.optString("name"));NetworkCatalog.put(config,"exitName",selected.optString("name"));sourceMetadata(config,NetworkCatalog.EXIT,exit);}
+    if(NetworkRoutePolicy.isEntryOnlyExit(config.optString("exitSource"))){
+      NetworkCatalog.put(config,"exitSource",NetworkRoutePolicy.EXIT_SOURCE_NONE);
+    }else if("subscription".equals(config.optString("exitSource"))){exit=source(catalog,NetworkCatalog.EXIT,config);String key=config.optString("exitNodeKey");JSONObject selected=node(exit,key,config.optString("exitNodeName"));if(key.isEmpty()||!socks5(selected))throw new IOException("固定出口已变化或不支持，请重新选择 SOCKS5 出口");NetworkCatalog.put(config,"exitNodeName",selected.optString("name"));NetworkCatalog.put(config,"exitName",selected.optString("name"));sourceMetadata(config,NetworkCatalog.EXIT,exit);}
     else{
       String id=config.optString("exitLibraryId",NetworkCatalog.exitId(config));JSONObject manual=catalog.exit(id);if(manual==null)throw new IOException("固定出口已删除，请重新选择");
       if(!manual.optString("host").equals(config.optString("exitHost"))||manual.optInt("port")!=config.optInt("exitPort")||!manual.optString("user").equals(config.optString("exitUser"))||!manual.optString("password").equals(config.optString("exitPassword")))throw new IOException("固定出口已编辑，请重新选择");

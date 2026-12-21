@@ -93,14 +93,24 @@ final class ChromiumNetworkUi {
     final String entry,exitNode,exitIp,exitRegion,exitCountryCode,delayKind;
     final int delay;
     final long delayAt,remaining,capturedAt;
-    final boolean degraded,measuring,delayCurrent;
+    final boolean degraded,measuring,delayCurrent,entryOnly;
     RemoteSnapshot(String entry,String exitNode,String exitIp,String exitRegion,String exitCountryCode,int delay,long delayAt,String delayKind,
-                   boolean delayCurrent,boolean degraded,boolean measuring,long remaining,long capturedAt){
+                   boolean delayCurrent,boolean degraded,boolean measuring,long remaining,long capturedAt,boolean entryOnly){
       this.entry=entry;this.exitNode=exitNode;this.exitIp=exitIp;this.exitRegion=exitRegion;this.exitCountryCode=exitCountryCode;
       this.delay=delay;this.delayAt=delayAt;
       this.delayKind=delayKind;this.delayCurrent=delayCurrent;this.degraded=degraded;this.measuring=measuring;
-      this.remaining=remaining;this.capturedAt=capturedAt;
+      this.remaining=remaining;this.capturedAt=capturedAt;this.entryOnly=entryOnly;
     }
+  }
+
+  private boolean isCurrentInternalEntryOnly(ChromiumRuntime runtime){
+    if(runtime==null||runtime.route==null)return false;
+    if(runtime.route.receipt!=null&&runtime.network!=null)return NativeNetwork.entryOnlyExit(runtime.network.settings);
+    if(runtime.route.remoteInternal!=null){
+      RemoteSnapshot snap=remoteSnapshot;
+      return snap!=null?snap.entryOnly:runtime.route.remoteInternal.entryOnly;
+    }
+    return false;
   }
 
   ChromiumNetworkUi(BrowserActivity activity){
@@ -175,8 +185,9 @@ final class ChromiumNetworkUi {
           NetworkRegion.lookupAsync(runtime.context,ip,new java.net.Proxy(java.net.Proxy.Type.HTTP,new java.net.InetSocketAddress("127.0.0.1",network.proxyPort)),this::update);
         }
         if(exitCode.isEmpty()&&network.settings!=null){
-          String declared=network.settings.optString("exitRegion","");
-          String hint=NetworkCountryHint.code(exitName,declared);
+          boolean entryOnly=NativeNetwork.entryOnlyExit(network.settings);
+          String declared=entryOnly?"":network.settings.optString("exitRegion","");
+          String hint=entryOnly?NetworkCountryHint.code(network.currentEntry):NetworkCountryHint.code(exitName,declared);
           if(!hint.isEmpty()){exitCode=hint;if(exitRegion.isEmpty())exitRegion=NodeRegion.country(hint);}
           else if(exitRegion.isEmpty()){exitRegion=declared.trim();}
         }
@@ -217,8 +228,10 @@ final class ChromiumNetworkUi {
       String exitIp=snap!=null&&!snap.exitIp.isEmpty()?snap.exitIp:route.remoteInternal.exitIp;
       String exitRegion=snap!=null&&!snap.exitRegion.isEmpty()?snap.exitRegion:route.remoteInternal.exitRegion;
       String exitCode=snap!=null&&!snap.exitCountryCode.isEmpty()?snap.exitCountryCode:route.remoteInternal.exitCountryCode;
-      if(exitCode.isEmpty()&&snap!=null&&!snap.exitNode.isEmpty()){
-        exitCode=NetworkCountryHint.code(snap.exitNode,exitRegion);
+      if(exitCode.isEmpty()){
+        boolean remoteEntryOnly=snap!=null?snap.entryOnly:route.remoteInternal.entryOnly;
+        if(remoteEntryOnly&&entry!=null&&!entry.isEmpty())exitCode=NetworkCountryHint.code(entry);
+        else if(snap!=null&&!snap.exitNode.isEmpty())exitCode=NetworkCountryHint.code(snap.exitNode,exitRegion);
       }
       notifyExitGeoIfChanged(exitCode,"");
       if(!exitIp.isEmpty())address=exitIp;
@@ -319,7 +332,7 @@ final class ChromiumNetworkUi {
         detailText.append("\n出口地区：").append(exitCountryForDetail);
       }
       if(!entryForDetail.isEmpty()){
-        detailText.append("\n中转入口：").append(entryForDetail);
+        detailText.append(isCurrentInternalEntryOnly(runtime)?"\n入口节点（直出）：":"\n中转入口：").append(entryForDetail);
       }
       detailText.append("\n状态与延迟：").append(status).append(" · ").append(latencyFull);
       detailText.append("\n\n").append(routeStatus);
@@ -513,7 +526,7 @@ final class ChromiumNetworkUi {
         activeSuggestion=null;
         consecutiveFails=0;
         if(activity.congestionBar!=null)activity.congestionBar.setVisibility(View.GONE);
-        activity.message("已热切至更快入口："+targetLabel+"（固定出口已核验）");
+        activity.message("已热切至更快入口："+targetLabel+(isCurrentInternalEntryOnly(runtime)?"（出口已核验）":"（固定出口已核验）"));
       }else{
         ReferenceUi.hapticReject(activity.root);
         snoozeCongestion();
@@ -588,7 +601,8 @@ final class ChromiumNetworkUi {
               reply.getBoolean("degraded",false),
               reply.getBoolean("measuring",false),
               reply.getLong("remaining",0L),
-              System.currentTimeMillis());
+              System.currentTimeMillis(),
+              reply.getBoolean("entryOnly",false));
         }
       }catch(RuntimeException ignored){}
       final RemoteSnapshot result=next;
@@ -656,7 +670,7 @@ final class ChromiumNetworkUi {
   }
 
   private static String exitDisplayName(JSONObject settings){
-    if(settings==null)return "";
+    if(settings==null||NativeNetwork.entryOnlyExit(settings))return "";
     String name=NativeNetwork.subscribedExit(settings)?settings.optString("exitNodeName"):settings.optString("exitName");
     if(name.startsWith("Exit|"))name=name.substring(5);
     return name==null?"":name.trim();
@@ -795,7 +809,8 @@ final class ChromiumNetworkUi {
 
     final ReferenceUi.Modal sheet=new ReferenceUi.Modal(activity,"切换入口节点").asSheet();
     switcherDialog=sheet;
-    sheet.note("不关闭网页、不丢当前输入 · 切换时自动核验固定出口");
+    final boolean entryOnly=isCurrentInternalEntryOnly(runtime);
+    sheet.note(entryOnly?"不关闭网页、不丢当前输入 · 切换时自动核验出口":"不关闭网页、不丢当前输入 · 切换时自动核验固定出口");
 
     final List<String> allEntries=new ArrayList<>();
     final List<String> displayed=new ArrayList<>();
@@ -971,7 +986,7 @@ final class ChromiumNetworkUi {
           busy[0]=true;
           syncControls.run();
           status.setTextColor(ReferenceUi.secondaryInk());
-          status.setText("正在切换并核验固定出口 · "+label+"…");
+          status.setText((entryOnly?"正在切换并核验出口 · ":"正在切换并核验固定出口 · ")+label+"…");
           sheet.resize();
           NativeNetwork.Callback done=(ok,msg)->{
             if(activity.destroyed||!sheet.isShowing())return;
@@ -980,7 +995,7 @@ final class ChromiumNetworkUi {
               currentEntry[0]=node;
               ReferenceUi.hapticConfirm(sheet.root);
               status.setTextColor(ReferenceUi.greenInk());
-              status.setText("已切换至 "+label+"（固定出口已核验）");
+              status.setText("已切换至 "+label+(entryOnly?"（出口已核验）":"（固定出口已核验）"));
             }else{
               ReferenceUi.hapticReject(sheet.root);
               status.setTextColor(ReferenceUi.redInk());
@@ -1159,12 +1174,13 @@ final class ChromiumNetworkUi {
       return;
     }
     checking=true;
-    showVerification("正在核对固定出口…");
+    final boolean entryOnly=isCurrentInternalEntryOnly(runtime);
+    showVerification(entryOnly?"正在核对出口…":"正在核对固定出口…");
     if(runtime.network!=null){
       runtime.network.checkExit((ok,result)->{
         if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
         checking=false;
-        if(runtime.current(stamp))showVerification(ok?"固定出口已核验":result);
+        if(runtime.current(stamp))showVerification(ok?(entryOnly?"出口已核验":"固定出口已核验"):result);
         else showVerification("当前线路已变化，请重新核对。");
         update();
       });
@@ -1172,7 +1188,7 @@ final class ChromiumNetworkUi {
       NetworkBridge.run(activity,runtime.slot,"verify",null,"",activity.openedEnvironment,(ok,result,state)->{
         if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
         checking=false;
-        showVerification(ok?"固定出口已核验":result);
+        showVerification(ok?(entryOnly?"出口已核验":"固定出口已核验"):result);
         update();
       });
     }

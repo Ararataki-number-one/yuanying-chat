@@ -6,6 +6,7 @@ final class NetworkDraft {
   final int slot;final String baseline;final JSONObject original;
   String subscriptionId="",exitId="",mode="random",entry="",entryNodeKey="";
   String exitSubscriptionId="",exitNodeKey="",exitNodeName="";
+  boolean noExit;
   final LinkedHashSet<String> pool=new LinkedHashSet<>(),entryPoolKeys=new LinkedHashSet<>();
   private final LinkedHashMap<String,String> trackedPool=new LinkedHashMap<>();private String trackedEntry="";private boolean poolIdentities;private String selectionIssue="";
   private String entrySourceUrl="",exitSourceUrl="",manualEndpointIdentity="";private long entryAddressRevision=-1,exitAddressRevision=-1;
@@ -16,8 +17,10 @@ final class NetworkDraft {
     entry=original.optString("entry");entryNodeKey=original.optString("entryNodeKey");pool.addAll(EntrySelection.strings(original.optJSONArray("entryPool")));entryPoolKeys.addAll(NetworkSourceSelection.keys(original.optJSONArray("entryPoolKeys")));poolIdentities=original.has("entryPoolKeys");
     if(!original.has("entryMode")&&sub!=null)pool.addAll(NetworkSourceSelection.names(sub));
     entrySourceUrl=url;entryAddressRevision=original.has("entrySubscriptionAddressRevision")?original.optLong("entrySubscriptionAddressRevision"):-1;
-    if("subscription".equals(original.optString("exitSource"))){exitSubscriptionId=original.optString("exitSubscriptionId");exitNodeKey=original.optString("exitNodeKey");exitNodeName=original.optString("exitNodeName");exitSourceUrl=original.optString("exitSubscriptionUrl");exitAddressRevision=original.has("exitSubscriptionAddressRevision")?original.optLong("exitSubscriptionAddressRevision"):-1;}
-    else{manualEndpointIdentity=original.optString("exitHost").isEmpty()?"":NetworkCatalog.exitId(original);JSONObject manual=catalog.exit(original.optString("exitLibraryId",NetworkCatalog.exitId(original)));if(manual!=null)exitId=manual.optString("id");else if(!original.optString("exitHost").isEmpty())exitId=NetworkCatalog.exitId(original);}
+    if(NetworkRoutePolicy.isEntryOnlyExit(original.optString("exitSource"))){noExit=true;}
+    else if("subscription".equals(original.optString("exitSource"))){exitSubscriptionId=original.optString("exitSubscriptionId");exitNodeKey=original.optString("exitNodeKey");exitNodeName=original.optString("exitNodeName");exitSourceUrl=original.optString("exitSubscriptionUrl");exitAddressRevision=original.has("exitSubscriptionAddressRevision")?original.optLong("exitSubscriptionAddressRevision"):-1;}
+    else if(!original.optString("exitHost").isEmpty()){manualEndpointIdentity=NetworkCatalog.exitId(original);JSONObject manual=catalog.exit(original.optString("exitLibraryId",NetworkCatalog.exitId(original)));if(manual!=null)exitId=manual.optString("id");else exitId=NetworkCatalog.exitId(original);}
+    else{noExit=true;}
     // Capture old identities before a refresh can turn a same-name node into a different connection.
     JSONObject savedRefs=original.optJSONObject("entryPoolNodeKeys");for(String name:pool)trackedPool.put(name,poolIdentities?(savedRefs!=null?savedRefs.optString(name):identityName(sub,name)):NetworkSourceSelection.fingerprint(sub,name));trackedEntry=entry;
     if(entryNodeKey.isEmpty()&&!original.has("entryNodeKey"))entryNodeKey=NetworkSourceSelection.fingerprint(sub,entry);
@@ -26,10 +29,12 @@ final class NetworkDraft {
   }
   private String identityName(JSONObject sub,String name){String key=NetworkSourceSelection.fingerprint(sub,name);return entryPoolKeys.contains(key)?key:"";}
   void subscription(String id,NetworkCatalog catalog){JSONObject row=catalog.subscription(NetworkCatalog.ENTRY,id);String canonical=row==null?id:row.optString("id");if(!canonical.equals(subscriptionId)){subscriptionId=canonical;pool.clear();entryPoolKeys.clear();trackedPool.clear();entry="";entryNodeKey="";trackedEntry="";poolIdentities=false;}entrySourceUrl=row==null?"":row.optString("url");entryAddressRevision=row==null?-1:row.optLong("addressRevision");normalize(catalog);}
-  void exitSubscription(String id,NetworkCatalog catalog){JSONObject row=catalog.subscription(NetworkCatalog.EXIT,id);String canonical=row==null?id:row.optString("id");if(!canonical.equals(exitSubscriptionId)||!exitId.isEmpty()){exitNodeKey="";exitNodeName="";}exitId="";manualEndpointIdentity="";exitSubscriptionId=canonical;exitSourceUrl=row==null?"":row.optString("url");exitAddressRevision=row==null?-1:row.optLong("addressRevision");normalize(catalog);}
+  boolean entryOnly(){return noExit&&exitId.isEmpty()&&exitSubscriptionId.isEmpty();}
+  void clearExit(){noExit=true;exitId="";manualEndpointIdentity="";exitSubscriptionId="";exitNodeKey="";exitNodeName="";exitSourceUrl="";exitAddressRevision=-1;}
+  void exitSubscription(String id,NetworkCatalog catalog){noExit=false;JSONObject row=catalog.subscription(NetworkCatalog.EXIT,id);String canonical=row==null?id:row.optString("id");if(!canonical.equals(exitSubscriptionId)||!exitId.isEmpty()){exitNodeKey="";exitNodeName="";}exitId="";manualEndpointIdentity="";exitSubscriptionId=canonical;exitSourceUrl=row==null?"":row.optString("url");exitAddressRevision=row==null?-1:row.optLong("addressRevision");normalize(catalog);}
   void exitNode(String key,NetworkCatalog catalog){exitNode(key,key.equals(exitNodeKey)?exitNodeName:"",catalog);}
   void exitNode(String key,String name,NetworkCatalog catalog){JSONObject current=NetworkSourceSelection.node(catalog.subscription(NetworkCatalog.EXIT,exitSubscriptionId),key,name);exitNodeKey=NetworkSourceSelection.socks5(current)?key:"";exitNodeName=NetworkSourceSelection.socks5(current)?current.optString("name"):"";}
-  void manualExit(String id){manualEndpointIdentity="";exitId=id;exitSubscriptionId="";exitNodeKey="";exitNodeName="";exitSourceUrl="";exitAddressRevision=-1;}
+  void manualExit(String id){noExit=false;manualEndpointIdentity="";exitId=id;exitSubscriptionId="";exitNodeKey="";exitNodeName="";exitSourceUrl="";exitAddressRevision=-1;}
   void manualExit(String id,NetworkCatalog catalog){manualExit(id);JSONObject row=catalog.exit(id);if(row!=null)manualEndpointIdentity=NetworkCatalog.exitId(J.obj("exitHost",row.optString("host"),"exitPort",row.optInt("port"),"exitUser",row.optString("user"),"exitPassword",row.optString("password")));}
   void chooseEntry(String name,NetworkCatalog catalog){JSONObject sub=catalog.subscription(NetworkCatalog.ENTRY,subscriptionId);entry=NetworkSourceSelection.names(sub).contains(name)?name:"";entryNodeKey=NetworkSourceSelection.fingerprint(sub,entry);trackedEntry=entry;}
   private void rebuildKeys(){entryPoolKeys.clear();for(String key:trackedPool.values())if(key!=null&&!key.isEmpty())entryPoolKeys.add(key);}
@@ -55,7 +60,9 @@ final class NetworkDraft {
     if(!entrySourceUrl.isEmpty()&&!entrySourceUrl.equals(s.optString("url"))||entryAddressRevision>=0&&entryAddressRevision!=s.optLong("addressRevision"))throw new IOException("入口订阅地址已变化，请重新选择");
     JSONObject value=J.parse(original.toString());for(String key:new String[]{"subscriptionUrl","subscriptionName","entrySubscriptionId","entrySubscriptionAddressRevision","exitHost","exitPort","exitUser","exitPassword","exitName","exitRegion","exitSource","exitLibraryId","exitSubscriptionId","exitSubscriptionUrl","exitSubscriptionName","exitSubscriptionAddressRevision","exitNodeKey","exitNodeName","entryMode","entryPool","entryPoolKeys","entryPoolNodeKeys","entry","entryNodeKey"})value.remove(key);
     NetworkSourceSelection.sourceMetadata(value,NetworkCatalog.ENTRY,s);NetworkCatalog.put(value,"entryMode",mode);NetworkCatalog.put(value,"entryPool",new JSONArray(pool));NetworkCatalog.put(value,"entry",entry);if(poolIdentities){NetworkCatalog.put(value,"entryPoolKeys",new JSONArray(entryPoolKeys));JSONObject refs=new JSONObject();for(Map.Entry<String,String> row:trackedPool.entrySet())NetworkCatalog.put(refs,row.getKey(),row.getValue());NetworkCatalog.put(value,"entryPoolNodeKeys",refs);}if(!entryNodeKey.isEmpty())NetworkCatalog.put(value,"entryNodeKey",entryNodeKey);
-    if(!exitSubscriptionId.isEmpty()){
+    if(entryOnly()){
+      NetworkCatalog.put(value,"exitSource",NetworkRoutePolicy.EXIT_SOURCE_NONE);
+    }else if(!exitSubscriptionId.isEmpty()){
       JSONObject exit=catalog.subscription(NetworkCatalog.EXIT,exitSubscriptionId);if(exit==null)throw new IOException("请选择出口订阅");if(!exitSourceUrl.equals(exit.optString("url"))||exitAddressRevision>=0&&exitAddressRevision!=exit.optLong("addressRevision"))throw new IOException("出口订阅地址已变化，请重新选择");
       if(!NetworkSourceSelection.socks5(NetworkSourceSelection.node(exit,exitNodeKey,exitNodeName)))throw new IOException("请选择固定 SOCKS5 出口");NetworkCatalog.put(value,"exitSource","subscription");NetworkSourceSelection.sourceMetadata(value,NetworkCatalog.EXIT,exit);NetworkCatalog.put(value,"exitNodeKey",exitNodeKey);NetworkCatalog.put(value,"exitNodeName",exitNodeName);NetworkCatalog.put(value,"exitName",exitNodeName);
     }else{

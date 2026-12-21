@@ -65,7 +65,8 @@ final class NetworkShareSelection {
       attach(v,entryPart,entrySlot,entryMeta,"entry",version);
       if(entryPart.getJSONArray("choices").length()==0&&"subscription".equals(entrySlot)){JSONObject ui=null;try{byte[] b=v.get("subscription-ui");if(b!=null)ui=object(b);}catch(Exception ignored){}if(ui!=null&&!entryPart.optString("payloadHash").isEmpty()&&entryPart.optString("payloadHash").equals(ui.optString("payloadHash"))){JSONArray rows=ui.optJSONArray("nodeDetails");JSONArray options=new JSONArray();if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row!=null&&row.optString("name").startsWith("Entry|")&&row.optString("configFingerprint").matches("[0-9a-f]{64}")&&(actualEntry.isEmpty()? !"manual".equals(config.optString("entryMode"))||config.optString("entry").equals(row.optString("name")):actualEntry.equals(row.optString("name"))))options.put(J.obj("name",row.optString("name"),"key",row.optString("configFingerprint")));}entryPart.put("choices",options);}}
       JSONObject exitPart=J.obj("schema",1,"owner",expected.json(),"version",version,"side","exit");
-      if(NativeNetwork.subscribedExit(config)){exitPart.put("name",config.optString("exitNodeName"));exitPart.put("key",config.optString("exitNodeKey"));attach(v,exitPart,exitSlot,exitMeta,"exit",version);}
+      if(NativeNetwork.entryOnlyExit(config)){exitPart.put("none",true);}
+      else if(NativeNetwork.subscribedExit(config)){exitPart.put("name",config.optString("exitNodeName"));exitPart.put("key",config.optString("exitNodeKey"));attach(v,exitPart,exitSlot,exitMeta,"exit",version);}
       else exitPart.put("manual",J.obj("name",config.optString("exitName"),"host",config.optString("exitHost"),"port",config.optInt("exitPort"),"user",config.optString("exitUser"),"password",config.optString("exitPassword")));
       write(v,entry,entryPart);write(v,exit,exitPart);common.put("entry",entry);common.put("exit",exit);if(proof!=null){if(!proof.current(NativeNetwork.peek()))throw NetworkSharePreparation.fail("CONFIG_READ","VERSION_CHANGED","");common.put("core",proof.json());}
       requireOwner(c,expected);write(v,headSlot(source),common);cleanup(v);return null;
@@ -92,8 +93,9 @@ final class NetworkShareSelection {
   }
   static JSONArray entryChoices(Context c,NetworkSharePreparation.Request request)throws Exception {return NetworkSourceSelection.withActiveSnapshot(c,()->{JSONObject p=selection(c,request,0);return p.optJSONArray("choices")==null?new JSONArray():p.getJSONArray("choices");});}
   static String subscriptionUrl(String value)throws NetworkSharePreparation.Failure {
-    try{java.net.URI url=new java.net.URI(value);if(value.length()>8192||!"https".equals(url.getScheme())||url.getHost()==null||url.getUserInfo()!=null||url.getPort()>65535||url.getPort()==0||value.matches("(?s).*[\\p{Cntrl}\\s].*"))throw new IllegalArgumentException();return value;}
-    catch(Exception invalid){throw NetworkSharePreparation.fail("CONFIG_READ","NO_SUBSCRIPTION_ADDRESS","entry");}
+    String normalized=NetworkRoutePolicy.normalizeSubscriptionUrl(value);
+    if(normalized.isEmpty())throw NetworkSharePreparation.fail("CONFIG_READ","NO_SUBSCRIPTION_ADDRESS","entry");
+    return normalized;
   }
   static NetworkSharePreparation.Frozen capture(Context c,NetworkSharePreparation.Request request)throws Exception {
     return NetworkSourceSelection.withActiveSnapshot(c,()->{requireOwner(c,request.owner);if(!current(c,request))throw NetworkSharePreparation.fail("CONFIG_READ","VERSION_CHANGED","");NetworkSharePreparation.Frozen frozen=new NetworkSharePreparation.Frozen(request,"网络配置");for(int i=0;i<2;i++)if(request.wants(i))frozen.parts[i]=part(c,request,i);requireOwner(c,request.owner);return frozen;});
@@ -104,6 +106,7 @@ final class NetworkShareSelection {
     if(index==0&&NetworkSharePreparation.ADDRESS_ONLY.equals(request.entry)){subscriptionUrl(p.optString("subscriptionUrl"));return new NetworkSharePreparation.Part(p,null,null);}
     if(index==0){JSONArray options=p.getJSONArray("choices");JSONObject found=null;for(int i=0;i<options.length();i++){JSONObject row=options.optJSONObject(i);if(row!=null&&(request.entry.equals(row.optString("name"))||request.entry.isEmpty()&&options.length()==1))found=row;}
       if(found==null)throw NetworkSharePreparation.fail("CONFIG_READ","ENTRY_SELECTION_REQUIRED",side);p.put("name",found.getString("name"));p.put("key",found.getString("key"));}
+    if(index==1&&p.optBoolean("none"))throw NetworkSharePreparation.fail("CONFIG_READ","ABSENT",side);
     if(p.optJSONObject("manual")!=null)return new NetworkSharePreparation.Part(p,null,null);
     SecretStore v=new SecretStore(c);String hash=p.optString("payloadHash"),slot=p.optString("provider");if(!slot.matches("share-"+side+"-provider-[a-p]{32}"))throw NetworkSharePreparation.fail("CONFIG_READ","MALFORMED",side);byte[] bytes=null;try{bytes=v.get(slot);}catch(Exception ignored){}
     if(bytes==null&&hash.matches("[0-9a-f]{64}")&&validOrigin(p.optString("origin"),side))bytes=v.get(p.getString("origin"));

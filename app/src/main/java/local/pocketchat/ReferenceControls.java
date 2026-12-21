@@ -712,6 +712,9 @@ final class ReferenceControls {
 
   /** Recessed 14dp machined 2-node route topology schematic strip (Entry -- Halo LED --> Exit). */
   static LinearLayout routeTopologyStrip(Context c,String entryName,String entryMeta,String exitName,String exitMeta,int statusTone){
+    return routeTopologyStrip(c,entryName,entryMeta,"固定出口",exitName,exitMeta,statusTone);
+  }
+  static LinearLayout routeTopologyStrip(Context c,String entryName,String entryMeta,String exitTag,String exitName,String exitMeta,int statusTone){
     LinearLayout strip=DesignUi.row(c);
     strip.setTag("horology.topo");
     strip.setGravity(Gravity.CENTER_VERTICAL);
@@ -733,7 +736,8 @@ final class ReferenceControls {
     bp.setMarginStart(dp(c,4));bp.setMarginEnd(dp(c,4));
     strip.addView(bridge,bp);
     LinearLayout right=DesignUi.column(c);right.setGravity(Gravity.END);
-    TextView rTag=ReferenceUi.crisp(ReferenceUi.workspaceText(c,"固定出口",11,ReferenceUi.secondaryInk(),false));rTag.setTypeface(ReferenceUi.TYPE_SEMIBOLD);rTag.setLetterSpacing(0.03f);rTag.setGravity(Gravity.END);
+    String rightLabel=exitTag==null||exitTag.isEmpty()?"固定出口":exitTag;
+    TextView rTag=ReferenceUi.crisp(ReferenceUi.workspaceText(c,rightLabel,11,ReferenceUi.secondaryInk(),false));rTag.setTypeface(ReferenceUi.TYPE_SEMIBOLD);rTag.setLetterSpacing(0.03f);rTag.setGravity(Gravity.END);
     right.addView(rTag,new LinearLayout.LayoutParams(-2,-2));
     TextView rName=ReferenceUi.mono(ReferenceUi.crisp(ReferenceUi.workspaceText(c,exitName,12,ReferenceUi.inkPrimary(),true)));ReferenceUi.single(rName);rName.setGravity(Gravity.END);rName.setPadding(0,dp(c,3),0,0);
     right.addView(rName,new LinearLayout.LayoutParams(-2,-2));

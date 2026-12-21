@@ -54,10 +54,10 @@ final class ChromiumRuntime implements AutoCloseable {
   }
 
   static final class RemoteInternalReceipt {
-    final int proxyPort;final String generation,exitIp,message,entry,exitRegion,exitCountryCode;final long verifiedAt;final boolean degraded;
-    RemoteInternalReceipt(int proxyPort,String generation,String exitIp,long verifiedAt,boolean degraded,String message,String entry,String exitRegion,String exitCountryCode){
+    final int proxyPort;final String generation,exitIp,message,entry,exitRegion,exitCountryCode;final long verifiedAt;final boolean degraded,entryOnly;
+    RemoteInternalReceipt(int proxyPort,String generation,String exitIp,long verifiedAt,boolean degraded,String message,String entry,String exitRegion,String exitCountryCode,boolean entryOnly){
       this.proxyPort=proxyPort;this.generation=generation;this.exitIp=exitIp;this.verifiedAt=verifiedAt;this.degraded=degraded;this.message=message;this.entry=entry;
-      this.exitRegion=exitRegion==null?"":exitRegion;this.exitCountryCode=exitCountryCode==null?"":exitCountryCode;
+      this.exitRegion=exitRegion==null?"":exitRegion;this.exitCountryCode=exitCountryCode==null?"":exitCountryCode;this.entryOnly=entryOnly;
     }
   }
 
@@ -212,7 +212,8 @@ final class ChromiumRuntime implements AutoCloseable {
           port,reply.getString("generation",""),reply.getString("exitIp",""),
           reply.getLong("verifiedAt",0L),reply.getBoolean("degraded",false),
           reply.getString("message",""),reply.getString("entry",""),
-          reply.getString("exitRegion",""),reply.getString("exitCountryCode",""));
+          reply.getString("exitRegion",""),reply.getString("exitCountryCode",""),
+          reply.getBoolean("entryOnly",false));
       apply(new Route(ticket,expected,mode,proxy,required,null,remote,null));
     }catch(Exception error){fail(ticket,error);}
   }
@@ -531,6 +532,7 @@ final class ChromiumRuntime implements AutoCloseable {
         out.putString("exitIp",selected.remoteInternal.exitIp==null?"":selected.remoteInternal.exitIp);
         out.putLong("verifiedAt",selected.remoteInternal.verifiedAt);
         out.putBoolean("degraded",selected.remoteInternal.degraded);
+        out.putBoolean("entryOnly",selected.remoteInternal.entryOnly);
         out.putString("exitRegion",selected.remoteInternal.exitRegion==null?"":selected.remoteInternal.exitRegion);
         out.putString("exitCountryCode",selected.remoteInternal.exitCountryCode==null?"":selected.remoteInternal.exitCountryCode);
       }

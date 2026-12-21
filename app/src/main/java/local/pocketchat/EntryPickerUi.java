@@ -191,7 +191,7 @@ final class EntryPickerUi {
       if(NetworkOptimizationPolicy.pooled(mode)&&!pool.contains(entry))entry="";
       render();
     }));
-    dialog.note(mode.equals("latency")?"勾选允许使用的入口，连接后空闲时优选。固定出口不变。":random?"勾选入口，地区来自名称":"指定入口，地区来自名称");
+    dialog.note(mode.equals("latency")?(draft.entryOnly()?"勾选允许使用的入口，连接后空闲时优选。":"勾选允许使用的入口，连接后空闲时优选。固定出口不变。"):random?"勾选入口，地区来自名称":"指定入口，地区来自名称");
 
     LinearLayout tools=DesignUi.row(a);
     tools.setGravity(Gravity.CENTER_VERTICAL);

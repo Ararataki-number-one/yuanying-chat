@@ -37,8 +37,9 @@ final class NetworkShareCodec {
   }
   static JSONObject node(JSONObject value,boolean exit)throws Exception{return NetworkShareSchema.node(value,exit);}
   static String subscriptionAddress(String value)throws IOException{
-    try{java.net.URI uri=new java.net.URI(value);if(value.length()>8192||!"https".equals(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getPort()==0||uri.getPort()>65535||value.matches("(?s).*[\\p{Cntrl}\\s].*"))throw invalid();return value;}
-    catch(Exception invalid){throw failure("入口订阅地址无效，请使用完整的 HTTPS 订阅地址。");}
+    String normalized=NetworkRoutePolicy.normalizeSubscriptionUrl(value);
+    if(normalized.isEmpty())throw failure("入口订阅地址无效，请使用完整的 HTTP/HTTPS 订阅地址。");
+    return normalized;
   }
   static final class Bundle {
     final String name,kind,subscriptionUrl;final JSONObject entry,exit;
@@ -52,7 +53,11 @@ final class NetworkShareCodec {
   }
   static Bundle decode(String text)throws Exception{
     if(text==null||text.getBytes(StandardCharsets.UTF_8).length>LIMIT)throw invalid();
-    if(text.trim().startsWith("https://"))return Bundle.subscription("入口订阅",text.trim(),null);
+    String trimmed=text.trim();
+    if(NetworkRoutePolicy.isSubscriptionUrlCandidate(trimmed)){
+      String normalized=subscriptionAddress(trimmed);
+      return Bundle.subscription(NetworkRoutePolicy.defaultSubscriptionName(normalized),normalized,null);
+    }
     int depth=0;boolean quote=false,escape=false;for(int i=0;i<text.length();i++){char ch=text.charAt(i);if(quote){if(escape)escape=false;else if(ch=='\\')escape=true;else if(ch=='"')quote=false;}else if(ch=='"')quote=true;else if(ch=='{'||ch=='['){if(++depth>12)throw invalid();}else if(ch=='}'||ch==']'){if(--depth<0)throw invalid();}}
     if(depth!=0||quote)throw invalid();Object raw;try{raw=NetworkShareJson.decode(text,LIMIT);}catch(Exception malformed){throw invalid();}if(!(raw instanceof JSONObject))throw invalid();JSONObject o=(JSONObject)raw;
     keys(o,set("format schemaVersion kind name entry exit entrySubscription"));if(!"pocketchat-network".equals(o.optString("format"))||!(o.opt("schemaVersion") instanceof Number)||(o.getDouble("schemaVersion")!=1&&o.getDouble("schemaVersion")!=2&&o.getDouble("schemaVersion")!=3))throw new IOException("此分享版本不支持，请更新应用或重新分享。");

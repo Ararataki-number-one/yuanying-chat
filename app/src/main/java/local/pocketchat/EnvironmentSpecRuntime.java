@@ -28,7 +28,7 @@ final class EnvironmentSpecRuntime {
     JSONObject snapshot=settings==null?new JSONObject():settings;
     EnvironmentSpec.NetworkBinding migrated=EnvironmentSpecMigration.fromLegacy(identity,false,1,mode,snapshot,proxy).desired().network;
     if(!"internal".equals(mode))return migrated;
-    boolean hasExit=NativeNetwork.subscribedExit(snapshot)?!snapshot.optString("exitNodeKey").isEmpty():!snapshot.optString("exitHost").isEmpty();
+    boolean hasExit=NativeNetwork.entryOnlyExit(snapshot)||(NativeNetwork.subscribedExit(snapshot)?!snapshot.optString("exitNodeKey").isEmpty():!snapshot.optString("exitHost").isEmpty());
     return new EnvironmentSpec.NetworkBinding(mode,migrated.entrySourceId,migrated.entryNodeId,migrated.exitSourceId,migrated.exitNodeId,migrated.selectionMode,hasExit?NativeNetwork.exitIdentity(snapshot):"",NativeNetwork.transportFingerprint(snapshot),migrated.exitConfigRevision);
   }
   static EnvironmentSpec desireNetwork(Context context,String action,JSONObject candidate)throws Exception{
