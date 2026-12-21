@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.4.17",
-    "versionCode":  158,
+    "version":  "2.4.18",
+    "versionCode":  159,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133944644,
-    "sha256":  "48a81c26ce8cc16263adecd44ede11c5b3e7eba63573b7ea690860fe3136068a",
+    "bytes":  133948740,
+    "sha256":  "4f826d4ec45bd61c13d2108f8e1571b01a9e3fc52ea7afc805ce05a758f72ed6",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.17-chromium/PocketChat-2.4.17-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **彻底修复「网页窗口」多个标签页串图显示同一张预览图的 Bug**：\n  - **修复缩略图磁盘缓存哈希碰撞根因**：将 `TabThumbnailPolicy` 缓存文件名生成从 `Sha256.hex(...)` 修正为真正的 256 位 `Sha256.hash(...)` 摘要，彻底解决 36 位环境 UUID 下同一环境内所有标签页全部撞到同一张磁盘缓存文件的问题。\n  - **每标签页独立 `v3` 缓存隔离 \u0026 自动清理旧污染缓存**：为每个标签页分配并持久化独立 `thumbId`，同一网址打开多个标签页也互不覆盖；升级后自动清理旧 `v1/v2` 缩略图缓存文件，立即摆脱历史串图残留。\n  - **抓图全链路强校验与跨站即时失效**：抓图入口与主线程落盘前双重校验当前标签页已提交（`committedPage \u0026\u0026 !failed`）、Chromium 实时渲染网址（`safeUrl`）与标签页同源、以及 `thumbnailEpoch` / `generation` 一致，校验通过后才写入内存与磁盘；跨站导航时全路径即时清空旧站点预览并取消在途抓图。\n  - **严格门禁 `PixelCopy` / `SurfaceView` 与切换可见性同步**：切标签时同步隐藏/显示底层 `SurfaceView` 防止残影；`Window PixelCopy` 严格要求前台稳定显示 ≥ 450ms、已提交、非加载且无启动遮罩，`SurfaceView.captureBitmap` 不再对隐藏后台标签页触发；卡片渲染前增加同源兜底校验。\n  - **恢复标签页保留真实网页标题**：持久化并恢复各标签页标题与独立 ID，重启恢复后标签卡片直接展示真实标题而非仅显示域名。\n- **质量验证**：\n  - 通过 **337 项纯 JVM 主机回归测试**（新增 7 项 36 位 UUID 哈希防碰撞、同 URL 多标签独立文件、旧缓存清理、跨站抓图拦截与 PixelCopy/SurfaceView 门禁断言）、Debug / Release R8 构建、Android Lint Release 0 错误校验与 16KB 页对齐校验。\n\n## 从 2.4.16 / 2.4.15 / 2.4.14 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.16 / 2.4.15，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e94%），实际仅需下载约 7.3 MB 增量即可完成整包拼装与 SHA-256 校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.18-chromium/PocketChat-2.4.18-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **支持导入 HTTP / HTTPS（含 `IP:端口`）订阅链接**：\n  - **全入口统一订阅地址解析与规范化**：在「新建 / 编辑订阅」、网络页右上角「+」一键粘贴导入与网络配置分享/导入全链路中统一接入 `NetworkRoutePolicy` 校验，支持 `http://` 与 `https://`（含大写协议头自动规范化）、域名及 `IPv4 / IPv6:端口` 形式的 Clash / Mihomo 订阅链接，同时严格校验端口范围（1–65535）并拦截含用户信息、空白或控制字符的异常 URL。\n  - **更友好的自动命名**：导入或粘贴订阅链接未填名称时，优先从路径文件名或主机名生成简洁可读的订阅名称。\n- **内置网络配置新增「仅用入口（不设固定出口）」单跳直出模式**：\n  - **固定出口改为可选项**：在环境内置网络配置与快速向导中支持选择「仅用入口（不设固定出口）」，选好入口订阅/节点即可直接保存并启动，不再强制要求同时配置入口与固定出口。\n  - **严格保留固定出口 IP 锁定与防静默降级**：已配置固定出口的环境继续执行严格出口 IP 基线锁定（`ExitMismatch` 拦截）；当已绑定的固定出口节点被删除时明确报错阻断，绝不静默降级为单入口直出。\n  - **全界面状态与分享联动适配**：环境卡片、网络工作区、浏览器顶栏线路指示、分享码编解码与网络诊断信息均已区分展示「单入口直出」与「入口 → 固定出口」两种链路状态。\n- **质量验证**：\n  - 通过 **346 项纯 JVM 核心回归测试** + **317 项主机网络专项回归测试**（共 **663 项**自动化回归，覆盖 HTTP/`IP:端口` 订阅导入校验、单入口配置与快照生成、固定出口防静默降级与跨进程租约锁）、Debug / Release R8 构建、Android Lint Release 0 错误校验与 16KB 页对齐校验。\n\n## 从 2.4.17 / 2.4.16 / 2.4.15 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.17 / 2.4.16 / 2.4.15，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e94%），实际仅需下载约 7.3 MB 增量即可完成整包拼装与 SHA-256 校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "938145f2bc4f48a802eceb5e8cc2409214f8c53a",
+    "sourceCommit":  "10bbc2c8401b54a96a19a7eda4d66dda0fd1ff2b",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.4.17-chromium",
-    "publishedAt":  "2026-12-20T08:31:01Z"
+    "releaseTag":  "v2.4.18-chromium",
+    "publishedAt":  "2026-12-21T08:04:13Z"
 }
