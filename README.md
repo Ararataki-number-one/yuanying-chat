@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.17（158）
+## 最新正式版 2.4.18（159）
 
-彻底修复「网页窗口」多个标签页串图显示同一张预览图的 Bug：修正缩略图缓存从 Sha256.hex 改为真 256 位 Sha256.hash 摘要、升级每标签页独立 v3 缓存并自动清理旧缓存、补齐抓图实时网址与跨站失效门禁及 SurfaceView 可见性同步，同时持久化恢复标签页标题（337 项纯 JVM 回归与 Lint 0 错误全通过）。
+支持导入 HTTP / HTTPS（含 IP:端口）订阅链接与一键粘贴导入，并新增「仅用入口（不设固定出口）」单跳直出模式；已配置固定出口的环境继续严格保留出口 IP 锁定与防静默降级保护（663 项主机回归与 Lint 0 错误全通过）。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.17 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.17-chromium/PocketChat-2.4.17-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.17-chromium)
-- [2.4.17 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.17-chromium)
+- [下载 2.4.18 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.18-chromium/PocketChat-2.4.18-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.18-chromium)
+- [2.4.18 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.18-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
