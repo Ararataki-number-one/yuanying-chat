@@ -191,7 +191,10 @@ final class NetworkCatalogUi {
   }
 
   void showSourceFailure(ReferenceUi.Modal d,String role,String id,boolean update,Runnable next,String message){
-    d.body.removeAllViews();d.body.addView(ReferenceUi.modalBanner(a,"info","无法读取订阅节点",message,false),new LinearLayout.LayoutParams(-1,-2));JSONObject current=ui.catalog.subscription(role,id);
+    JSONObject current=ui.catalog.subscription(role,id);
+    boolean hasPrior=current!=null&&!NetworkSourceSelection.names(current).isEmpty();
+    String displayMessage=NetworkSubscriptionCatalogPolicy.displayError(message,hasPrior);
+    d.body.removeAllViews();d.body.addView(ReferenceUi.modalBanner(a,"info","无法读取订阅节点",displayMessage,false),new LinearLayout.LayoutParams(-1,-2));
     d.buttons("关闭",d::dismiss,current==null?"":"重试",()->{d.dismiss();JSONObject row=ui.catalog.subscription(role,id);if(row!=null)loadPool(role,row,update,next,true,null);});d.resize();
   }
 
@@ -208,7 +211,14 @@ final class NetworkCatalogUi {
         :"支持 Clash / Mihomo 订阅格式（HTTPS / HTTP）。");
     TextView error=ReferenceUi.modalErrorBanner(d.body);final boolean[] saving={false};
     d.buttons("取消",d::dismiss,"保存订阅",()->{
-      if(saving[0])return;String title=name.getText().toString().trim(),address=url.getText().toString().trim();if(title.isEmpty()){ReferenceUi.fieldError(name,error,"请填写订阅名称后再保存。");d.resize();return;}
+      if(saving[0])return;
+      String rawAddress=url.getText().toString();
+      String extracted=NetworkRoutePolicy.extractSingleSubscriptionUrl(rawAddress);
+      final String address=extracted.isEmpty()?NetworkRoutePolicy.stripNoise(rawAddress):extracted;
+      String enteredTitle=name.getText().toString().trim();
+      if(enteredTitle.isEmpty()&&!extracted.isEmpty()){enteredTitle=NetworkRoutePolicy.defaultSubscriptionName(extracted);name.setText(enteredTitle);}
+      final String title=enteredTitle;
+      if(title.isEmpty()){ReferenceUi.fieldError(name,error,"请填写订阅名称后再保存。");d.resize();return;}
       saving[0]=true;d.primary().setEnabled(false);d.primary().setText("正在保存…");((Button)d.footer.getChildAt(0)).setText("收起");ui.sourceBackground(()->{
         try{
           NetworkCatalog fresh=new NetworkCatalog(a);JSONObject source=editing?fresh.editSubscription(role,existing.optString("id"),title,address):fresh.addSubscription(role,title,address);
@@ -284,7 +294,7 @@ final class NetworkCatalogUi {
       kvCard.addView(urlBlock,new LinearLayout.LayoutParams(-1,-2));
     }
     if(!source.optString("lastError").isEmpty()){
-      LinearLayout err=ReferenceUi.modalBanner(a,"info","更新异常",source.optString("lastError"),false);
+      LinearLayout err=ReferenceUi.modalBanner(a,"info","更新异常",NetworkSubscriptionCatalogPolicy.displayError(source.optString("lastError"),nodeCount>0),false);
       LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(-1,-2);ep.topMargin=dp(10);d.body.addView(err,ep);
     }
     if(source.optBoolean("stale"))ReferenceUi.modalFooterNote(d.body,"以下是上次成功读取的节点。更新当前地址后，才能用于新的窗口配置。");

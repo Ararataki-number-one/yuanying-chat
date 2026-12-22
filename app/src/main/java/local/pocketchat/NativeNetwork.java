@@ -332,12 +332,17 @@ class NativeNetwork {
     String scope=fingerprint+":"+hash(settings.optString("subscriptionUrl"));quality.configure(MEASUREMENT_PROFILE+":"+scope);websiteQuality.configure("chatgpt-head-v1:"+scope);dns.configure(scope);activeDns=dns.primary(System.currentTimeMillis());byte[] cached=frozen==null?secrets.get("subscription"):frozen.bytes("subscription");JSONObject meta=frozen==null?J.parse(new String(Optional.ofNullable(secrets.get("subscription-meta")).orElse(new byte[0]),StandardCharsets.UTF_8)):EnvironmentSpecRepository.strictObject(frozen.bytes("subscription-meta"));
     boolean fromCache=sourceCacheMatches(settings,NetworkCatalog.ENTRY,meta,cached);startupCached=fromCache;
     if((frozen!=null||!settings.optString("entrySubscriptionId").isEmpty())&&!fromCache)throw new IOException("入口缓存与所选订阅不一致，请重新保存网络");prepareExitSnapshot();
-    if(fromCache)try(FileOutputStream out=new FileOutputStream(new File(root,"subscription.yaml"))){out.write(cached);}
-    J.write(new File(root,"config.json"),config(true,!fromCache).toString().replace("\\/","/"));
-    report(fromCache?"正在从加密缓存启动手机独立网络…":"正在下载订阅并启动手机独立网络…");
+    byte[] initialPayload=cached;
+    if(!fromCache){
+      report("正在下载订阅并启动手机独立网络…");
+      initialPayload=SubscriptionFetchPolicy.fetch(settings.optString("subscriptionUrl"));
+    }
+    try(FileOutputStream out=new FileOutputStream(new File(root,"subscription.yaml"))){out.write(initialPayload);}
+    J.write(new File(root,"config.json"),config(true,false).toString().replace("\\/","/"));
+    if(fromCache)report("正在从加密缓存启动手机独立网络…");
     launchCore(launch);
     coreDuration=android.os.SystemClock.elapsedRealtime()-startupBegan;long providerBegan=android.os.SystemClock.elapsedRealtime();
-    JSONArray nodes=readProvider();names=new ArrayList<>(providerNames(nodes));
+    JSONArray nodes=readProvider(true);names=new ArrayList<>(providerNames(nodes));
     long updated=fromCache?meta.optLong("updatedAt"):System.currentTimeMillis();
     validateEntryIdentities(nodes);if(subscribedExit(settings))validateExitProvider("ExitSource","FixedExit");
     publishStartupSource(new File(root,"subscription.yaml"),fromCache,cached,meta,updated,nodes);
@@ -447,8 +452,49 @@ class NativeNetwork {
     }
     long deadline=System.currentTimeMillis()+20000;for(int i=0;i<100;i++){if(System.currentTimeMillis()>deadline)throw new IOException("内置代理启动超时");if(!coreAlive())throw new IOException("安卓代理内核启动后退出");try{api("GET","/version",null,2000);if(transport!=null)transport.call("ready","");note(NetworkDiagnostics.Event.CORE_STARTED,NetworkDiagnostics.Reason.UNKNOWN,NetworkDiagnostics.Stage.START,0);return;}catch(Exception e){Thread.sleep(150);}}throw new IOException("内置代理控制服务未就绪");
   }
-  JSONArray readProvider()throws Exception{
-    long deadline=System.currentTimeMillis()+35000;for(int i=0;i<60&&System.currentTimeMillis()<deadline;i++){if(!coreAlive())throw new IOException("订阅解析进程已退出");try{JSONArray nodes=api("GET","/providers/proxies/Subscription",null,3000).optJSONArray("proxies");if(nodes!=null&&nodes.length()>0)return nodes;}catch(Exception ignored){}Thread.sleep(500);}throw new IOException("订阅未读到可用节点，请检查订阅格式或网络");
+  JSONArray readProvider()throws Exception{return readProvider(false);}
+  JSONArray readProvider(boolean localFile)throws Exception{
+    long deadline=System.currentTimeMillis()+(localFile?12000:35000);
+    boolean probed=false;
+    for(int i=0;i<60&&System.currentTimeMillis()<deadline;i++){
+      if(!coreAlive())throw new IOException("订阅解析进程已退出");
+      try{
+        JSONArray nodes=api("GET","/providers/proxies/Subscription",null,3000).optJSONArray("proxies");
+        if(nodes!=null&&nodes.length()>0)return nodes;
+        if(localFile&&!probed&&i>=4){
+          probed=true;
+          String reason=probeProviderFailure();
+          if(!reason.isEmpty())throw new IOException(reason);
+          nodes=api("GET","/providers/proxies/Subscription",null,3000).optJSONArray("proxies");
+          if(nodes!=null&&nodes.length()>0)return nodes;
+        }
+      }catch(IOException known){
+        if(probed)throw known;
+      }catch(Exception ignored){}
+      Thread.sleep(localFile?250:500);
+    }
+    throw new IOException("订阅未读到可用节点，请检查订阅格式或网络");
+  }
+  String probeProviderFailure(){
+    HttpURLConnection c=null;
+    try{
+      maintenanceCheck();
+      c=(HttpURLConnection)new URL("http://127.0.0.1:"+controllerPort+"/providers/proxies/Subscription").openConnection(Proxy.NO_PROXY);
+      track(c);
+      c.setRequestMethod("PUT");c.setConnectTimeout(3000);c.setReadTimeout(8000);c.setInstanceFollowRedirects(false);
+      c.setRequestProperty("Authorization","Bearer "+token);
+      int code=c.getResponseCode();
+      if(code>=200&&code<300)return "";
+      String raw="";
+      try(InputStream err=c.getErrorStream()){if(err!=null)raw=J.text(err,16*1024);}catch(Exception ignored){}
+      String msg="";
+      if(!raw.isEmpty()){try{msg=J.parse(raw).optString("message","");}catch(Exception ignored){msg=raw;}}
+      return SubscriptionFetchPolicy.classifyProviderError(msg);
+    }catch(Exception ignored){
+      return "";
+    }finally{
+      if(c!=null){untrack(c);c.disconnect();}
+    }
   }
   static List<String> providerNames(JSONArray nodes){List<String> out=new ArrayList<>();for(int i=0;i<nodes.length();i++){JSONObject p=nodes.optJSONObject(i);if(p!=null&&p.optString("name").startsWith("Entry|")&&!out.contains(p.optString("name")))out.add(p.optString("name"));}return out;}
   static JSONArray safeNodeDetails(JSONArray nodes){JSONArray out=new JSONArray();for(int i=0;i<nodes.length();i++){JSONObject node=nodes.optJSONObject(i);if(node!=null&&node.optString("configFingerprint").matches("[0-9a-f]{64}")&&node.optInt("configFingerprintVersion")==1)out.put(J.obj("name",node.optString("name"),"type",node.optString("type"),"configFingerprint",node.optString("configFingerprint"),"configFingerprintVersion",1));}return out;}
@@ -471,11 +517,12 @@ class NativeNetwork {
     reader.worker.execute(()->{JSONArray nodes=new JSONArray(),details=new JSONArray();byte[] provider=null;String error="";try{
       if(!NetworkCatalog.ENTRY.equals(role)&&!NetworkCatalog.EXIT.equals(role))throw new IOException("订阅类型无效");
       if(cache==null&&url.startsWith("pocketnet:"))throw new IOException("本地分享缓存不可用，请重新导入");
+      byte[] payload=cache!=null?cache:SubscriptionFetchPolicy.fetch(url);
       reader.settings=J.obj("subscriptionUrl",url,"exitSource",NetworkRoutePolicy.EXIT_SOURCE_NONE);reader.token=UUID.randomUUID().toString();reader.controllerPort=freePort();reader.proxyPort=freePort();
-      if(cache!=null)try(FileOutputStream out=new FileOutputStream(new File(reader.root,"subscription.yaml"))){out.write(cache);}
-      JSONObject config=reader.config(true,cache==null);config.put("proxies",new JSONArray());config.put("proxy-groups",new JSONArray());String prefix=NetworkCatalog.EXIT.equals(role)?"Exit|":"Entry|";
+      try(FileOutputStream out=new FileOutputStream(new File(reader.root,"subscription.yaml"))){out.write(payload);}
+      JSONObject config=reader.config(true,false);config.put("proxies",new JSONArray());config.put("proxy-groups",new JSONArray());String prefix=NetworkCatalog.EXIT.equals(role)?"Exit|":"Entry|";
       config.getJSONObject("proxy-providers").getJSONObject("Subscription").getJSONObject("override").put("additional-prefix",prefix);
-      J.write(new File(reader.root,"config.json"),config.toString().replace("\\/","/"));reader.launchCore();JSONArray parsed=reader.readProvider();
+      J.write(new File(reader.root,"config.json"),config.toString().replace("\\/","/"));reader.launchCore();JSONArray parsed=reader.readProvider(true);
       Set<String> seen=new HashSet<>();for(int i=0;i<parsed.length();i++){JSONObject node=parsed.optJSONObject(i);if(node==null||!node.optString("name").startsWith(prefix))continue;String name=node.optString("name"),key=node.optString("configFingerprint");if(!key.matches("[0-9a-f]{64}")||node.optInt("configFingerprintVersion")!=1)throw new IOException("内核未能识别节点，请更新后重试");if(!seen.add(name))throw new IOException("订阅内有同名节点，请先整理订阅");nodes.put(name);details.put(J.obj("name",name,"type",node.optString("type"),"configFingerprint",key,"configFingerprintVersion",1));}
       if(nodes.length()==0)throw new IOException(NetworkCatalog.EXIT.equals(role)?"订阅没有可读取的出口节点":"订阅没有可选入口");
       try(FileInputStream in=new FileInputStream(new File(reader.root,"subscription.yaml"))){provider=J.read(in,16*1024*1024);}

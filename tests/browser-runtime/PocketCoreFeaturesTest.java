@@ -38,6 +38,7 @@ public final class PocketCoreFeaturesTest {
     testAuditSecurityHardening();
     testTabThumbnailPolicy();
     testNetworkRoutePolicy();
+    testSubscriptionFetchAndDiagnostics();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
   }
 
@@ -2267,5 +2268,139 @@ public final class PocketCoreFeaturesTest {
             && fpA1.equals(fpA2)
             && !fpA1.equals(fpB)
             && !fpA1.equals(fpUrlOnly));
+
+    // 5. Edge noise (BOM/ZWSP/NBSP/full-width space), angle wrappers, and clipboard extraction
+    String noisyUrl = "\uFEFF\u200B\u00A0<" + httpIpSub + ">\u3000\u200B";
+    check("strips BOM/ZWSP/NBSP/full-width spaces and angle brackets from subscription URLs",
+        httpIpSub.equals(NetworkRoutePolicy.normalizeSubscriptionUrl(noisyUrl))
+            && NetworkRoutePolicy.isSubscriptionUrlCandidate(noisyUrl));
+    String chatCopy = "日本节点订阅：\n" + httpIpSub + "（有效期至明年）";
+    check("extracts single unambiguous subscription URL from pasted chat/panel text",
+        httpIpSub.equals(NetworkRoutePolicy.extractSingleSubscriptionUrl(chatCopy)));
+    String multiUrls = "备用1：" + httpIpSub + "\n备用2：" + httpsSub;
+    check("rejects ambiguous multi-URL text and JSON bundles in clipboard extractor",
+        NetworkRoutePolicy.extractSingleSubscriptionUrl(multiUrls).isEmpty()
+            && NetworkRoutePolicy.extractSingleSubscriptionUrl("{\"format\":\"pocketchat-network\",\"url\":\"" + httpIpSub + "\"}").isEmpty());
+    check("still rejects zero-width invisible characters embedded inside URL body",
+        !NetworkRoutePolicy.isValidSubscriptionUrl("http://203.0.113.48:18080/sub/\u200Bnodes.yaml"));
+  }
+
+  private static void testSubscriptionFetchAndDiagnostics() {
+    // 1. Local loopback HTTP/1.0 server (matching Python BaseHTTP style) + User-Agent: mihomo check
+    final String yamlPayload = "proxies:\n  - {name: Tokyo-01, type: vless, server: 203.0.113.10, port: 443}\n";
+    final String[] seenUa = {""};
+    try (java.net.ServerSocket server = new java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))) {
+      int port = server.getLocalPort();
+      Thread t = new Thread(() -> {
+        for (int reqIdx = 0; reqIdx < 7; reqIdx++) {
+          try (java.net.Socket s = server.accept()) {
+            java.io.BufferedReader br = new java.io.BufferedReader(
+                new java.io.InputStreamReader(s.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+            String reqLine = br.readLine();
+            String line;
+            String ua = "";
+            while ((line = br.readLine()) != null && !line.isEmpty()) {
+              if (line.toLowerCase(Locale.ROOT).startsWith("user-agent:")) {
+                ua = line.substring("user-agent:".length()).trim();
+              }
+            }
+            java.io.OutputStream out = s.getOutputStream();
+            if (reqLine != null && reqLine.startsWith("GET /http10.yaml ")) {
+              seenUa[0] = ua;
+              byte[] body = yamlPayload.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+              String hdr = "HTTP/1.0 200 OK\r\nServer: BaseHTTP/0.6\r\nContent-Type: text/yaml; charset=utf-8\r\nContent-Length: "
+                  + body.length + "\r\n\r\n";
+              out.write(hdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+              out.write(body);
+            } else if (reqLine != null && reqLine.startsWith("GET /gzip.yaml ")) {
+              java.io.ByteArrayOutputStream gz = new java.io.ByteArrayOutputStream();
+              try (java.util.zip.GZIPOutputStream gzos = new java.util.zip.GZIPOutputStream(gz)) {
+                gzos.write(yamlPayload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+              }
+              byte[] body = gz.toByteArray();
+              String hdr = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: "
+                  + body.length + "\r\nConnection: close\r\n\r\n";
+              out.write(hdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+              out.write(body);
+            } else if (reqLine != null && reqLine.startsWith("GET /redirect ")) {
+              String hdr = "HTTP/1.1 302 Found\r\nLocation: /http10.yaml\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+              out.write(hdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            } else if (reqLine != null && reqLine.startsWith("GET /forbidden ")) {
+              String hdr = "HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\nConnection: close\r\n\r\nForbidden";
+              out.write(hdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            } else if (reqLine != null && reqLine.startsWith("GET /html ")) {
+              byte[] body = "<!DOCTYPE html><html><body>Access Denied</body></html>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+              String hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: "
+                  + body.length + "\r\nConnection: close\r\n\r\n";
+              out.write(hdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+              out.write(body);
+            } else {
+              String hdr = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+              out.write(hdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+            out.flush();
+          } catch (Exception ignored) {
+            break;
+          }
+        }
+      }, "sub-fetch-test-server");
+      t.setDaemon(true);
+      t.start();
+
+      byte[] fetched10 = SubscriptionFetchPolicy.fetch("http://127.0.0.1:" + port + "/http10.yaml", 3000, 3000, 65536);
+      check("fetches HTTP/1.0 YAML with mihomo User-Agent intact",
+          yamlPayload.equals(new String(fetched10, java.nio.charset.StandardCharsets.UTF_8))
+              && "mihomo".equals(seenUa[0]));
+
+      byte[] fetchedGz = SubscriptionFetchPolicy.fetch("http://127.0.0.1:" + port + "/gzip.yaml", 3000, 3000, 65536);
+      check("transparently inflates gzip-encoded subscription responses",
+          yamlPayload.equals(new String(fetchedGz, java.nio.charset.StandardCharsets.UTF_8)));
+
+      byte[] fetchedRedir = SubscriptionFetchPolicy.fetch("http://127.0.0.1:" + port + "/redirect", 3000, 3000, 65536);
+      check("follows relative HTTP redirect to final YAML payload",
+          yamlPayload.equals(new String(fetchedRedir, java.nio.charset.StandardCharsets.UTF_8)));
+
+      String err403 = "";
+      try { SubscriptionFetchPolicy.fetch("http://127.0.0.1:" + port + "/forbidden", 3000, 3000, 65536); }
+      catch (java.io.IOException e) { err403 = e.getMessage(); }
+      check("surfaces clean HTTP 403 status without leaking URL or IP",
+          err403.contains("HTTP 403") && !err403.contains("127.0.0.1") && !err403.contains("forbidden"));
+
+      String errHtml = "";
+      try { SubscriptionFetchPolicy.fetch("http://127.0.0.1:" + port + "/html", 3000, 3000, 65536); }
+      catch (java.io.IOException e) { errHtml = e.getMessage(); }
+      check("detects HTML error pages masquerading as 200 OK",
+          errHtml.contains("HTML") && !errHtml.contains("127.0.0.1"));
+
+      String errEmpty = "";
+      try { SubscriptionFetchPolicy.fetch("http://127.0.0.1:" + port + "/empty", 3000, 3000, 65536); }
+      catch (java.io.IOException e) { errEmpty = e.getMessage(); }
+      check("rejects empty subscription response with actionable message",
+          errEmpty.contains("为空"));
+    } catch (Exception fatal) {
+      throw new AssertionError("Local subscription fetch test failed", fatal);
+    }
+
+    // 2. Redirect security policy: allows HTTP->HTTPS upgrade, blocks HTTPS->HTTP downgrade & non-HTTP schemes
+    check("redirect resolver allows HTTP->HTTPS upgrade and blocks HTTPS->HTTP downgrade",
+        "https://sub.example.com/v2.yaml".equals(
+            SubscriptionFetchPolicy.resolveRedirectTarget("http://sub.example.com/v1.yaml", "https://sub.example.com/v2.yaml", false))
+            && SubscriptionFetchPolicy.resolveRedirectTarget("https://sub.example.com/v1.yaml", "http://sub.example.com/v2.yaml", true).isEmpty()
+            && SubscriptionFetchPolicy.resolveRedirectTarget("http://sub.example.com/v1.yaml", "file:///etc/passwd", false).isEmpty());
+
+    // 3. Mihomo provider error classifier & catalog error sanitizer never leak URLs or secrets
+    String secretRaw = "proxy 0 error: https://secret-token@203.0.113.48:18080/sub file must have a `proxies` field";
+    String classified = SubscriptionFetchPolicy.classifyProviderError(secretRaw);
+    check("Mihomo provider error classifier gives actionable proxies guidance without leaking secrets",
+        classified.contains("proxies") && !classified.contains("secret-token") && !classified.contains("203.0.113.48"));
+
+    String catHttp = NetworkSubscriptionCatalogPolicy.error("订阅服务器返回 HTTP 404，secret=xyz");
+    String catNew = NetworkSubscriptionCatalogPolicy.displayError(catHttp, false);
+    String catKept = NetworkSubscriptionCatalogPolicy.displayError(catHttp, true);
+    check("catalog policy classifies HTTP/HTML/connect errors cleanly and hides kept-nodes suffix for brand-new sources",
+        catHttp.contains("HTTP 404") && !catHttp.contains("secret")
+            && !catNew.contains("已保留上次可用节点") && catKept.contains("已保留上次可用节点")
+            && NetworkSubscriptionCatalogPolicy.error("https://private.invalid/sub 无法连接订阅服务器").contains("无法连接订阅服务器")
+            && !NetworkSubscriptionCatalogPolicy.error("https://private.invalid/sub 无法连接订阅服务器").contains("private"));
   }
 }

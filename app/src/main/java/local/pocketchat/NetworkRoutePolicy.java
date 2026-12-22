@@ -1,7 +1,11 @@
 package local.pocketchat;
 
 import java.net.URI;
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Pure-Java zero-dependency network subscription URL and exit-mode routing policy.
@@ -54,10 +58,23 @@ final class NetworkRoutePolicy {
     return Sha256.hash("entry-only|" + key);
   }
 
+  private static final Pattern EMBEDDED_HTTP_URL =
+      Pattern.compile("(?i)https?://[^\\s<>\"'\\u00A0\\u3000\\u200B-\\u200F\\u202A-\\u202E\\u2060\\uFEFF()\\[\\]{}（）【】《》，。；、]+");
+
+  /** Strips leading/trailing ASCII/Unicode whitespace and invisible copy-paste chars (BOM, ZWSP). */
+  static String stripNoise(String raw) {
+    if (raw == null || raw.isEmpty()) return "";
+    int start = 0;
+    int end = raw.length();
+    while (start < end && isEdgeNoise(raw.charAt(start))) start++;
+    while (end > start && isEdgeNoise(raw.charAt(end - 1))) end--;
+    return raw.substring(start, end);
+  }
+
   /** Returns true when raw text looks like a pasted single-line HTTP or HTTPS subscription URL. */
   static boolean isSubscriptionUrlCandidate(String raw) {
     if (raw == null) return false;
-    String s = raw.trim();
+    String s = unwrapAngleBrackets(stripNoise(raw));
     if (s.isEmpty() || s.length() > MAX_SUBSCRIPTION_URL_LENGTH) return false;
     boolean hasScheme =
         s.regionMatches(true, 0, "https://", 0, 8) || s.regionMatches(true, 0, "http://", 0, 7);
@@ -67,11 +84,13 @@ final class NetworkRoutePolicy {
 
   /**
    * Validates and normalizes an HTTP/HTTPS subscription URL (lowercasing scheme only so path/query
-   * tokens remain byte-for-byte intact). Returns empty string when invalid.
+   * tokens remain byte-for-byte intact). Strips invisible edge characters (BOM/ZWSP/NBSP) and
+   * optional matching {@code <...>} wrappers, while still rejecting embedded whitespace/control
+   * characters, userinfo, and invalid ports. Returns empty string when invalid.
    */
   static String normalizeSubscriptionUrl(String raw) {
     if (raw == null) return "";
-    String s = raw.trim();
+    String s = unwrapAngleBrackets(stripNoise(raw));
     if (s.isEmpty() || s.length() > MAX_SUBSCRIPTION_URL_LENGTH) return "";
     if (containsControlOrWhitespace(s)) return "";
     final URI uri;
@@ -94,6 +113,30 @@ final class NetworkRoutePolicy {
       return lowerScheme + s.substring(scheme.length());
     }
     return s;
+  }
+
+  /**
+   * Extracts a single unambiguous HTTP/HTTPS subscription URL from pasted clipboard text
+   * (e.g. copied from chat messages or panels with a prefix label or quotes/brackets).
+   * Returns empty string for JSON payloads, invalid URLs, or text containing multiple distinct URLs.
+   */
+  static String extractSingleSubscriptionUrl(String raw) {
+    if (raw == null) return "";
+    String trimmed = stripNoise(raw);
+    if (trimmed.isEmpty() || trimmed.startsWith("{")) return "";
+    String direct = normalizeSubscriptionUrl(trimmed);
+    if (!direct.isEmpty()) return direct;
+    Matcher matcher = EMBEDDED_HTTP_URL.matcher(trimmed);
+    Set<String> found = new LinkedHashSet<>();
+    while (matcher.find()) {
+      String token = trimTrailingSentencePunctuation(matcher.group());
+      String normalized = normalizeSubscriptionUrl(token);
+      if (!normalized.isEmpty()) {
+        found.add(normalized);
+        if (found.size() > 1) return "";
+      }
+    }
+    return found.size() == 1 ? found.iterator().next() : "";
   }
 
   static boolean isValidSubscriptionUrl(String raw) {
@@ -131,10 +174,43 @@ final class NetworkRoutePolicy {
     return "入口订阅";
   }
 
+  private static boolean isEdgeNoise(char c) {
+    return c <= 0x20
+        || c == 0x7f
+        || c == '\u00A0'
+        || c == '\u3000'
+        || c == '\uFEFF'
+        || c == '\u2060'
+        || (c >= '\u200B' && c <= '\u200F')
+        || (c >= '\u202A' && c <= '\u202E')
+        || Character.isWhitespace(c)
+        || Character.isISOControl(c);
+  }
+
+  private static String unwrapAngleBrackets(String s) {
+    if (s.length() >= 2 && s.charAt(0) == '<' && s.charAt(s.length() - 1) == '>') {
+      return stripNoise(s.substring(1, s.length() - 1));
+    }
+    return s;
+  }
+
+  private static String trimTrailingSentencePunctuation(String token) {
+    int end = token.length();
+    while (end > 0) {
+      char c = token.charAt(end - 1);
+      if (c == '.' || c == ',' || c == ';' || c == '!' || c == ':') {
+        end--;
+      } else {
+        break;
+      }
+    }
+    return token.substring(0, end);
+  }
+
   private static boolean containsControlOrWhitespace(String s) {
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
-      if (c <= 0x20 || c == 0x7f || Character.isWhitespace(c) || Character.isISOControl(c)) {
+      if (isEdgeNoise(c)) {
         return true;
       }
     }

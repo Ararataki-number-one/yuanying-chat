@@ -75,7 +75,7 @@ public final class NetworkImportActivity extends ThemedActivity {
     current.buttons("取消",this::finish,"",()->{});current.show();
   }
   void parse(String text){loading();NetworkWorkspaceUi.libraryWork(()->parseWorker(text));}
-  void parseWorker(String text){try{NetworkShareCodec.Bundle bundle=NetworkShareCodec.decode(text);runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){current.dismiss();preview(bundle);}});}catch(Exception e){runOnUiThread(this::invalid);}}
+  void parseWorker(String text){try{String cleaned=NetworkRoutePolicy.stripNoise(text);String input=text;if(!cleaned.startsWith("{")){String extracted=NetworkRoutePolicy.extractSingleSubscriptionUrl(text);if(!extracted.isEmpty())input=extracted;}NetworkShareCodec.Bundle bundle=NetworkShareCodec.decode(input);runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){current.dismiss();preview(bundle);}});}catch(Exception e){runOnUiThread(this::invalid);}}
   void invalid(){
     if(isFinishing()||isDestroyed())return;
     if(current!=null)current.dismiss();
@@ -130,9 +130,9 @@ public final class NetworkImportActivity extends ThemedActivity {
   }
   void parseNode(NetworkShareCodec.Bundle b,int i,JSONObject[] records,byte[][] payloads,ReferenceUi.Modal d,TextView status,TextView error,boolean configure,Runnable retry){
     if(isFinishing()||isDestroyed()||!d.isShowing())return;
-    if(i==2){NetworkWorkspaceUi.libraryWork(()->{try{NetworkCatalog catalog=new NetworkCatalog(this);JSONObject ids=catalog.importLocalSources(records[0],payloads[0],records[1],payloads[1]);runOnUiThread(()->{if(isFinishing()||isDestroyed()||!d.isShowing())return;ReferenceUi.hapticConfirm(d.root);d.dismiss();if(configure)chooseEnvironment(ids);else finish();});}catch(Exception e){runOnUiThread(()->saveError(d,status,error,retry));}});return;}
+    if(i==2){NetworkWorkspaceUi.libraryWork(()->{try{NetworkCatalog catalog=new NetworkCatalog(this);JSONObject ids=catalog.importLocalSources(records[0],payloads[0],records[1],payloads[1]);runOnUiThread(()->{if(isFinishing()||isDestroyed()||!d.isShowing())return;ReferenceUi.hapticConfirm(d.root);d.dismiss();if(configure)chooseEnvironment(ids);else finish();});}catch(Exception e){String reason=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"";runOnUiThread(()->saveError(d,status,error,retry,reason));}});return;}
     if(i==0&&!b.subscriptionUrl.isEmpty()){
-      status.setText("正在读取入口订阅…");NativeNetwork.previewSubscription(this,NetworkCatalog.ENTRY,b.subscriptionUrl,null,(ok,message,names,details,bytes)->{
+      status.setText("正在下载并解析入口订阅…");NativeNetwork.previewSubscription(this,NetworkCatalog.ENTRY,b.subscriptionUrl,null,(ok,message,names,details,bytes)->{
         if(isFinishing()||isDestroyed()||!d.isShowing())return;if(!ok||names==null||names.length()==0||details==null||details.length()!=names.length()||bytes==null){saveError(d,status,error,retry,message);return;}
         records[0]=J.obj("name",b.name,"sourceType","subscription","url",b.subscriptionUrl,"nodes",names,"nodeDetails",details);payloads[0]=bytes;parseNode(b,1,records,payloads,d,status,error,configure,retry);
       });return;
@@ -147,7 +147,10 @@ public final class NetworkImportActivity extends ThemedActivity {
   void saveError(ReferenceUi.Modal d,TextView status,TextView error,Runnable retry,String reason){
     if(isFinishing()||isDestroyed()||!d.isShowing())return;
     retry.run();status.setVisibility(View.GONE);
-    String safeReason=reason!=null&&!reason.trim().isEmpty()&&!reason.contains("://")?reason.trim():"订阅或节点未能导入。请检查配置后重试。";
+    String trimmedReason=reason==null?"":reason.trim();
+    String safeReason=!trimmedReason.isEmpty()&&trimmedReason.length()<=160&&!trimmedReason.contains("://")&&!trimmedReason.contains("\n")&&!trimmedReason.contains("\r")
+        ?trimmedReason
+        :(!trimmedReason.isEmpty()?NetworkSubscriptionCatalogPolicy.displayError(trimmedReason,false):"订阅或节点未能导入。请检查配置后重试。");
     ReferenceUi.fieldError(null,error,safeReason);
     ReferenceUi.hapticReject(d.root);d.primary().setEnabled(true);d.resize();
   }

@@ -51,6 +51,8 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\FingerprintLiveReport.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\GoogleAuthCompatPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\NetworkRoutePolicy.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\NetworkSubscriptionCatalogPolicy.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\SubscriptionFetchPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\QrScanPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SavedTabsCodec.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\TabHibernationPolicy.java" `
