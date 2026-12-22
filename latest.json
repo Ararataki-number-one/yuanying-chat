@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "2.4.18",
-    "versionCode":  159,
+    "version":  "2.4.19",
+    "versionCode":  160,
     "abi":  "arm64-v8a",
     "minSdk":  26,
-    "bytes":  133948740,
-    "sha256":  "4f826d4ec45bd61c13d2108f8e1571b01a9e3fc52ea7afc805ce05a758f72ed6",
+    "bytes":  133952836,
+    "sha256":  "2b3966369d30970d49f567d6b678d692d4385155bc3cfe3e147cbda0376b5071",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.18-chromium/PocketChat-2.4.18-chromium-arm64.apk",
-    "notes":  "## 更新说明\n\n- **支持导入 HTTP / HTTPS（含 `IP:端口`）订阅链接**：\n  - **全入口统一订阅地址解析与规范化**：在「新建 / 编辑订阅」、网络页右上角「+」一键粘贴导入与网络配置分享/导入全链路中统一接入 `NetworkRoutePolicy` 校验，支持 `http://` 与 `https://`（含大写协议头自动规范化）、域名及 `IPv4 / IPv6:端口` 形式的 Clash / Mihomo 订阅链接，同时严格校验端口范围（1–65535）并拦截含用户信息、空白或控制字符的异常 URL。\n  - **更友好的自动命名**：导入或粘贴订阅链接未填名称时，优先从路径文件名或主机名生成简洁可读的订阅名称。\n- **内置网络配置新增「仅用入口（不设固定出口）」单跳直出模式**：\n  - **固定出口改为可选项**：在环境内置网络配置与快速向导中支持选择「仅用入口（不设固定出口）」，选好入口订阅/节点即可直接保存并启动，不再强制要求同时配置入口与固定出口。\n  - **严格保留固定出口 IP 锁定与防静默降级**：已配置固定出口的环境继续执行严格出口 IP 基线锁定（`ExitMismatch` 拦截）；当已绑定的固定出口节点被删除时明确报错阻断，绝不静默降级为单入口直出。\n  - **全界面状态与分享联动适配**：环境卡片、网络工作区、浏览器顶栏线路指示、分享码编解码与网络诊断信息均已区分展示「单入口直出」与「入口 → 固定出口」两种链路状态。\n- **质量验证**：\n  - 通过 **346 项纯 JVM 核心回归测试** + **317 项主机网络专项回归测试**（共 **663 项**自动化回归，覆盖 HTTP/`IP:端口` 订阅导入校验、单入口配置与快照生成、固定出口防静默降级与跨进程租约锁）、Debug / Release R8 构建、Android Lint Release 0 错误校验与 16KB 页对齐校验。\n\n## 从 2.4.17 / 2.4.16 / 2.4.15 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.17 / 2.4.16 / 2.4.15，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e94%），实际仅需下载约 7.3 MB 增量即可完成整包拼装与 SHA-256 校验。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.19-chromium/PocketChat-2.4.19-chromium-arm64.apk",
+    "notes":  "## 更新说明\n\n- **重构订阅拉取与解析诊断链路（解决 HTTP / 代理 / 双栈网络下订阅导入失败与 35 秒盲等问题）**：\n  - **Android Java 网络栈优先拉取 + 代理失败自动回退**：新增 `SubscriptionFetchPolicy`，导入或刷新远程订阅时先由 Android 标准 `HttpURLConnection` 拉取（遵循系统 Wi-Fi 代理、系统 VPN 与 IPv4/IPv6 双栈网络，系统代理不可用时自动回退直连），支持 `HTTP/1.0` / `HTTP/1.1`、`gzip` 响应、带 `User-Agent: mihomo` 请求头、跨协议 `HTTP -\u003e HTTPS` 跳转（同时阻断不安全的 `HTTPS -\u003e HTTP` 降级）、16 MB 体积上限与 HTML 拦截页识别，写入本地后再交由内置 `libmihomo.so` 解析。\n  - **秒级同步内核解析诊断**：当本地解析返回空节点时，主动探测 Mihomo `PUT /providers/proxies/Subscription` 获取真实解析状态，立即反馈脱敏后的具体错误类别（如缺少 `proxies` 列表、节点协议/端口/Reality 参数异常或 YAML 语法错误），不再静默等待 35 秒。\n  - **脱敏分类错误展示，消除误判**：升级 `NetworkSubscriptionCatalogPolicy` 与 `NetworkImportActivity`，准确区分 `HTTP 4xx/5xx`、返回网页（HTML）、连接超时、无法连接服务器、域名解析失败、HTTPS 证书失败、空响应与格式错误，彻底修复网络故障被误报为「订阅格式无法读取」以及新建订阅失败误提示「已保留上次可用节点」的问题，且严格保证不泄露订阅链接与凭据。\n- **剪贴板订阅链接自动清洗与一键补全命名**：\n  - **兼容隐藏字符与附带说明文案**：加固 `NetworkRoutePolicy`、`NetworkImportActivity` 与 `NetworkCatalogUi`，自动清理复制时常见的零宽字符（`ZWSP` / `BOM`）、不间断空格、全角空格与尖括号包裹，并支持从聊天/面板复制的附带文案中安全提取唯一 `http(s)://` 订阅链接（多链接或畸形内容仍严格拦截）。\n  - **添加订阅自动命名**：在「网络 → 订阅 → ＋ 添加」只粘贴订阅地址未填名称时，自动按路径文件名或主机名补全默认名称，减少手动输入步骤。\n- **质量验证**：\n  - 通过 **359 项纯 JVM 核心回归测试** + **317 项主机网络专项回归测试**（共 **676 项**自动化回归，覆盖本地回环 `HTTP/1.0`、`gzip`、相对重定向、403/HTML/空响应、防降级重定向、剪贴板清洗与报错脱敏）、Debug / Release R8 构建、Android Lint Release 0 错误校验与 16KB 页对齐校验。\n\n## 从 2.4.18 / 2.4.17 / 2.4.16 升级\n\nARM64 正式安装包沿用原正式版签名，可直接覆盖安装。原有环境、登录会话、Cookie、密码本与 2FA、自定义 AI 主页、网络配置、DoH 策略、指纹设置、拦截白名单、网页缩放、网页语言与下载记录均会保留。若你当前已安装 2.4.18 / 2.4.17 / 2.4.16，推荐直接在应用内「检查更新」，客户端智能复用下载可自动复用本机未变更内核库（复用率 \u003e94%），实际仅需下载约 7.3 MB 增量即可完成整包拼装与 SHA-256 校验。\n",
     "notesRole":  "user",
-    "sourceCommit":  "10bbc2c8401b54a96a19a7eda4d66dda0fd1ff2b",
+    "sourceCommit":  "257357fac2ba40b88a78828e2a84c28c72541f10",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v2.4.18-chromium",
-    "publishedAt":  "2026-12-21T08:04:13Z"
+    "releaseTag":  "v2.4.19-chromium",
+    "publishedAt":  "2026-12-22T05:19:32Z"
 }
