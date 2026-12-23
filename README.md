@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.19（160）
+## 最新正式版 2.4.20（161）
 
-重构订阅拉取与解析诊断链路：改由 Android Java 网络栈优先拉取（遵循系统代理/VPN/双栈网络并支持直连回退与 HTTP/1.0、gzip、安全重定向、HTML 拦截页识别），新增秒级 Mihomo 解析报错探针与脱敏分类提示，同时增强剪贴板隐藏字符清洗、单链接提取与添加订阅自动命名（676 项主机回归与 Lint 0 错误全通过）。
+彻底修复 Release 包导入订阅一直转圈圈的 R8 SnakeYAML 初始化崩溃与并发阻塞根因：在 proguard-rules 保留 TypeDescription 包名并接入 DEX 包名门禁，新增独立 8 槽位 SubscriptionTask 硬总超时与轻量化 SubscriptionPreviewCore 本地预览，统一输出 [read]/[fetch]/[core]/[parse]/[save] 脱敏阶段诊断（1,280 项自动化回归与 Lint 0 错误全通过）。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.19 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.19-chromium/PocketChat-2.4.19-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.19-chromium)
-- [2.4.19 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.19-chromium)
+- [下载 2.4.20 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.20-chromium/PocketChat-2.4.20-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.20-chromium)
+- [2.4.20 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.20-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
