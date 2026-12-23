@@ -53,17 +53,20 @@ final class ExitNodePickerUi {
   }
   void confirm(){
     if(callback==null||checking)return;String key=selectedKey,name=selectedName;checking=true;dialog.primary().setEnabled(false);dialog.primary().setText("正在检查…");
-    NetworkWorkspaceUi.libraryWork(()->{
-      NetworkCatalog catalog=new NetworkCatalog(a);JSONObject current=catalog.subscription(role,id);String failure="";
-      if(current==null||!url.equals(current.optString("url"))||addressRevision!=current.optLong("addressRevision")||!NetworkWorkspaceUi.hasCurrentCacheMetadata(current))failure="订阅已修改或暂不可用，请关闭后重新选择当前订阅。";
+    NetworkWorkspaceUi.<Runnable>readSource(a,task->{
+      NetworkCatalog catalog=NetworkWorkspaceUi.openCatalog(a,task);
+      JSONObject current=catalog.subscription(role,id);
+      if(current==null||!url.equals(current.optString("url"))||addressRevision!=current.optLong("addressRevision")||!NetworkWorkspaceUi.hasCurrentCacheMetadata(current))
+        throw new SubscriptionTask.Failure("[read] 订阅已修改或暂不可用，请关闭后重新选择当前订阅。");
       JSONObject node=NetworkSourceSelection.node(current,key,name);
-      if(failure.isEmpty()&&!NetworkSourceSelection.socks5(node))failure="请选择一个有效的 SOCKS5 出口节点。";
-      String message=failure,chosen=node==null?"":node.optString("name");
-      a.runOnUiThread(()->{
-        if(a.isDestroyed()||!dialog.isShowing())return;checking=false;
-        if(!message.isEmpty()){error.setText(message);dialog.primary().setEnabled(true);dialog.primary().setText("确定");dialog.resize();return;}
-        dialog.dismiss();callback.selected(catalog,key,chosen);
-      });
+      if(!NetworkSourceSelection.socks5(node))throw new SubscriptionTask.Failure("[read] 请选择一个有效的 SOCKS5 出口节点。");
+      String chosen=node.optString("name");
+      return ()->callback.selected(catalog,key,chosen);
+    },(selected,message)->{
+      checking=false;
+      if(a.isDestroyed()||a.isFinishing()||!dialog.isShowing())return;
+      if(!message.isEmpty()){error.setText(message);dialog.primary().setEnabled(true);dialog.primary().setText("确定");dialog.resize();return;}
+      dialog.dismiss();selected.run();
     });
   }
   final class NodeAdapter extends BaseAdapter {

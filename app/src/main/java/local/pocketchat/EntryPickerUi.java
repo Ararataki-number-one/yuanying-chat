@@ -266,23 +266,29 @@ final class EntryPickerUi {
     Map<String,String> expectedKeys=new LinkedHashMap<>(offeredKeys);
     checking=true;dialog.primary().setEnabled(false);dialog.primary().setText("正在检查…");
     updateToolbarState();
-    NetworkWorkspaceUi.libraryWork(()->{
-      NetworkCatalog catalog=new NetworkCatalog(a);JSONObject fresh=catalog.subscription(NetworkCatalog.ENTRY,id);String failure="";
-      if(fresh==null||!source.optString("url").equals(fresh.optString("url"))||source.optLong("addressRevision")!=fresh.optLong("addressRevision")||!NetworkWorkspaceUi.hasCurrentCacheMetadata(fresh))failure="入口订阅已变化，请重新打开选择入口。";
+    NetworkWorkspaceUi.readSource(a,task->{
+      NetworkCatalog catalog=NetworkWorkspaceUi.openCatalog(a,task);
+      JSONObject fresh=catalog.subscription(NetworkCatalog.ENTRY,id);
+      if(fresh==null||!source.optString("url").equals(fresh.optString("url"))||source.optLong("addressRevision")!=fresh.optLong("addressRevision")||!NetworkWorkspaceUi.hasCurrentCacheMetadata(fresh))
+        throw new SubscriptionTask.Failure("[read] 入口订阅已变化，请重新打开选择入口。");
       List<String> selected=new ArrayList<>(NetworkOptimizationPolicy.pooled(selectedMode)?selectedPool:Collections.singletonList(selectedEntry));
       if(!selectedEntry.isEmpty()&&!selected.contains(selectedEntry))selected.add(selectedEntry);
       Set<String> currentNames=new HashSet<>(NetworkSourceSelection.names(fresh));
-      if(failure.isEmpty())for(String name:selected){String old=expectedKeys.getOrDefault(name,"");if(!currentNames.contains(name)||!old.isEmpty()&&!old.equals(NetworkSourceSelection.fingerprint(fresh,name))){failure="入口节点已更新，请重新打开选择入口。";break;}}
-      String message=failure;
-      a.runOnUiThread(()->{
-        if(a.isDestroyed()||!dialog.isShowing())return;
-        checking=false;updateToolbarState();
-        if(!message.isEmpty()){error.setTextColor(ReferenceUi.redInk());error.setText(message);dialog.primary().setEnabled(true);dialog.primary().setText("确定");dialog.resize();return;}
-        draft.mode=selectedMode;
-        for(String previous:new ArrayList<>(draft.pool))draft.allowEntry(previous,false,catalog);
-        for(String allowed:selectedPool)draft.allowEntry(allowed,true,catalog);
-        draft.chooseEntry(selectedEntry,catalog);draft.normalize(catalog);dialog.dismiss();changed.run();
-      });
+      for(String name:selected){
+        String old=expectedKeys.getOrDefault(name,"");
+        if(!currentNames.contains(name)||!old.isEmpty()&&!old.equals(NetworkSourceSelection.fingerprint(fresh,name)))
+          throw new SubscriptionTask.Failure("[read] 入口节点已更新，请重新打开选择入口。");
+      }
+      return catalog;
+    },(catalog,message)->{
+      checking=false;
+      if(a.isDestroyed()||a.isFinishing()||!dialog.isShowing())return;
+      updateToolbarState();
+      if(!message.isEmpty()){error.setTextColor(ReferenceUi.redInk());error.setText(message);dialog.primary().setEnabled(true);dialog.primary().setText("确定");dialog.resize();return;}
+      draft.mode=selectedMode;
+      for(String previous:new ArrayList<>(draft.pool))draft.allowEntry(previous,false,catalog);
+      for(String allowed:selectedPool)draft.allowEntry(allowed,true,catalog);
+      draft.chooseEntry(selectedEntry,catalog);draft.normalize(catalog);dialog.dismiss();changed.run();
     });
   }
   private void bindLatencyBadge(TextView badge,String node){

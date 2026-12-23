@@ -98,7 +98,7 @@ final class NetworkSourceSelection {
   }
   /** Keep source publication and profile snapshot publication in one short lease. */
   static <T>T withSources(android.content.Context context,JSONObject candidate,SourceAction<T> action)throws Exception{
-    synchronized(NetworkCatalog.lock){try(java.io.RandomAccessFile handle=new java.io.RandomAccessFile(NetworkCatalog.lockFile(context),"rw");java.nio.channels.FileLock lease=handle.getChannel().lock()){return action.run(resolve(new NetworkCatalog(context),candidate));}}
+    return NetworkCatalog.withLease(context,()->action.run(resolve(new NetworkCatalog(context),candidate)));
   }
   static final class ActiveSnapshot {
     static final String[] RECORDS={"network","subscription","subscription-meta","subscription-ui","exit-subscription","exit-subscription-meta","exit-subscription-ui"};

@@ -24,7 +24,7 @@ $GradleBat     = Join-Path $ToolchainRoot "gradle-9.8.0\bin\gradle.bat"
 $JavacExe      = Join-Path $JavaHome "bin\javac.exe"
 $JavaExe       = Join-Path $JavaHome "bin\java.exe"
 
-Write-Host ">>> 1/4 运行全套纯 JVM 主机回归测试 (AppUpdate 67 + 核心策略单测 233 = 300 项检查)" -ForegroundColor Cyan
+Write-Host ">>> 1/4 运行全套纯 JVM 主机回归测试" -ForegroundColor Cyan
 $tmp = Join-Path $env:TEMP ("pocketchat-smoke-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 try {
@@ -53,6 +53,7 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\NetworkRoutePolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\NetworkSubscriptionCatalogPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SubscriptionFetchPolicy.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\SubscriptionTask.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\QrScanPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SavedTabsCodec.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\TabHibernationPolicy.java" `
@@ -73,7 +74,7 @@ try {
         & $JavaExe -cp $tmp $cls
         if ($LASTEXITCODE -ne 0) { throw "$cls 失败 ($LASTEXITCODE)" }
     }
-    Write-Host "  [OK] 主机回归全部通过 (31 + 23 + 13 + 233 = 300)" -ForegroundColor Green
+    Write-Host "  [OK] 主机回归全部通过" -ForegroundColor Green
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -97,6 +98,11 @@ if (-not $SkipGradleBuild) {
 
 Write-Host "`n>>> 3/4 校验 APK 体积分布与发布脚本 DryRun" -ForegroundColor Cyan
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+$mapping = Join-Path $RepoRoot "app\build\outputs\mapping\release\mapping.txt"
+if (-not (Select-String -LiteralPath $mapping -Quiet -Pattern '^org\.yaml\.snakeyaml\.TypeDescription -> org\.yaml\.snakeyaml\.TypeDescription:$')) {
+    throw "R8 未保留 SnakeYAML TypeDescription 的包名，Android 上可能发生初始化错误"
+}
+Write-Host "  [OK] R8 保留 SnakeYAML TypeDescription 完整包名" -ForegroundColor Green
 $unsignedApk = Join-Path $RepoRoot "app\build\outputs\apk\release\app-arm64-v8a-release-unsigned.apk"
 if (-not (Test-Path $unsignedApk)) { throw "缺少未签名 Release APK: $unsignedApk" }
 $fi = Get-Item $unsignedApk

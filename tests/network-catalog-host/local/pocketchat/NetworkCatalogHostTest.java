@@ -6,6 +6,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.*;
 
 public final class NetworkCatalogHostTest {
   static JSONArray checks=new JSONArray();
@@ -19,6 +20,69 @@ public final class NetworkCatalogHostTest {
   static String cache(NetworkCatalog c,JSONObject row){byte[] raw=c.cache(row);return raw==null?"":new String(raw,StandardCharsets.UTF_8);}
   static String good(NetworkCatalog c,JSONObject row){byte[] raw=c.lastGoodCache(row);return raw==null?"":new String(raw,StandardCharsets.UTF_8);}
   static NetworkCatalog fresh(Context c){return new NetworkCatalog(c);}
+  static boolean timedOut(Throwing action)throws Exception{
+    try{action.run();return false;}catch(TimeoutException expected){return true;}
+  }
+  static void storageCancellation()throws Exception{
+    Path root=Files.createTempDirectory("network-catalog-lock-");
+    Context context=new Context(root.toFile(),0);NetworkCatalog catalog=fresh(context);catalog.save();
+    File stripe=new File(context.getNoBackupFilesDir(),"subscription.sealed");
+    SealedFileIo.publish(stripe,bytes("committed"));
+    File key=new File(context.getNoBackupFilesDir(),SealedFileIo.KEY_LEASE);
+    File payload=null;
+    for(int i=0;i<4096;i++){
+      File candidate=new File(key.getParentFile(),"record-"+i+".sealed");
+      if(SealedFileIo.lockFile(key).equals(SealedFileIo.lockFile(candidate))){payload=candidate;break;}
+    }
+    if(payload==null)throw new AssertionError("Missing stripe collision");
+    final File collision=payload;
+    SealedFileIo.lease(key,()->{SealedFileIo.publish(collision,bytes("nested"));return null;});
+    check("Different vault files on the same stripe reuse the held lease",Arrays.equals(SealedFileIo.read(collision),bytes("nested")));
+    boolean linkage=false;
+    try{SealedFileIo.publish(stripe,new byte[0],bytes("failed"),file->{throw new LinkageError();});}
+    catch(LinkageError expected){linkage=true;}
+    check("Linkage failure rolls back the pending AtomicFile before another read",linkage&&!new File(stripe+".new").exists()&&Arrays.equals(SealedFileIo.read(stripe),bytes("committed")));
+    boolean cancelled=false;
+    try{SealedFileIo.publish(stripe,new byte[0],bytes("cancelled"),file->Thread.currentThread().interrupt());}
+    catch(InterruptedIOException expected){cancelled=true;}
+    finally{Thread.interrupted();}
+    check("Cancelled publication keeps the prior generation and removes the pending write",cancelled&&!new File(stripe+".new").exists()&&Arrays.equals(SealedFileIo.read(stripe),bytes("committed")));
+    NetworkCatalog.withLease(context,()->{
+      check("Nested catalogue publication fails before a second FileLock",timedOut(catalog::save));
+      CountDownLatch started=new CountDownLatch(1);
+      FutureTask<Boolean> blocked=new FutureTask<>(()->{
+        started.countDown();
+        try{catalog.addSubscription("blocked","http://127.0.0.1/sub/test.yaml");return false;}
+        catch(InterruptedException stopped){return true;}
+      });
+      Thread writer=new Thread(blocked);writer.start();
+      if(!started.await(2,TimeUnit.SECONDS))throw new AssertionError("Writer did not start");
+      writer.interrupt();
+      check("Interrupted writer returns while the local catalogue lock remains held",blocked.get(2,TimeUnit.SECONDS));
+      return null;
+    });
+    check("Interrupted writer publishes no late subscription",fresh(context).subscriptions().length()==0);
+    // Hold both OS locks in a different JVM until the parent closes the pipe.
+    Process child=new ProcessBuilder(System.getProperty("java.home")+"/bin/java","-cp",System.getProperty("java.class.path"),
+        NetworkCatalogHostTest.class.getName(),"child-hold",root.toString()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+    ExecutorService pool=Executors.newFixedThreadPool(2);
+    try{
+      long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
+      while(!Files.exists(root.resolve("held"))){
+        if(!child.isAlive()||System.nanoTime()>end)throw new AssertionError("Lock holder did not start");
+        Thread.sleep(10);
+      }
+      Future<Boolean> save=pool.submit(()->timedOut(catalog::save));
+      Future<Boolean> read=pool.submit(()->timedOut(()->SealedFileIo.read(stripe)));
+      check("Cross-process catalogue contention expires without releasing the owner",save.get(15,TimeUnit.SECONDS)&&child.isAlive());
+      check("Cross-process vault contention expires without releasing the owner",read.get(15,TimeUnit.SECONDS)&&child.isAlive());
+    }finally{
+      pool.shutdownNow();child.getOutputStream().close();
+      if(!child.waitFor(5,TimeUnit.SECONDS))child.destroyForcibly();
+    }
+    catalog.save();
+    check("Catalogue and vault are reusable after a contended save",Arrays.equals(SealedFileIo.read(stripe),bytes("committed")));
+  }
   static void sharedSubscriptions()throws Exception{
     Context context=new Context(Files.createTempDirectory("shared-subscription-import-").toFile(),0);NetworkCatalog catalog=fresh(context);
     String address="https://entry.invalid/full?token=encoded%2Fsecret";byte[] raw=bytes("complete subscription bytes");
@@ -98,6 +162,13 @@ public final class NetworkCatalogHostTest {
   }
 
   public static void main(String[] args)throws Exception{
+    if(args.length>0&&"child-hold".equals(args[0])){
+      Context c=new Context(new File(args[1]),0);
+      NetworkCatalog.withLease(c,()->SealedFileIo.lease(new File(c.getNoBackupFilesDir(),"subscription.sealed"),()->{
+        Files.writeString(c.root.toPath().resolve("held"),"ready");System.in.read();return null;
+      }));
+      return;
+    }
     if(args.length>0&&"child-add".equals(args[0])){Context c=new Context(new File(args[1]),0);for(int i=0;i<16;i++)fresh(c).addSubscription(i%2==0?"entry":"exit","Child "+args[2]+" "+i,"https://fixture.invalid/"+args[2]+"/"+i);return;}
     if(args.length>0&&"child-old-save".equals(args[0])){Context c=new Context(new File(args[1]),0);NetworkCatalog old=fresh(c);Files.writeString(c.root.toPath().resolve("child-loaded"),"ready");long until=System.nanoTime()+10_000_000_000L;while(!Files.exists(c.root.toPath().resolve("child-save"))){if(System.nanoTime()>until)throw new AssertionError("Parent barrier timed out");Thread.sleep(5);}old.save();return;}
     Path root=Files.createTempDirectory("network-catalog-host-");Context context=new Context(root.toFile(),0);NetworkCatalog c=fresh(context);
@@ -225,6 +296,7 @@ public final class NetworkCatalogHostTest {
     Context corrupt=new Context(Files.createTempDirectory("network-catalog-corrupt-").toFile(),0);SecretStore corruptStore=new SecretStore(corrupt);corruptStore.put("network-catalog",bytes("invalid JSON"));NetworkCatalog unreadable=fresh(corrupt);rejects("Unreadable catalogue fails closed instead of replacing saved data",()->unreadable.addSubscription("entry","Do not overwrite","https://fixture.invalid/new"));check("Unreadable saved catalogue bytes remain intact",new String(corruptStore.get("network-catalog"),StandardCharsets.UTF_8).equals("invalid JSON"));
     shareCandidates();
     sharedSubscriptions();
+    storageCancellation();
     JSONObject result=J.obj("passed",checks.length(),"total",checks.length(),"checks",checks,"actualAndroidExecution",false,"actualEncryptionExecution",false,"actualCrossProcessFileLocks",true,"scope","Production NetworkCatalog with host Context/SecretStore fixtures; actual file locks, immutable cache generations, atomic source/candidate-sidecar publication, migration and independent JVM races. Synthetic native fingerprint values are not core verification. Android keystore and public proxy connectivity are not tested.");
     System.out.println(result.toString(2));
   }

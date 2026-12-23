@@ -1,6 +1,10 @@
 package local.pocketchat;
 
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Pure-JVM host unit tests for core PocketChat policies and codecs. */
 public final class PocketCoreFeaturesTest {
@@ -39,7 +43,78 @@ public final class PocketCoreFeaturesTest {
     testTabThumbnailPolicy();
     testNetworkRoutePolicy();
     testSubscriptionFetchAndDiagnostics();
+    testSubscriptionDeadlineAndCancellation();
+    testSubscriptionTask();
     System.out.println("{\"passed\":" + passed + ",\"suite\":\"PocketCoreFeaturesTest\",\"pureJvm\":true}");
+  }
+
+  private static void testSubscriptionTask() {
+    java.util.concurrent.ExecutorService main = java.util.concurrent.Executors.newSingleThreadExecutor();
+    CountDownLatch release = new CountDownLatch(1);
+    try {
+      Thread ui = main.submit(Thread::currentThread).get(2, TimeUnit.SECONDS);
+      for (Throwable failure : new Throwable[] {
+          new ExceptionInInitializerError("private.invalid"), new NoClassDefFoundError("private.invalid"),
+          new OutOfMemoryError("private.invalid"), new IllegalStateException("private.invalid"),
+          new java.io.IOException("private.invalid")}) {
+        java.util.concurrent.CompletableFuture<String> done = new java.util.concurrent.CompletableFuture<>();
+        SubscriptionTask.start("parse", 2000, main, task -> {
+          if (failure instanceof Error) throw (Error) failure;
+          throw (Exception) failure;
+        }, (result, error) -> done.complete(Thread.currentThread() == ui && result == null ? error : ""));
+        String message = done.get(3, TimeUnit.SECONDS);
+        check("Setup failures reach UI safely: " + failure.getClass().getSimpleName(),
+            message.startsWith("[parse]") && !message.contains("private"));
+      }
+      AtomicInteger callbacks = new AtomicInteger();
+      CountDownLatch started = new CountDownLatch(1), interrupted = new CountDownLatch(1);
+      CountDownLatch closed = new CountDownLatch(1), returned = new CountDownLatch(1);
+      java.util.concurrent.CompletableFuture<String> timeout = new java.util.concurrent.CompletableFuture<>();
+      SubscriptionTask stuck = SubscriptionTask.start("read", 450, main, task -> {
+        task.stage("core");
+        task.onCancel(() -> {
+          closed.countDown();
+          try { release.await(); } catch (InterruptedException ignored) {}
+        });
+        started.countDown();
+        while (release.getCount() != 0) {
+          try { release.await(); } catch (InterruptedException ignored) { interrupted.countDown(); }
+        }
+        returned.countDown();
+        return "late";
+      }, (result, error) -> {
+        callbacks.incrementAndGet();
+        timeout.complete(result == null && Thread.currentThread() == ui ? error : "");
+      });
+      check("worker started", started.await(2, TimeUnit.SECONDS));
+      java.util.concurrent.CompletableFuture<String> second = new java.util.concurrent.CompletableFuture<>();
+      SubscriptionTask.start("parse", 1500, main, task -> "next", (result, error) -> second.complete(result));
+      check("a stuck predecessor cannot starve a paste", "next".equals(second.get(2, TimeUnit.SECONDS)));
+      String label = timeout.get(2, TimeUnit.SECONDS);
+      check("independent watchdog delivers current stage", label.startsWith("[core]") && label.contains("超时"));
+      check("interrupt and abort are independent", closed.await(1, TimeUnit.SECONDS)
+          && interrupted.await(1, TimeUnit.SECONDS));
+      java.util.concurrent.CompletableFuture<String> cleanup = new java.util.concurrent.CompletableFuture<>();
+      SubscriptionTask.start("save", 200, main, task -> {
+        try { return "ignored"; } finally { throw new LinkageError("private.invalid"); }
+      }, (result, error) -> cleanup.complete(error));
+      check("cleanup errors cannot lose callback", cleanup.get(2, TimeUnit.SECONDS).startsWith("[save]"));
+      stuck.cancel();
+      release.countDown();
+      check("late worker returned", returned.await(1, TimeUnit.SECONDS));
+      String stored = NetworkSubscriptionCatalogPolicy.error("[fetch] HTTP 403 private.invalid");
+      check("stage and HTTP status survive storage", stored.startsWith("[fetch]") && stored.contains("403")
+          && !stored.contains("private") && !NetworkSubscriptionCatalogPolicy.displayError(stored, false).contains("已保留"));
+      check("suffix cannot bypass redaction", !NetworkSubscriptionCatalogPolicy.displayError(
+          "[core] private.invalid，已保留上次可用节点", false).contains("private"));
+      Thread.sleep(60);
+      check("timeout, user cancel and late success complete once", callbacks.get() == 1);
+    } catch (Exception failure) {
+      throw new AssertionError("Subscription task failed", failure);
+    } finally {
+      release.countDown();
+      main.shutdownNow();
+    }
   }
 
   private static void testDiagnosticSanitizer() {
@@ -2285,9 +2360,129 @@ public final class PocketCoreFeaturesTest {
         !NetworkRoutePolicy.isValidSubscriptionUrl("http://203.0.113.48:18080/sub/\u200Bnodes.yaml"));
   }
 
+  private static void testSubscriptionDeadlineAndCancellation() {
+    java.net.ProxySelector previous = java.net.ProxySelector.getDefault();
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicInteger selections = new AtomicInteger();
+    try {
+      testStalledSubscription(false);
+      testStalledSubscription(true);
+      java.net.ProxySelector.setDefault(new java.net.ProxySelector() {
+        @Override public List<java.net.Proxy> select(java.net.URI uri) {
+          int attempt = selections.incrementAndGet();
+          if (attempt == 1) {
+            // Simulate a platform resolver/PAC call that ignores interruption.
+            while (true) {
+              try {
+                release.await(5, TimeUnit.SECONDS);
+                break;
+              } catch (InterruptedException ignored) {}
+            }
+          }
+          if (attempt == 3) throw new OutOfMemoryError(uri.toString());
+          throw new NoClassDefFoundError(uri.toString());
+        }
+        @Override public void connectFailed(java.net.URI uri, java.net.SocketAddress sa,
+            java.io.IOException failed) {}
+      });
+      String synthetic = "http://127.0.0.1:18080/sub/synthetic.yaml";
+      for (String label : Arrays.asList("总超时", "组件不可用", "内存不足")) {
+        long start = System.nanoTime();
+        try {
+          SubscriptionFetchPolicy.fetch(synthetic, 2000, 2000, 65536, 500);
+          throw new AssertionError("unexpected proxy success");
+        } catch (SubscriptionFetchPolicy.FetchException safe) {
+          check("blocked proxy does not stall this or later downloads: " + label,
+              safe.getMessage().contains(label)
+                  && TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 2500);
+          check("download failure is safe even in a stack trace: " + label,
+              !safe.getMessage().contains("127.0.0.1") && !safe.getMessage().contains("synthetic")
+                  && safe.getCause() == null && safe.getSuppressed().length == 0);
+        }
+      }
+      check("no proxy fallback on deadline or Error", selections.get() == 3);
+    } catch (Exception fatal) {
+      throw new AssertionError("subscription deadline test failed", fatal);
+    } finally {
+      release.countDown();
+      java.net.ProxySelector.setDefault(previous);
+    }
+  }
+
+  private static void testStalledSubscription(boolean interrupt) throws Exception {
+    CountDownLatch closed = new CountDownLatch(1);
+    CountDownLatch started = new CountDownLatch(1);
+    AtomicReference<String> outcome = new AtomicReference<>("");
+    try (java.net.ServerSocket server = new java.net.ServerSocket(0, 1,
+        java.net.InetAddress.getByName("127.0.0.1"))) {
+      Thread writer = new Thread(() -> {
+        try (java.net.Socket peer = server.accept()) {
+          java.io.BufferedReader input = new java.io.BufferedReader(
+              new java.io.InputStreamReader(peer.getInputStream(), java.nio.charset.StandardCharsets.US_ASCII));
+          while (!input.readLine().isEmpty()) {}
+          java.io.OutputStream out = peer.getOutputStream();
+          String headers = "HTTP/1.0 200 OK\r\nConnection: close\r\n"
+              + (interrupt ? "Content-Encoding: gzip\r\n" : "") + "\r\n";
+          out.write(headers.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+          out.write(interrupt ? 0x1f : 'a');
+          out.flush();
+          started.countDown();
+          peer.setSoTimeout(40);
+          for (int i = 0; i < 100; i++) {
+            try {
+              if (input.read() == -1) {
+                closed.countDown();
+                return;
+              }
+            } catch (java.net.SocketTimeoutException tick) {
+              // A trickle defeats readTimeout. The other case stalls in the gzip header.
+              if (!interrupt) {
+                out.write('a');
+                out.flush();
+              }
+            }
+          }
+        } catch (java.net.SocketException peerClosed) {
+          closed.countDown();
+        } catch (java.io.IOException failed) {
+          outcome.set("server failed");
+        }
+      }, "subscription-stall-server");
+      writer.setDaemon(true);
+      writer.start();
+      Thread caller = new Thread(() -> {
+        try {
+          SubscriptionFetchPolicy.fetch("http://127.0.0.1:" + server.getLocalPort() + "/slow",
+              3000, 5000, 65536, interrupt ? 10000 : 600);
+        } catch (java.io.IOException error) {
+          if (Thread.currentThread().isInterrupted() == interrupt) outcome.set(error.getMessage());
+        }
+      }, "subscription-stall-caller");
+      caller.setDaemon(true);
+      caller.start();
+      check("stalled response began", started.await(2, TimeUnit.SECONDS));
+      if (interrupt) caller.interrupt();
+      caller.join(2000);
+      check("caller is released and interrupt state preserved",
+          !caller.isAlive() && outcome.get().contains(interrupt ? "取消" : "总超时"));
+      check("active socket closed before read timeout", closed.await(2, TimeUnit.SECONDS));
+    }
+  }
+
   private static void testSubscriptionFetchAndDiagnostics() {
     // 1. Local loopback HTTP/1.0 server (matching Python BaseHTTP style) + User-Agent: mihomo check
-    final String yamlPayload = "proxies:\n  - {name: Tokyo-01, type: vless, server: 203.0.113.10, port: 443}\n";
+    final String path = "/sub/0123456789abcdef0123456789abcdef/demo.yaml";
+    StringBuilder fixture = new StringBuilder("proxies:\n");
+    for (int i = 1; i <= 2; i++) {
+      fixture.append("  - {name: 合成甲").append(i)
+          .append(", type: hysteria2, server: 203.0.113.48, port: 18080, password: demo}\n")
+          .append("  - {name: 合成乙").append(i)
+          .append(", type: vless, server: 203.0.113.48, port: 18080, tls: true,")
+          .append(" uuid: 00000000-0000-4000-8000-00000000000").append(i)
+          .append(", reality-opts: {public-key: synthetic, short-id: '0000'}}\n");
+    }
+    fixture.append("# ");
+    final String yamlPayload = fixture + "x".repeat(5120 - fixture.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
     final String[] seenUa = {""};
     try (java.net.ServerSocket server = new java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))) {
       int port = server.getLocalPort();
@@ -2305,7 +2500,7 @@ public final class PocketCoreFeaturesTest {
               }
             }
             java.io.OutputStream out = s.getOutputStream();
-            if (reqLine != null && reqLine.startsWith("GET /http10.yaml ")) {
+            if (reqLine != null && reqLine.startsWith("GET " + path + " ")) {
               seenUa[0] = ua;
               byte[] body = yamlPayload.getBytes(java.nio.charset.StandardCharsets.UTF_8);
               String hdr = "HTTP/1.0 200 OK\r\nServer: BaseHTTP/0.6\r\nContent-Type: text/yaml; charset=utf-8\r\nContent-Length: "
@@ -2323,7 +2518,7 @@ public final class PocketCoreFeaturesTest {
               out.write(hdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
               out.write(body);
             } else if (reqLine != null && reqLine.startsWith("GET /redirect ")) {
-              String hdr = "HTTP/1.1 302 Found\r\nLocation: /http10.yaml\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+              String hdr = "HTTP/1.1 302 Found\r\nLocation: " + path + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
               out.write(hdr.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
             } else if (reqLine != null && reqLine.startsWith("GET /forbidden ")) {
               String hdr = "HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\nConnection: close\r\n\r\nForbidden";
@@ -2347,7 +2542,9 @@ public final class PocketCoreFeaturesTest {
       t.setDaemon(true);
       t.start();
 
-      byte[] fetched10 = SubscriptionFetchPolicy.fetch("http://127.0.0.1:" + port + "/http10.yaml", 3000, 3000, 65536);
+      String subscription = NetworkRoutePolicy.extractSingleSubscriptionUrl("订阅地址：http://127.0.0.1:" + port + path);
+      byte[] fetched10 = SubscriptionFetchPolicy.fetch(subscription, 3000, 3000, 65536);
+      check("5 KiB UTF-8 subscription keeps the original path", fetched10.length == 5120 && subscription.endsWith(path));
       check("fetches HTTP/1.0 YAML with mihomo User-Agent intact",
           yamlPayload.equals(new String(fetched10, java.nio.charset.StandardCharsets.UTF_8))
               && "mihomo".equals(seenUa[0]));

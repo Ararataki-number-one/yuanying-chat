@@ -18,7 +18,15 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.ZipException;
 import javax.net.ssl.SSLException;
 
 /**
@@ -37,20 +45,77 @@ final class SubscriptionFetchPolicy {
   static final int MAX_REDIRECTS = 5;
   static final int CONNECT_TIMEOUT_MS = 12_000;
   static final int READ_TIMEOUT_MS = 20_000;
+  static final int TOTAL_TIMEOUT_MS = 30_000;
   static final String USER_AGENT = "mihomo";
+
+  // A native DNS/PAC call can ignore interruption. Never queue behind a stuck call or let
+  // repeated retries create unbounded threads. Disconnect may itself wait on a socket lock.
+  private static final ThreadPoolExecutor DOWNLOADS = workers("subscription-download");
+  private static final ThreadPoolExecutor CLOSERS = workers("subscription-disconnect");
+
+  private static ThreadPoolExecutor workers(String name) {
+    return new ThreadPoolExecutor(0, 4, 15, TimeUnit.SECONDS, new SynchronousQueue<>(), task -> {
+      Thread thread = new Thread(task, name);
+      thread.setDaemon(true);
+      return thread;
+    });
+  }
 
   static final class FetchException extends IOException {
     final boolean transportFailure;
     final int httpStatus;
 
-    FetchException(String safeMessage, boolean transportFailure, int httpStatus, Throwable cause) {
-      super(safeMessage, cause);
+    FetchException(String safeMessage, boolean transportFailure, int httpStatus) {
+      super(safeMessage);
       this.transportFailure = transportFailure;
       this.httpStatus = httpStatus;
     }
 
-    FetchException(String safeMessage, boolean transportFailure, Throwable cause) {
-      this(safeMessage, transportFailure, 0, cause);
+    FetchException(String safeMessage, boolean transportFailure) {
+      this(safeMessage, transportFailure, 0);
+    }
+  }
+
+  private static final class Request {
+    final long deadline;
+    volatile HttpURLConnection active;
+    volatile boolean cancelled;
+
+    Request(int timeoutMs) {
+      deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+    }
+
+    long remainingNanos() throws FetchException {
+      if (cancelled || Thread.currentThread().isInterrupted()) {
+        throw new FetchException("订阅下载已取消", false);
+      }
+      long left = deadline - System.nanoTime();
+      if (left <= 0) throw timeout();
+      return left;
+    }
+
+    void abort() {
+      cancelled = true;
+      HttpURLConnection connection = active;
+      if (connection != null) {
+        try {
+          CLOSERS.execute(() -> disconnect(connection));
+        } catch (Throwable unavailable) {
+          // The download worker also disconnects in finally.
+        }
+      }
+    }
+  }
+
+  private static FetchException timeout() {
+    return new FetchException("订阅下载总超时，请稍后重试", false);
+  }
+
+  private static void disconnect(HttpURLConnection connection) {
+    try {
+      connection.disconnect();
+    } catch (Throwable ignored) {
+      // Never replace a sanitized result with a platform cleanup error.
     }
   }
 
@@ -60,19 +125,58 @@ final class SubscriptionFetchPolicy {
 
   static byte[] fetch(String rawUrl, int connectTimeoutMs, int readTimeoutMs, int maxBytes)
       throws IOException {
+    return fetch(rawUrl, connectTimeoutMs, readTimeoutMs, maxBytes, TOTAL_TIMEOUT_MS);
+  }
+
+  static byte[] fetch(String rawUrl, int connectTimeoutMs, int readTimeoutMs, int maxBytes,
+      int totalTimeoutMs) throws IOException {
+    Request request = new Request(totalTimeoutMs);
+    request.remainingNanos();
+    Future<byte[]> task = null;
+    try {
+      task = DOWNLOADS.submit(() ->
+          download(request, rawUrl, connectTimeoutMs, readTimeoutMs, maxBytes));
+      byte[] body = task.get(request.remainingNanos(), TimeUnit.NANOSECONDS);
+      request.remainingNanos();
+      return body;
+    } catch (TimeoutException expired) {
+      throw timeout();
+    } catch (InterruptedException stop) {
+      Thread.currentThread().interrupt();
+      throw new FetchException("订阅下载已取消", false);
+    } catch (RejectedExecutionException busy) {
+      throw new FetchException("订阅下载任务繁忙，请稍后重试", false);
+    } catch (ExecutionException failure) {
+      Throwable cause = failure.getCause();
+      if (cause instanceof FetchException known) {
+        // Stream close failures may have appended unsanitized suppressed exceptions.
+        throw new FetchException(known.getMessage(), known.transportFailure, known.httpStatus);
+      }
+      throw classifyTransportError(cause);
+    } finally {
+      if (task != null && !task.isDone()) {
+        request.abort();
+        task.cancel(true);
+      }
+    }
+  }
+
+  private static byte[] download(Request request, String rawUrl, int connectTimeoutMs,
+      int readTimeoutMs, int maxBytes) throws FetchException {
     String normalized = NetworkRoutePolicy.normalizeSubscriptionUrl(rawUrl);
     if (normalized.isEmpty()) {
-      throw new FetchException("订阅地址无效，请填写完整的 HTTP/HTTPS 地址", false, null);
+      throw new FetchException("订阅地址无效，请填写完整的 HTTP/HTTPS 地址", false);
     }
     try {
-      return fetchWithProxy(normalized, null, connectTimeoutMs, readTimeoutMs, maxBytes);
+      return fetchWithProxy(request, normalized, null, connectTimeoutMs, readTimeoutMs, maxBytes);
     } catch (FetchException primary) {
+      request.remainingNanos();
       if (primary.transportFailure && hasExplicitSystemProxy(normalized)) {
         try {
           return fetchWithProxy(
-              normalized, Proxy.NO_PROXY, connectTimeoutMs, readTimeoutMs, maxBytes);
-        } catch (FetchException ignoredFallback) {
-          throw primary;
+              request, normalized, Proxy.NO_PROXY, connectTimeoutMs, readTimeoutMs, maxBytes);
+        } catch (FetchException fallback) {
+          throw fallback.transportFailure ? primary : fallback;
         }
       }
       throw primary;
@@ -96,37 +200,43 @@ final class SubscriptionFetchPolicy {
   }
 
   private static byte[] fetchWithProxy(
-      String startUrl, Proxy forcedProxy, int connectTimeoutMs, int readTimeoutMs, int maxBytes)
+      Request request, String startUrl, Proxy forcedProxy, int connectTimeoutMs, int readTimeoutMs,
+      int maxBytes)
       throws FetchException {
-    boolean startedHttps = startUrl.regionMatches(true, 0, "https://", 0, 8);
     String current = startUrl;
     for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      request.remainingNanos();
       HttpURLConnection conn = null;
+      int code = -1;
       try {
         URL url = new URL(current);
         conn =
             forcedProxy == null
                 ? (HttpURLConnection) url.openConnection()
                 : (HttpURLConnection) url.openConnection(forcedProxy);
+        request.active = conn;
+        int remainingMs = (int) Math.max(1, TimeUnit.NANOSECONDS.toMillis(request.remainingNanos()));
         conn.setInstanceFollowRedirects(false);
         conn.setUseCaches(false);
-        conn.setConnectTimeout(Math.max(1000, connectTimeoutMs));
-        conn.setReadTimeout(Math.max(1000, readTimeoutMs));
+        conn.setConnectTimeout(Math.min(remainingMs, Math.max(1, connectTimeoutMs)));
+        conn.setReadTimeout(Math.min(remainingMs, Math.max(1, readTimeoutMs)));
         conn.setRequestMethod("GET");
         conn.setRequestProperty("User-Agent", USER_AGENT);
         conn.setRequestProperty("Accept", "text/yaml, application/x-yaml, text/plain, */*");
         conn.setRequestProperty("Accept-Encoding", "gzip, identity");
         conn.setRequestProperty("Connection", "close");
 
-        int code = conn.getResponseCode();
+        request.remainingNanos();
+        code = conn.getResponseCode();
+        request.remainingNanos();
         if (isRedirect(code)) {
           if (hop == MAX_REDIRECTS) {
-            throw new FetchException("订阅链接重定向次数过多，请检查订阅地址", false, code, null);
+            throw new FetchException("订阅链接重定向次数过多，请检查订阅地址", false, code);
           }
           String location = conn.getHeaderField("Location");
-          String next = resolveRedirectTarget(current, location, startedHttps);
+          String next = resolveRedirectTarget(current, location, current.startsWith("https://"));
           if (next.isEmpty()) {
-            throw new FetchException("订阅跳转地址无效或不安全，已取消读取", false, code, null);
+            throw new FetchException("订阅跳转地址无效或不安全，已取消读取", false, code);
           }
           current = next;
           continue;
@@ -134,12 +244,12 @@ final class SubscriptionFetchPolicy {
 
         if (code < 200 || code >= 300) {
           throw new FetchException(
-              "订阅服务器返回 HTTP " + code + "，请检查订阅链接是否有效", false, code, null);
+              "订阅服务器返回 HTTP " + code + "，请检查订阅链接是否有效", false, code);
         }
 
         long declaredLength = conn.getContentLengthLong();
         if (declaredLength > maxBytes) {
-          throw new FetchException("订阅内容超过 16 MB 大小限制", false, code, null);
+          throw new FetchException("订阅内容超过 16 MB 大小限制", false, code);
         }
 
         String contentEncoding = conn.getContentEncoding();
@@ -150,30 +260,30 @@ final class SubscriptionFetchPolicy {
                 contentEncoding != null && "gzip".equalsIgnoreCase(contentEncoding.trim())
                     ? new GZIPInputStream(rawIn)
                     : rawIn) {
-          body = readBounded(in, maxBytes);
+          body = readBounded(request, in, maxBytes);
         }
         if (body.length == 0) {
-          throw new FetchException("订阅服务器返回内容为空，请检查链接是否过期", false, code, null);
+          throw new FetchException("订阅服务器返回内容为空，请检查链接是否过期", false, code);
         }
         if (looksLikeHtmlDocument(body, contentType)) {
           throw new FetchException(
               "订阅链接返回了网页（HTML）而非节点配置，请确认链接有效或已通过验证",
               false,
-              code,
-              null);
+              code);
         }
         return body;
       } catch (FetchException known) {
         throw known;
-      } catch (Throwable error) {
-        throw classifyTransportError(error);
+      } catch (IOException error) {
+        FetchException failure = classifyTransportError(error);
+        if (code > 0) throw new FetchException(failure.getMessage(), false, code);
+        throw failure;
       } finally {
-        if (conn != null) {
-          conn.disconnect();
-        }
+        if (conn != null) disconnect(conn);
+        request.active = null;
       }
     }
-    throw new FetchException("订阅链接重定向次数过多，请检查订阅地址", false, null);
+    throw new FetchException("订阅链接重定向次数过多，请检查订阅地址", false);
   }
 
   static boolean isRedirect(int code) {
@@ -198,16 +308,18 @@ final class SubscriptionFetchPolicy {
     }
   }
 
-  static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
+  private static byte[] readBounded(Request request, InputStream in, int maxBytes) throws IOException {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     byte[] buf = new byte[8192];
     int total = 0;
-    int count;
-    while ((count = in.read(buf)) >= 0) {
+    while (true) {
+      request.remainingNanos();
+      int count = in.read(buf);
+      if (count < 0) break;
       if (count == 0) continue;
       total += count;
       if (total > maxBytes) {
-        throw new FetchException("订阅内容超过 16 MB 大小限制", false, null);
+        throw new FetchException("订阅内容超过 16 MB 大小限制", false);
       }
       out.write(buf, 0, count);
     }
@@ -231,30 +343,41 @@ final class SubscriptionFetchPolicy {
 
   static FetchException classifyTransportError(Throwable error) {
     Throwable root = unwrap(error);
+    if (root instanceof OutOfMemoryError) {
+      return new FetchException("订阅下载内存不足，请关闭其他应用后重试", false);
+    }
+    if (root instanceof LinkageError) {
+      return new FetchException("订阅下载组件不可用，请更新应用", false);
+    }
+    if (root instanceof ZipException) {
+      return new FetchException("订阅压缩内容损坏，请检查订阅链接", false);
+    }
     if (root instanceof SocketTimeoutException) {
-      return new FetchException("订阅服务器连接超时，请检查网络或开启 VPN 后重试", true, error);
+      return new FetchException("订阅服务器连接超时，请检查网络或开启 VPN 后重试", true);
     }
     if (root instanceof UnknownHostException) {
-      return new FetchException("订阅地址域名无法解析，请检查网络或 DNS", true, error);
+      return new FetchException("订阅地址域名无法解析，请检查网络或 DNS", true);
     }
     if (root instanceof SSLException) {
-      return new FetchException("订阅 HTTPS 证书或安全连接失败，请检查系统时间或网络", true, error);
+      return new FetchException("订阅 HTTPS 证书或安全连接失败，请检查系统时间或网络", true);
     }
     if (root instanceof ConnectException
         || root instanceof NoRouteToHostException
         || root instanceof BindException) {
-      return new FetchException("无法连接订阅服务器，请检查网络、端口或开启 VPN 后重试", true, error);
+      return new FetchException("无法连接订阅服务器，请检查网络、端口或开启 VPN 后重试", true);
     }
     if (root instanceof EOFException || root instanceof ProtocolException) {
-      return new FetchException("订阅传输异常中断，请检查网络后重试", true, error);
+      return new FetchException("订阅传输异常中断，请检查网络后重试", true);
     }
-    return new FetchException("订阅下载失败，请检查网络或开启 VPN 后重试", true, error);
+    return new FetchException("订阅下载失败，请检查网络或开启 VPN 后重试", error instanceof IOException);
   }
 
   private static Throwable unwrap(Throwable error) {
     Throwable cur = error;
     for (int i = 0; i < 8 && cur != null && cur.getCause() != null && cur.getCause() != cur; i++) {
-      if (cur instanceof SocketTimeoutException
+      if (cur instanceof LinkageError
+          || cur instanceof OutOfMemoryError
+          || cur instanceof SocketTimeoutException
           || cur instanceof UnknownHostException
           || cur instanceof SSLException
           || cur instanceof ConnectException

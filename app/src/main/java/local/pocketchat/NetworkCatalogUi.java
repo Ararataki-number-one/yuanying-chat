@@ -13,10 +13,12 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -161,41 +163,85 @@ final class NetworkCatalogUi {
 
   void loadPool(String role,JSONObject subscription,boolean update,Runnable next,boolean present,NetworkWorkspaceUi.PoolCompletion completion){
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,update?"更新"+NetworkWorkspaceUi.roleName(role)+"订阅":"读取"+NetworkWorkspaceUi.roleName(role)+"节点");
-    d.body.addView(DesignUi.modalProgress(a,"正在读取 "+subscription.optString("name"),"当前窗口继续使用原连接。"));d.buttons("收起",d::dismiss,"",()->{});if(present)d.show();
-    String id=subscription.optString("id");ui.sourceBackground(()->{
-      try{
-        NetworkCatalog fresh=new NetworkCatalog(a);JSONObject row=fresh.subscription(role,id);if(row==null)throw new IllegalStateException();
-        if(NetworkCatalog.local(row)){ui.main.post(()->{if(!ui.active())return;ui.catalog=fresh;d.dismiss();if(completion!=null)completion.done(false,"本地节点无需更新；缓存缺失时请重新导入");else ReferenceUi.message(a,"本地分享节点","本地节点无需更新；缓存缺失时请重新导入。");});return;}
-        byte[] cached=update?null:fresh.cache(row);if(completion!=null&&(cached==null||!subscription.optString("url").equals(row.optString("url"))||subscription.optLong("addressRevision")!=row.optLong("addressRevision")))throw new IllegalStateException("Saved source changed before cached parsing");long stamp=row.optLong("lastSuccessAt",row.optLong("updatedAt"));
-        NetworkCatalog.RefreshToken token=fresh.beginRefresh(role,id);
-        ui.main.post(()->{if(ui.active()){ui.catalog=fresh;ui.render();}});
-        NativeNetwork.previewSubscription(Profiles.context(a,Profiles.slot(a)),role,token.url,cached,(ok,message,names,details,bytes)->ui.sourceBackground(()->{
-          try{
-            NetworkCatalog latest=new NetworkCatalog(a);long at=System.currentTimeMillis();
-            if(ok)latest.parsed(token,names,details,bytes,cached==null?at:stamp);else latest.failed(token,message,at);
-            ui.main.post(()->{
-              if(!ui.active())return;ui.catalog=latest;ui.reload();ui.render();
-              String failure=ok?"":latest.subscription(role,id).optString("lastError");if(completion!=null)completion.done(ok,failure);
-              if(!d.isShowing())return;
-              if(ok){d.dismiss();if(next!=null)next.run();}else showSourceFailure(d,role,id,update,next,failure);
-            });
-          }catch(Exception stale){ui.main.post(()->{
-            if(!ui.active())return;ui.reload();if(completion!=null)completion.done(false,"订阅已变化或无法保存");if(d.isShowing()){
-              d.body.removeAllViews();d.body.addView(ReferenceUi.modalBanner(a,"info","读取结果未应用","这次读取结果未应用：订阅可能已修改，或缓存暂时无法保存。请重新更新当前订阅。",false),new LinearLayout.LayoutParams(-1,-2));
-              d.buttons("关闭",d::dismiss,"",()->{});d.resize();
-            }
-          });}
-        }));
-      }catch(Exception missing){ui.main.post(()->{if(!ui.active())return;if(completion!=null)completion.done(false,"无法读取当前订阅");if(d.isShowing()){d.body.removeAllViews();d.body.addView(ReferenceUi.modalBanner(a,"info","无法读取当前订阅","无法读取当前订阅，请检查它是否仍在列表中。",false),new LinearLayout.LayoutParams(-1,-2));d.buttons("关闭",d::dismiss,"",()->{});d.resize();ui.reload();}});}
+    d.body.addView(DesignUi.modalProgress(a,"正在读取订阅节点","当前窗口继续使用原连接。"));
+    d.buttons("收起",d::dismiss,"",()->{});if(present)d.show();
+    String id=subscription.optString("id"),address=subscription.optString("url");
+    long revision=subscription.optLong("addressRevision");
+    AtomicReference<NetworkCatalog.RefreshToken> pending=new AtomicReference<>();
+    SubscriptionTask.start("read",SubscriptionTask.REFRESH_MS,ui.main::post,task->{
+      NetworkCatalog fresh=NetworkWorkspaceUi.openCatalog(a,task);
+      JSONObject row=fresh.subscription(role,id);
+      if(row==null)throw new SubscriptionTask.Failure("[read] 无法读取当前订阅，请重新打开网络库");
+      if(NetworkCatalog.local(row))throw new SubscriptionTask.Failure("[read] 本地节点无需更新，缓存缺失时请重新导入");
+      byte[] cached=update?null:fresh.cache(row);
+      if(completion!=null&&(cached==null||!address.equals(row.optString("url"))||revision!=row.optLong("addressRevision")))
+        throw new SubscriptionTask.Failure("[read] 订阅已变化或缓存不可用，请重新选择订阅");
+      long stamp=row.optLong("lastSuccessAt",row.optLong("updatedAt"));
+      task.check();
+      NetworkCatalog.RefreshToken token=fresh.beginRefresh(role,id);
+      pending.set(token);
+      // A timeout can race beginRefresh itself, before the callback could see the token.
+      if(task.cancelled())failRefresh(pending,"[read] 读取订阅超时");
+      task.check();
+      if(!token.url.equals(row.optString("url"))||token.addressRevision!=row.optLong("addressRevision"))
+        throw new SubscriptionTask.Failure("[read] 订阅已修改，请重新读取");
+      ui.main.post(()->{if(ui.active()&&pending.get()==token){ui.catalog=fresh;ui.render();}});
+      NativeNetwork.Preview preview=NativeNetwork.preview(task,a,role,token.url,cached);
+      task.stage("save");
+      NetworkCatalog latest=NetworkWorkspaceUi.openCatalog(a,task);
+      latest.parsed(token,preview.names,preview.details,preview.bytes,cached==null?System.currentTimeMillis():stamp);
+      pending.set(null);
+      return latest;
+    },(latest,error)->{
+      if(!error.isEmpty())failRefresh(pending,error);
+      if(!ui.active())return;
+      boolean ok=error.isEmpty(),advance=d.isShowing();
+      if(ok)ui.catalog=latest;
+      if(advance){
+        if(ok)d.dismiss();
+        else showSourceFailure(d,role,id,update,next,error);
+      }
+      if(completion!=null)completion.done(ok,error);
+      else if(!advance&&!ok)Toast.makeText(a,error,Toast.LENGTH_LONG).show();
+      if(ok){
+        ui.reload();ui.render();
+        if(next!=null&&advance)next.run();
+      }
+    });
+  }
+
+  // Never let a second, potentially blocked store write delay the terminal UI callback.
+  // failed() validates the generation, so a retry or edit always wins over late cleanup.
+  private void failRefresh(AtomicReference<NetworkCatalog.RefreshToken> pending,String error){
+    NetworkCatalog.RefreshToken token=pending.getAndSet(null);
+    if(token==null)return;
+    SubscriptionTask.start("save",SubscriptionTask.LOCAL_MS,ui.main::post,task->{
+      NetworkCatalog latest=NetworkWorkspaceUi.openCatalog(a,task);
+      latest.failed(token,error,System.currentTimeMillis());
+      return latest;
+    },(latest,ignored)->{
+      if(!ui.active())return;
+      JSONObject shown=ui.catalog==null?null:ui.catalog.subscription(token.role,token.id);
+      if(latest!=null&&shown!=null&&token.refreshToken.equals(shown.optString("refreshToken")))ui.catalog=latest;
+      ui.reload();ui.render();
     });
   }
 
   void showSourceFailure(ReferenceUi.Modal d,String role,String id,boolean update,Runnable next,String message){
-    JSONObject current=ui.catalog.subscription(role,id);
+    JSONObject current=ui.catalog==null?null:ui.catalog.subscription(role,id);
     boolean hasPrior=current!=null&&!NetworkSourceSelection.names(current).isEmpty();
-    String displayMessage=NetworkSubscriptionCatalogPolicy.displayError(message,hasPrior);
+    String displayMessage=message+(hasPrior?"，已保留上次可用节点":"");
     d.body.removeAllViews();d.body.addView(ReferenceUi.modalBanner(a,"info","无法读取订阅节点",displayMessage,false),new LinearLayout.LayoutParams(-1,-2));
     d.buttons("关闭",d::dismiss,current==null?"":"重试",()->{d.dismiss();JSONObject row=ui.catalog.subscription(role,id);if(row!=null)loadPool(role,row,update,next,true,null);});d.resize();
+  }
+
+  private static final class SavedSource {
+    final NetworkCatalog catalog;
+    final JSONObject row;
+    final boolean needsRead;
+    SavedSource(NetworkCatalog catalog,JSONObject row,boolean needsRead){
+      this.catalog=catalog;this.row=row;this.needsRead=needsRead;
+    }
   }
 
   void subscriptionForm(String role,JSONObject existing,Runnable next){
@@ -213,23 +259,62 @@ final class NetworkCatalogUi {
     d.buttons("取消",d::dismiss,"保存订阅",()->{
       if(saving[0])return;
       String rawAddress=url.getText().toString();
-      String extracted=NetworkRoutePolicy.extractSingleSubscriptionUrl(rawAddress);
-      final String address=extracted.isEmpty()?NetworkRoutePolicy.stripNoise(rawAddress):extracted;
       String enteredTitle=name.getText().toString().trim();
-      if(enteredTitle.isEmpty()&&!extracted.isEmpty()){enteredTitle=NetworkRoutePolicy.defaultSubscriptionName(extracted);name.setText(enteredTitle);}
-      final String title=enteredTitle;
-      if(title.isEmpty()){ReferenceUi.fieldError(name,error,"请填写订阅名称后再保存。");d.resize();return;}
-      saving[0]=true;d.primary().setEnabled(false);d.primary().setText("正在保存…");((Button)d.footer.getChildAt(0)).setText("收起");ui.sourceBackground(()->{
-        try{
-          NetworkCatalog fresh=new NetworkCatalog(a);JSONObject source=editing?fresh.editSubscription(role,existing.optString("id"),title,address):fresh.addSubscription(role,title,address);
-          boolean needsRead=!editing||!address.equals(existing.optString("url"))||sourceNeedsRead(source);
-          ui.main.post(()->{if(!ui.active())return;boolean advance=d.isShowing();ui.catalog=fresh;d.dismiss();ui.reload();ui.render();if(needsRead)loadPool(role,source,false,advance?next:null,advance,null);else if(next!=null&&advance)next.run();});
-        }catch(Exception invalid){ui.main.post(()->{if(!ui.active()||!d.isShowing())return;saving[0]=false;error.setText(sourceEditError(invalid));error.setVisibility(View.VISIBLE);d.primary().setEnabled(true);d.primary().setText("保存订阅");((Button)d.footer.getChildAt(0)).setText("取消");d.resize();});}
+      saving[0]=true;d.primary().setEnabled(false);d.primary().setText("正在保存…");
+      ((Button)d.footer.getChildAt(0)).setText("收起");
+      error.setVisibility(View.GONE);
+      SubscriptionTask.start("parse",SubscriptionTask.LOCAL_MS,ui.main::post,task->{
+        String address=NetworkRoutePolicy.extractSingleSubscriptionUrl(rawAddress);
+        if(address.isEmpty())throw new SubscriptionTask.Failure("[parse] 请填写一个完整的 HTTP/HTTPS 订阅地址");
+        String title=enteredTitle.isEmpty()?NetworkRoutePolicy.defaultSubscriptionName(address):enteredTitle;
+        task.stage("save");
+        NetworkCatalog fresh=NetworkWorkspaceUi.openCatalog(a,task);
+        JSONObject source=editing?fresh.editSubscription(role,existing.optString("id"),title,address):fresh.addSubscription(role,title,address);
+        boolean needsRead=!editing||!address.equals(existing.optString("url"))||sourceNeedsRead(source);
+        return new SavedSource(fresh,source,needsRead);
+      },(saved,reason)->{
+        saving[0]=false;
+        if(!ui.active())return;
+        boolean advance=d.isShowing();
+        if(advance){
+          d.primary().setEnabled(true);d.primary().setText("保存订阅");
+          ((Button)d.footer.getChildAt(0)).setText("取消");
+        }
+        if(!reason.isEmpty()){
+          if(advance){error.setText(reason);error.setVisibility(View.VISIBLE);d.resize();}
+          else Toast.makeText(a,reason,Toast.LENGTH_LONG).show();
+          return;
+        }
+        ui.catalog=saved.catalog;d.dismiss();
+        if(saved.needsRead)loadPool(role,saved.row,false,advance?next:null,advance,null);
+        else if(next!=null&&advance)next.run();
+        ui.reload();ui.render();
       });
     });d.show();
   }
 
-  String sourceEditError(Exception error){String message=error.getMessage();return message==null||message.contains("://")?"订阅无法保存，请检查名称和 HTTP/HTTPS 地址后重试。":message;}
+  private interface CatalogEdit { void apply(NetworkCatalog catalog)throws Exception; }
+
+  private void editCatalog(ReferenceUi.Modal d,TextView error,CatalogEdit edit,Runnable next){
+    if(!d.primary().isEnabled())return;
+    d.primary().setEnabled(false);error.setVisibility(View.GONE);
+    ((Button)d.footer.getChildAt(0)).setText("收起");
+    SubscriptionTask.start("save",SubscriptionTask.LOCAL_MS,ui.main::post,task->{
+      NetworkCatalog fresh=NetworkWorkspaceUi.openCatalog(a,task);
+      edit.apply(fresh);
+      return fresh;
+    },(fresh,reason)->{
+      if(!ui.active())return;
+      boolean advance=d.isShowing();
+      if(reason.isEmpty()){
+        ui.catalog=fresh;d.dismiss();ui.reload();ui.render();
+        if(next!=null&&advance)next.run();
+      }else if(advance){
+        error.setText(reason);error.setVisibility(View.VISIBLE);
+        d.primary().setEnabled(true);((Button)d.footer.getChildAt(0)).setText("取消");d.resize();
+      }else Toast.makeText(a,reason,Toast.LENGTH_LONG).show();
+    });
+  }
 
   void exitForm(JSONObject existing,Runnable next){
     boolean editing=existing!=null;ReferenceUi.Modal d=new ReferenceUi.Modal(a,editing?"编辑固定出口":"添加固定出口");
@@ -248,15 +333,15 @@ final class NetworkCatalogUi {
     password.setImeOptions(EditorInfo.IME_ACTION_DONE);
     DesignUi.visiblePassword(password);
     d.body.addView(connCard,new LinearLayout.LayoutParams(-1,-2));
-    TextView error=ReferenceUi.modalErrorBanner(d.body);final boolean[] saving={false};
+    TextView error=ReferenceUi.modalErrorBanner(d.body);
     d.buttons("取消",d::dismiss,"保存出口",()->{
-      if(saving[0])return;String title=name.getText().toString().trim();if(title.isEmpty()){ReferenceUi.fieldError(name,error,"请填写出口名称后再保存。");d.resize();return;}
+      String title=name.getText().toString().trim();if(title.isEmpty()){ReferenceUi.fieldError(name,error,"请填写出口名称后再保存。");d.resize();return;}
       final int number;try{number=Integer.parseInt(port.getText().toString());if(number<1||number>65535)throw new NumberFormatException();}catch(NumberFormatException invalid){ReferenceUi.fieldError(port,error,"端口应为 1–65535 之间的整数。");d.resize();return;}
       String regionValue=region.getText().toString().trim(),serverValue=server.getText().toString().trim(),userValue=user.getText().toString(),passwordValue=password.getText().toString();
-      saving[0]=true;d.primary().setEnabled(false);((Button)d.footer.getChildAt(0)).setText("收起");ui.sourceBackground(()->{try{
-        NetworkCatalog fresh=new NetworkCatalog(a);if(editing)fresh.editExit(existing.optString("id"),title,regionValue,serverValue,number,userValue,passwordValue);else fresh.addExit(title,regionValue,serverValue,number,userValue,passwordValue);
-        ui.main.post(()->{if(!ui.active())return;boolean advance=d.isShowing();ui.catalog=fresh;d.dismiss();ui.reload();ui.render();if(next!=null&&advance)next.run();});
-      }catch(Exception invalid){ui.main.post(()->{if(!ui.active()||!d.isShowing())return;saving[0]=false;error.setText(sourceEditError(invalid));error.setVisibility(View.VISIBLE);d.primary().setEnabled(true);((Button)d.footer.getChildAt(0)).setText("取消");d.resize();});}});
+      editCatalog(d,error,fresh->{
+        if(editing)fresh.editExit(existing.optString("id"),title,regionValue,serverValue,number,userValue,passwordValue);
+        else fresh.addExit(title,regionValue,serverValue,number,userValue,passwordValue);
+      },next);
     });d.show();
   }
 
@@ -317,7 +402,7 @@ final class NetworkCatalogUi {
         "将从资源库移除“"+source.optString("name")+"”","当前有 "+ui.sourceUses(role,id)+" 个窗口引用了此订阅；下次编辑网络时需要重新选择。",
         "当前运行线路不受影响","删除只移除资源库记录，正在运行的窗口会继续使用原线路。"),new LinearLayout.LayoutParams(-1,-2));
     TextView error=ReferenceUi.modalErrorBanner(d.body);
-    d.buttons("取消",d::dismiss,"删除订阅",()->{d.primary().setEnabled(false);ui.sourceBackground(()->{try{NetworkCatalog fresh=new NetworkCatalog(a);fresh.deleteSubscription(role,id);ui.main.post(()->{if(!ui.active())return;ui.catalog=fresh;d.dismiss();ui.reload();ui.render();});}catch(Exception failed){ui.main.post(()->{if(ui.active()&&d.isShowing()){error.setText("订阅未删除，请重新读取列表后重试。");error.setVisibility(View.VISIBLE);d.primary().setEnabled(true);d.resize();}});}});});d.show();
+    d.buttons("取消",d::dismiss,"删除订阅",()->editCatalog(d,error,fresh->fresh.deleteSubscription(role,id),null));d.show();
   }
 
   void exitDetail(JSONObject selected){
@@ -371,6 +456,6 @@ final class NetworkCatalogUi {
         "将从资源库移除“"+exit.optString("name")+"”","当前有 "+ui.uses(id)+" 个窗口引用了此固定出口；下次编辑网络时需要重新选择出口。",
         "当前运行线路不受影响","正在运行的窗口继续沿用原线路，不会断开连接。"),new LinearLayout.LayoutParams(-1,-2));
     TextView error=ReferenceUi.modalErrorBanner(d.body);
-    d.buttons("取消",d::dismiss,"删除出口",()->{d.primary().setEnabled(false);ui.sourceBackground(()->{try{NetworkCatalog fresh=new NetworkCatalog(a);fresh.deleteExit(id);ui.main.post(()->{if(!ui.active())return;ui.catalog=fresh;d.dismiss();ui.reload();ui.render();});}catch(Exception failed){ui.main.post(()->{if(ui.active()&&d.isShowing()){error.setText("出口未删除，请重新读取列表后重试。");error.setVisibility(View.VISIBLE);d.primary().setEnabled(true);d.resize();}});}});});d.show();
+    d.buttons("取消",d::dismiss,"删除出口",()->editCatalog(d,error,fresh->fresh.deleteExit(id),null));d.show();
   }
 }

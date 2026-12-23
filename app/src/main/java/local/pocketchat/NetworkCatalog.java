@@ -4,13 +4,20 @@ import android.content.Context;
 import android.net.Uri;
 import org.json.*;
 import java.io.*;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Encrypted source library. Library changes never write a running environment. */
 final class NetworkCatalog {
   static final String ENTRY="entry", EXIT="exit";
-  static final Object lock=new Object();
+  private static final ReentrantLock lock=new ReentrantLock(true);
+  private static final long LOCK_TIMEOUT_MS=8000;
   final Context c;
   final SecretStore store;
   final JSONObject data;
@@ -23,7 +30,9 @@ final class NetworkCatalog {
   }
   NetworkCatalog(Context c){
     this.c=c;store=new SecretStore(Profiles.context(c,0));JSONObject loaded;
-    try{loaded=saved();}catch(Exception error){loaded=new JSONObject();readError="网络库无法读取或版本较新，已保留原加密文件；请使用匹配版本检查";}
+    try{loaded=saved();}
+    catch(TimeoutException busy){loaded=new JSONObject();readError="[read] 网络库正忙，等待超时，请重试";}
+    catch(Exception error){loaded=new JSONObject();readError="[read] 网络库无法读取或版本较新，已保留原加密文件；请使用匹配版本检查";}
     data=normalize(loaded);if(readError.isEmpty())collect();
   }
   static void put(JSONObject o,String key,Object value){try{o.put(key,value);}catch(JSONException e){throw new IllegalArgumentException(e);}}
@@ -70,11 +79,12 @@ final class NetworkCatalog {
       if(!url.isEmpty()){String id=NativeNetwork.hash(url);JSONObject s=subscription(id);
         if(s==null&&!removed(data,ENTRY,id)){s=J.obj("id",id,"role",ENTRY,"name",subscriptionName(config),"url",url,"urlHash",id,"owner",slot,"nodes",new JSONArray(),"nodeDetails",new JSONArray(),"revision",1L,"addressRevision",1L,"stale",true);alias(s,id);subscriptions().put(s);}
         // An old URL must not overwrite an edited source's new address or cache.
-        if(s!=null&&id.equals(s.optString("urlHash")))try{
+        // Owned cache generations no longer need either legacy keystore read.
+        if(s!=null&&!s.has("cacheSlot")&&id.equals(s.optString("urlHash")))try{
           JSONObject meta=J.parse(new String(Optional.ofNullable(vault.get("subscription-meta")).orElse(new byte[0]),StandardCharsets.UTF_8)),ui=J.parse(new String(Optional.ofNullable(vault.get("subscription-ui")).orElse(new byte[0]),StandardCharsets.UTF_8));
-          if(!s.has("cacheSlot")&&id.equals(ui.optString("urlHash"))&&s.optJSONArray("nodes").length()==0){put(s,"nodes",copy(ui.optJSONArray("nodes")));put(s,"owner",slot);put(s,"cacheAddressRevision",s.optLong("addressRevision"));put(s,"stale",false);}
-          if(!s.has("cacheSlot")&&id.equals(meta.optString("urlHash"))&&vault.get("subscription")!=null){put(s,"owner",slot);put(s,"cacheAddressRevision",s.optLong("addressRevision"));put(s,"cacheUrl",url);put(s,"stale",false);}
-          if(!s.has("cacheSlot")&&id.equals(meta.optString("urlHash"))&&meta.optLong("updatedAt")>s.optLong("updatedAt")){put(s,"updatedAt",meta.optLong("updatedAt"));put(s,"lastSuccessAt",meta.optLong("updatedAt"));put(s,"owner",slot);}
+          if(id.equals(ui.optString("urlHash"))&&s.optJSONArray("nodes").length()==0){put(s,"nodes",copy(ui.optJSONArray("nodes")));put(s,"owner",slot);put(s,"cacheAddressRevision",s.optLong("addressRevision"));put(s,"stale",false);}
+          if(id.equals(meta.optString("urlHash"))&&vault.get("subscription")!=null){put(s,"owner",slot);put(s,"cacheAddressRevision",s.optLong("addressRevision"));put(s,"cacheUrl",url);put(s,"stale",false);}
+          if(id.equals(meta.optString("urlHash"))&&meta.optLong("updatedAt")>s.optLong("updatedAt")){put(s,"updatedAt",meta.optLong("updatedAt"));put(s,"lastSuccessAt",meta.optLong("updatedAt"));put(s,"owner",slot);}
         }catch(Exception ignored){}
       }
       if(!config.optString("exitHost").isEmpty()){String id=exitId(config);JSONObject e=exit(id);
@@ -84,7 +94,29 @@ final class NetworkCatalog {
     }
   }
   static File lockFile(Context c){return new File(Profiles.context(c,0).getNoBackupFilesDir(),"network-catalog.lock");}
-  File lockFile(){return lockFile(c);}
+  private static TimeoutException busy(){return new TimeoutException("网络库正忙，请稍后重试");}
+  private static void checkInterrupted()throws InterruptedIOException{
+    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("网络库操作已取消");
+  }
+  // Publications and source snapshots must acquire the same locks in the same order.
+  // One budget covers the JVM queue and the OS lease. A nested transaction would
+  // invalidate the outer catalogue snapshot, so reject it before opening another FD.
+  static <T>T withLease(Context context,Callable<T> action)throws Exception{
+    long deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(LOCK_TIMEOUT_MS);
+    if(lock.isHeldByCurrentThread()||!lock.tryLock(LOCK_TIMEOUT_MS,TimeUnit.MILLISECONDS))throw busy();
+    try(RandomAccessFile handle=new RandomAccessFile(lockFile(context),"rw")){
+      while(true){
+        checkInterrupted();
+        if(deadline-System.nanoTime()<=0)throw busy();
+        FileLock held;
+        try{held=handle.getChannel().tryLock();}catch(OverlappingFileLockException overlap){throw busy();}
+        if(held!=null){
+          try(FileLock lease=held){checkInterrupted();return action.call();}
+        }
+        TimeUnit.NANOSECONDS.sleep(Math.min(TimeUnit.MILLISECONDS.toNanos(25),deadline-System.nanoTime()));
+      }
+    }finally{lock.unlock();}
+  }
   static IOException invalidCatalog(){return new IOException("网络库格式或版本不受支持，原加密文件已保留");}
   static boolean integer(Object value){return value instanceof Integer||value instanceof Long||value instanceof Short||value instanceof Byte;}
   static void textFields(JSONObject row,String... fields)throws IOException{for(String field:fields)if(row.has(field)&&!(row.opt(field) instanceof String))throw invalidCatalog();}
@@ -126,9 +158,11 @@ final class NetworkCatalog {
   interface Edit<T>{T run(JSONObject latest)throws Exception;}
   private <T>T write(Edit<T> action)throws Exception{
     if(!readError.isEmpty())throw new IOException(readError);
-    synchronized(lock){try(RandomAccessFile handle=new RandomAccessFile(lockFile(),"rw");java.nio.channels.FileLock held=handle.getChannel().lock()){
-      JSONObject latest=saved();mergeImports(latest);T result=action.run(latest);store.put("network-catalog",latest.toString().getBytes(StandardCharsets.UTF_8));replace(latest);cleanCacheGenerations(latest);return result;
-    }}
+    return withLease(c,()->{
+      JSONObject latest=saved();mergeImports(latest);checkInterrupted();T result=action.run(latest);
+      byte[] payload=latest.toString().getBytes(StandardCharsets.UTF_8);checkInterrupted();
+      store.put("network-catalog",payload);replace(latest);cleanCacheGenerations(latest);return result;
+    });
   }
   void replace(JSONObject latest){for(Iterator<String> it=data.keys();it.hasNext();){it.next();it.remove();}for(Iterator<String> it=latest.keys();it.hasNext();){String name=it.next();put(data,name,latest.opt(name));}}
   /** Stale instances may import missing rows, never overwrite current edits or deleted IDs. */
@@ -239,11 +273,12 @@ final class NetworkCatalog {
   }
   JSONObject shareCandidate(JSONObject row,byte[] bytes,String name,String fingerprint)throws Exception{
     if(row==null||fingerprint==null||!fingerprint.matches("[0-9a-f]{64}"))return null;
-    synchronized(lock){JSONObject current=lookup(saved().optJSONArray(key(row.optString("role"))),row.optString("id"));
+    if(!lock.tryLock(LOCK_TIMEOUT_MS,TimeUnit.MILLISECONDS))throw busy();
+    try{JSONObject current=lookup(saved().optJSONArray(key(row.optString("role"))),row.optString("id"));
       if(current==null||current.optBoolean("stale")||current.optLong("cacheAddressRevision")!=current.optLong("addressRevision")||current.optLong("revision")!=row.optLong("revision")||!current.optString("cacheSlot").equals(row.optString("cacheSlot"))||!current.optString("shareCacheSlot").equals(row.optString("shareCacheSlot")))return null;
       boolean identity=false;JSONArray details=current.optJSONArray("nodeDetails");if(details!=null)for(int i=0;i<details.length();i++){JSONObject node=details.optJSONObject(i);if(node!=null&&name.equals(node.optString("name"))&&fingerprint.equals(node.optString("configFingerprint"))&&node.optInt("configFingerprintVersion")==1)identity=true;}
       String slot=current.optString("shareCacheSlot");return !identity||slot.isEmpty()?null:NetworkShareSnapshot.select(store.get(slot),bytes,name,fingerprint);
-    }
+    }finally{lock.unlock();}
   }
   byte[] cache(String role,String id){JSONObject row=subscription(role,id);return row==null?null:cache(row);}
   byte[] cache(JSONObject subscription){

@@ -221,9 +221,13 @@ final class NetworkShareCodec {
    * the share UI reparses them with the actual native fingerprint implementation. */
   static JSONArray candidates(byte[] bytes,String role,JSONArray metadata){
     JSONArray out=new JSONArray();Source source=null;String availability="candidate",hash=bytes==null?"":NetworkShareSnapshot.hash(bytes);
-    try{source=new Source(bytes);}catch(Exception unavailable){availability=unavailable instanceof BudgetFailure||unavailable instanceof YamlLimit?"budget":"unsupported-format";}
+    // Native fingerprints remain usable even if the optional YAML sharing index cannot load.
+    try{source=new Source(bytes);}catch(LinkageError missing){availability="unavailable";}
+    catch(Exception unavailable){availability=unavailable instanceof BudgetFailure||unavailable instanceof YamlLimit?"budget":"unsupported-format";}
     int total=0;for(int i=0;i<metadata.length();i++){JSONObject detail=metadata.optJSONObject(i);if(detail==null)continue;JSONObject row=J.parse(detail.toString());String status=availability;
-      if(source!=null){try{if(i>=4096||total>NetworkShareSnapshot.LIMIT)throw complexYaml();JSONObject candidate=source.select(row.optString("name"),role);total+=candidate.toString().length()*2;row.put("shareCandidate",candidate);row.put("shareSourceHash",hash);row.put("shareVersion",NetworkShareSnapshot.VERSION);}catch(Exception unavailable){status=unavailable instanceof BudgetFailure?"budget":"unsupported-node";}}
+      if(source!=null){try{if(i>=4096||total>NetworkShareSnapshot.LIMIT)throw complexYaml();JSONObject candidate=source.select(row.optString("name"),role);total+=candidate.toString().length()*2;row.put("shareCandidate",candidate);row.put("shareSourceHash",hash);row.put("shareVersion",NetworkShareSnapshot.VERSION);}
+        catch(LinkageError missing){source=null;status=availability="unavailable";}
+        catch(Exception unavailable){status=unavailable instanceof BudgetFailure?"budget":"unsupported-node";}}
       try{row.put("shareAvailability",status);}catch(JSONException impossible){throw new IllegalStateException(impossible);}out.put(row);
     }return out;
   }

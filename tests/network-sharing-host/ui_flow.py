@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Execute production share scope/verification UI plus immutable capture; explicit adapters."""
-import argparse,hashlib,json,pathlib,subprocess,shutil,sys
+import argparse,os,hashlib,json,pathlib,subprocess,shutil,sys
 p=argparse.ArgumentParser();p.add_argument('--json-jar',required=True,type=pathlib.Path);p.add_argument('--yaml-jar',required=True,type=pathlib.Path);p.add_argument('--java-home',type=pathlib.Path);p.add_argument('--output',type=pathlib.Path);a=p.parse_args()
 java=str(a.java_home/'bin/java') if a.java_home else shutil.which('java');javac=str(a.java_home/'bin/javac') if a.java_home else shutil.which('javac')
 if not java or not javac:p.error('Provide a JDK or --java-home')
@@ -31,12 +31,12 @@ source=source.replace('NetworkShareUi.side','NetworkShareUiFlowHost.side').repla
 fixture=work/'NetworkShareUiFlowHost.java';fixture.write_text(source)
 # The 46 scope requirement moved source loading out of route() into Selection.
 # Execute those production classes directly rather than retaining a copied old loader.
-names=['J.java','NetworkShareCodec.java','NetworkShareSchema.java','NetworkShareSnapshot.java','NetworkShareJson.java','NetworkSharePreparation.java','NetworkShareSelection.java']
-files=[prod/x for x in names]+list((root/'tests/network-share46-host').rglob('*.java'));cp=f'{a.json_jar.resolve()}:{a.yaml_jar.resolve()}';classes=work/'classes';classes.mkdir(exist_ok=True)
+names=['J.java','Sha256.java','NetworkRoutePolicy.java','NetworkShareCodec.java','NetworkShareSchema.java','NetworkShareSnapshot.java','NetworkShareJson.java','NetworkSharePreparation.java','NetworkShareSelection.java']
+files=[prod/x for x in names]+list((root/'tests/network-share46-host').rglob('*.java'));cp=f'{a.json_jar.resolve()}{os.pathsep}{a.yaml_jar.resolve()}';classes=work/'classes';classes.mkdir(exist_ok=True)
 subprocess.run([javac,'-encoding','UTF-8','-cp',cp,'-d',str(classes),*map(str,files),str(fixture)],check=True)
-r=subprocess.run([java,'-cp',f'{classes}:{cp}','local.pocketchat.NetworkShareUiFlowHost'],text=True,capture_output=True,check=True);d=json.loads(r.stdout)
-capture=subprocess.run([java,'-cp',f'{classes}:{cp}','local.pocketchat.Share46Host'],text=True,capture_output=True,check=True);d['capture']=json.loads(capture.stdout);d['passed']+=d['capture']['passed'];d['total']=d['passed'];d['productionSourceSha256']=hashlib.sha256((prod/'NetworkShareUi.java').read_bytes()).hexdigest();d['members']=needles;d['productionSources']={n:hashlib.sha256((prod/n).read_bytes()).hexdigest() for n in names}
-expanded=['python3',str(root/'tests/network-share46-host/run.py'),'--ui-only','--json-jar',str(a.json_jar.resolve()),'--yaml-jar',str(a.yaml_jar.resolve())]
+r=subprocess.run([java,'-cp',f'{classes}{os.pathsep}{cp}','local.pocketchat.NetworkShareUiFlowHost'],text=True,capture_output=True,check=True);d=json.loads(r.stdout)
+capture=subprocess.run([java,'-cp',f'{classes}{os.pathsep}{cp}','local.pocketchat.Share46Host'],text=True,capture_output=True,check=True);d['capture']=json.loads(capture.stdout);d['passed']+=d['capture']['passed'];d['total']=d['passed'];d['productionSourceSha256']=hashlib.sha256((prod/'NetworkShareUi.java').read_bytes()).hexdigest();d['members']=needles;d['productionSources']={n:hashlib.sha256((prod/n).read_bytes()).hexdigest() for n in names}
+expanded=[sys.executable,str(root/'tests/network-share46-host/run.py'),'--ui-only','--json-jar',str(a.json_jar.resolve()),'--yaml-jar',str(a.yaml_jar.resolve())]
 if a.java_home:expanded+=['--java-home',str(a.java_home.resolve())]
 entry=subprocess.run(expanded,cwd=root,text=True,capture_output=True)
 if entry.returncode:

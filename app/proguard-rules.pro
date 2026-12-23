@@ -9,6 +9,9 @@
 -dontwarn java.beans.**
 -dontwarn org.yaml.snakeyaml.introspector.**
 -dontwarn org.yaml.snakeyaml.constructor.CustomClassLoaderConstructor
+# TypeDescription initializes its logger via Class.getPackage().getName().
+# Keep it in a named package on Android, even when R8 repackages other classes.
+-keep,allowshrinking,allowoptimization class org.yaml.snakeyaml.TypeDescription
 
 # Keep local.pocketchat component subclasses instantiated by Android framework / process isolation.
 -keep public class local.pocketchat.PocketApplication { *; }

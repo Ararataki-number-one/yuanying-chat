@@ -5,7 +5,7 @@ public final class Share46UiHost {
  static int checks;static NetworkShareCodec.Bundle payload;static Prepared delivered;static int retried=-1;
  static void show(Activity a,NetworkShareCodec.Bundle b,String unavailable,Prepared owner){payload=b;delivered=owner;}
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);checks++;}
- static void reset(){Share46Host.reset();NetworkBridge.requests.clear();NetworkBridge.frozen.clear();android.app.AlertDialog.Builder.reset();NativeNetwork.pending.clear();NativeNetwork.requested.clear();ReferenceUi.latest=null;DesignUi.actions.clear();payload=null;delivered=null;retried=-1;}
+ static void reset(){Share46Host.reset();NetworkBridge.requests.clear();NetworkBridge.frozen.clear();ReferenceUi.choices.clear();NativeNetwork.pending.clear();NativeNetwork.requested.clear();ReferenceUi.latest=null;DesignUi.actions.clear();payload=null;delivered=null;retried=-1;}
  static JSONObject node(String name)throws Exception{return J.obj("name",name,"type","socks5","server","127.0.0.1","port",1080);}
  static Prepared pair()throws Exception{Prepared p=new Prepared("Route","route");p.nodes[0]=node("Entry");p.nodes[1]=node("Exit");return p;}
  static final String KEY="a".repeat(64),OTHER="b".repeat(64);
@@ -45,8 +45,8 @@ public final class Share46UiHost {
   check(NetworkBridge.frozen.get(0).parts[0].failure.stage.equals("CONFIG_READ"),"Malformed selection is classified as config read rather than subscription cache");answer(true,OTHER);
   check(!ReferenceUi.latest.notes.toString().contains("PRIVATE_BAD_SELECTION")&&!NetworkBridge.frozen.get(0).parts[0].failure.diagnostic().contains("TOKEN"),"Preflight partial errors never disclose raw selection or parser content");
   a=seed(true);request=requested(a,"route");selection=entrySelection(a);byte[] retained=SecretStore.data.remove(selection);chooseNodeEntry(a,request);answer(true,OTHER);SecretStore.data.put(selection,retained);new SecretStore(a).put("exit-subscription","proxies:\n  - name: B\n    type: socks5\n    server: newer-exit.invalid\n    port: 1080\n".getBytes(StandardCharsets.UTF_8));DesignUi.actions.get("重试入口").run();
-  check(android.app.AlertDialog.Builder.names!=null&&android.app.AlertDialog.Builder.names.length==2&&NetworkBridge.requests.size()==1,"Retry after restored automatic entry asks for explicit node without guessing");
-  android.app.AlertDialog.Builder.pick(1);NetworkSharePreparation.Request selected=NetworkBridge.requests.get(1);
+  check(ReferenceUi.choices.size()==2&&NetworkBridge.requests.size()==1,"Retry after restored automatic entry asks for explicit node without guessing");
+  ReferenceUi.choices.get(1).run();NetworkSharePreparation.Request selected=NetworkBridge.requests.get(1);
   check(selected.entry.equals("Entry|C")&&selected.scope.equals(request.scope)&&selected.source.equals(request.source)&&selected.version.equals(request.version)&&selected.id.equals(request.id),"Recovered explicit entry choice retains original route/source/version/request identity");
   check(Arrays.equals(NetworkBridge.frozen.get(0).parts[1].bytes,NetworkBridge.frozen.get(1).parts[1].bytes),"Recovered route recaptures exact retained exit bytes despite newer origin cache");check(NativeNetwork.pending.size()==1&&NativeNetwork.requested.equals(Arrays.asList("exit","entry")),"Recovered selected entry is verified before a new route payload is created");answer(true,OTHER);answer(true,OTHER);
   check(payload!=null&&payload.kind.equals("route")&&payload.entry.optString("server").equals("entry-c.invalid")&&payload.exit.optString("server").equals("exit.invalid"),"Recovered route retains chosen entry and original-version exit parameters");
@@ -55,17 +55,32 @@ public final class Share46UiHost {
  }
  static void subscriptionAddress()throws Exception{
   Activity a=seed(true);NetworkSharePreparation.Request request=requested(a,"entry");Map<String,String> before=vaultBytes();SecretStore.fail="share-entry-provider-";SecretStore.reads.clear();chooseEntry(a,request);
-  check(ReferenceUi.latest.title.equals("分享入口订阅")&&android.app.AlertDialog.Builder.names==null,"Default entry share opens subscription address without a node choice");
+  check(ReferenceUi.latest.title.equals("分享入口订阅")&&ReferenceUi.choices.isEmpty(),"Default entry share opens subscription address without a node choice");
   check(NetworkBridge.requests.size()==1&&NetworkBridge.requests.get(0).entry.equals(NetworkSharePreparation.ADDRESS_ONLY)&&NetworkBridge.frozen.get(0).parts[0].bytes==null&&NetworkBridge.frozen.get(0).parts[1]==null&&NativeNetwork.requested.isEmpty(),"Address sharing uses the existing scoped snapshot bridge with no provider bytes or native parsing");
   check(SecretStore.reads.stream().noneMatch(k->k.contains("provider")||k.contains("exit")||k.equals("network")||k.equals("pending-network")),"Default address read never decrypts node payloads, exits or whole config");
   DesignUi.actions.get("复制订阅地址").run();check(a.clipboard.clip!=null&&a.clipboard.clip.text.equals("https://entry.invalid/sub?token=private%2Ftoken&mode=all"),"Clipboard receives only the unchanged subscription URL with encoded query");check(vaultBytes().equals(before),"Address read and copy never mutate source bytes");
   a=seed(false);request=requested(a,"entry");chooseEntry(a,request);DesignUi.actions.get("分享订阅地址").run();check(a.sent!=null&&a.sent.action.equals(Intent.ACTION_SEND)&&a.sent.type.equals("text/plain")&&a.sent.extras.size()==1&&a.sent.extras.get(Intent.EXTRA_TEXT).equals("https://entry.invalid/sub?token=private%2Ftoken&mode=all"),"System share contains only the subscription URL, no file or node configuration");
   a=seed(false);request=requested(a,"entry");chooseEntry(a,request);new SecretStore(a).put("environment-spec",J.obj("revision",5,"fingerprint","newer").toString().getBytes(StandardCharsets.UTF_8));DesignUi.actions.get("分享订阅地址").run();check(a.sent==null&&ReferenceUi.latest.body.children.stream().filter(v->v instanceof TextView).anyMatch(v->((TextView)v).text.contains("版本已变化")),"A changed saved revision cannot export an older address");
-  a=seed(false);request=requested(a,"entry");String selection=entrySelection(a);JSONObject part=NetworkShareSelection.object(new SecretStore(a).get(selection));part.put("subscriptionUrl","pocketnet:imported-local-node");NetworkShareSelection.write(new SecretStore(a),selection,part);chooseEntry(a,request);check(ReferenceUi.latest.notes.stream().anyMatch(n->n.contains("没有可分享的 HTTPS 订阅地址")),"Local imported nodes offer no invented subscription address");
+  a=seed(false);request=requested(a,"entry");String selection=entrySelection(a);JSONObject part=NetworkShareSelection.object(new SecretStore(a).get(selection));part.put("subscriptionUrl","pocketnet:imported-local-node");NetworkShareSelection.write(new SecretStore(a),selection,part);chooseEntry(a,request);check(ReferenceUi.latest.notes.stream().anyMatch(n->n.contains("没有可分享的 HTTP/HTTPS 订阅地址")),"Local imported nodes offer no invented subscription address");
+ }
+ static void subscriptionFailures()throws Exception{
+  reset();Activity a=new Activity();
+  subscription(a,()->{throw new LinkageError("SYNTHETIC_TEST_MARKER");});
+  String error=ReferenceUi.latest.notes.toString();
+  check(ReferenceUi.latest.body.children.isEmpty()&&error.contains("[read]")&&!error.contains("SYNTHETIC_TEST_MARKER"),"A linkage failure replaces address progress with a safe read failure");
+  ReferenceUi.Modal d=new ReferenceUi.Modal(a,"share");
+  TextView banner=ReferenceUi.modalErrorBanner(d.body);
+  Runnable reject=()->{throw new AssertionError("Unexpected address action");};
+  NetworkWorkspaceUi.timeout=100;
+  try{addressAction(a,d,"synthetic",()->{Thread.sleep(5000);return "synthetic";},banner,reject);}
+  finally{NetworkWorkspaceUi.timeout=SubscriptionTask.LOCAL_MS;}
+  check(d.primary().isEnabled()&&banner.visible&&banner.text.contains("[read]")&&banner.text.contains("超时"),"Address confirmation timeout restores the button and displays a read error");
+  addressAction(a,d,"synthetic",()->"changed",banner,reject);
+  check(d.primary().isEnabled()&&banner.visible&&banner.text.contains("版本已变化"),"Changed addresses remain blocked on retry");
  }
  static void wholeSubscriptionRoute()throws Exception{
   Activity a=seed(true);Map<String,String> before=vaultBytes();SecretStore.fail="share-entry-provider-";SecretStore.reads.clear();chooseEntry(a,requested(a,"route"));
-  check(android.app.AlertDialog.Builder.names==null,"Whole subscription route never opens a node chooser");
+  check(ReferenceUi.choices.isEmpty(),"Whole subscription route never opens a node chooser");
   check(NetworkBridge.requests.size()==1&&NetworkBridge.requests.get(0).scope.equals("route")&&NetworkBridge.requests.get(0).entry.equals(NetworkSharePreparation.ADDRESS_ONLY),"Whole route captures one source/version with an address-only entrance");
   check(NetworkBridge.frozen.get(0).parts[0].bytes==null&&SecretStore.reads.stream().noneMatch(k->k.contains("entry-provider")),"Whole route does not decrypt or parse entry node providers");
   check(NativeNetwork.requested.equals(Arrays.asList("exit")),"Only the fixed exit needs native node verification");answer(true,OTHER);
@@ -77,6 +92,7 @@ public final class Share46UiHost {
  public static void main(String[] args)throws Exception{
   wholeSubscriptionRoute();
   subscriptionAddress();
+  subscriptionFailures();
   reset();Activity a=new Activity();Prepared p=pair();ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,KEY);answer(true,KEY);check(payload!=null&&payload.kind.equals("route"),"Complete requested route payload");
   reset();p=pair();wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(false,"");check(NativeNetwork.pending.size()==1,"Exit still checked after entry failure");answer(true,KEY);check(payload==null&&ReferenceUi.latest.title.equals("分享整条线路"),"Partial request keeps route title and has no payload");check(DesignUi.actions.containsKey("仅分享出口")&&DesignUi.actions.containsKey("重试入口"),"Partial route requires explicit narrow or same-side retry");check(!ReferenceUi.latest.notes.toString().contains("SYNTHETIC_RAW_PASSWORD_URL_TOKEN"),"Raw native secret never appears");DesignUi.actions.get("仅分享出口").run();check(payload!=null&&payload.kind.equals("exit")&&payload.entry==null,"Only explicit narrowing creates exit payload");
   reset();p=pair();wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,KEY);answer(false,"");check(payload==null&&ReferenceUi.latest.title.equals("分享整条线路")&&DesignUi.actions.containsKey("仅分享入口")&&DesignUi.actions.containsKey("重试出口"),"Symmetric exit failure explicit route choice");
@@ -88,15 +104,54 @@ public final class Share46UiHost {
   System.out.println(J.obj("passed",checks,"actualAndroidExecution",false,"actualNativeExecution",false,"scope","Exact production chooseEntry/prepare/capture/extract/retry/verify/show; explicit Activity/bridge/native adapters").toString());
  }
 }
-class Activity extends android.content.Context {boolean destroyed;Intent sent;final ClipboardManager clipboard=new ClipboardManager();Activity(){super("ui");}boolean isDestroyed(){return destroyed;}void runOnUiThread(Runnable action){action.run();}Object getSystemService(String service){return clipboard;}void startActivity(Intent intent){sent=intent;}}
-class TextView {String text;TextView(String text){this.text=text;}void setText(String text){this.text=text;}void setTextIsSelectable(boolean ignored){}}
+class Activity extends android.content.Context {boolean destroyed;Intent sent;final ClipboardManager clipboard=new ClipboardManager();Activity(){super("ui");}boolean isDestroyed(){return destroyed;}boolean isFinishing(){return false;}void runOnUiThread(Runnable action){action.run();}Object getSystemService(String service){return clipboard;}void startActivity(Intent intent){sent=intent;}}
+class TextView {static final int VISIBLE=0,GONE=8;boolean visible;String text;TextView(String text){this.text=text;}void setText(String text){this.text=text;}void setVisibility(int value){visible=value==VISIBLE;}void setTextIsSelectable(boolean ignored){}}
 class ClipboardManager {ClipData clip;void setPrimaryClip(ClipData clip){this.clip=clip;}}
 class ClipData {final String text;ClipData(String value){text=value;}static ClipData newPlainText(String label,String value){return new ClipData(value);}}
 class Intent {static final String ACTION_SEND="send",EXTRA_TEXT="text";final String action;String type;final Map<String,String> extras=new HashMap<>();Intent(String action){this.action=action;}Intent setType(String value){type=value;return this;}Intent putExtra(String key,String value){extras.put(key,value);return this;}static Intent createChooser(Intent intent,String title){return intent;}}
-class ReferenceUi {static final int TEXT=1,RED=2;static Modal latest;static boolean cancelOnShow;static TextView text(Activity a,String text,int size,int color,boolean bold){return new TextView(text);}static class Body{final List<Object> children=new ArrayList<>();void removeAllViews(){children.clear();}void addView(Object view){children.add(view);}}static class Button{boolean enabled=true;void setEnabled(boolean value){enabled=value;}}static class Modal{final Body body=new Body();final Button button=new Button();final String title;final List<String> notes=new ArrayList<>();boolean showing=true;Modal(Activity a,String title){this.title=title;latest=this;}void note(String s){notes.add(s);}boolean isShowing(){return showing;}void dismiss(){showing=false;}void show(){if(cancelOnShow)showing=false;}void resize(){}Button primary(){return button;}void buttons(String a,Runnable b,String c,Runnable d){if(!c.isEmpty())DesignUi.actions.put(c,d);}}static void message(Activity a,String title,String text){}}
-class DesignUi {static final Map<String,Runnable> actions=new LinkedHashMap<>();static void action(Object body,String label,boolean strong,Runnable action){actions.put(label,action);}}
+class LinearLayout {
+ static class LayoutParams {int topMargin; LayoutParams(int w,int h){}}
+ final List<Object> children=new ArrayList<>();
+ void addView(Object child,LayoutParams params){children.add(child);}
+ void addView(Object child){children.add(child);}
+ void removeAllViews(){children.clear();}
+ void setPadding(int left,int top,int right,int bottom){}
+ void setBackground(Object background){}
+}
+class ReferenceUi {
+ static final List<Runnable> choices=new ArrayList<>();
+ static void modalChoice(LinearLayout parent,String name,String subtitle,boolean chosen,Runnable action){choices.add(action);}
+ static LinearLayout modalGroup(Activity a){return new LinearLayout();}
+ static LinearLayout modalWarning(Activity a,String icon,String heading,String note){return new LinearLayout();}
+ static LinearLayout modalActionCard(Activity a){return new LinearLayout();}
+ static void modalRowAction(LinearLayout group,String icon,String label,boolean strong,Runnable action){DesignUi.action(group,label,strong,action);}
+ static class RecessedBoxDrawable {RecessedBoxDrawable(Activity a,float radius){}}
+ static TextView mono(TextView v){return v;}
+ static TextView workspaceText(Activity a,String text,int size,int color,boolean bold){return new TextView(text);}
+ static int inkPrimary(){return 1;}
+ static TextView modalErrorBanner(LinearLayout body){TextView view=new TextView("");body.addView(view);return view;}
+ static void hapticConfirm(Object view){}
+ static final int TEXT=1,RED=2;static Modal latest;static boolean cancelOnShow;static TextView text(Activity a,String text,int size,int color,boolean bold){return new TextView(text);}static class Button{boolean enabled=true;boolean isEnabled(){return enabled;}void setEnabled(boolean value){enabled=value;}}static class Modal{Modal asSheet(){return this;}final LinearLayout body=new LinearLayout(),root=new LinearLayout();final Button button=new Button();final String title;final List<String> notes=new ArrayList<>();boolean showing=true;Modal(Activity a,String title){this.title=title;latest=this;}void note(String s){notes.add(s);}boolean isShowing(){return showing;}void dismiss(){showing=false;}void show(){if(cancelOnShow)showing=false;}void resize(){}Button primary(){return button;}void buttons(String a,Runnable b,String c,Runnable d){if(!c.isEmpty())DesignUi.actions.put(c,d);}}static void message(Activity a,String title,String text){}}
+class DesignUi {
+ static int dp(Activity a,int value){return value;}
+ static LinearLayout column(Activity a){return new LinearLayout();}
+ static LinearLayout modalProgress(Activity a,String title,String hint){return new LinearLayout();}
+ static final Map<String,Runnable> actions=new LinkedHashMap<>();static void action(Object body,String label,boolean strong,Runnable action){actions.put(label,action);}}
 
-class NetworkWorkspaceUi {static void libraryWork(Runnable action){action.run();}static String nodeName(String name){return name;}}
+class NetworkWorkspaceUi {
+ static void libraryWork(Runnable action){action.run();}
+ static String nodeName(String name){return name;}
+ static int timeout=SubscriptionTask.LOCAL_MS;
+ static <T> void readSource(Activity a,SubscriptionTask.Work<T> work,SubscriptionTask.Done<T> done){
+  java.util.concurrent.BlockingQueue<Runnable> ui=new java.util.concurrent.LinkedBlockingQueue<>();
+  SubscriptionTask.start("read",timeout,ui::add,work,done);
+  try{
+   Runnable terminal=ui.poll(4,java.util.concurrent.TimeUnit.SECONDS);
+   if(terminal==null)throw new AssertionError("Missing read completion");
+   terminal.run();
+  }catch(InterruptedException stopped){throw new AssertionError(stopped);}
+ }
+}
 class NetworkBridge {
  interface SnapshotResult {void done(NetworkSharePreparation.Frozen frozen,NetworkSharePreparation.Failure failed);}
  static final List<NetworkSharePreparation.Request> requests=new ArrayList<>();static final List<NetworkSharePreparation.Frozen> frozen=new ArrayList<>();

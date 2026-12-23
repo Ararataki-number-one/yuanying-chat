@@ -6,7 +6,7 @@ import org.json.*;import java.util.*;import java.util.concurrent.*;
 /** Three native tabs over the existing per-window network implementation. */
 final class NetworkWorkspaceUi {
   private static final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
-  final Activity a;final FrameLayout host;final Handler main=new Handler(Looper.getMainLooper());final ExecutorService reader=Executors.newSingleThreadExecutor();
+  final Activity a;final FrameLayout host;final Handler main=new Handler(Looper.getMainLooper());private SubscriptionTask readTask;private boolean reloadPending;private String readFailure="";
   final NetworkCatalogUi catalogUi;final NetworkWindowDialogsUi windowDialogs;
   LinearLayout root,box,tabHost,feedbackHost;Button filterButton;TextView pageSummary;ScrollView scroll;NetworkCatalog catalog;JSONArray windows=new JSONArray();int tab,filter,focus=-1;boolean focusPending,reading,closed,lastDark;long lastRead;String lastRendered="";Runnable afterRead;
   NetworkWorkspaceUi(Activity a,FrameLayout host){this.a=a;this.host=host;this.lastDark=AppAppearance.dark();this.catalogUi=new NetworkCatalogUi(this);this.windowDialogs=new NetworkWindowDialogsUi(this);}
@@ -91,14 +91,59 @@ final class NetworkWorkspaceUi {
       JSONObject pending=metadata.optJSONObject("pending");NetworkCatalog.put(item,"uiMetadata",metadata);NetworkCatalog.put(item,"config",metadata.optJSONObject("currentConfig"));NetworkCatalog.put(item,"pendingNetwork",pending.length()>0);NetworkCatalog.put(item,"pendingAction",pending.optString("action"));NetworkCatalog.put(item,"pendingConfig",pending.optJSONObject("config"));
     }catch(Exception unavailable){NetworkCatalog.put(item,"uiMetadata",J.obj("available",false,"environmentId",row.optString("environmentId"),"generation",row.optLong("generation")));}
   }}
-  void fetch(){if(closed||reading||SystemClock.elapsedRealtime()-lastRead<1800)return;reading=true;lastRead=SystemClock.elapsedRealtime();background(()->{NetworkCatalog next=new NetworkCatalog(a);JSONArray list=WindowNetworkState.windows(a);readUiMetadata(a,list);main.post(()->{reading=false;if(closed)return;catalog=next;windows=list;if(root!=null&&root.getParent()==host)render();if(afterRead!=null){Runnable done=afterRead;afterRead=null;done.run();}});});}
-  void reload(){lastRead=0;fetch();}
-  void close(){closed=true;reader.shutdownNow();main.removeCallbacksAndMessages(null);}
+  static final class LibrarySnapshot {
+    final NetworkCatalog catalog;
+    final JSONArray windows;
+    LibrarySnapshot(NetworkCatalog catalog,JSONArray windows){this.catalog=catalog;this.windows=windows;}
+  }
+  static NetworkCatalog openCatalog(Context context,SubscriptionTask task)throws Exception{
+    task.check();
+    NetworkCatalog catalog=new NetworkCatalog(context);
+    task.check();
+    if(!catalog.readError().isEmpty())throw new SubscriptionTask.Failure(catalog.readError());
+    return catalog;
+  }
+  static <T> void readSource(Activity a,SubscriptionTask.Work<T> work,SubscriptionTask.Done<T> done){
+    SubscriptionTask.start("read",SubscriptionTask.LOCAL_MS,a::runOnUiThread,work,done);
+  }
+  static LibrarySnapshot readLibrary(Context context,SubscriptionTask task)throws Exception{
+    NetworkCatalog next=new NetworkCatalog(context);
+    task.check();
+    JSONArray list=WindowNetworkState.windows(context);
+    readUiMetadata(context,list);
+    return new LibrarySnapshot(next,list);
+  }
+  void fetch(){
+    if(closed||reading||lastRead!=0&&SystemClock.elapsedRealtime()-lastRead<1800)return;
+    reading=true;lastRead=SystemClock.elapsedRealtime();
+    readTask=SubscriptionTask.start("read",SubscriptionTask.LOCAL_MS,main::post,task->readLibrary(a,task),(result,error)->{
+      reading=false;readTask=null;
+      if(!active())return;
+      // An intervening publication invalidates this snapshot, including its refresh flags.
+      if(reloadPending){reloadPending=false;reload();return;}
+      Runnable done=afterRead;afterRead=null;
+      readFailure=error;
+      if(result!=null){catalog=result.catalog;windows=result.windows;}
+      if(root!=null&&root.getParent()==host)render();
+      if(done!=null){
+        if(error.isEmpty())done.run();
+        else ReferenceUi.message(a,"无法读取环境",error);
+      }
+    });
+  }
+  void reload(){if(reading){reloadPending=true;return;}lastRead=0;fetch();}
+  void close(){
+    closed=true;
+    if(readTask!=null)readTask.cancel();
+    // Already posted subscription callbacks also own refresh-token cleanup.
+    // Their lifecycle checks suppress all view updates after close.
+  }
   WindowNetworkState state(JSONObject item){JSONObject row=item.optJSONObject("row"),stored=item.optJSONObject("runtime"),runtime=stored==null?new JSONObject():J.parse(stored.toString());boolean live=item.optBoolean("live");JSONObject metadata=item.optJSONObject("uiMetadata");if(metadata!=null&&metadata.optBoolean("available")&&row.optString("environmentId").equals(metadata.optString("environmentId"))&&row.optLong("generation")==metadata.optLong("generation")){NetworkCatalog.put(runtime,"uiDesiredRevision",metadata.optLong("desiredRevision"));NetworkCatalog.put(runtime,"uiAppliedRevision",metadata.optLong("appliedRevision"));}NetworkCatalog.put(runtime,"uiLive",live);return new WindowNetworkState(a,row,item.optJSONObject("config"),runtime,live,System.currentTimeMillis());}
-  void render(){if(box==null)return;if(lastDark!=AppAppearance.dark())syncRootAppearance();StringBuilder key=new StringBuilder((AppAppearance.dark()?"D|":"L|")+tab+"|"+filter+"|"+focus+"|");if(catalog!=null){key.append(catalog.readError()).append(catalog.data.toString());for(int i=0;i<windows.length();i++){JSONObject item=windows.optJSONObject(i);WindowNetworkState s=state(item);key.append(s.name).append(s.state).append(s.connected).append(setupOnly(s,item)).append(s.mainline()).append(windowSubline(s)).append(NativeNetwork.hash(s.config.toString())).append(metadataSummary(item)).append(pendingSummary(item)).append(s.runtime.optLong("appliedRevision"));}}if(key.toString().equals(lastRendered)&&!focusPending)return;lastRendered=key.toString();boolean locate=focusPending;int y=scroll.getScrollY();filterButton.setVisibility(tab==0&&filter!=0?View.VISIBLE:View.GONE);filterButton.setText((filter==1?"已连接":"待连接 / 未配置")+" · 清除筛选");filterButton.setContentDescription((filter==1?"已连接":"待连接或未配置")+"，清除网络筛选");updatePageSummary();tabHost.removeAllViews();tabHost.addView(NetworkWorkspaceStyle.tabs(a,tab,this::select));box.removeAllViews();if(catalog==null){TextView t=NetworkWorkspaceStyle.text(a,"正在读取窗口网络…",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);box.addView(t);return;}if(!catalog.readError().isEmpty()){empty("网络库暂时无法读取",catalog.readError());box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(tab==0)renderWindows();}else if(tab==0)renderWindows();else if(tab==1)renderSubscriptions();else renderExits();scroll.post(()->{if(!locate)scroll.scrollTo(0,y);});}
+  void render(){if(box==null)return;if(lastDark!=AppAppearance.dark())syncRootAppearance();StringBuilder key=new StringBuilder((AppAppearance.dark()?"D|":"L|")+tab+"|"+filter+"|"+focus+"|");key.append(readFailure);if(catalog!=null){key.append(catalog.readError()).append(catalog.data.toString());for(int i=0;i<windows.length();i++){JSONObject item=windows.optJSONObject(i);WindowNetworkState s=state(item);key.append(s.name).append(s.state).append(s.connected).append(setupOnly(s,item)).append(s.mainline()).append(windowSubline(s)).append(NativeNetwork.hash(s.config.toString())).append(metadataSummary(item)).append(pendingSummary(item)).append(s.runtime.optLong("appliedRevision"));}}if(key.toString().equals(lastRendered)&&!focusPending)return;lastRendered=key.toString();boolean locate=focusPending;int y=scroll.getScrollY();filterButton.setVisibility(tab==0&&filter!=0?View.VISIBLE:View.GONE);filterButton.setText((filter==1?"已连接":"待连接 / 未配置")+" · 清除筛选");filterButton.setContentDescription((filter==1?"已连接":"待连接或未配置")+"，清除网络筛选");updatePageSummary();tabHost.removeAllViews();tabHost.addView(NetworkWorkspaceStyle.tabs(a,tab,this::select));box.removeAllViews();if(!readFailure.isEmpty()){empty("网络库读取失败",readFailure);box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(catalog==null)return;}if(catalog==null){TextView t=NetworkWorkspaceStyle.text(a,"正在读取窗口网络…",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);box.addView(t);return;}if(!catalog.readError().isEmpty()){empty("网络库暂时无法读取",catalog.readError());box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(tab==0)renderWindows();}else if(tab==0)renderWindows();else if(tab==1)renderSubscriptions();else renderExits();scroll.post(()->{if(!locate)scroll.scrollTo(0,y);});}
   void focus(int slot){focus=slot;focusPending=true;filter=0;tab=0;}
   void updatePageSummary(){
     if(pageSummary==null)return;
+    if(!readFailure.isEmpty()){pageSummary.setText("网络库读取失败");return;}
     if(catalog==null){pageSummary.setText("正在读取网络信息");return;}
     if(!catalog.readError().isEmpty()){pageSummary.setText("网络库暂时不可用");return;}
     if(tab==0){
@@ -359,9 +404,8 @@ final class NetworkWorkspaceUi {
   void loadPool(String role,JSONObject subscription,boolean update,Runnable next,boolean present){loadPool(role,subscription,update,next,present,null);}
   void loadPool(String role,JSONObject subscription,boolean update,Runnable next,boolean present,PoolCompletion completion){catalogUi.loadPool(role,subscription,update,next,present,completion);}
   boolean active(){return !closed&&!a.isDestroyed()&&!a.isFinishing();}
-  void background(Runnable task){if(closed)return;try{reader.execute(task);}catch(RejectedExecutionException finished){/* Metadata reader has closed. */}}
+  // Legacy share/export work is serialized separately from subscription imports and refreshes.
   static void libraryWork(Runnable task){libraryWorker.execute(task);}
-  void sourceBackground(Runnable task){libraryWork(task);}
 
   void subscriptionForm(Runnable next){subscriptionForm(NetworkCatalog.ENTRY,null,next);}
   void subscriptionForm(String role,JSONObject existing,Runnable next){catalogUi.subscriptionForm(role,existing,next);}

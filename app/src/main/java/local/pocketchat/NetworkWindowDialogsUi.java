@@ -331,7 +331,7 @@ final class NetworkWindowDialogsUi {
       JSONObject source=sources.get(index[0]++);ui.catalogUi.loadPool(source.optString("role",NetworkCatalog.ENTRY),source,false,null,false,(ok,message)->{
         if(!ui.active()||!dialog.isShowing())return;
         if(ok){draft.normalize(ui.catalog);next[0].run();}
-        else{preparing[0]=false;error.setText("已保存的节点暂时无法读取，请重新选择订阅后重试。");error.setTextColor(ReferenceUi.redInk());error.setVisibility(View.VISIBLE);dialog.primary().setEnabled(true);dialog.primary().setText("保存并应用");render.run();}
+        else{preparing[0]=false;error.setText(message);error.setTextColor(ReferenceUi.redInk());error.setVisibility(View.VISIBLE);dialog.primary().setEnabled(true);dialog.primary().setText("保存并应用");render.run();}
       });
     };next[0].run();
   }

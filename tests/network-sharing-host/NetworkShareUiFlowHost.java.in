@@ -32,7 +32,17 @@ public final class NetworkShareUiFlowHost {
  }
 }
 class Activity extends android.content.Context {boolean destroyed;Activity(){super("ui");}boolean isDestroyed(){return destroyed;}}
-class ReferenceUi {static Modal latest;static class Modal{final Object body=new Object();final String title;final List<String> notes=new ArrayList<>();boolean showing=true;Modal(Activity a,String title){this.title=title;latest=this;}void note(String s){notes.add(s);}boolean isShowing(){return showing;}void dismiss(){showing=false;}void show(){}void buttons(String a,Runnable b,String c,Runnable d){}}static void message(Activity a,String title,String text){}}
-class DesignUi {static final Map<String,Runnable> actions=new LinkedHashMap<>();static void action(Object body,String label,boolean strong,Runnable action){actions.put(label,action);}}
+class LinearLayout {
+ int count; int getChildCount(){return count;}
+ void addView(Object view, LayoutParams params){count++;}
+ static class LayoutParams {int topMargin; LayoutParams(int w,int h){}}
+}
+class ReferenceUi {
+ static LinearLayout modalGroup(Activity a){return new LinearLayout();}
+ static LinearLayout modalInfo(Activity a,String icon,String heading,String note){return new LinearLayout();}
+ static void modalRowAction(LinearLayout group,String icon,String label,boolean strong,Runnable action){group.count++;DesignUi.action(group,label,strong,action);}
+ static void modalFooterNote(LinearLayout body,String note){}
+ static Modal latest;static class Modal{final LinearLayout body=new LinearLayout();Modal asSheet(){return this;}final String title;final List<String> notes=new ArrayList<>();boolean showing=true;Modal(Activity a,String title){this.title=title;latest=this;}void note(String s){notes.add(s);}boolean isShowing(){return showing;}void dismiss(){showing=false;}void show(){}void buttons(String a,Runnable b,String c,Runnable d){}}static void message(Activity a,String title,String text){}}
+class DesignUi {static int dp(Activity a,int value){return value;}static final Map<String,Runnable> actions=new LinkedHashMap<>();static void action(Object body,String label,boolean strong,Runnable action){actions.put(label,action);}}
 
 class NetworkWorkspaceUi {static String nodeName(String name){return name;}}

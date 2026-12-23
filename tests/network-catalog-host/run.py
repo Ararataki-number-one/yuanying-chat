@@ -2,6 +2,7 @@
 """Run production catalogue logic with explicit host-only storage fixtures."""
 import argparse
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -23,13 +24,15 @@ jar = args.json_jar.resolve()
 if not jar.is_file():
     parser.error('--json-jar must point to an org.json JAR')
 sources = [root / 'app/src/main/java/local/pocketchat' / name for name in (
-    'J.java', 'NetworkCatalog.java','NetworkShareSnapshot.java','NetworkShareJson.java', 'NetworkSubscriptionCatalogPolicy.java')]
+    'J.java', 'Sha256.java', 'NetworkRoutePolicy.java', 'NetworkCatalog.java', 'SealedFileIo.java',
+    'NetworkShareSnapshot.java', 'NetworkShareJson.java', 'NetworkSubscriptionCatalogPolicy.java')]
+sources.append(root / 'tests/sealed-file-host/android/util/AtomicFile.java')
 sources += sorted(pathlib.Path(__file__).parent.rglob('*.java'))
 subprocess.run([javac, '-encoding', 'UTF-8', '-cp', str(jar), '-d', str(classes),
                 *map(str, sources)], check=True)
-result = subprocess.run([java, '-cp', f'{classes}:{jar}',
+result = subprocess.run([java, '-cp', f'{classes}{os.pathsep}{jar}',
                          'local.pocketchat.NetworkCatalogHostTest'],
-                        check=True, stdout=subprocess.PIPE, text=True)
+                        check=True, stdout=subprocess.PIPE, text=True, timeout=120)
 receipt = json.loads(result.stdout)
 assert receipt['passed'] == receipt['total'] >= 113
 assert receipt['actualCrossProcessFileLocks']

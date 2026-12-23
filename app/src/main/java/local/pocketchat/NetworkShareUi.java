@@ -132,7 +132,18 @@ final class NetworkShareUi {
   }
   static void subscription(Activity a,AddressLoad load){
     ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"分享入口订阅");wait.body.addView(DesignUi.modalProgress(a,"正在读取订阅地址…",""));wait.buttons("取消",wait::dismiss,"",()->{});wait.show();
-    NetworkWorkspaceUi.libraryWork(()->{try{String address=load.run();a.runOnUiThread(()->{if(a.isDestroyed()||!wait.isShowing())return;wait.dismiss();shareAddress(a,address,load);});}catch(Exception error){a.runOnUiThread(()->failure(a,wait,error instanceof NetworkSharePreparation.Failure?(NetworkSharePreparation.Failure)error:problem("CONFIG_READ","UNREADABLE",0)));}});
+    NetworkWorkspaceUi.<Runnable>readSource(a,task->{
+      try{
+        String address=load.run();
+        return ()->{wait.dismiss();shareAddress(a,address,load);};
+      }catch(NetworkSharePreparation.Failure typed){return ()->failure(a,wait,typed);}
+      catch(Exception unavailable){return ()->failure(a,wait,problem("CONFIG_READ","UNREADABLE",0));}
+    },(present,reason)->{
+      if(a.isDestroyed()||a.isFinishing()||!wait.isShowing())return;
+      if(reason.isEmpty()){present.run();return;}
+      wait.body.removeAllViews();wait.note(reason);
+      wait.buttons("关闭",wait::dismiss,"",()->{});wait.resize();
+    });
   }
   static String subscriptionSnapshot(Activity a,NetworkSharePreparation.Request request)throws Exception {
     java.util.concurrent.CompletableFuture<String> result=new java.util.concurrent.CompletableFuture<>();
@@ -159,7 +170,23 @@ final class NetworkShareUi {
     d.buttons("取消",d::dismiss,"分享订阅地址",()->addressAction(a,d,address,load,error,()->{Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,address);a.startActivity(Intent.createChooser(send,"分享入口订阅"));d.dismiss();}));d.show();
   }
   static void addressAction(Activity a,ReferenceUi.Modal d,String address,AddressLoad load,TextView error,Runnable action){
-    d.primary().setEnabled(false);NetworkWorkspaceUi.libraryWork(()->{try{if(!address.equals(load.run()))throw problem("CONFIG_READ","VERSION_CHANGED",0);a.runOnUiThread(()->{if(a.isDestroyed()||!d.isShowing())return;try{action.run();}catch(Exception unavailable){error.setText("无法复制或分享订阅地址，请重试。");d.primary().setEnabled(true);d.resize();}});}catch(Exception changed){a.runOnUiThread(()->{if(a.isDestroyed()||!d.isShowing())return;error.setText(changed instanceof NetworkSharePreparation.Failure?((NetworkSharePreparation.Failure)changed).shortReason():"订阅地址暂时无法读取，请重新打开分享。");d.primary().setEnabled(true);d.resize();});}});
+    if(!d.isShowing()||!d.primary().isEnabled())return;
+    d.primary().setEnabled(false);error.setVisibility(TextView.GONE);
+    NetworkWorkspaceUi.<String>readSource(a,task->{
+      try{
+        if(!address.equals(load.run()))throw problem("CONFIG_READ","VERSION_CHANGED",0);
+        return "";
+      }catch(NetworkSharePreparation.Failure typed){return "[read] "+typed.shortReason();}
+      catch(Exception unavailable){return "[read] 订阅地址暂时无法读取，请重新打开分享。";}
+    },(changed,reason)->{
+      if(a.isDestroyed()||a.isFinishing()||!d.isShowing())return;
+      d.primary().setEnabled(true);
+      String message=reason.isEmpty()?changed:reason;
+      if(message.isEmpty()){
+        try{action.run();return;}catch(Throwable unavailable){message="无法复制或分享订阅地址，请重试。";}
+      }
+      error.setText(message);error.setVisibility(TextView.VISIBLE);d.resize();
+    });
   }
   static void prepare(Activity a,NetworkSharePreparation.Request request){
     ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"准备分享");wait.note("正在读取所选配置…");wait.buttons("取消",wait::dismiss,"",()->{});wait.show();

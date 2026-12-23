@@ -512,26 +512,66 @@ class NativeNetwork {
     previewSubscription(c,NetworkCatalog.ENTRY,url,cache,(ok,message,names,details,provider)->callback.done(ok,message,names,provider));
   }
   static void previewSubscription(Context c,String role,String url,byte[] cache,SourcePreviewCallback callback){
-    // A short-lived parser instance has no listener, account document, or active route.
-    NativeNetwork reader=new NativeNetwork(c,new File(c.getNoBackupFilesDir(),"subscription-preview-"+UUID.randomUUID()),false);
-    reader.worker.execute(()->{JSONArray nodes=new JSONArray(),details=new JSONArray();byte[] provider=null;String error="";try{
-      if(!NetworkCatalog.ENTRY.equals(role)&&!NetworkCatalog.EXIT.equals(role))throw new IOException("订阅类型无效");
-      if(cache==null&&url.startsWith("pocketnet:"))throw new IOException("本地分享缓存不可用，请重新导入");
-      byte[] payload=cache!=null?cache:SubscriptionFetchPolicy.fetch(url);
-      reader.settings=J.obj("subscriptionUrl",url,"exitSource",NetworkRoutePolicy.EXIT_SOURCE_NONE);reader.token=UUID.randomUUID().toString();reader.controllerPort=freePort();reader.proxyPort=freePort();
-      try(FileOutputStream out=new FileOutputStream(new File(reader.root,"subscription.yaml"))){out.write(payload);}
-      JSONObject config=reader.config(true,false);config.put("proxies",new JSONArray());config.put("proxy-groups",new JSONArray());String prefix=NetworkCatalog.EXIT.equals(role)?"Exit|":"Entry|";
-      config.getJSONObject("proxy-providers").getJSONObject("Subscription").getJSONObject("override").put("additional-prefix",prefix);
-      J.write(new File(reader.root,"config.json"),config.toString().replace("\\/","/"));reader.launchCore();JSONArray parsed=reader.readProvider(true);
-      Set<String> seen=new HashSet<>();for(int i=0;i<parsed.length();i++){JSONObject node=parsed.optJSONObject(i);if(node==null||!node.optString("name").startsWith(prefix))continue;String name=node.optString("name"),key=node.optString("configFingerprint");if(!key.matches("[0-9a-f]{64}")||node.optInt("configFingerprintVersion")!=1)throw new IOException("内核未能识别节点，请更新后重试");if(!seen.add(name))throw new IOException("订阅内有同名节点，请先整理订阅");nodes.put(name);details.put(J.obj("name",name,"type",node.optString("type"),"configFingerprint",key,"configFingerprintVersion",1));}
-      if(nodes.length()==0)throw new IOException(NetworkCatalog.EXIT.equals(role)?"订阅没有可读取的出口节点":"订阅没有可选入口");
-      try(FileInputStream in=new FileInputStream(new File(reader.root,"subscription.yaml"))){provider=J.read(in,16*1024*1024);}
-      details=NetworkShareCodec.candidates(provider,role,details);
-    }catch(Exception e){error=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"订阅读取失败，已保留原配置";}finally{reader.stopNow(NetworkDiagnostics.Reason.PREVIEW_FINISHED);reader.probes.shutdownNow();reader.closers.shutdownNow();reader.traffic.reader.shutdownNow();reader.worker.shutdown();deletePreview(reader.root);}
-      final JSONArray result=nodes,metadata=details;final byte[] bytes=provider;final String reason=error;reader.main.post(()->callback.done(reason.isEmpty(),reason,result,metadata,bytes));
-    });
+    Handler main=new Handler(Looper.getMainLooper());
+    SubscriptionTask.start("core",SubscriptionTask.REFRESH_MS,main::post,
+        task->preview(task,c,role,url,cache),(result,error)->{
+          if(result==null)callback.done(false,error,new JSONArray(),new JSONArray(),null);
+          else callback.done(true,"",result.names,result.details,result.bytes);
+        });
   }
-  static void deletePreview(File directory){File[] files=directory.listFiles();if(files!=null)for(File f:files){if(f.isDirectory())deletePreview(f);else f.delete();}directory.delete();}
+  static final class Preview {
+    final JSONArray names,details;
+    final byte[] bytes;
+    Preview(JSONArray names,JSONArray details,byte[] bytes){this.names=names;this.details=details;this.bytes=bytes;}
+  }
+  static Preview preview(SubscriptionTask task,Context c,String role,String url,byte[] cache)throws Exception{
+    if(!NetworkCatalog.ENTRY.equals(role)&&!NetworkCatalog.EXIT.equals(role))
+      throw new SubscriptionTask.Failure("[parse] 订阅类型无效");
+    byte[] payload=cache;
+    if(payload==null){
+      task.stage("fetch");
+      if(url!=null&&url.startsWith("pocketnet:"))throw new SubscriptionTask.Failure("[fetch] 本地分享缓存不可用，请重新导入");
+      try{payload=SubscriptionFetchPolicy.fetch(url);}
+      catch(SubscriptionFetchPolicy.FetchException failure){throw new SubscriptionTask.Failure("[fetch] "+failure.getMessage());}
+    }
+    if(payload.length==0||payload.length>SubscriptionFetchPolicy.MAX_BYTES)
+      throw new SubscriptionTask.Failure("[parse] 订阅为空或超过 16 MB 大小限制");
+
+    task.stage("core");
+    File base=c.getNoBackupFilesDir();
+    if(base==null)throw new SubscriptionTask.Failure("[core] 无法访问应用私有目录");
+    File binary=new File(c.getApplicationInfo().nativeLibraryDir,"libmihomo.so");
+    if(!binary.isFile())throw new SubscriptionTask.Failure("[core] 当前设备缺少可用的内置网络内核");
+    File directory=new File(base,"subscription-preview-"+UUID.randomUUID());
+    String prefix=NetworkCatalog.EXIT.equals(role)?"Exit|":"Entry|";
+    // Execute the parser directly. No shell, PID file, shared route state or output pipe.
+    ProcessBuilder command=new ProcessBuilder(binary.getAbsolutePath(),"-d",directory.getAbsolutePath(),
+        "-f",new File(directory,"config.json").getAbsolutePath())
+        .redirectErrorStream(true).redirectOutput(new File("/dev/null"));
+    int port;
+    try{port=freePort();}
+    catch(IOException unavailable){throw new SubscriptionTask.Failure("[core] 无法分配本地控制端口，请稍后重试");}
+    JSONArray parsed=new SubscriptionPreviewCore(task,directory,port).read(command,payload,prefix);
+
+    task.stage("parse");
+    JSONArray nodes=new JSONArray(),details=new JSONArray();
+    Set<String> seen=new HashSet<>();
+    for(int i=0;i<parsed.length();i++){
+      task.check();
+      JSONObject node=parsed.optJSONObject(i);
+      if(node==null||!node.optString("name").startsWith(prefix))continue;
+      String name=node.optString("name"),key=node.optString("configFingerprint");
+      if(!key.matches("[0-9a-f]{64}")||node.optInt("configFingerprintVersion")!=1)
+        throw new SubscriptionTask.Failure("[parse] 内核未能识别节点，请更新后重试");
+      if(!seen.add(name))throw new SubscriptionTask.Failure("[parse] 订阅内有同名节点，请先整理订阅");
+      nodes.put(name);
+      details.put(J.obj("name",name,"type",node.optString("type"),"configFingerprint",key,"configFingerprintVersion",1));
+    }
+    if(nodes.length()==0)throw new SubscriptionTask.Failure(NetworkCatalog.EXIT.equals(role)
+        ?"[parse] 订阅没有可读取的出口节点":"[parse] 订阅没有可选入口");
+    return new Preview(nodes,NetworkShareCodec.candidates(payload,role,details),payload);
+  }
+  static void deletePreview(File directory){SubscriptionPreviewCore.delete(directory);}
   void configureProbeEntries()throws Exception{for(int i=0;i<names.size();i++)api("PUT","/proxies/ProbeEntry"+i,J.obj("name",names.get(i)),3000);}
 
   boolean configurationMatches(){try{ConfigurationSources frozen=configurationSources.get();if(frozen!=null){frozen.binding.requireCurrent(context);return settings!=null&&frozen.binding.configuration.equals(transportFingerprint(settings))&&frozen.unchanged(secrets);}return settings!=null&&transportFingerprint(settings).equals(transportFingerprint(secrets.settings()));}catch(Exception e){return false;}}
