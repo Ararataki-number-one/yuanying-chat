@@ -775,7 +775,7 @@ final class BrowserSheetsUi {
       chip.setCompoundDrawablePadding(a.dp(6));
     }
     ReferenceUi.AdaptiveSurface face=new ReferenceUi.AdaptiveSurface(a,16,
-        accent?0x160067d8:0xfff6f7f9,accent?0x266da4ff:0xff232732,
+        accent?0x160067d8:0xfff8fafc,accent?0x266da4ff:0xff232732,
         accent?0x280067d8:0x14111827,accent?0x3d6da4ff:0x1cffffff);
     chip.setBackground(new RippleDrawable(
         ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),face,

@@ -50,12 +50,18 @@ final class NetworkCatalogUi {
     ui.box.addView(head,section);
   }
 
+  private LinearLayout libraryGrid(JSONArray items){
+    LinearLayout grid=new WorkspaceGrid(a);
+    if(items.length()>0)ui.box.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+    return grid;
+  }
+
   void renderSubscriptions(){renderSources(NetworkCatalog.ENTRY);}
 
   void renderExits(){
     renderSources(NetworkCatalog.EXIT);
     listHeader("手动固定出口",()->exitForm(null,null));
-    JSONArray all=ui.catalog.exits();
+    JSONArray all=ui.catalog.exits();LinearLayout grid=libraryGrid(all);
     for(int i=0;i<all.length();i++){
       JSONObject e=all.optJSONObject(i);LinearLayout row=NetworkWorkspaceStyle.sourceCard(a);
       String country=NetworkCountryHint.code(e.optString("name"),e.optString("region"));
@@ -67,14 +73,14 @@ final class NetworkCatalogUi {
       String ip=e.optString("verifiedIp");
       row.addView(NetworkWorkspaceStyle.secondary(a,NetworkWorkspaceStyle.countrySummary(ip.isEmpty()?"IP 待核验":ip,country)));
       row.addView(NetworkWorkspaceStyle.secondary(a,(ip.isEmpty()?"待核验":"上次已核验")+" · "+ui.uses(e.optString("id"))+" 个窗口使用"));
-      libraryCard(row,()->exitDetail(e),e.optString("name")+"，查看固定出口详情");ReferenceUi.add(ui.box,row);
+      libraryCard(row,()->exitDetail(e),e.optString("name")+"，查看固定出口详情");grid.addView(row);
     }
     if(all.length()==0)ui.empty("还没有手动出口","添加 SOCKS5 出口，按环境单独选择。");
   }
 
   void renderSources(String role){
     listHeader(NetworkWorkspaceUi.roleName(role)+"订阅",()->subscriptionForm(role,null,null));
-    JSONArray all=ui.catalog.subscriptions(role);
+    JSONArray all=ui.catalog.subscriptions(role);LinearLayout grid=libraryGrid(all);
     for(int i=0;i<all.length();i++){
       JSONObject source=all.optJSONObject(i);LinearLayout card=NetworkWorkspaceStyle.sourceCard(a);LinearLayout head=DesignUi.row(a);
       TextView name=NetworkWorkspaceStyle.text(a,source.optString("name"),ReferenceUi.CARD_TITLE_SIZE,ReferenceUi.TEXT,true);
@@ -86,7 +92,7 @@ final class NetworkCatalogUi {
       card.addView(NetworkWorkspaceStyle.secondary(a,NetworkWorkspaceStyle.countrySummary(sourceSummary(source,role),country)));
       card.addView(NetworkWorkspaceStyle.secondary(a,"更新于 "+ui.updated(source.optLong("lastSuccessAt",source.optLong("updatedAt")))));
       libraryCard(card,()->subscriptionDetail(source),source.optString("name")+"，查看"+NetworkWorkspaceUi.roleName(role)+(NetworkCatalog.local(source)?"本地节点":"订阅详情"));
-      ReferenceUi.add(ui.box,card);
+      grid.addView(card);
     }
     if(all.length()==0&&NetworkCatalog.ENTRY.equals(role))ui.empty("还没有订阅","添加 Clash / Mihomo 订阅地址。");
     if(all.length()==0&&NetworkCatalog.EXIT.equals(role))ui.empty("还没有订阅","添加 SOCKS5 节点订阅，为环境选择出口。");

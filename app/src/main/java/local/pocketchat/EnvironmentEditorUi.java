@@ -53,7 +53,7 @@ final class EnvironmentEditorUi {
   static void edit(MainActivity a,JSONObject value){edit(a,value,BASIC,editorIdentity(a),false);}
   static void edit(MainActivity a,JSONObject initial,int tab,EnvironmentSpec.Identity identity){edit(a,initial,tab,identity,false);}
 
-  private static int tone(int light,int dark){return AppAppearance.dark()?dark:light;}
+  private static int tone(int light,int dark){return ReferenceUi.tone(light,dark);}
   private static int appleBlue(){return ReferenceUi.brandBlue();}
   private static int appleRedText(){return ReferenceUi.redInk();}
   private static int appleGreenText(){return ReferenceUi.greenInk();}
@@ -277,7 +277,7 @@ final class EnvironmentEditorUi {
         shortcut.setLetterSpacing(0.015f);ReferenceUi.crisp(shortcut);
         Drawable face=selected
             ?sharedSurface(context,7,0xffeef4ff,0xff1b2638,0x280067d8,0x3d6da4ff)
-            :sharedSurface(context,7,0xfff6f7f9,0xff232732,0x12111827,0x18ffffff);
+            :sharedSurface(context,7,0xfff8fafc,0xff232732,0x12111827,0x18ffffff);
         int vInset=DesignUi.dp(context,7);
         shortcut.setBackground(new AppAppearance.GlassRipple(
             new InsetDrawable(face,0,vInset,0,vInset),

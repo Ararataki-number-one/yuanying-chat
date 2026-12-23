@@ -525,6 +525,10 @@ class NativeNetwork {
     Preview(JSONArray names,JSONArray details,byte[] bytes){this.names=names;this.details=details;this.bytes=bytes;}
   }
   static Preview preview(SubscriptionTask task,Context c,String role,String url,byte[] cache)throws Exception{
+    return preview(task,c,role,url,cache,null);
+  }
+  static Preview preview(SubscriptionTask task,Context c,String role,String url,byte[] cache,
+                         java.util.function.IntConsumer previewCount)throws Exception{
     if(!NetworkCatalog.ENTRY.equals(role)&&!NetworkCatalog.EXIT.equals(role))
       throw new SubscriptionTask.Failure("[parse] 订阅类型无效");
     byte[] payload=cache;
@@ -537,6 +541,13 @@ class NativeNetwork {
     if(payload.length==0||payload.length>SubscriptionFetchPolicy.MAX_BYTES)
       throw new SubscriptionTask.Failure("[parse] 订阅为空或超过 16 MB 大小限制");
 
+    // Advisory, bounded preflight. Never derive saved nodes or route grants from this count.
+    if(previewCount!=null && payload.length<=1024*1024 && PocketRustCore.isNativeActive()){
+      task.stage("parse");
+      JSONObject preview=PocketRustCore.parseSubscriptionPayload(new String(payload,StandardCharsets.UTF_8));
+      task.check();
+      if(preview!=null && preview.optInt("count")>0)previewCount.accept(preview.optInt("count"));
+    }
     task.stage("core");
     File base=c.getNoBackupFilesDir();
     if(base==null)throw new SubscriptionTask.Failure("[core] 无法访问应用私有目录");

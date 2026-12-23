@@ -62,7 +62,7 @@ final class SettingsWorkspaceUi {
     if(root==null)return;
     root.setBackgroundColor(ReferenceUi.BG);
     AppAppearance.apply(root);
-    if(root.getParent()==host)refresh();
+    // Existing controls, including palette samples, are updated in place.
   }
 
   void refresh(){

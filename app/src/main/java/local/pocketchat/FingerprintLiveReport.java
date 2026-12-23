@@ -83,6 +83,7 @@ final class FingerprintLiveReport {
   }
 
   static final class Expected {
+    Item rustAudit;
     String exitCountryCode = "";
     String exitGeoTimezone = "";
     double exitLat = Double.NaN;
@@ -702,6 +703,7 @@ final class FingerprintLiveReport {
       }
     }
 
+    if (e.rustAudit != null) items.add(e.rustAudit);
     int pass = 0, warn = 0, fail = 0;
     for (Item item : items) {
       if (PASS.equals(item.verdict)) pass++;

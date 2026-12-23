@@ -22,6 +22,7 @@ public class BrowserActivity extends ThemedActivity {
   final ArrayList<Tab> tabs=new ArrayList<>();
   LinearLayout root,findBar,topBar;FrameLayout content;LinearLayout startStage;TextView startStageReason;EditText findText;TextView environmentName,notice,findCount,gestureHud;View networkLine;Button address,home,windows,tools,menu;
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
+  BrowserInspector inspector;
   BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand,networkDivider;boolean keyboardVisible,fullscreenMode,routeReady;
   String orientationMode=BrowserOrientationPolicy.MODE_AUTO;
   boolean pullToRefreshEnabled=true;
@@ -38,6 +39,7 @@ public class BrowserActivity extends ThemedActivity {
   private boolean closingBrowser;
   private boolean routeSuspendedShowing;
   private Boolean lastSyncedDarkMode;
+  private int lastChromeCanvas;
   private Runnable untrackSession;
   private String cachedEnvironmentName="";
   private String lastAddressTooltip="",lastWindowsTooltip="";
@@ -82,6 +84,9 @@ public class BrowserActivity extends ThemedActivity {
     volatile ChromiumFingerprintStore.State fingerprintPolicy;
     volatile ChromiumFingerprintStore.Binding fingerprintBinding;
     volatile boolean fingerprintReady;
+    long measuredNavigation,measuredSurface;
+    Object measuredRoute;
+    int observedScore=-1;
     boolean fingerprintValidating,fingerprintStarted,fingerprintBindingPending,fingerprintBindingReady;
     long surfaceGeneration;String fingerprintProviderPackage="",fingerprintProviderVersion="",fingerprintError="",fingerprintNavigation;
     Tab(String url){this(url,null,"");}
@@ -151,6 +156,7 @@ public class BrowserActivity extends ThemedActivity {
     applyRequestedOrientation();
     viewport=new BrowserViewportController(this,fingerprintMain);
     buildUi();
+    if(state!=null&&state.getBoolean("browser.inspector"))inspector.setOpen(true);
     runtime=new ChromiumRuntime(this,this::routeChanged);
     files=new BrowserFiles(this,this::message,runtime);
     files.setDownloadLifecycle(new BrowserFiles.DownloadLifecycle(){
@@ -378,7 +384,10 @@ public class BrowserActivity extends ThemedActivity {
     FrameLayout.LayoutParams hudLp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
     hudLp.bottomMargin=dp(14);
     stage.addView(gestureHud,hudLp);
-    root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
+    LinearLayout workspace=DesignUi.row(this);
+    workspace.addView(stage,new LinearLayout.LayoutParams(0,-1,1));
+    root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
+    inspector=new BrowserInspector(this,workspace);
     content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->viewport.onContentLayoutChanged(r-l,b-t));
     home=BrowserToolbarUi.action(this,"home","打开当前环境主页，长按切换反重力、ChatGPT、Claude、Gemini 或自定义主页",()->go(BrowserPreferences.home(this)));
     home.setLongClickable(true);
@@ -473,6 +482,7 @@ public class BrowserActivity extends ThemedActivity {
   void syncGoogleAuthCompat(Tab tab,CefriumBrowser view,String url){if(surfaceBinder!=null)surfaceBinder.syncGoogleAuthCompat(tab,view,url);}
 
   void updateBrowserBar(){
+    if(inspector!=null)inspector.layout();
     if(fullscreenMode){
       if(identityHeader!=null)identityHeader.setVisibility(View.GONE);
       if(networkBand!=null)networkBand.setVisibility(View.GONE);
@@ -529,7 +539,9 @@ public class BrowserActivity extends ThemedActivity {
     if(destroyed)return;
     boolean dark=AppAppearance.dark();
     boolean changed=lastSyncedDarkMode==null||lastSyncedDarkMode!=dark;
-    if(changed){
+    boolean canvasChanged=lastChromeCanvas!=ReferenceUi.canvasBg();
+    if(changed||canvasChanged){
+      lastChromeCanvas=ReferenceUi.canvasBg();
       lastSyncedDarkMode=dark;
       if(root!=null)root.setBackgroundColor(ReferenceUi.canvasBg());
       if(networkDivider!=null)networkDivider.setBackgroundColor(ReferenceUi.dividerColor());
@@ -559,9 +571,13 @@ public class BrowserActivity extends ThemedActivity {
     }
     for(Tab tab:new ArrayList<>(tabs)){
       CefriumBrowser view=tab.web;
-      if(view!=null&&!view.isClosed()&&(changed||tab.lastSyncedDarkMode==null||tab.lastSyncedDarkMode!=dark)){
-        tab.lastSyncedDarkMode=dark;
-        try{view.setDarkMode(dark);view.setBackgroundColor(ReferenceUi.canvasBg());}catch(RuntimeException ignored){}
+      boolean modeChanged=tab.lastSyncedDarkMode==null||tab.lastSyncedDarkMode!=dark;
+      if(view!=null&&!view.isClosed()&&(modeChanged||canvasChanged)){
+        try{
+          // Both light palettes use the same page color scheme. Only the backing color changes.
+          if(modeChanged){view.setDarkMode(dark);tab.lastSyncedDarkMode=dark;}
+          view.setBackgroundColor(ReferenceUi.canvasBg());
+        }catch(RuntimeException ignored){}
       }
     }
   }
@@ -607,6 +623,24 @@ public class BrowserActivity extends ThemedActivity {
   void invalidateFingerprintObservation(){if(fp!=null)fp.invalidateObservation();}
   void beforeFingerprintNavigation(Tab tab){if(fp!=null)fp.beforeNavigation(tab);}
   void showFingerprintSettings(){if(fp!=null)fp.showSettings();}
+  void recordInspectorScore(Tab tab,FingerprintLiveReport.Report report){
+    tab.measuredNavigation=tab.generation;
+    tab.measuredSurface=tab.surfaceGeneration;
+    ChromiumRuntime.Route route=runtime==null?null:runtime.route;
+    tab.measuredRoute=route==null?null:route.ticket;
+    tab.observedScore=report==null?-1:report.score;
+    if(inspector!=null)inspector.refresh();
+  }
+  /** Only the last measurement for this document, renderer, policy and admitted route is meaningful. */
+  int currentInspectorScore(){
+    Tab tab=selected;
+    ChromiumRuntime.Route route=runtime==null?null:runtime.route;
+    if(tab==null||tab.loading||tab.observedScore<0||!tab.fingerprintReady||fp==null||!fp.stateReady
+        ||fp.state==null||tab.fingerprintPolicy!=fp.state||tab.measuredNavigation!=tab.generation
+        ||tab.measuredSurface!=tab.surfaceGeneration||route==null||route.ticket!=tab.measuredRoute
+        ||!ChromiumRuntime.isOwner(runtime)||!runtime.policy.current(route.ticket)||!route.cachedEvidenceValid)return -1;
+    return tab.observedScore;
+  }
   void showLanguageSheet(){if(fp!=null)fp.showLanguageSheet();}
   String currentLanguageLabel(){return fp!=null?fp.currentLanguageLabel():FingerprintEnvironmentPolicy.formatLocaleModeLabel(FingerprintEnvironmentPolicy.MODE_APP,"",AppLanguage.currentUiLanguage(this));}
   void requestFingerprintDesktop(boolean desktop){if(fp!=null)fp.requestDesktop(desktop);}
@@ -1019,6 +1053,7 @@ public class BrowserActivity extends ThemedActivity {
 
   void updateChrome(){
     if(selected==null)return;
+    if(inspector!=null)inspector.refresh();
     showCurrentAddress();
     if(cachedEnvironmentName.isEmpty())refreshEnvironmentLabel();
     String addrTip=selected.url==null?"":selected.url;
@@ -1267,6 +1302,7 @@ public class BrowserActivity extends ThemedActivity {
     state.putStringArrayList("browser.tabIds",ids);
     state.putStringArrayList("browser.titles",titles);
     state.putInt("browser.selected",tabs.indexOf(selected));
+    state.putBoolean("browser.inspector",inspector!=null&&inspector.open);
     if(openedEnvironment!=null){state.putString(EnvironmentOverviewUi.ID,openedEnvironment.environmentId);state.putInt(EnvironmentOverviewUi.GENERATION,openedEnvironment.generation);}
     super.onSaveInstanceState(state);
   }
@@ -1290,6 +1326,7 @@ public class BrowserActivity extends ThemedActivity {
     if(actionsUi!=null&&actionsUi.isAddressDialogShowing()){dismissAddressDialog();return;}
     if(zoomDialog!=null&&zoomDialog.isShowing()){zoomDialog.dismiss();return;}
     if(findBar!=null&&findBar.getVisibility()==View.VISIBLE){closeFind();return;}
+    if(inspector!=null&&inspector.visible()){inspector.setOpen(false);return;}
     if(web()!=null&&!web().isClosed()&&web().canGoBack()){history(-1);return;}
     confirmCloseBrowser();
   }

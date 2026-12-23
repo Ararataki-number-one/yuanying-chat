@@ -125,6 +125,8 @@ final class DiagnosticReport {
     out.append("版本：").append(AppVersion.name(app)).append(" (").append(versionCode).append(")\n");
     out.append("渠道：").append(AppVersion.channel(app)).append('\n');
     out.append("内核：Chromium ").append(CefriumEngine.chromiumVersion()).append(" / Cefrium ").append(CefriumEngine.sdkVersion()).append('\n');
+    out.append(PocketRustCore.statusSummary()).append('\n');
+    out.append(PocketRustCore.modulesSummary()).append('\n');
     out.append("系统：Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
     out.append("设备：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
     out.append("架构：").append(abis).append('\n');

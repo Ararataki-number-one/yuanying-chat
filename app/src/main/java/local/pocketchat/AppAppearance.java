@@ -14,18 +14,36 @@ import java.util.*;
 /** App-wide, event-driven appearance. Never recreates a browser or reloads a document. */
 final class AppAppearance {
   static final String KEY="appearanceMode";
-  static final String[] MODES={"system","light","dark"},LABELS={"跟随系统","始终白天","始终黑夜"};
+  static final String[] MODES={AppearanceColors.SYSTEM,AppearanceColors.LIGHT,AppearanceColors.DARK,AppearanceColors.WARM};
+  static final String[] LABELS={"跟随系统","原装极简浅色","曜石深色","暖砂创作者"};
+  private static int currentPalette=AppearanceColors.DAY;
   private static String mode="system";
   private static boolean dark;
   private static boolean installed;
   private static final Set<Activity> activities=Collections.newSetFromMap(new WeakHashMap<>());
   private static final Set<Dialog> dialogs=Collections.newSetFromMap(new WeakHashMap<>());
   static boolean dark(){return dark;}
+  static boolean warm(){return currentPalette==AppearanceColors.SAND;}
+  static int paletteId(){return currentPalette;}
+  static void showPicker(Activity a){
+    ReferenceUi.Modal sheet=new ReferenceUi.Modal(a,"切换外观").asSheet();
+    sheet.body.addView(new AppearancePicker(a,sheet::dismiss));
+    sheet.show();
+  }
+  static void resizeSheets(Activity owner){
+    for(Dialog d:new ArrayList<>(dialogs)){
+      if(d instanceof ReferenceModal&&d.isShowing()&&((ReferenceModal)d).a==owner){
+        ReferenceModal modal=(ReferenceModal)d;
+        modal.root.post(()->{if(modal.isShowing())modal.resize();});
+      }
+    }
+  }
   static String mode(){return mode;}
   static String label(){return LABELS[Arrays.asList(MODES).indexOf(mode)];}
-  static int color(int value){return AppearanceColors.color(value,dark);}
-  static int text(int value){return AppearanceColors.text(value,dark);}
-  static int theme(){return dark?R.style.AppThemeDark:R.style.AppThemeLight;}
+  static int color(int value){return AppearanceColors.color(value,currentPalette);}
+  static int text(int value){return AppearanceColors.text(value,currentPalette);}
+  static int theme(){return dark?R.style.AppThemeDark:warm()?R.style.AppThemeWarm:R.style.AppThemeLight;}
+  private static int alertTheme(){return dark?R.style.ChatDialogDark:warm()?R.style.ChatDialogWarm:R.style.ChatDialogTheme;}
   static void install(Application app){
     // UI preferences belong to the application's own activity processes.
     if(android.os.Process.myUid()!=app.getApplicationInfo().uid)return;
@@ -36,7 +54,7 @@ final class AppAppearance {
     BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){refresh(c);}};
     if(Build.VERSION.SDK_INT>=33)app.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED);else app.registerReceiver(receiver,filter);
   }
-  static void choose(Activity a,String value){
+  static void choose(Context a,String value){
     String selected=AppearanceColors.mode(value);if(selected.equals(mode))return;
     AppSettings.put(a,KEY,selected);refresh(a);
     a.sendBroadcast(new Intent(a.getPackageName()+".APPEARANCE_CHANGED").setPackage(a.getPackageName()));
@@ -47,8 +65,9 @@ final class AppAppearance {
     String selected=AppearanceColors.mode(AppSettings.get(context,KEY,"system"));
     Configuration cfg=overrideConfig!=null?overrideConfig:context.getResources().getConfiguration();
     boolean system=(cfg.uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
-    boolean next=AppearanceColors.dark(selected,system),changed=next!=dark||!selected.equals(mode);
-    mode=selected;dark=next;palette();
+    int next=AppearanceColors.palette(selected,system);
+    boolean changed=next!=currentPalette||!selected.equals(mode);
+    mode=selected;currentPalette=next;dark=next==AppearanceColors.NIGHT;palette();
     if(!changed)return;
     for(Activity a:new ArrayList<>(activities))if(!a.isDestroyed()){
       a.setTheme(theme());window(a.getWindow());apply(a.getWindow().getDecorView());
@@ -89,9 +108,13 @@ final class AppAppearance {
   static void shown(Dialog d){watch(d);dialogWindow(d);apply(d.getWindow().getDecorView(),true);NativeControls.form(d.getWindow().getDecorView());}
   private static void dialogWindow(Dialog d){
     if(d.getWindow()==null)return;
-    d.getContext().setTheme(d instanceof AlertDialog?(dark?R.style.ChatDialogDark:R.style.ChatDialogTheme):theme());
+    d.getContext().setTheme(d instanceof AlertDialog?alertTheme():theme());
     d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
     d.getWindow().setStatusBarColor(Color.TRANSPARENT);d.getWindow().setNavigationBarColor(Color.TRANSPARENT);
+    if(d instanceof ReferenceModal){
+      d.getWindow().setDimAmount(dark?.64f:.56f);
+      ((ReferenceModal)d).footerBoundaryColor.setColor(ReferenceUi.dividerColor());
+    }
     if(d instanceof AlertDialog){
       AlertDialog ad=(AlertDialog)d;
       Context ctx=ad.getContext();
@@ -141,7 +164,7 @@ final class AppAppearance {
       d.getWindow().getInsetsController().setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
   }
   static AlertDialog.Builder dialog(Context c){
-    return new AlertDialog.Builder(c,dark?R.style.ChatDialogDark:R.style.ChatDialogTheme){
+    return new AlertDialog.Builder(c,alertTheme()){
       @Override public AlertDialog create(){AlertDialog d=super.create();watch(d);d.getWindow().getDecorView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
         @Override public void onViewAttachedToWindow(View v){shown(d);}
         @Override public void onViewDetachedFromWindow(View v){}
@@ -154,6 +177,7 @@ final class AppAppearance {
   }
   private static void apply(View v,boolean secondary){
     if(v instanceof com.cefrium.CefriumSurfaceContainer)return;
+    if(v instanceof AppearancePicker)((AppearancePicker)v).sync();
     NativeControls.prepare(v,secondary);
     drawable(v.getBackground());
     if(v instanceof TextView){
@@ -195,9 +219,10 @@ final class AppAppearance {
     }return new ColorStateList(states,values);
   }
   private static void drawable(Drawable d){
-    if(d instanceof NativeControls.Field)((NativeControls.Field)d).refresh();
+    if(d instanceof ReferenceSurfaces.AdaptiveSurface)((ReferenceSurfaces.AdaptiveSurface)d).sync();
+    else if(d instanceof NativeControls.Field)((NativeControls.Field)d).refresh();
     else if(d instanceof GlassRipple)((GlassRipple)d).refresh();
-    else if(d instanceof Glass)((Glass)d).refresh();
+    else if(d instanceof LiquidGlassDrawable)((LiquidGlassDrawable)d).refresh();
     else if(d instanceof Surface)((Surface)d).refresh();
     else if(d instanceof ColorDrawable)((ColorDrawable)d).setColor(color(((ColorDrawable)d).getColor()));
     else if(d instanceof Ui.Icon){Ui.Icon icon=(Ui.Icon)d;icon.color=text(icon.color);icon.invalidateSelf();}

@@ -92,6 +92,7 @@ final class EnvironmentWorkspaceStyle {
     private final boolean featured,selected;
     private Shader blueWash,mintWash,darkTopSpine;
     private boolean dark;
+    private int palette;
     private float radius;
     private int alpha=255;
 
@@ -116,24 +117,24 @@ final class EnvironmentWorkspaceStyle {
     }
 
     private void prepareWashes() {
+      palette=AppAppearance.paletteId();
       blueWash=mintWash=null;
       if(!featured||face.isEmpty())return;
       // Whisper-light luminous pearl sheen anchored strictly at the top-left corner,
       // keeping both light ceramic and dark obsidian glass crisp and unified.
       float spread=Math.max(88f*density,face.width()*.58f);
       blueWash=new RadialGradient(face.left+face.width()*.10f,face.top-face.height()*.15f,
-          spread,dark?0x166da4ff:0x0f0067d8,0x000067d8,Shader.TileMode.CLAMP);
+          spread,(DesignUi.BLUE&0xffffff)|(dark?0x16000000:0x0f000000),DesignUi.BLUE&0xffffff,Shader.TileMode.CLAMP);
       mintWash=new RadialGradient(face.right-face.width()*.05f,face.bottom+face.height()*.18f,
-          spread*.70f,dark?0x0e34d38b:0x080f7344,0x000f7344,Shader.TileMode.CLAMP);
+          spread*.70f,(DesignUi.GREEN&0xffffff)|(dark?0x0e000000:0x08000000),DesignUi.GREEN&0xffffff,Shader.TileMode.CLAMP);
     }
 
     @Override public void draw(Canvas canvas) {
       if(face.isEmpty()||alpha==0)return;
       boolean next=AppAppearance.dark();
-      if(next!=dark){dark=next;prepareWashes();}
+      if(palette!=AppAppearance.paletteId()){dark=next;prepareWashes();}
       paint.setShader(null);paint.setStyle(Paint.Style.FILL);
-      paint.setColor(withAlpha(selected?(dark?0xff182336:0xfff2f7ff)
-          :dark?0xff171a21:Color.WHITE,alpha));
+      paint.setColor(withAlpha(selected?ReferenceUi.BLUE_SOFT:DesignUi.CARD,alpha));
       canvas.drawRoundRect(face,radius,radius,paint);
       if(featured&&!selected){
         int save=canvas.save();canvas.clipPath(clip);
@@ -144,8 +145,8 @@ final class EnvironmentWorkspaceStyle {
       }
       paint.setStyle(Paint.Style.STROKE);
       paint.setStrokeWidth((selected?1.05f:dark?.58f:.68f)*density);
-      int rim=selected?(dark?0x726da4ff:0x520067d8)
-          :(dark?0x1cffffff:0x150f172a);
+      int rim=selected?ReferenceUi.tone(0x520067d8,0x726da4ff)
+          :AppAppearance.warm()?DesignUi.LINE:dark?0x1cffffff:0x150f172a;
       paint.setColor(withAlpha(rim,alpha));
       float edgeRadius=Math.max(0f,radius-.45f*density);
       canvas.drawRoundRect(edge,edgeRadius,edgeRadius,paint);
@@ -186,10 +187,11 @@ final class EnvironmentWorkspaceStyle {
     private final boolean large;
     private int slot;
     private Shader cachedTileShader;
-    private boolean cachedDark;
+    private int cachedPalette;
     private int cachedSlot=-1;
     private float cachedW,cachedH;
 
+    Emblem(Context context){this(context,false);}
     Emblem(Context context,boolean large) {
       super(context);this.large=large;
       density=context.getResources().getDisplayMetrics().density;
@@ -226,10 +228,10 @@ final class EnvironmentWorkspaceStyle {
       float radius=Math.min((large?18f:14f)*density,Math.min(body.width(),body.height())*.5f);
       paint.setStyle(Paint.Style.FILL);
       paint.setColor(Color.WHITE);
-      if(cachedTileShader==null||cachedDark!=dark||cachedSlot!=slot||cachedW!=body.width()||cachedH!=body.height()){
-        cachedDark=dark;cachedSlot=slot;cachedW=body.width();cachedH=body.height();
-        int topTint=mix(dark?0xff212735:Color.WHITE,accent,dark?.22f:large?.14f:.11f);
-        int botTint=mix(dark?0xff151822:0xfff4f6fb,accent,dark?.10f:large?.06f:.04f);
+      if(cachedTileShader==null||cachedPalette!=AppAppearance.paletteId()||cachedSlot!=slot||cachedW!=body.width()||cachedH!=body.height()){
+        cachedPalette=AppAppearance.paletteId();cachedSlot=slot;cachedW=body.width();cachedH=body.height();
+        int topTint=mix(dark?0xff212735:DesignUi.CARD,accent,dark?.22f:large?.14f:.11f);
+        int botTint=mix(dark?0xff151822:DesignUi.BG,accent,dark?.10f:large?.06f:.04f);
         cachedTileShader=new LinearGradient(body.left,body.top,body.right,body.bottom,topTint,botTint,Shader.TileMode.CLAMP);
       }
       paint.setShader(cachedTileShader);

@@ -108,6 +108,7 @@ final class GlassLensRenderer {
       shader.setFloatUniform("bump",bumpLocalX,bumpLocalY);
       shader.setFloatUniform("touch",touchLocalX,touchLocalY);
       shader.setFloatUniform("darkTheme",dark?1f:0f);
+      shader.setFloatUniform("warmTheme",AppAppearance.warm()?1f:0f);
       shader.setFloatUniform("hasBackdrop",backdrop?1f:0f);
       shader.setFloatUniform("opacity",alpha/255f);
       // RenderEffect snapshots shader uniforms; rebuild only when optical state changes

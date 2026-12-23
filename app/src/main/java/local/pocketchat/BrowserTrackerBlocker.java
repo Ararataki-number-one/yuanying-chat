@@ -3,11 +3,12 @@ package local.pocketchat;
 import java.util.*;
 
 /**
- * Pure-Java zero-regex O(1) lightweight third-party ad & tracker blocker for the Chromium IO hot path.
+ * Local Rust and Java third-party ad & tracker blocker for the Chromium IO hot path.
  * Never blocks main-frame navigations, first-party requests, or user-whitelisted top-level sites.
  */
 final class BrowserTrackerBlocker {
   private BrowserTrackerBlocker() {}
+  static final int MAX_WHITELIST_HOSTS = 1024;
 
   private static final Set<String> BLOCKED_DOMAINS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
       // Major third-party ad networks & SSPs/DSPs
@@ -34,6 +35,10 @@ final class BrowserTrackerBlocker {
       "umeng.com", "cnzz.com", "hm.baidu.com", "mmstat.com", "analytics.tiktok.com",
       "analytics.twitter.com", "newrelic.com", "nr-data.net", "bugsnag.com", "optimizely.com"
   )));
+
+  private static final java.util.concurrent.atomic.AtomicLong RUST_HITS = new java.util.concurrent.atomic.AtomicLong();
+
+  static long rustHitCount() { return RUST_HITS.get(); }
 
   static int ruleCount() {
     return BLOCKED_DOMAINS.size();
@@ -138,13 +143,19 @@ final class BrowserTrackerBlocker {
     if (!enabled || isMainFrame) return false;
     String reqHost = extractHost(requestUrl);
     if (reqHost.isEmpty()) return false;
-    if (!matchesBlockedDomain(reqHost)) return false;
     String pageHost = extractHost(pageUrl);
     if (!pageHost.isEmpty()) {
       if (isWhitelisted(pageHost, whitelistedSites)) return false;
       if (sameSite(reqHost, pageHost)) return false;
     }
-    return true;
+    if (PocketRustCore.isNativeActive() && requestUrl.length() <= 16384) {
+      org.json.JSONObject match = PocketRustCore.checkAdblockUrl(requestUrl);
+      if (match != null && match.optBoolean("blocked")) {
+        RUST_HITS.incrementAndGet();
+        return true;
+      }
+    }
+    return matchesBlockedDomain(reqHost);
   }
 
   static Set<String> parseWhitelist(String raw) {
@@ -154,7 +165,7 @@ final class BrowserTrackerBlocker {
       String norm = normalizeSiteHost(line);
       if (!norm.isEmpty()) {
         out.add(norm);
-        if (out.size() >= 128) break;
+        if (out.size() >= MAX_WHITELIST_HOSTS) break;
       }
     }
     return out.isEmpty() ? Collections.emptySet() : Collections.unmodifiableSet(out);
@@ -169,7 +180,7 @@ final class BrowserTrackerBlocker {
       if (norm.isEmpty()) continue;
       if (sb.length() > 0) sb.append('\n');
       sb.append(norm);
-      if (++count >= 128) break;
+      if (++count >= MAX_WHITELIST_HOSTS) break;
     }
     return sb.toString();
   }

@@ -36,7 +36,10 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     if(state!=null&&state.getBoolean(EXPORT_PICKER_PENDING)){
       picker=EXPORT;
       byte[] encrypted=state.getByteArray(EXPORT_CIPHERTEXT);
-      if(validExport(encrypted))pendingExport=encrypted.clone();
+      if(validExport(encrypted)){
+        pendingExport=encrypted.clone();
+        pendingExportIsPcenv=EnvironmentBundleCodec.isPcenvFile(encrypted);
+      }
     }else if(state!=null&&state.getBoolean(IMPORT_PICKER_PENDING))picker=IMPORT;
     showHome();
     if(picker==EXPORT)message("请选择备份保存位置");
@@ -47,7 +50,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     }
   }
 
-  private static int tone(int light,int dark){return AppAppearance.dark()?dark:light;}
+  private static int tone(int light,int dark){return ReferenceUi.tone(light,dark);}
   private static int appleBlue(){return ReferenceUi.brandBlue();}
   private static int appleGreenText(){return ReferenceUi.greenInk();}
   private static int appleRedText(){return ReferenceUi.redInk();}
@@ -109,7 +112,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     String ch=trimmed.isEmpty()?"环":trimmed.substring(0,trimmed.offsetByCodePoints(0,1));
     TextView badge=ReferenceUi.workspaceText(this,ch,14,tone(0xff4a4e59,0xffd0d4de),true);
     badge.setGravity(Gravity.CENTER);
-    badge.setBackground(new ReferenceSurfaces.AdaptiveSurface(this,9,0xfff6f7f9,0xff232732,0x12111827,0x1affffff));
+    badge.setBackground(new ReferenceSurfaces.AdaptiveSurface(this,9,0xfff8fafc,0xff232732,0x12111827,0x1affffff));
     badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     int sz=dp(32);
     row.removeViewAt(0);
@@ -138,7 +141,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     scroll.setClipToPadding(false);
     NativeControls.prepare(scroll);
     scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
-    FrameLayout header=ReferenceUi.horologyHeader(this,"环境打包与迁移",".pcenv 全量加密迁移 · 兼容旧版模板",this::finish,scroll);
+    FrameLayout header=ReferenceUi.horologyHeader(this,"环境打包与迁移","跨端配置 · Android 全量备份 · 旧版模板",this::finish,scroll);
     root.addView(header,new LinearLayout.LayoutParams(-1,-2));
     FrameLayout viewport=new FrameLayout(this);
     viewport.setClipChildren(true);viewport.setClipToPadding(true);
@@ -158,7 +161,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
 
     LinearLayout actions=SettingsWorkspaceStyle.group(this);
     polishSettingsGroup(actions);
-    SettingsWorkspaceStyle.row(this,actions,"加密打包全量环境 (.pcenv)","勾选打包指纹、网络/DoH、书签、密码本与 Cookie","backup",this::choosePcenvSource);
+    SettingsWorkspaceStyle.row(this,actions,"加密打包环境 (.pcenv)","跨端配置或 Android 全量备份","backup",this::choosePcenvSource);
     polishRowIcon(actions,"backup");
     SettingsWorkspaceStyle.row(this,actions,"选择迁移包并恢复 (.pcenv / .pocketcfg)","自动识别格式，解密预览后创建独立新环境","undo",this::chooseBackupFile);
     polishRowIcon(actions,"undo");
@@ -184,8 +187,9 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     cpLp.setMargins(dp(12),dp(12),dp(12),dp(2));
     scope.addView(cryptoPlate,cpLp);
     int green=appleGreenText();
-    scopeRow(scope,"check",green,green,true,".pcenv 全量迁移包（推荐）","可自由勾选打包精细指纹、代理/DoH 策略、书签收藏、拦截白名单、本环境密码本/2FA，以及从浏览器菜单打包时附带的 Cookie 会话全集。");
-    scopeRow(scope,"lock",appleSecondary(),DesignUi.TEXT,false,"安全保证","所有迁移包均以 PBKDF2-HMAC-SHA256 (210,000 次) + AES-256-GCM 端到端加密；恢复时自动创建全新隔离槽位与独立指纹种子，绝不覆盖现有环境。");
+    scopeRow(scope,"check",green,green,true,"PCENV.v2 · 与 iPad 互通","迁移名称、地区标签、指纹和拦截白名单。导入时匹配本机支持的机型，生成新种子。");
+    scopeRow(scope,"backup",green,green,true,"PCENV.v1 · Android 全量备份","可勾选指纹、网络、书签、拦截白名单与密码本。需要登录 Cookie 时请从浏览器菜单打包。");
+    scopeRow(scope,"lock",appleSecondary(),DesignUi.TEXT,false,"安全保证","跨端 v2 使用 Argon2id，Android 全量 v1 使用 PBKDF2，均以 AES-256-GCM 加密。恢复时创建独立环境。");
     body.addView(scope,new LinearLayout.LayoutParams(-1,-2));
     scopeNote(body,"请妥善保管加密密码，忘记后无法解密备份。",8);
     setContentView(root);
@@ -302,10 +306,13 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,creating?"加密备份":"打开加密备份");
     dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     LinearLayout card=ReferenceUi.modalGroup(this);
-    EditText password=ReferenceUi.modalInput(card,"备份密码","","10–256 个字符",false);
+    boolean openingPortable=!creating&&EnvironmentBundleCodec.isV2(pending);
+    int minLen=openingPortable?1:!creating&&EnvironmentBundleCodec.isPcenvFile(pending)?EnvironmentBundleCodec.MIN_PASSWORD_LEN:10;
+    String hint=openingPortable?"输入原口令，保留首尾空格":minLen+"–256 个字符";
+    EditText password=ReferenceUi.modalInput(card,"备份密码","",hint,false);
     password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
     password.setSaveEnabled(false);
-    password.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
+    if(!openingPortable)password.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
     DesignUi.visiblePassword(password);
     ReferenceUi.PasswordMeter meter=creating?new ReferenceUi.PasswordMeter(this):null;
     if(meter!=null)card.addView(meter.view,new LinearLayout.LayoutParams(-1,-2));
@@ -338,10 +345,9 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     dialog.setOnDismissListener(d->{password.setText("");if(repeat!=null)repeat.setText("");});
     dialog.buttons("取消",dialog::dismiss,creating?"选择保存位置":"解密并预览",()->{
       int length=password.length();
-      int minLen=creating?10:EnvironmentBundleCodec.MIN_PASSWORD_LEN;
-      if(length<minLen||length>256){
+      if(length<minLen||(!openingPortable&&length>256)){
         if(meter!=null)meter.update(password.getText());
-        else{error.setText(R.string.backup_password_length_error);error.setVisibility(View.VISIBLE);}
+        else{error.setText(minLen==10?getString(R.string.backup_password_length_error):hint);error.setVisibility(View.VISIBLE);}
         if(password.getBackground() instanceof ReferenceUi.FieldWell)((ReferenceUi.FieldWell)password.getBackground()).setError(true);
         ReferenceUi.hapticReject(password);password.requestFocus();dialog.resize();return;
       }
@@ -377,7 +383,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
           list.setClipToOutline(true);
           for(int i=0;i<names.size();i++){
             final int slot=slots.get(i);
-            SettingsWorkspaceStyle.row(this,list,names.get(i),"打包为 .pcenv 全量加密迁移包","window",()->{
+            SettingsWorkspaceStyle.row(this,list,names.get(i),"选择 .pcenv 打包方式","window",()->{
               dialog.dismiss();
               openPcenvExportOptions(slot,false);
             });
@@ -398,7 +404,12 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     int vaultCount=EnvironmentVaultStore.count(this,slot);
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"打包 .pcenv · "+envName).asSheet();
     if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    dialog.note("选择要随迁移包加密导出的内容；恢复时将在新设备自动创建独立环境槽位。");
+    boolean available=PocketRustCore.isNativeActive();
+    dialog.note(available?"跨端包仅含名称、地区标签、指纹和拦截白名单。Linux 机型会映射为 Windows。关闭跨端模式可选 Android 全量备份。":"当前使用 Android 全量备份 v1。跨端包需要 Rust 内核。");
+    LinearLayout modeCard=ReferenceUi.modalGroup(this);
+    CompoundButton portable=ReferenceUi.modalSwitchRow(modeCard,"PCENV.v2 · 与 iPad 互通",available);
+    portable.setEnabled(available);
+    dialog.body.addView(modeCard,new LinearLayout.LayoutParams(-1,-2));
 
     LinearLayout optsCard=ReferenceUi.modalGroup(this);
     Switch swFp=ReferenceUi.modalSwitchRow(optsCard,"精细指纹策略（机型/时区/语言/定位/WebGL）",true);
@@ -407,11 +418,18 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     Switch swCk=hasStagedCookies?ReferenceUi.modalSwitchRow(optsCard,"当前环境 Cookie 登录会话（已就绪）",true):null;
     Switch swVault=ReferenceUi.modalSwitchRow(optsCard,"本环境密码本与 2FA 密钥（"+vaultCount+" 条）",vaultCount>0);
     dialog.body.addView(optsCard,new LinearLayout.LayoutParams(-1,-2));
+    optsCard.setVisibility(available?View.GONE:View.VISIBLE);
+    portable.setOnCheckedChangeListener((button,checked)->{
+      ReferenceUi.hapticTick(button);
+      optsCard.setVisibility(checked?View.GONE:View.VISIBLE);
+      dialog.resize();
+    });
     if(!hasStagedCookies){
-      ReferenceUi.modalFooterNote(dialog.body,"提示：若需一并打包登录 Cookie，请从该环境的「浏览器菜单 → 打包迁移此环境 (.pcenv)」进入。");
+      ReferenceUi.modalFooterNote(dialog.body,"提示：Android 全量备份如需打包登录 Cookie，请从该环境的「浏览器菜单 → 打包迁移此环境 (.pcenv)」进入。");
     }
     dialog.buttons("取消",dialog::dismiss,"设置密码并导出",()->{
       EnvironmentBundleManager.ExportOptions opts=new EnvironmentBundleManager.ExportOptions();
+      opts.portable=portable.isChecked();
       opts.includeFingerprint=swFp.isChecked();
       opts.includeNetwork=swNet.isChecked();
       opts.includeBookmarks=swBm.isChecked();
@@ -435,9 +453,12 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
         if(readStagedCookies){
           try{
             SecretStore st=new SecretStore(Profiles.context(this,slot));
-            byte[] rawCk=st.get(EXPORT_COOKIES_SLOT);
+            byte[] rawCk=!opts.portable&&opts.includeCookies?st.get(EXPORT_COOKIES_SLOT):null;
             st.remove(EXPORT_COOKIES_SLOT);
-            if(rawCk!=null&&rawCk.length>0)cookiesJson=new String(rawCk,java.nio.charset.StandardCharsets.UTF_8);
+            if(rawCk!=null&&rawCk.length>0){
+              cookiesJson=new String(rawCk,java.nio.charset.StandardCharsets.UTF_8);
+              Arrays.fill(rawCk,(byte)0);
+            }
           }catch(Exception ignored){}
         }
         EnvironmentBundleCodec.Bundle bundle=EnvironmentBundleManager.capture(this,slot,opts,cookiesJson);
@@ -500,10 +521,10 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
       boolean written=false,verified=false;try{try(OutputStream stream=getContentResolver().openOutputStream(uri,"w")){if(stream==null)throw new IOException();stream.write(bytes);stream.flush();}written=true;
         try(InputStream stream=getContentResolver().openInputStream(uri)){byte[] reread=EnvironmentBundleCodec.readBounded(stream);try{verified=java.security.MessageDigest.isEqual(bytes,reread);}finally{Arrays.fill(reread,(byte)0);}}
       }catch(Exception ignored){}finally{Arrays.fill(bytes,(byte)0);}
-      boolean accepted=written,complete=verified;runOnUiThread(()->{if(!active(serial))return;busy=false;message(complete?(isPcenv?"全量环境迁移包 (.pcenv) 已保存并回读校验一致，请妥善保管加密密码。":"轻量模板备份已保存并读回核对，请保管密码。"):accepted?"文件已交给保存器，但读回未确认，请检查备份文件并重试。":"备份写入未完成，请删除不完整文件后重试");});
+      boolean accepted=written,complete=verified;runOnUiThread(()->{if(!active(serial))return;busy=false;message(complete?(isPcenv?"环境迁移包 (.pcenv) 已保存并回读校验一致，请妥善保管加密密码。":"轻量模板备份已保存并读回核对，请保管密码。"):accepted?"文件已交给保存器，但读回未确认，请检查备份文件并重试。":"备份写入未完成，请删除不完整文件后重试");});
     });}else{message("正在读取备份…");worker.execute(()->{
       byte[] bytes=null;try{if(!active(serial))return;try(InputStream stream=getContentResolver().openInputStream(uri)){bytes=EnvironmentBundleCodec.readBounded(stream);}}catch(Exception ignored){}
-      byte[] ready=bytes;runOnUiThread(()->{if(!active(serial)){if(ready!=null)Arrays.fill(ready,(byte)0);return;}busy=false;if(ready==null||ready.length==0){message("备份不可读取或超过 4 MB 上限，原环境未改变");return;}pending=ready;password(false,this::decrypt);});
+      byte[] ready=bytes;runOnUiThread(()->{if(!active(serial)){if(ready!=null)Arrays.fill(ready,(byte)0);return;}busy=false;if(ready==null||ready.length==0){message("备份不可读取或超过体积上限，原环境未改变");return;}if(EnvironmentBundleCodec.isV2(ready)&&!PocketRustCore.isNativeActive()){Arrays.fill(ready,(byte)0);message("PCENV.v2 需要 Rust 内核，原环境未改变");return;}pending=ready;password(false,this::decrypt);});
     });}
   }
   void decrypt(char[] password){
@@ -531,13 +552,14 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
   }
 
   void previewPcenv(EnvironmentBundleCodec.Bundle bundle){
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"恢复全量环境 (.pcenv)");
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,bundle.portableProfile!=null?"恢复跨端配置 · PCENV.v2":"恢复全量环境 (.pcenv)");
     styleAppleSheet(dialog);
     if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     LinearLayout summary=DesignUi.column(this);
     summary.setBackground(sheetGroupCard());
     summary.setPadding(dp(16),dp(4),dp(16),dp(4));
     detailRow(summary,"原环境名称",bundle.envName).setTextIsSelectable(true);
+    if(!bundle.portableRegion.isEmpty())detailRow(summary,"地区标签",bundle.portableRegion);
     detailRow(summary,"包含内容",bundle.previewSummary()).setTextIsSelectable(true);
     if(!bundle.appVersion.isEmpty())detailRow(summary,"导出版本","PocketChat "+bundle.appVersion);
     dialog.body.addView(summary,new LinearLayout.LayoutParams(-1,-2));
@@ -550,7 +572,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     dialog.body.addView(nameCard,np);
 
     LinearLayout guarantee=ReferenceUi.modalBanner(this,"shield","将创建独立新环境，现有环境零影响",
-        "导入后自动生成全新硬件指纹种子；如含迁移 Cookie，首次打开该环境浏览器时将自动还原至独立 CefriumProfile。",true);
+        bundle.portableProfile!=null?"将匹配 Chromium 机型并生成新种子，iPadOS 映射为 macOS。Android 白名单也放行子域名，请在浏览前核对网络和白名单。":"导入后自动生成全新硬件指纹种子；如含迁移 Cookie，首次打开该环境浏览器时将自动还原至独立 CefriumProfile。",true);
     LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,-2);
     gp.topMargin=dp(10);
     dialog.body.addView(guarantee,gp);
@@ -562,7 +584,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
       if(targetName.isEmpty())targetName=bundle.envName;
       final String chosenName=targetName;
       busy=true;long serial=owner;dialog.primary().setEnabled(false);
-      error.setTextColor(appleSecondary());error.setText("正在导入全量环境…");error.setVisibility(View.VISIBLE);dialog.resize();
+      error.setTextColor(appleSecondary());error.setText("正在导入环境…");error.setVisibility(View.VISIBLE);dialog.resize();
       worker.execute(()->{
         int slot=-1;String issue="";
         try{

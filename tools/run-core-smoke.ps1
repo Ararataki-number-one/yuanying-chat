@@ -9,6 +9,9 @@
 [CmdletBinding()]
 param(
     [string]$BaselineApk = "",
+    [string]$RustLibrary = "$env:USERPROFILE\.gemini\antigravity\scratch\pocket-core\target\release\pocket_core.dll",
+    [string]$IPadFixture = "$env:USERPROFILE\.gemini\antigravity\scratch\PocketChat-iPad\scripts\fixtures\environment-v2.json",
+    [string]$JsonJar = $env:PROFILE_ANDROID_JSON_JAR,
     [switch]$SkipGradleBuild
 )
 
@@ -28,7 +31,24 @@ Write-Host ">>> 1/4 运行全套纯 JVM 主机回归测试" -ForegroundColor Cya
 $tmp = Join-Path $env:TEMP ("pocketchat-smoke-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 try {
-    & $JavacExe -encoding UTF-8 -d $tmp `
+    # Same offline org.json host fixture as the network suites. Android supplies org.json on device.
+    if (!$JsonJar) {
+        $JsonJar = Join-Path $RepoRoot "work\profile-host\android-json.jar"
+        if (!(Test-Path -LiteralPath $JsonJar -PathType Leaf)) {
+            $JsonJar = Join-Path (Split-Path $ToolchainRoot) "pocketchat-download-tests\deps\android-json.jar"
+        }
+    }
+    if (!(Test-Path -LiteralPath $JsonJar -PathType Leaf)) { throw "Specify the host Android JSON jar with -JsonJar" }
+    $classpath = "$tmp;$JsonJar"
+    & $JavacExe -encoding UTF-8 -cp $JsonJar -d $tmp `
+        "$RepoRoot\app\src\main\java\local\pocketchat\AppearanceColors.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\J.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\ChromiumFingerprintSpec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\PocketRustCore.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\PortableFingerprint.java" `
+        "$RepoRoot\tests\AppearanceColorsTest.java" `
+        "$RepoRoot\tests\browser-runtime\AppearancePaletteTest.java" `
+        "$RepoRoot\tests\browser-runtime\PocketRustCoreJniTest.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\Sha256.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\AppLockPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\AppUpdatePolicy.java" `
@@ -69,14 +89,29 @@ try {
         'local.pocketchat.AppUpdateTransferTest',
         'local.pocketchat.AppUpdateParallelTest',
         'local.pocketchat.AppUpdateZipReuseTest',
-        'local.pocketchat.PocketCoreFeaturesTest'
+        'local.pocketchat.PocketCoreFeaturesTest',
+        'local.pocketchat.AppearanceColorsTest',
+        'local.pocketchat.AppearancePaletteTest'
     )) {
-        & $JavaExe -cp $tmp $cls
+        & $JavaExe --enable-native-access=ALL-UNNAMED "-Dpocketchat.rust.lib=$tmp\missing.dll" -cp $classpath $cls
         if ($LASTEXITCODE -ne 0) { throw "$cls 失败 ($LASTEXITCODE)" }
     }
+    $jniTest = 'local.pocketchat.PocketRustCoreJniTest'
+    & $JavaExe --enable-native-access=ALL-UNNAMED "-Dpocketchat.rust.lib=$tmp\missing.dll" -cp $classpath $jniTest fallback
+    if ($LASTEXITCODE) { throw "JNI fallback test failed" }
+    if (Test-Path -LiteralPath $RustLibrary -PathType Leaf) {
+        $dll = (Resolve-Path -LiteralPath $RustLibrary).Path
+        $fixture = @()
+        if (Test-Path -LiteralPath $IPadFixture -PathType Leaf) { $fixture += $IPadFixture }
+        & $JavaExe --enable-native-access=ALL-UNNAMED -Xcheck:jni "-Dpocketchat.rust.lib=$dll" -cp $classpath $jniTest live @fixture
+        if ($LASTEXITCODE) { throw "Live Rust JNI test failed" }
+        Write-Host "  [JNI] Running feature regressions again with native integration"
+        & $JavaExe --enable-native-access=ALL-UNNAMED -Xcheck:jni "-Dpocketchat.rust.lib=$dll" -cp $classpath local.pocketchat.PocketCoreFeaturesTest
+        if ($LASTEXITCODE) { throw "Native integration regression failed" }
+    } else { Write-Host "  [SKIP] No host DLL, fallback tested only" }
     Write-Host "  [OK] 主机回归全部通过" -ForegroundColor Green
 } finally {
-    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if (-not $SkipGradleBuild) {
@@ -88,10 +123,15 @@ if (-not $SkipGradleBuild) {
     $env:GRADLE_OPTS = "-Xmx4g -Dfile.encoding=UTF-8"
     Push-Location $RepoRoot
     try {
-        & $GradleBat :app:verifyMihomoBinaries :app:assembleDebug :app:assembleRelease :app:lintRelease --no-daemon --offline
+        & $GradleBat :app:verifyRustCoreBinaries :app:verifyMihomoBinaries :app:assembleDebug :app:assembleRelease :app:lintRelease --no-daemon --offline
         if ($LASTEXITCODE -ne 0) { throw "Gradle 构建/Lint 失败 ($LASTEXITCODE)" }
     } finally { Pop-Location }
-    Write-Host "  [OK] Debug/Release APK 与 Lint 全部通过" -ForegroundColor Green
+    $lintPath = Join-Path $RepoRoot 'app\build\reports\lint-results-release.xml'
+    [xml]$lintXml = Get-Content -LiteralPath $lintPath -Raw -Encoding UTF8
+    $lintErrors = $lintXml.SelectNodes('/issues/issue[@severity="Error" or @severity="Fatal"]').Count
+    $lintWarnings = $lintXml.SelectNodes('/issues/issue[@severity="Warning"]').Count
+    if ($lintErrors -ne 0) { throw "Lint Release errors: $lintErrors" }
+    Write-Host "  [OK] Debug/Release APK, Lint Release: $lintErrors errors, $lintWarnings warnings" -ForegroundColor Green
 } else {
     Write-Host "`n>>> 2/4 已跳过 Gradle 构建 (-SkipGradleBuild)" -ForegroundColor Yellow
 }
@@ -109,6 +149,22 @@ $fi = Get-Item $unsignedApk
 Write-Host ("  APK 体积: {0:N0} bytes ({1:N2} MB)" -f $fi.Length, ($fi.Length / 1MB))
 $z = [System.IO.Compression.ZipFile]::OpenRead($unsignedApk)
 try {
+    $kept = @{ 'Lorg/yaml/snakeyaml/TypeDescription;' = $false; 'Llocal/pocketchat/PocketRustCore;' = $false }
+    $bridge = Join-Path $RepoRoot 'app\src\main\java\local\pocketchat\PocketRustCore.java'
+    $nativeMethods = [regex]::Matches([IO.File]::ReadAllText($bridge), 'private static native String (native\w+)\(')
+    if ($nativeMethods.Count -ne 10) { throw 'Unexpected JNI declaration count' }
+    foreach ($method in $nativeMethods) { $kept[$method.Groups[1].Value] = $false }
+    foreach ($dex in $z.Entries | Where-Object { $_.FullName -match '^classes\d*\.dex$' }) {
+        $stream = New-Object System.IO.BinaryReader($dex.Open())
+        try { $text = [Text.Encoding]::ASCII.GetString($stream.ReadBytes($dex.Length)) } finally { $stream.Dispose() }
+        foreach ($descriptor in @($kept.Keys)) {
+            if ($text.Contains($descriptor + [char]0)) { $kept[$descriptor] = $true }
+        }
+    }
+    foreach ($descriptor in $kept.Keys) {
+        if (!$kept[$descriptor]) { throw "Missing name in release DEX: $descriptor" }
+    }
+    Write-Host "  [OK] DEX TypeDescription + PocketRustCore + 10 JNI methods"
     $z.Entries | Group-Object {
         if ($_.FullName -match '^lib/') { 'lib/*' }
         elseif ($_.FullName -match '^classes.*\.dex$') { 'classes*.dex' }
@@ -176,7 +232,7 @@ public class ReuseEstimate {
         Write-Host ("  基线 APK: {0}" -f (Split-Path -Leaf $BaselineApk))
         Write-Host ("  测算结果: {0}" -f ($est -join " ")) -ForegroundColor Green
     } finally {
-        Remove-Item $crcTmp -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $crcTmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 } else {
     Write-Host "  未指定 -BaselineApk，跳过基线增量测算。"

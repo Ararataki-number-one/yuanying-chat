@@ -6,7 +6,7 @@
     自动从 app/build.gradle 读取 versionName / versionCode、从当前 git HEAD 读取源码提交与树哈希，
     并在本机终端私密读取签名密钥库密码（不落盘、不回显，结束自动清理），完成全链路发布：
       1. 校验本地工具链、干净 git 工作区、docs/RELEASE-v<Version>.md 发布说明
-      2. 校验未签名 ARM64 APK 契约（包名、版本、minSdk=26、非 debuggable、全竖屏 Activity、libcef.so、libmihomo.so）并 16KB 页对齐
+      2. 校验未签名 ARM64 APK 契约（包名、版本、minSdk=26、非 debuggable、逐项核对 Activity 方向、libcef.so、libmihomo.so、libpocket_core.so）并 16KB 页对齐
       3. 可选自动推送 release/chromium-<Version> 分支，校验远端提交与标签可用性
       4. 使用原正式版证书签名（apksigner --alignment-preserved true）
       5. 验证签名证书 SHA-256 与 16KB 页对齐，并生成符合客户端更新协议的 release-manifest.json
@@ -15,7 +15,7 @@
       8. 通过 GitHub Contents API 原子更新 main 分支 README.md 顶部正式版入口（保留历史说明）
 
 .EXAMPLE
-    # 干跑演练（校验当前构建产物与契约，不签名、不修改 GitHub）：
+    # 本地演练不签名、不访问 GitHub。加 -CheckRemote 可在演练时附加远端预检。
     powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -DryRun
 
 .EXAMPLE
@@ -39,6 +39,7 @@ param(
     [switch]$PushBranch,
     [switch]$AllowDirty,
     [switch]$DryRun,
+    [switch]$CheckRemote,
     [switch]$SkipHomepageUpdate
 )
 
@@ -210,7 +211,8 @@ $JavaExe      = Resolve-Tool "java" @(
 $ZipalignExe  = Resolve-Tool "zipalign" @((Join-Path $BuildToolsDir "zipalign.exe"))
 $Aapt2Exe     = Resolve-Tool "aapt2" @((Join-Path $BuildToolsDir "aapt2.exe"))
 $ApkSignerJar = Resolve-Tool "apksigner.jar" @((Join-Path $BuildToolsDir "lib\apksigner.jar"))
-$GhExe        = Resolve-Tool "gh" @("C:\Program Files\GitHub CLI\gh.exe")
+$remotePreflight = !$DryRun -or $CheckRemote
+$GhExe = if ($remotePreflight) { Resolve-Tool "gh" @("C:\Program Files\GitHub CLI\gh.exe") }
 $CurlExe      = Resolve-Tool "curl.exe" @("C:\Windows\System32\curl.exe")
 
 if ([string]::IsNullOrWhiteSpace($KeystorePath)) {
@@ -239,25 +241,36 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
 
     $tree = & $Aapt2Exe dump xmltree $ApkPath --file AndroidManifest.xml
     if ($LASTEXITCODE -ne 0) { Fail "aapt2 dump xmltree 失败: $ApkPath" }
-    $activities = @()
+    # Match only attributes belonging to this element, never names of nested intent filters.
+    $portrait = @('BrandLaunchActivity', 'EnvironmentResetActivity', 'EnvironmentDeleteActivity',
+                  'AppUpdateActivity', 'QrScanActivity') + @(1..7 | ForEach-Object { "ProfileActivity$_" })
+    $adaptive = @('BrowserActivity', 'MainActivity', 'WindowHomeActivity', 'AppSettingsActivity',
+                  'DownloadCenterActivity', 'NetworkImportActivity', 'EnvironmentConfigBackupActivity') +
+                @(1..7 | ForEach-Object { 'BrowserActivity$Profile' + $_ })
+    $seen = @()
+    $portraitCount = 0
+    $adaptiveCount = 0
     for ($i = 0; $i -lt $tree.Count; $i++) {
-        if ($tree[$i] -match 'E: activity ') {
-            for ($j = $i + 1; $j -lt [Math]::Min($i + 15, $tree.Count); $j++) {
-                if ($tree[$j] -match 'android:name\(0x01010003\)="([^"]+)"') {
-                    $activities += $Matches[1]
-                    break
-                }
+        if ($tree[$i] -notmatch '^\s*E: activity\s') { continue }
+        $name = ''
+        $orientation = ''
+        for ($j = $i + 1; $j -lt $tree.Count -and $tree[$j] -match '^\s*A:'; $j++) {
+            if ($tree[$j] -match 'android:name\(0x01010003\)="local\.pocketchat\.([^"]+)"') {
+                $name = $Matches[1]
+            }
+            if ($tree[$j] -match 'android:screenOrientation\(0x0101001e\)=(\d+)\s*$') {
+                $orientation = $Matches[1]
             }
         }
+        if (!$name -or $seen -ccontains $name) { Fail "$Label APK 未知或重复的 Activity ($name)" }
+        $seen += $name
+        if ($portrait -ccontains $name -and $orientation -eq '1') { $portraitCount++ }
+        elseif ($adaptive -ccontains $name -and $orientation -eq '2') { $adaptiveCount++ }
+        else { Fail "$Label APK 屏幕方向契约异常 ($name, orientation=$orientation)" }
     }
-    $portraitCount = ($tree | Where-Object { $_ -match 'android:screenOrientation\(0x0101001e\)=1\s*$' }).Count
-    $adaptiveCount = ($tree | Where-Object { $_ -match 'android:screenOrientation\(0x0101001e\)=2\s*$' }).Count
-    $browserActivities = @($activities | Where-Object { $_ -match '^local\.pocketchat\.BrowserActivity(\$.*)?$' }).Count
-    if ($activities.Count -lt 20 -or $browserActivities -ne 8 -or $adaptiveCount -ne $browserActivities -or ($portraitCount + $adaptiveCount) -ne $activities.Count) {
-        Fail "$Label APK 屏幕方向契约异常 (activities=$($activities.Count), portrait=$portraitCount, adaptiveBrowser=$adaptiveCount)"
+    if ($portraitCount -ne 12 -or $adaptiveCount -ne 14 -or $seen.Count -ne 26) {
+        Fail "$Label APK Activity 集合不完整 (portrait=$portraitCount, user=$adaptiveCount)"
     }
-    $badActivities = @($activities | Where-Object { $_ -match 'Test|Instrumentation|androidx\.test|android\.test' })
-    if ($badActivities.Count -gt 0) { Fail ("$Label APK 包含测试组件: " + ($badActivities -join ", ")) }
 
     $treeText = $tree -join "`n"
     if ($treeText -notmatch 'UPDATE_CHANNEL"[\s\S]{0,200}value\(0x01010024\)="stable"') {
@@ -272,11 +285,12 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
         $entries = @($zip.Entries | ForEach-Object { $_.FullName })
         if ($entries -notcontains 'lib/arm64-v8a/libcef.so') { Fail "$Label APK 缺少 lib/arm64-v8a/libcef.so" }
         if ($entries -notcontains 'lib/arm64-v8a/libmihomo.so') { Fail "$Label APK 缺少 lib/arm64-v8a/libmihomo.so" }
+        if ($entries -cnotcontains 'lib/arm64-v8a/libpocket_core.so') { Fail "$Label APK 缺少 lib/arm64-v8a/libpocket_core.so" }
         $forbidden = @($entries | Where-Object { $_ -match '\.(jks|p12|keystore|pem|key)$' -or $_ -match '^assets/.*(test|fixture)' })
         if ($forbidden.Count -gt 0) { Fail ("$Label APK 包含敏感或测试文件: " + ($forbidden -join ", ")) }
     } finally { $zip.Dispose() }
 
-    Write-Pass "$Label APK 校验通过 (bytes=$($fi.Length), $([Math]::Round($fi.Length/1MB,2)) MB, sha256=$sha, portraitActivities=$portraitCount, adaptiveBrowserActivities=$adaptiveCount)"
+    Write-Pass "$Label APK 校验通过 (bytes=$($fi.Length), $([Math]::Round($fi.Length/1MB,2)) MB, sha256=$sha, portraitActivities=$portraitCount, adaptiveActivities=$adaptiveCount)"
     return [PSCustomObject]@{ Bytes = [int64]$fi.Length; Sha256 = $sha; PortraitActivities = [int]$portraitCount }
 }
 
@@ -348,9 +362,10 @@ if ($dirty -and -not $AllowDirty -and -not $DryRun) {
 }
 if (-not (Test-Path $UnsignedApkPath)) { Fail "找不到未签名 APK: $UnsignedApkPath" }
 if (-not (Test-Path $NotesPath)) { Fail "找不到发布说明: $NotesPath" }
-if ([string]::IsNullOrWhiteSpace($KeystorePath) -or -not (Test-Path $KeystorePath)) {
-    if ($DryRun) { Write-Warning "DryRun 提示：未指定或未找到 KeystorePath，演练模式跳过签名" }
-    else { Fail "找不到签名密钥库，请通过 -KeystorePath 或环境变量 POCKET_KEYSTORE_PATH 指定" }
+if ($DryRun) {
+    Write-Host "DryRun 仅校验未签名包，不使用签名密钥。"
+} elseif ([string]::IsNullOrWhiteSpace($KeystorePath) -or -not (Test-Path $KeystorePath)) {
+    Fail "找不到签名密钥库，请通过 -KeystorePath 或环境变量 POCKET_KEYSTORE_PATH 指定"
 } else {
     Write-Pass "密钥库就绪: $KeystorePath"
 }
@@ -368,6 +383,21 @@ Write-Pass "版本=$Version ($VersionCode), HEAD=$SourceCommit, 发布说明=$($
 # ==============================================================================
 # Step 2: Verify unsigned APK & 16KB page alignment
 # ==============================================================================
+# zipalign checks ZIP offsets. Validate ELF program headers independently on both ABIs.
+$ndk = if ($env:ANDROID_NDK_HOME) { $env:ANDROID_NDK_HOME } elseif ($env:ANDROID_NDK_ROOT) { $env:ANDROID_NDK_ROOT } else { Join-Path $SdkDir 'ndk\27.2.12479018' }
+$readelf = Resolve-Tool 'llvm-readelf' @((Join-Path $ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-readelf.exe'))
+foreach ($abi in 'arm64-v8a', 'x86_64') {
+    $folder = Join-Path $RepoRoot "app\src\main\jniLibs\$abi"
+    $libraries = @(Get-ChildItem -LiteralPath $folder -Filter '*.so' -File)
+    if ($libraries.Name -cnotcontains 'libpocket_core.so') { Fail "缺少 $abi Rust 内核" }
+    foreach ($lib in $libraries) {
+        $headers = & $readelf -lW $lib.FullName
+        if ($LASTEXITCODE) { Fail "无法解析 $abi/$($lib.Name)" }
+        $loads = @($headers | Where-Object { $_ -match '^\s*LOAD\s' })
+        if (!$loads.Count -or ($loads -notmatch '\s0x4000\s*$')) { Fail "$abi/$($lib.Name) PT_LOAD 未按 16KB 对齐" }
+        Write-Pass "$abi/$($lib.Name) PT_LOAD=$($loads.Count) p_align=0x4000"
+    }
+}
 Write-Step "2/8 校验未签名 $Version ARM64 APK 并执行 16KB 页对齐"
 $unsignedMeta = Verify-ApkContract -ApkPath $UnsignedApkPath -Label "未签名"
 if (-not [string]::IsNullOrWhiteSpace($ExpectedUnsignedSha256) -and ($unsignedMeta.Sha256 -cne $ExpectedUnsignedSha256.ToLowerInvariant())) {
@@ -383,15 +413,16 @@ Write-Pass "16KB 页对齐与验证通过"
 # ==============================================================================
 # Step 3: GitHub auth, source branch/commit, tag check
 # ==============================================================================
-Write-Step "3/8 校验 GitHub 登录状态、源码提交与标签状态"
-$prevErrAuth = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-& $GhExe auth status 2>&1 | Out-Null
-$ghAuthed = ($LASTEXITCODE -eq 0); $ErrorActionPreference = $prevErrAuth
-if (-not $ghAuthed) {
-    if ($DryRun) { Write-Warning "DryRun 提示：gh 未登录或离线，跳过远端 GitHub 预检，继续本地契约演练" }
-    else { Fail "gh 未登录，请先执行 gh auth login" }
-} else {
+$ghAuthed = $false
+if ($remotePreflight) {
+    Write-Step "3/8 校验 GitHub 登录状态、源码提交与标签状态"
+    $prevErrAuth = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & $GhExe auth status 2>&1 | Out-Null
+    $ghAuthed = ($LASTEXITCODE -eq 0); $ErrorActionPreference = $prevErrAuth
+    if (-not $ghAuthed) { Fail "gh 未登录，请先执行 gh auth login" }
     Write-Pass "GitHub CLI 登录有效"
+} else {
+    Write-Step "3/8 本地 DryRun 不连接 GitHub，正式发布仍需校验远端提交与标签"
 }
 
 if ($ghAuthed) {

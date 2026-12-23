@@ -8,12 +8,12 @@ final class NetworkWorkspaceUi {
   private static final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
   final Activity a;final FrameLayout host;final Handler main=new Handler(Looper.getMainLooper());private SubscriptionTask readTask;private boolean reloadPending;private String readFailure="";
   final NetworkCatalogUi catalogUi;final NetworkWindowDialogsUi windowDialogs;
-  LinearLayout root,box,tabHost,feedbackHost;Button filterButton;TextView pageSummary;ScrollView scroll;NetworkCatalog catalog;JSONArray windows=new JSONArray();int tab,filter,focus=-1;boolean focusPending,reading,closed,lastDark;long lastRead;String lastRendered="";Runnable afterRead;
-  NetworkWorkspaceUi(Activity a,FrameLayout host){this.a=a;this.host=host;this.lastDark=AppAppearance.dark();this.catalogUi=new NetworkCatalogUi(this);this.windowDialogs=new NetworkWindowDialogsUi(this);}
+  LinearLayout root,box,tabHost,feedbackHost;Button filterButton;TextView pageSummary;ScrollView scroll;NetworkCatalog catalog;JSONArray windows=new JSONArray();int tab,filter,focus=-1;boolean focusPending,reading,closed;int lastPalette;long lastRead;String lastRendered="";Runnable afterRead;
+  NetworkWorkspaceUi(Activity a,FrameLayout host){this.a=a;this.host=host;this.lastPalette=AppAppearance.paletteId();this.catalogUi=new NetworkCatalogUi(this);this.windowDialogs=new NetworkWindowDialogsUi(this);}
   int dp(int n){return ReferenceUi.dp(a,n);}
   void syncRootAppearance(){
     if(root==null)return;
-    lastDark=AppAppearance.dark();
+    lastPalette=AppAppearance.paletteId();
     root.setBackgroundColor(ReferenceUi.BG);
     AppAppearance.apply(root);
   }
@@ -28,13 +28,13 @@ final class NetworkWorkspaceUi {
     else{
       boolean reattached=root.getParent()!=host;
       if(reattached){host.removeAllViews();host.addView(root,new FrameLayout.LayoutParams(-1,-1));}
-      if(reattached||lastDark!=AppAppearance.dark())syncRootAppearance();
+      if(reattached||lastPalette!=AppAppearance.paletteId())syncRootAppearance();
       render();
     }
     fetch();
   }
   void layout(){
-    lastDark=AppAppearance.dark();lastRendered="";root=DesignUi.column(a);root.setBackgroundColor(ReferenceUi.BG);
+    lastPalette=AppAppearance.paletteId();lastRendered="";root=DesignUi.column(a);root.setBackgroundColor(ReferenceUi.BG);
     root.setClipChildren(false);root.setClipToPadding(false);
     LinearLayout head=DesignUi.row(a);head.setPadding(dp(22),dp(14),dp(18),dp(14));head.setClipChildren(false);head.setClipToPadding(false);
     LinearLayout heading=DesignUi.column(a);
@@ -139,7 +139,7 @@ final class NetworkWorkspaceUi {
     // Their lifecycle checks suppress all view updates after close.
   }
   WindowNetworkState state(JSONObject item){JSONObject row=item.optJSONObject("row"),stored=item.optJSONObject("runtime"),runtime=stored==null?new JSONObject():J.parse(stored.toString());boolean live=item.optBoolean("live");JSONObject metadata=item.optJSONObject("uiMetadata");if(metadata!=null&&metadata.optBoolean("available")&&row.optString("environmentId").equals(metadata.optString("environmentId"))&&row.optLong("generation")==metadata.optLong("generation")){NetworkCatalog.put(runtime,"uiDesiredRevision",metadata.optLong("desiredRevision"));NetworkCatalog.put(runtime,"uiAppliedRevision",metadata.optLong("appliedRevision"));}NetworkCatalog.put(runtime,"uiLive",live);return new WindowNetworkState(a,row,item.optJSONObject("config"),runtime,live,System.currentTimeMillis());}
-  void render(){if(box==null)return;if(lastDark!=AppAppearance.dark())syncRootAppearance();StringBuilder key=new StringBuilder((AppAppearance.dark()?"D|":"L|")+tab+"|"+filter+"|"+focus+"|");key.append(readFailure);if(catalog!=null){key.append(catalog.readError()).append(catalog.data.toString());for(int i=0;i<windows.length();i++){JSONObject item=windows.optJSONObject(i);WindowNetworkState s=state(item);key.append(s.name).append(s.state).append(s.connected).append(setupOnly(s,item)).append(s.mainline()).append(windowSubline(s)).append(NativeNetwork.hash(s.config.toString())).append(metadataSummary(item)).append(pendingSummary(item)).append(s.runtime.optLong("appliedRevision"));}}if(key.toString().equals(lastRendered)&&!focusPending)return;lastRendered=key.toString();boolean locate=focusPending;int y=scroll.getScrollY();filterButton.setVisibility(tab==0&&filter!=0?View.VISIBLE:View.GONE);filterButton.setText((filter==1?"已连接":"待连接 / 未配置")+" · 清除筛选");filterButton.setContentDescription((filter==1?"已连接":"待连接或未配置")+"，清除网络筛选");updatePageSummary();tabHost.removeAllViews();tabHost.addView(NetworkWorkspaceStyle.tabs(a,tab,this::select));box.removeAllViews();if(!readFailure.isEmpty()){empty("网络库读取失败",readFailure);box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(catalog==null)return;}if(catalog==null){TextView t=NetworkWorkspaceStyle.text(a,"正在读取窗口网络…",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);box.addView(t);return;}if(!catalog.readError().isEmpty()){empty("网络库暂时无法读取",catalog.readError());box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(tab==0)renderWindows();}else if(tab==0)renderWindows();else if(tab==1)renderSubscriptions();else renderExits();scroll.post(()->{if(!locate)scroll.scrollTo(0,y);});}
+  void render(){if(box==null)return;if(lastPalette!=AppAppearance.paletteId())syncRootAppearance();StringBuilder key=new StringBuilder(AppAppearance.paletteId()+"|"+tab+"|"+filter+"|"+focus+"|");key.append(readFailure);if(catalog!=null){key.append(catalog.readError()).append(catalog.data.toString());for(int i=0;i<windows.length();i++){JSONObject item=windows.optJSONObject(i);WindowNetworkState s=state(item);key.append(s.name).append(s.state).append(s.connected).append(setupOnly(s,item)).append(s.mainline()).append(windowSubline(s)).append(NativeNetwork.hash(s.config.toString())).append(metadataSummary(item)).append(pendingSummary(item)).append(s.runtime.optLong("appliedRevision"));}}if(key.toString().equals(lastRendered)&&!focusPending)return;lastRendered=key.toString();boolean locate=focusPending;int y=scroll.getScrollY();filterButton.setVisibility(tab==0&&filter!=0?View.VISIBLE:View.GONE);filterButton.setText((filter==1?"已连接":"待连接 / 未配置")+" · 清除筛选");filterButton.setContentDescription((filter==1?"已连接":"待连接或未配置")+"，清除网络筛选");updatePageSummary();tabHost.removeAllViews();tabHost.addView(NetworkWorkspaceStyle.tabs(a,tab,this::select));box.removeAllViews();if(!readFailure.isEmpty()){empty("网络库读取失败",readFailure);box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(catalog==null)return;}if(catalog==null){TextView t=NetworkWorkspaceStyle.text(a,"正在读取窗口网络…",ReferenceUi.SECONDARY_SIZE,ReferenceUi.MUTED,false);box.addView(t);return;}if(!catalog.readError().isEmpty()){empty("网络库暂时无法读取",catalog.readError());box.addView(ReferenceUi.link(a,"重新读取",this::reload),new LinearLayout.LayoutParams(-1,dp(48)));if(tab==0)renderWindows();}else if(tab==0)renderWindows();else if(tab==1)renderSubscriptions();else renderExits();scroll.post(()->{if(!locate)scroll.scrollTo(0,y);});}
   void focus(int slot){focus=slot;focusPending=true;filter=0;tab=0;}
   void updatePageSummary(){
     if(pageSummary==null)return;
@@ -157,7 +157,7 @@ final class NetworkWorkspaceUi {
     else pageSummary.setText(catalog.subscriptions(NetworkCatalog.EXIT).length()+" 个出口订阅 · "+catalog.exits().length()+" 个固定出口");
   }
   void renderWindows(){
-    LinearLayout group=DesignUi.column(a);int count=0;
+    LinearLayout group=new WorkspaceGrid(a);int count=0;
     for(int i=0;i<windows.length();i++){
       JSONObject item=windows.optJSONObject(i);WindowNetworkState s=state(item);if(!matches(s))continue;
       TextView name=NetworkWorkspaceStyle.text(a,s.name,ReferenceUi.CARD_TITLE_SIZE,ReferenceUi.TEXT,true);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -198,7 +198,7 @@ final class NetworkWorkspaceUi {
       }
       if(item.optBoolean("pendingNetwork"))description+="，等待应用："+pendingSummary(item);
       row.setContentDescription(description+"，查看窗口详情");
-      LinearLayout.LayoutParams card=new LinearLayout.LayoutParams(-1,-2);if(count>0)card.topMargin=dp(10);group.addView(row,card);count++;
+      LinearLayout.LayoutParams card=new LinearLayout.LayoutParams(-1,-2);group.addView(row,card);count++;
       if(s.slot==focus){
         if(focusPending){focusPending=false;row.post(()->scroll.smoothScrollTo(0,group.getTop()+row.getTop()));}
       }

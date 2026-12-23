@@ -173,7 +173,7 @@ final class ReferenceControls {
     TextView tile=new TextView(c);tile.setText(ch);tile.setTextSize(sizeDp>=32?14:13);
     tile.setTypeface(ReferenceUi.TYPE_SEMIBOLD);ReferenceUi.crisp(tile);
     tile.setTextColor(ReferenceUi.tone(0xff565b66,0xffd0d4de));tile.setGravity(Gravity.CENTER);
-    tile.setBackground(new ReferenceSurfaces.AdaptiveSurface(c,sizeDp>=32?9:8,0xfff6f7f9,0xff232732,0x12111827,0x1affffff));
+    tile.setBackground(new ReferenceSurfaces.AdaptiveSurface(c,sizeDp>=32?9:8,0xfff8fafc,0xff232732,0x12111827,0x1affffff));
     tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(c,sizeDp),dp(c,sizeDp));
     p.setMarginEnd(dp(c,12));tile.setLayoutParams(p);
@@ -1299,9 +1299,13 @@ final class ReferenceControls {
     private final GlassDock dock;private final int minimumHeight,verticalPadding;
     WorkspaceNavBar(Context c,GlassDock dock,int minimumHeight){
       super(c);this.dock=dock;this.minimumHeight=minimumHeight;verticalPadding=dp(c,16);
-      setOrientation(VERTICAL);addView(dock,new LinearLayout.LayoutParams(-1,minimumHeight));
+      setOrientation(VERTICAL);setGravity(Gravity.CENTER_HORIZONTAL);addView(dock,new LinearLayout.LayoutParams(-1,minimumHeight));
     }
     @Override protected void onMeasure(int widthSpec,int heightSpec){
+      // Keep the five destinations within thumb reach on wide workspaces.
+      int available=Math.max(0,MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight());
+      int preferred=dp(getContext(),Math.round(420*Math.max(1f,getResources().getConfiguration().fontScale)));
+      dock.getLayoutParams().width=available>preferred?preferred:LayoutParams.MATCH_PARENT;
       super.onMeasure(widthSpec,heightSpec);
       int count=dock.getChildCount();if(count==0)return;
       int columnWidth=Math.max(0,(dock.getMeasuredWidth()-dock.getPaddingLeft()-dock.getPaddingRight())/count);

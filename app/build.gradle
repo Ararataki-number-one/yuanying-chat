@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace 'local.pocketchat'
+    namespace = 'local.pocketchat'
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     buildToolsVersion '37.0.0'
     defaultConfig {
         applicationId 'local.pocketchat'
         minSdk 26
         targetSdk 35
-        versionCode 161
-        versionName '2.4.20'
+        versionCode 162
+        versionName '2.5.0'
         manifestPlaceholders = [
             releaseChannel: providers.gradleProperty('releaseChannel').orElse('stable').get(),
             candidateNumber: providers.gradleProperty('candidateNumber').orElse('0').get()
@@ -39,7 +39,7 @@ android {
             // Keep shrinkResources disabled: com.cefrium generates final org.chromium.*.R fields,
             // which are incompatible with AGP 9 optimized resource shrinking.
             // Unused locales are stripped safely via androidResources.localeFilters above.
-            shrinkResources false
+            shrinkResources = false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             debuggable false
         }
@@ -49,10 +49,10 @@ android {
     }
     splits {
         abi {
-            enable true
+            enable = true
             reset()
             include 'arm64-v8a', 'x86_64'
-            universalApk false
+            universalApk = false
         }
     }
     if (gradle.ext.has('pocketChatCefriumRepository')) {
@@ -68,7 +68,34 @@ android {
         if (!dir.isDirectory()) {
             throw new GradleException("pocketChatMihomoDir does not exist: ${dir}")
         }
-        sourceSets.main.jniLibs.setSrcDirs([dir])
+        // Local Mihomo may also be checked out. Sync only Rust when using the override.
+        def rustOnly = tasks.register('stageRustCore', Sync) {
+            from('src/main/jniLibs') { include '*/libpocket_core.so' }
+            into(layout.buildDirectory.dir('rust-jni'))
+        }
+        sourceSets.main.jniLibs.setSrcDirs([dir, rustOnly])
+        tasks.named('preBuild').configure { dependsOn rustOnly }
+    }
+}
+
+tasks.register('verifyRustCoreBinaries') {
+    group = 'verification'
+    description = 'Checks the two bundled direct JNI libraries against rust-core-checksums.json.'
+    def manifest = layout.projectDirectory.file('rust-core-checksums.json').asFile
+    def jni = layout.projectDirectory.dir('src/main/jniLibs').asFile
+    doLast {
+        def binaries = new groovy.json.JsonSlurper().parse(manifest).binaries
+        if (binaries.keySet() != ['arm64-v8a', 'x86_64'] as Set) {
+            throw new GradleException('Unexpected Rust ABI set')
+        }
+        binaries.each { abi, spec ->
+            def binary = new File(jni, "$abi/libpocket_core.so")
+            if (spec.file != "$abi/libpocket_core.so" || !binary.isFile() || binary.length() != spec.bytes ||
+                java.security.MessageDigest.getInstance('SHA-256').digest(binary.bytes).encodeHex().toString() != spec.sha256) {
+                throw new GradleException("Missing or invalid $abi libpocket_core.so")
+            }
+            logger.lifecycle("  [OK] Rust $abi: $spec.bytes bytes, sha256=$spec.sha256")
+        }
     }
 }
 

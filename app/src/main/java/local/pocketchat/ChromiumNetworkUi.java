@@ -113,6 +113,12 @@ final class ChromiumNetworkUi {
     return false;
   }
 
+  boolean remoteRouteVerified(ChromiumRuntime.Route route){
+    if(route.remoteInternal==null||route.remoteInternal.verifiedAt<=0)return false;
+    RemoteSnapshot latest=remoteTicket==route.ticket?remoteSnapshot:null;
+    return latest==null?!route.remoteInternal.degraded:!latest.degraded;
+  }
+
   ChromiumNetworkUi(BrowserActivity activity){
     this.activity=activity;
     row=DesignUi.column(activity);
@@ -294,6 +300,8 @@ final class ChromiumNetworkUi {
       clearCongestion();
     }
 
+    if(activity.inspector!=null)activity.inspector.network(status,
+        admitted?exitCountryForDetail:"",admitted?latencyShort:"",admitted&&!degraded);
     if(nodeLabel.isEmpty()){
       nodeLabel=admitted?address:"网络待连接";
     }
@@ -837,15 +845,16 @@ final class ChromiumNetworkUi {
     status.setPadding(activity.dp(2),0,activity.dp(2),activity.dp(8));
     sheet.body.addView(status);
 
-    ListView list=new ListView(activity);
+    ListView list=new ListView(activity){
+      @Override public boolean dispatchTouchEvent(MotionEvent event){
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN&&getParent()!=null)
+          getParent().requestDisallowInterceptTouchEvent(canScrollVertically(1)||canScrollVertically(-1));
+        return super.dispatchTouchEvent(event);
+      }
+    };
     list.setDivider(null);
     list.setDividerHeight(activity.dp(6));
     list.setNestedScrollingEnabled(true);
-    list.setOnTouchListener((v,event)->{
-      if(event.getActionMasked()==MotionEvent.ACTION_DOWN)
-        v.getParent().requestDisallowInterceptTouchEvent(v.canScrollVertically(1)||v.canScrollVertically(-1));
-      return false;
-    });
 
     final BaseAdapter[] adapterRef={null};
     final Runnable syncControls=()->{
@@ -986,7 +995,7 @@ final class ChromiumNetworkUi {
           busy[0]=true;
           syncControls.run();
           status.setTextColor(ReferenceUi.secondaryInk());
-          status.setText((entryOnly?"正在切换并核验出口 · ":"正在切换并核验固定出口 · ")+label+"…");
+          status.setText(activity.getString(entryOnly?R.string.entry_checking:R.string.fixed_exit_checking,label));
           sheet.resize();
           NativeNetwork.Callback done=(ok,msg)->{
             if(activity.destroyed||!sheet.isShowing())return;
@@ -995,7 +1004,7 @@ final class ChromiumNetworkUi {
               currentEntry[0]=node;
               ReferenceUi.hapticConfirm(sheet.root);
               status.setTextColor(ReferenceUi.greenInk());
-              status.setText("已切换至 "+label+(entryOnly?"（出口已核验）":"（固定出口已核验）"));
+              status.setText(activity.getString(entryOnly?R.string.entry_verified:R.string.fixed_exit_verified,label));
             }else{
               ReferenceUi.hapticReject(sheet.root);
               status.setTextColor(ReferenceUi.redInk());
@@ -1082,7 +1091,7 @@ final class ChromiumNetworkUi {
       status.setText("当前环境暂无可切换的入口节点，请先在网络设置中添加订阅入口。");
     }else if("正在读取允许池入口与延迟…".contentEquals(status.getText())){
       status.setTextColor(ReferenceUi.secondaryInk());
-      status.setText("共 "+allEntries.size()+" 个允许入口 · 点按即可热切换");
+      status.setText(activity.getString(R.string.entry_pool_size,allEntries.size()));
     }
     Rect visible=new Rect();
     activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);

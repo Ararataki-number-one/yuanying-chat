@@ -11,7 +11,8 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import org.json.JSONObject;
 
-/** Native, read-only Horology dashboard. Drawing and rendering never perform network I/O. */
+/** Native, read-only environment dashboard. Drawing and rendering never perform network I/O. */
+@android.annotation.SuppressLint("ViewConstructor") // Built by EnvironmentOverviewUi with a validated slot and actions, never inflated.
 final class EnvironmentOverviewDashboard extends LinearLayout {
   final MainActivity a;
   final int slot;
@@ -22,7 +23,9 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
   final View notesDivider,notesRow,groupDivider,groupRow;
   final List<LinearLayout> cards=new ArrayList<>();
   String lastCopyableIp="";
-  boolean paletteDark,ipCopiedFeedback;
+  private final WorkbenchMetrics metrics;
+  int paletteCanvas;
+  boolean ipCopiedFeedback;
   int lastTone=-99;
   private final Runnable resetCopyIpIcon=new Runnable(){
     @Override public void run(){
@@ -35,7 +38,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
   }
   EnvironmentOverviewDashboard(MainActivity a,int slot,Runnable inspect,Runnable queryIp,Runnable inspectIdentity,Runnable details,Runnable enter,Runnable back){
     super(a);this.a=a;this.slot=slot;setOrientation(VERTICAL);setBackgroundColor(ReferenceUi.canvasBg());setContentDescription("环境仪表盘");
-    headerHost=new LinearLayout(a){@Override protected void onMeasure(int width,int height){super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),a.dp(760)),MeasureSpec.EXACTLY),height);}};
+    headerHost=new LinearLayout(a){@Override protected void onMeasure(int width,int height){super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),a.dp(1080)),MeasureSpec.EXACTLY),height);}};
     headerHost.setOrientation(VERTICAL);headerHost.setPadding(a.dp(18),a.dp(12),a.dp(18),a.dp(6));
     headerHost.setClipChildren(false);headerHost.setClipToPadding(false);
     FrameLayout headerCentered=new FrameLayout(a);
@@ -43,7 +46,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     headerCentered.addView(headerHost,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
     addView(headerCentered,new LinearLayout.LayoutParams(-1,-2));
 
-    body=new LinearLayout(a){@Override protected void onMeasure(int width,int height){super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),a.dp(760)),MeasureSpec.EXACTLY),height);}};
+    body=new LinearLayout(a){@Override protected void onMeasure(int width,int height){super.onMeasure(MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(width),a.dp(1080)),MeasureSpec.EXACTLY),height);}};
     body.setOrientation(VERTICAL);body.setPadding(a.dp(18),a.dp(4),a.dp(18),a.dp(24));
     FrameLayout centered=new FrameLayout(a);centered.addView(body,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
     ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.setClipToPadding(false);NativeControls.prepare(scroll);scroll.addView(centered);
@@ -59,10 +62,8 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     if(back!=null){
       Button backBtn=ReferenceUi.iconButton(a,"back","返回",()->{ReferenceUi.hapticClick(header);back.run();});
       backBtn.setPadding(0,0,0,0);backBtn.setElevation(0f);
-      ReferenceSurfaces.AdaptiveSurface backFace=new ReferenceSurfaces.AdaptiveSurface(a,21,0xfffbfcfe,0xff1c1f27,0x21111827,0x22ffffff,Math.max(1,Math.round(ReferenceUi.dpF(a,0.75f))));
-      backBtn.setBackground(new android.graphics.drawable.RippleDrawable(
-          android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x14111827,0x24ffffff)),
-          backFace,new ReferenceSurfaces.AdaptiveSurface(a,21,Color.WHITE,Color.WHITE)));
+      backBtn.setBackground(DesignUi.glass(a,21));
+      GlassMotion.press(backBtn,true);
       ReferenceUi.attachPressScale(backBtn,0.90f);
       LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(a.dp(42),a.dp(42));bp.setMarginEnd(a.dp(10));
       header.addView(backBtn,bp);
@@ -80,10 +81,16 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     clock=ReferenceUi.tabular(ReferenceUi.workspaceText(a,"",12,ReferenceUi.secondaryInk(),false));
     clock.setPadding(a.dp(back!=null?52:2),a.dp(5),0,a.dp(2));headerHost.addView(clock);
 
-    LinearLayout hero=card(body);
+    metrics=new WorkbenchMetrics(a,"当前环境","线路核验","指纹配置");
+    body.addView(metrics,new LinearLayout.LayoutParams(-1,-2));
+    WorkspaceGrid grid=new WorkspaceGrid(a,12,0);
+    body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout networkColumn=DesignUi.column(a);
+    grid.addView(networkColumn,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout hero=card(networkColumn);
     FrameLayout heroHead=new FrameLayout(a);
     View globe=new View(a);globe.setBackground(new Globe());globe.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    heroHead.addView(globe,new FrameLayout.LayoutParams(a.dp(168),a.dp(124),Gravity.RIGHT|Gravity.CENTER_VERTICAL));
+    heroHead.addView(globe,new FrameLayout.LayoutParams(a.dp(168),a.dp(124),Gravity.END|Gravity.CENTER_VERTICAL));
     LinearLayout heroCopy=DesignUi.column(a);
     LinearLayout statusRow=DesignUi.row(a);statusRow.setGravity(Gravity.CENTER_VERTICAL);
     flag=label("◎",26,ReferenceUi.brandBlue(),false);flag.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -129,7 +136,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     LinearLayout.LayoutParams qp=new LinearLayout.LayoutParams(0,-2,1.15f);qp.setMarginStart(a.dp(8));actions.addView(query,qp);
     hero.addView(actions);
 
-    LinearLayout window=card(body);heading(window,"窗口信息",null);
+    LinearLayout window=card(networkColumn);heading(window,"窗口信息",null);
     homePage=row(window,"默认主页",BrowserHomePresets.summary(BrowserPreferences.home(Profiles.context(a,slot)),BrowserPreferences.customHomeSites(a)),false,false);
     notesDivider=addSpecDivider(window);
     notes=row(window,"备注","",false,false);
@@ -139,7 +146,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     groupRow=window.getChildAt(window.getChildCount()-1);
     progress=row(window,"网络状态","正在准备环境",true,false);
 
-    LinearLayout identity=card(body);
+    LinearLayout identity=card(grid);
     audit=DesignUi.button(a,"指纹检测 ↗",false,()->{ReferenceUi.hapticClick(identity);inspectIdentity.run();});
     styleAuditPill();
     heading(identity,"指纹信息",audit);
@@ -177,7 +184,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     ReferenceUi.stylePill(enterButton,true,false);
     footer.addView(enterButton,new LinearLayout.LayoutParams(-1,-2));
     addView(footer,new LinearLayout.LayoutParams(-1,-2));
-    paletteDark=AppAppearance.dark();
+    paletteCanvas=ReferenceUi.canvasBg();
     syncStatusStyle(0);
     post(()->ReferenceUi.staggerReveal(body,28,130));
   }
@@ -226,11 +233,10 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     row.addView(name,new LinearLayout.LayoutParams(a.dp(86),-2));
     TextView text=ReferenceUi.workspaceText(a,value,13,ReferenceUi.inkPrimary(),false);
     if(monoValue)ReferenceUi.mono(text);else{text.setTypeface(ReferenceUi.TYPE_MEDIUM);ReferenceUi.tabular(text);}
-    text.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_HIGH_QUALITY);
     row.addView(text,new LinearLayout.LayoutParams(0,-2,1));card.addView(row);return text;
   }
   private void syncStatusStyle(int tone){
-    if(lastTone==tone&&paletteDark==AppAppearance.dark())return;
+    if(lastTone==tone&&paletteCanvas==ReferenceUi.canvasBg())return;
     lastTone=tone;
     int ink=tone==2?ReferenceUi.greenInk():tone==1?ReferenceUi.brandBlue():ReferenceUi.secondaryInk();
     statusDot.setImageDrawable(new ReferenceUi.HaloDotDrawable(a,ink));
@@ -275,8 +281,10 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
     }
   }
   void render(EnvironmentOverviewInfo.Snapshot v,JSONObject metadata){
-    if(paletteDark!=AppAppearance.dark()){
-      paletteDark=AppAppearance.dark();
+    metrics.update(String.format(Locale.ROOT,"%02d",slot+1),v.verified?"通过":v.checking?"检测中":"待核验",
+        v.fingerprintConfigured?"就绪":"待确认");
+    if(paletteCanvas!=ReferenceUi.canvasBg()){
+      paletteCanvas=ReferenceUi.canvasBg();
       setBackgroundColor(ReferenceUi.canvasBg());
       footer.setBackgroundColor(ReferenceUi.canvasBg());
       styleHeroActions();
@@ -287,7 +295,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
       invalidate();
     }
     syncStatusStyle(v.connected?2:v.checking?1:0);
-    update(clock,TimeZone.getDefault().getID()+"  "+new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.getDefault()).format(new Date())+" · 手机时间");
+    update(clock,TimeZone.getDefault().getID()+"  "+new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.getDefault()).format(new Date())+" · 设备时间");
     update(connection,v.connected?"线路已连接":v.checking?"正在检测":"尚未核验");
     updateAnimated(region,v.region.isEmpty()?(v.checking?"正在检测出口地区…":"地区未取得"):v.region+(v.regionSource.isEmpty()?"":" · "+v.regionSource));
     update(flag,flag(v.regionCode,v.region));
@@ -319,7 +327,29 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
   }
   static final class Globe extends Drawable {
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final RectF oval=new RectF();
-    @Override public void draw(Canvas c){Rect b=getBounds();paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1,b.width()/210f));paint.setColor(AppAppearance.dark()?0x226da4ff:0x160067d8);float x=b.centerX(),y=b.centerY(),rx=b.width()*.47f,ry=b.height()*.44f;int save=c.save();c.rotate(-22,x,y);oval.set(x-rx,y-ry,x+rx,y+ry);c.drawOval(oval,paint);for(int i=1;i<4;i++){float scale=i/4f;oval.set(x-rx*scale,y-ry,x+rx*scale,y+ry);c.drawOval(oval,paint);}for(int i=-2;i<=2;i++){float yy=y+i*ry/3;float xr=rx*(float)Math.sqrt(1-(yy-y)*(yy-y)/(ry*ry));c.drawLine(x-xr,yy,x+xr,yy,paint);}c.restoreToCount(save);}
+    @Override public void draw(Canvas c){
+      Rect b=getBounds();
+      paint.setStyle(Paint.Style.STROKE);
+      paint.setStrokeWidth(Math.max(1,b.width()/210f));
+      paint.setColor(ReferenceUi.brandAccent());
+      paint.setAlpha(AppAppearance.dark()?34:22);
+      float x=b.centerX(),y=b.centerY(),rx=b.width()*.47f,ry=b.height()*.44f;
+      int save=c.save();
+      c.rotate(-22,x,y);
+      oval.set(x-rx,y-ry,x+rx,y+ry);
+      c.drawOval(oval,paint);
+      for(int i=1;i<4;i++){
+        float scale=i/4f;
+        oval.set(x-rx*scale,y-ry,x+rx*scale,y+ry);
+        c.drawOval(oval,paint);
+      }
+      for(int i=-2;i<=2;i++){
+        float yy=y+i*ry/3;
+        float xr=rx*(float)Math.sqrt(1-(yy-y)*(yy-y)/(ry*ry));
+        c.drawLine(x-xr,yy,x+xr,yy,paint);
+      }
+      c.restoreToCount(save);
+    }
     @Override public void setAlpha(int a){}@Override public void setColorFilter(ColorFilter f){}@Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
   }
 }

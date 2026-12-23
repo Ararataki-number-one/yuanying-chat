@@ -9,7 +9,7 @@ import java.util.Locale;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/** Pure-Java zero-dep RFC 6238 TOTP (2FA) & otpauth:// URI parser/generator. */
+/** RFC 6238 TOTP (2FA) & otpauth:// URI parser/generator. */
 final class TotpGenerator {
   private TotpGenerator() {}
 
@@ -193,6 +193,14 @@ final class TotpGenerator {
   static Result generate(String secretOrUri, long nowMillis) {
     Spec spec = parse(secretOrUri);
     long nowSec = Math.floorDiv(nowMillis, 1000L);
+    if (nowSec >= 0 && DEFAULT_ALGO.equals(spec.algorithm)
+        && spec.period == DEFAULT_PERIOD && spec.digits == DEFAULT_DIGITS && PocketRustCore.isNativeActive()) {
+      org.json.JSONObject nativeCode = PocketRustCore.generateTotp(spec.rawSecret, nowSec);
+      if (nativeCode != null && nativeCode.optString("code").matches("[0-9]{6}")) {
+        return new Result(nativeCode.optString("code"), nativeCode.optInt("remaining_seconds"),
+            spec.period, spec.issuer, spec.account);
+      }
+    }
     long counter = Math.floorDiv(nowSec, spec.period);
     int elapsedInPeriod = (int) Math.floorMod(nowSec, spec.period);
     int remaining = spec.period - elapsedInPeriod;

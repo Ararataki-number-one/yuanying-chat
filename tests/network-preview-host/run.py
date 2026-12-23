@@ -13,7 +13,7 @@ here = Path(__file__).resolve().parent
 source = here.parents[1] / "app/src/main/java/local/pocketchat"
 java = args.java_home.resolve() / "bin"
 jar = args.json_jar.resolve()
-production = ["SubscriptionPreviewCore", "SubscriptionTask", "SubscriptionFetchPolicy",
+production = ["SubscriptionPreviewCore", "SubscriptionTask", "SubscriptionFetchPolicy", "PocketRustCore",
               "NetworkRoutePolicy", "Sha256", "J"]
 with tempfile.TemporaryDirectory(prefix="preview-host-") as temp:
     subprocess.run([java / "javac", "-encoding", "UTF-8", "-cp", jar, "-d", temp,

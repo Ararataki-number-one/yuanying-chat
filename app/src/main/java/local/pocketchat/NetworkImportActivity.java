@@ -95,6 +95,12 @@ public final class NetworkImportActivity extends ThemedActivity {
 
   NetworkShareCodec.Bundle parseWorker(String text)throws Exception{
     String extracted=NetworkRoutePolicy.extractSingleSubscriptionUrl(text);
+    if(!extracted.isEmpty() && text.length()<=65536 && PocketRustCore.isNativeActive()){
+      JSONArray urls=PocketRustCore.extractSubscriptionUrls(text);
+      if(urls!=null && urls.length()>1)throw NetworkShareCodec.invalid();
+      if(urls!=null && urls.length()==1 && extracted.equals(urls.optString(0)))
+        return NetworkShareCodec.decode(urls.optString(0));
+    }
     return NetworkShareCodec.decode(extracted.isEmpty()?text:extracted);
   }
 
@@ -166,7 +172,10 @@ public final class NetworkImportActivity extends ThemedActivity {
     operation=SubscriptionTask.start("parse",SubscriptionTask.IMPORT_MS,workspace.main::post,task->{
       JSONObject[] records=new JSONObject[2];
       byte[][] payloads=new byte[2][];
-      for(int i=0;i<2;i++)parseNode(task,b,i,records,payloads);
+      for(int i=0;i<2;i++)parseNode(task,b,i,records,payloads,count->workspace.main.post(()->{
+        if(workspace.active()&&current==d&&d.isShowing()&&status.getVisibility()==View.VISIBLE)
+          status.setText(getString(R.string.rust_subscription_preview,count));
+      }));
       task.stage("save");
       NetworkCatalog catalog=NetworkWorkspaceUi.openCatalog(this,task);
       return catalog.importLocalSources(records[0],payloads[0],records[1],payloads[1]);
@@ -186,14 +195,14 @@ public final class NetworkImportActivity extends ThemedActivity {
     });
   }
 
-  void parseNode(SubscriptionTask task,NetworkShareCodec.Bundle b,int i,JSONObject[] records,byte[][] payloads)throws Exception{
+  void parseNode(SubscriptionTask task,NetworkShareCodec.Bundle b,int i,JSONObject[] records,byte[][] payloads,java.util.function.IntConsumer previewCount)throws Exception{
     task.stage("parse");
     boolean subscription=i==0&&!b.subscriptionUrl.isEmpty();
     JSONObject node=i==0?b.entry:b.exit;
     if(!subscription&&node==null)return;
     byte[] raw=subscription?null:NetworkShareCodec.provider(node);
     NativeNetwork.Preview result=NativeNetwork.preview(task,this,i==0?NetworkCatalog.ENTRY:NetworkCatalog.EXIT,
-        subscription?b.subscriptionUrl:"",raw);
+        subscription?b.subscriptionUrl:"",raw,subscription?previewCount:null);
     if(!subscription&&result.names.length()!=1)throw new SubscriptionTask.Failure("[parse] 分享节点数量不正确");
     records[i]=J.obj("name",subscription?b.name:node.optString("name"),"nodes",result.names,"nodeDetails",result.details);
     if(subscription)records[i].put("sourceType","subscription").put("url",b.subscriptionUrl);

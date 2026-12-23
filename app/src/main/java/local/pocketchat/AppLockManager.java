@@ -170,7 +170,7 @@ final class AppLockManager {
       // Shield belongs to a different/previous Activity: dismiss stale dialog and attach to current Activity.
       dismissShield();
     }
-    Dialog shield = new Dialog(a, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
+    Dialog shield = new ThemedDialog(a, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
     shield.setCancelable(false);
     shield.setCanceledOnTouchOutside(false);
     LinearLayout box = DesignUi.column(a);

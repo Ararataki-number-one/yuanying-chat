@@ -63,7 +63,7 @@ final class EnvironmentDialogsUi {
           ReferenceUi.crisp(b);
           ReferenceUi.AdaptiveSurface pill=on
               ?new ReferenceUi.AdaptiveSurface(a,7,0xffeef4ff,0xff1b2638,0x280067d8,0x3d6da4ff)
-              :new ReferenceUi.AdaptiveSurface(a,7,0xfff6f7f9,0xff232732,0x12111827,0x18ffffff);
+              :new ReferenceUi.AdaptiveSurface(a,7,0xfff8fafc,0xff232732,0x12111827,0x18ffffff);
           b.setBackground(new RippleDrawable(
               ColorStateList.valueOf(ReferenceUi.tone(0x140067d8,0x246da4ff)),
               new InsetDrawable(pill,0,vInset,0,vInset),

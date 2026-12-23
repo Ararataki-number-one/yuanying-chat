@@ -36,6 +36,7 @@ public class WindowHomeActivity extends ThemedActivity {
   GlassBackdrop backdrop;
   ScrollView workspaceScroll;
   LinearLayout workspaceContent,workspaceFooter,navigationBar;
+  EnvironmentWorkbench workbench;
   Object renderPositionToken;
   final Map<String,EnvironmentRowView> rowViews=new LinkedHashMap<>();
   List<BrowserHomePresets.CustomSite> cachedCustomHomes=Collections.emptyList();
@@ -77,6 +78,10 @@ public class WindowHomeActivity extends ThemedActivity {
     if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
     root=DesignUi.screen(this);
     root.setClipChildren(false);root.setClipToPadding(false);
+    root.setOrientation(LinearLayout.HORIZONTAL);
+    LinearLayout center=DesignUi.column(this);
+    center.setClipChildren(false);center.setClipToPadding(false);
+    workbench=new EnvironmentWorkbench(this,center);
     boolean largeText=getResources().getConfiguration().fontScale>=1.4f;
     LinearLayout heading=DesignUi.row(this);heading.setClipChildren(false);heading.setClipToPadding(false);heading.setPadding(dp(22),dp(14),dp(18),dp(14));
     LinearLayout headingCopy=DesignUi.column(this);
@@ -84,12 +89,13 @@ public class WindowHomeActivity extends ThemedActivity {
     headingCopy.addView(title);
     count=ReferenceUi.tabular(workspaceText("",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));count.setPadding(0,dp(4),dp(6),0);headingCopy.addView(count);
     heading.addView(headingCopy,new LinearLayout.LayoutParams(0,-2,1));
+    heading.addView(workbench.theme,new LinearLayout.LayoutParams(dp(46),dp(46)));
     selectionButton=ReferenceUi.link(this,"多选",()->{ReferenceUi.hapticTick(selectionButton);setSelecting(!selecting);});selectionButton.setTextSize(ReferenceUi.ACTION_SIZE);ReferenceUi.readable(selectionButton);
     LinearLayout.LayoutParams selectionAction=new LinearLayout.LayoutParams(DesignUi.actionWidth(selectionButton,54),dp(50));selectionAction.rightMargin=dp(7);heading.addView(selectionButton,selectionAction);
     createButton=ReferenceUi.iconButton(this,"plus","新建环境",()->{ReferenceUi.hapticClick(createButton);createWindow();});
     createButton.setBackground(DesignUi.glass(this,25));GlassMotion.press(createButton,true);ReferenceUi.attachPressScale(createButton,0.92f);
     heading.addView(createButton,new LinearLayout.LayoutParams(dp(50),dp(50)));
-    root.addView(heading,new LinearLayout.LayoutParams(-1,-2));
+    center.addView(heading,new LinearLayout.LayoutParams(-1,-2));
 
     FrameLayout workspace=new FrameLayout(this);workspace.setClipChildren(false);workspace.setClipToPadding(false);
     // Clip the scrolling source, not the floating controls. Stars fills the
@@ -102,7 +108,8 @@ public class WindowHomeActivity extends ThemedActivity {
     LinearLayout box=workspaceContent=DesignUi.column(this);box.setPadding(dp(20),dp(4),dp(20),dp(20));
     workspaceScroll.addView(box,new ScrollView.LayoutParams(-1,-2));backdrop.addView(workspaceScroll,new FrameLayout.LayoutParams(-1,-1));
     ReferenceUi.attachScrollTopEdge(viewport,workspaceScroll);
-    root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
+    center.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
+    ReferenceUi.add(box,workbench.metrics);
     preparation=DesignUi.progress(this,"正在创建环境…","完成后会打开新环境，请稍候。");
     preparation.setVisibility(View.GONE);DesignUi.addCard(box,preparation);
     problem=ReferenceUi.prose(workspaceText("",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false));problem.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);problem.setVisibility(View.GONE);
@@ -115,7 +122,7 @@ public class WindowHomeActivity extends ThemedActivity {
     box.addView(filterScroll,new LinearLayout.LayoutParams(-1,-2));
     cards=DesignUi.column(this);box.addView(cards);
     maintenanceRows=DesignUi.column(this);cards.addView(maintenanceRows);
-    environmentList=DesignUi.column(this);cards.addView(environmentList,new LinearLayout.LayoutParams(-1,-2));
+    environmentList=new WorkspaceGrid(this,10,9);cards.addView(environmentList,new LinearLayout.LayoutParams(-1,-2));
     emptyRows=DesignUi.column(this);cards.addView(emptyRows);
 
     workspaceFooter=DesignUi.column(this);workspaceFooter.setClipChildren(false);workspaceFooter.setClipToPadding(false);workspaceFooter.setClickable(true);
@@ -164,13 +171,14 @@ public class WindowHomeActivity extends ThemedActivity {
     workspaceFooter.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)updateWorkspaceInsets();});
     setContentView(root);
     if(Build.VERSION.SDK_INT>=30)root.setFitsSystemWindows(false);
-    ReferenceUi.insets(this,root,keyboard->{keyboardVisible=keyboard;if(navigationBar!=null)navigationBar.setVisibility(keyboard||selecting?View.GONE:View.VISIBLE);updateWorkspaceInsets();});
+    ReferenceUi.insets(this,root,keyboard->{keyboardVisible=keyboard;syncDock();updateWorkspaceInsets();});
     Context workspaceContext=Profiles.global(this);
     snapshotQueue=new EnvironmentRefreshQueue<>(snapshotWorker,task->handler.post(task),()->EnvironmentHomeSnapshot.read(workspaceContext),this::acceptSnapshot,error->{if(workspaceVisible)showProblem(SNAPSHOT_READ_PROBLEM);});
 
     // This small workspace always shows every eligible environment. Old saved
     // searches and views must never silently hide a card on this page.
     if(state!=null){
+      workbench.restore(state);
       selecting=state.getBoolean("selecting");
       int[] ids=state.getIntArray("selectedIds");
       int[] generations=state.getIntArray("selectedGenerations");
@@ -184,7 +192,11 @@ public class WindowHomeActivity extends ThemedActivity {
         }
       }
     }
+    syncDock();
     refresh();
+  }
+  void syncDock(){
+    if(navigationBar!=null)navigationBar.setVisibility(keyboardVisible||selecting||isTabletWide(this)?View.GONE:View.VISIBLE);
   }
   TextView workspaceText(String value,int size,int color,boolean strong){
     return ReferenceUi.workspaceText(this,value,size,color,strong);
@@ -221,6 +233,7 @@ public class WindowHomeActivity extends ThemedActivity {
   }
   @Override protected void onSaveInstanceState(Bundle state){
     super.onSaveInstanceState(state);
+    workbench.save(state);
     state.putBoolean("selecting",selecting);
     state.putIntArray("selectedIds",selectedIds.stream().mapToInt(Integer::intValue).toArray());
     state.putIntArray("selectedGenerations",selectedEnvironments.values().stream().mapToInt(id->id.generation).toArray());
@@ -233,6 +246,7 @@ public class WindowHomeActivity extends ThemedActivity {
   @Override protected void onAppearanceChanged(){renderCached();}
   @Override public void onConfigurationChanged(android.content.res.Configuration config){
     super.onConfigurationChanged(config);
+    if(workbench!=null){workbench.layout();syncDock();renderCached();}
     if(batchGroupButton!=null){
       ReferenceUi.stylePill(batchGroupButton,true,false);
       ReferenceUi.stylePill(favoriteSelectedButton,false,false);
@@ -297,12 +311,12 @@ public class WindowHomeActivity extends ThemedActivity {
       renderFilterBar(ordered);
       displayed.addAll(ordered);
     }
+    workbench.render(ordered,displayed,value,now);
     visibleIds.clear();Set<String> retained=new HashSet<>();int index=0;
     for(JSONObject row:displayed){
       String key=EnvironmentPresentation.key(row);retained.add(key);EnvironmentRowView holder=rowViews.get(key);
       if(holder==null){holder=new EnvironmentRowView(this);rowViews.put(key,holder);structure=true;}
       holder.value=row;visibleIds.add(row.optInt("slot"));holder.bind(row,running,now,value.defaultSlot);
-      holder.separator.setVisibility(index==0?View.GONE:View.VISIBLE);
       if(index>=environmentList.getChildCount()||environmentList.getChildAt(index)!=holder.root){
         if(holder.root.getParent()==environmentList)environmentList.removeView(holder.root);
         environmentList.addView(holder.root,index,new LinearLayout.LayoutParams(-1,-2));structure=true;
@@ -316,11 +330,9 @@ public class WindowHomeActivity extends ThemedActivity {
     }
     environmentList.setVisibility(visibleIds.isEmpty()?View.GONE:View.VISIBLE);
     int maintenance=0;for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row.optBoolean("resetting")||row.optBoolean("deleting"))maintenance++;}
-    int activeCount=0;
-    for(JSONObject row:ordered)if(EnvironmentPresentation.active(row,running))activeCount++;
     String summaryText=ordered.isEmpty()&&maintenance>0?maintenance+" 个环境待完成维护"
         :!activeFilter.isEmpty()?displayed.size()+" 个筛选结果 · 共 "+ordered.size()+" 个环境"
-        :ordered.size()+" / "+Profiles.MAX+" 个环境 · "+activeCount+" 个运行中";
+        :ordered.size()+" / "+Profiles.MAX+" 个环境";
     setText(count,summaryText);
     if(!ordered.isEmpty())ReferenceUi.staggerReveal(cards,32,120);
     String empty=ordered.isEmpty()?(maintenance>0?"maintenance":"empty"):"";
@@ -347,7 +359,7 @@ public class WindowHomeActivity extends ThemedActivity {
     if(FILTER_FAVORITE.equals(activeFilter)&&!hasFav)activeFilter="";
     else if(!activeFilter.isEmpty()&&!FILTER_FAVORITE.equals(activeFilter)&&!groups.contains(activeFilter))activeFilter="";
     boolean show=ordered.size()>=2&&(hasFav||!groups.isEmpty());
-    StringBuilder sb=new StringBuilder((AppAppearance.dark()?"D|":"L|")+show+"|"+activeFilter+"|"+hasFav+"|");
+    StringBuilder sb=new StringBuilder(AppAppearance.paletteId()+"|"+show+"|"+activeFilter+"|"+hasFav+"|");
     for(String g:groups)sb.append(g).append(';');
     String nextStamp=sb.toString();
     if(nextStamp.equals(filterStamp))return;
@@ -433,7 +445,7 @@ public class WindowHomeActivity extends ThemedActivity {
   void updateSelectionBar(JSONArray rows){
     setText(selectionButton,selecting?"完成":"多选");selectionButton.setSelected(selecting);
     if(createButton!=null)createButton.setVisibility(selecting?View.GONE:View.VISIBLE);
-    if(navigationBar!=null)navigationBar.setVisibility(selecting||keyboardVisible?View.GONE:View.VISIBLE);
+    syncDock();
     ReferenceUi.animateSlideVisibility(selectionBar,selecting,14f);
     boolean hasFavorite=false,hasUnfavorite=false;
     for(int i=0;i<rows.length();i++){

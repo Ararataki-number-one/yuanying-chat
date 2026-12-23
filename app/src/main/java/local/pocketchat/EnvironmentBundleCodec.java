@@ -1,6 +1,8 @@
 package local.pocketchat;
 
 import java.io.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -14,20 +16,26 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
-/** Pure-Java zero-dep PBKDF2-HMAC-SHA256 + AES-256-GCM + GZIP codec for portable full-environment (.pcenv) bundles. */
+/** Android full backups (binary v1) and the portable iPad EnvironmentArchive (UTF-8 v2). */
 final class EnvironmentBundleCodec {
   private EnvironmentBundleCodec() {}
 
   static final int SCHEMA = 1;
   static final int ITERATIONS = 210_000;
   static final int HEADER_BYTES = 40;
-  static final int MAX_ENCRYPTED_BYTES = 4 * 1024 * 1024;
+  private static final int MAX_V1_BYTES = 4 * 1024 * 1024;
+  static final int MAX_ENCRYPTED_BYTES = 49 + ((16 * 1024 * 1024 + 16) * 4 + 2) / 3;
+  private static final String PORTABLE = "pocketchat.environment.v2";
+  private static final byte[] MAGIC_V2 = "PCENV.v2.".getBytes(StandardCharsets.US_ASCII);
+  private static final int MAX_WHITELIST_CHARS = BrowserTrackerBlocker.MAX_WHITELIST_HOSTS * 254;
   static final int MAX_PLAIN_BYTES = 12 * 1024 * 1024;
   static final int MIN_PASSWORD_LEN = 8;
   static final int MAX_PASSWORD_LEN = 256;
   private static final byte[] MAGIC = {'P', 'C', 'E', 'N', 'V', 1, 1, 0};
 
   static final class Bundle {
+    JSONObject portableProfile;
+    String portableRegion = "";
     String envName = "";
     String group = "";
     String notes = "";
@@ -103,7 +111,71 @@ final class EnvironmentBundleCodec {
     }
   }
 
+  static boolean isV2(byte[] raw) {
+    if (raw == null || raw.length < MAGIC_V2.length) return false;
+    for (int i = 0; i < MAGIC_V2.length; i++) if (raw[i] != MAGIC_V2[i]) return false;
+    return true;
+  }
+
+  private static boolean validHost(String host) {
+    if (host.isEmpty() || host.length() > 253) return false;
+    for (String label : host.split("\\.", -1)) {
+      if (!label.matches("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")) return false;
+    }
+    return true;
+  }
+
+  private static byte[] encryptPortable(Bundle b, char[] password) throws IOException {
+    JSONArray hosts = new JSONArray();
+    if (b.includeAdBlock) {
+      for (String host : BrowserTrackerBlocker.parseWhitelist(b.adBlockWhitelistCsv)) {
+        if (validHost(host)) hosts.put(host);
+      }
+    }
+    String name = cap(b.envName, 24).replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim();
+    JSONObject archive = J.obj("schema", PORTABLE, "name", name.isEmpty() ? "PocketChat" : name,
+        "region", b.portableRegion, "fingerprint", b.portableProfile, "exceptions", hosts);
+    return PocketRustCore.sealBundleV2(archive.toString(), new String(password)).getBytes(StandardCharsets.UTF_8);
+  }
+
+  private static Bundle decryptPortable(byte[] sealed, char[] password) throws IOException {
+    if (password == null || password.length == 0 || sealed.length > MAX_ENCRYPTED_BYTES)
+      throw new IOException("无效的 PCENV.v2 文件或口令");
+    String json = PocketRustCore.openBundleV2(new String(sealed, StandardCharsets.UTF_8), new String(password));
+    try {
+      JSONObject archive = new JSONObject(json);
+      String name = archive.getString("name"), region = archive.getString("region");
+      JSONArray exceptions = archive.getJSONArray("exceptions");
+      if (!PORTABLE.equals(archive.opt("schema")) || !(archive.opt("name") instanceof String)
+          || !(archive.opt("region") instanceof String) || name.trim().isEmpty()
+          || name.codePointCount(0, name.length()) > 60 || region.codePointCount(0, region.length()) > 40
+          || PortableFingerprint.hasControl(name) || PortableFingerprint.hasControl(region)
+          || exceptions.length() > BrowserTrackerBlocker.MAX_WHITELIST_HOSTS)
+        throw new IOException("无效的跨端环境配置");
+      Set<String> hosts = new LinkedHashSet<>();
+      for (int i = 0; i < exceptions.length(); i++) {
+        String host = exceptions.getString(i);
+        if (!(exceptions.opt(i) instanceof String) || !validHost(host) || !hosts.add(host))
+          throw new IOException("无效的拦截白名单");
+      }
+      Bundle b = new Bundle();
+      b.envName = cap(name, 24);
+      b.portableRegion = region;
+      b.portableProfile = archive.getJSONObject("fingerprint");
+      ChromiumFingerprintSpec spec = PortableFingerprint.restore(b.portableProfile);
+      b.desktop = spec.desktop();
+      b.fingerprintSpecJson = spec.json().toString();
+      b.includeNetwork = b.includeCookies = b.includeBookmarks = b.includeVault = false;
+      b.adBlockEnabled = true;
+      b.adBlockWhitelistCsv = BrowserTrackerBlocker.serializeWhitelist(hosts);
+      return b;
+    } catch (Exception invalid) {
+      throw new IOException("跨端环境包配置无效");
+    }
+  }
+
   static boolean isPcenvFile(byte[] raw) {
+    if (isV2(raw)) return true;
     if (raw == null || raw.length < HEADER_BYTES + 17) return false;
     for (int i = 0; i < MAGIC.length; i++) {
       if (raw[i] != MAGIC[i]) return false;
@@ -120,6 +192,7 @@ final class EnvironmentBundleCodec {
   static byte[] encrypt(Bundle bundle, char[] password) throws IOException {
     if (bundle == null) throw new IOException("环境迁移包内容为空");
     validatePassword(password);
+    if (bundle.portableProfile != null) return encryptPortable(bundle, password);
     byte[] plainJson = encodeJson(bundle).getBytes(StandardCharsets.UTF_8);
     if (plainJson.length > MAX_PLAIN_BYTES) {
       Arrays.fill(plainJson, (byte) 0);
@@ -129,7 +202,7 @@ final class EnvironmentBundleCodec {
     Arrays.fill(plainJson, (byte) 0);
     byte[] key = null;
     try {
-      if (compressed.length > MAX_ENCRYPTED_BYTES - HEADER_BYTES - 16) {
+      if (compressed.length > MAX_V1_BYTES - HEADER_BYTES - 16) {
         throw new IOException("压缩后的环境包超过 4 MB 上限，请取消勾选部分大体积数据");
       }
       byte[] salt = new byte[16];
@@ -158,8 +231,9 @@ final class EnvironmentBundleCodec {
   }
 
   static Bundle decrypt(byte[] sealed, char[] password) throws IOException {
+    if (isV2(sealed)) return decryptPortable(sealed, password);
     validatePassword(password);
-    if (sealed == null || sealed.length < HEADER_BYTES + 17 || sealed.length > MAX_ENCRYPTED_BYTES) {
+    if (sealed == null || sealed.length < HEADER_BYTES + 17 || sealed.length > MAX_V1_BYTES) {
       throw new IOException("无效的 .pcenv 环境包文件（体积异常或格式不符）");
     }
     if (!isPcenvFile(sealed)) {
@@ -200,14 +274,15 @@ final class EnvironmentBundleCodec {
     if (in == null) throw new IOException("无法读取迁移包输入流");
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     byte[] buf = new byte[8192];
-    int total = 0;
+    int total = 0, limit = MAX_ENCRYPTED_BYTES;
     int n;
-    while ((n = in.read(buf, 0, Math.min(buf.length, MAX_ENCRYPTED_BYTES - total + 1))) != -1) {
+    while ((n = in.read(buf, 0, Math.min(buf.length, limit - total + 1))) != -1) {
       if (n == 0) continue;
-      if (total + n > MAX_ENCRYPTED_BYTES) {
-        throw new IOException("环境迁移包超过 4 MB 上限");
+      if (total + n > limit) {
+        throw new IOException("环境迁移包超过体积上限");
       }
       out.write(buf, 0, n);
+      if (total < MAGIC_V2.length && total + n >= MAGIC_V2.length && !isV2(out.toByteArray())) limit = MAX_V1_BYTES;
       total += n;
     }
     return out.toByteArray();
@@ -271,7 +346,7 @@ final class EnvironmentBundleCodec {
     sb.append("\"netB64\":\"").append(b.includeNetwork ? b64(b.internalNetworkJson) : "").append("\",");
     sb.append("\"includeAdBlock\":").append(b.includeAdBlock).append(',');
     sb.append("\"adBlockEnabled\":").append(b.adBlockEnabled).append(',');
-    sb.append("\"adBlockWhitelistCsv\":\"").append(esc(cap(b.adBlockWhitelistCsv, 16384))).append("\",");
+    sb.append("\"adBlockWhitelistCsv\":\"").append(esc(cap(b.adBlockWhitelistCsv, MAX_WHITELIST_CHARS))).append("\",");
     sb.append("\"includeCookies\":").append(b.includeCookies).append(',');
     sb.append("\"cookiesB64\":\"").append(b.includeCookies ? b64(b.cookiesJson) : "").append("\",");
     sb.append("\"includeBookmarks\":").append(b.includeBookmarks).append(',');
@@ -313,7 +388,7 @@ final class EnvironmentBundleCodec {
 
     b.includeAdBlock = readBool(json, "includeAdBlock", false);
     b.adBlockEnabled = readBool(json, "adBlockEnabled", false);
-    b.adBlockWhitelistCsv = cap(readString(json, "adBlockWhitelistCsv"), 16384);
+    b.adBlockWhitelistCsv = cap(readString(json, "adBlockWhitelistCsv"), MAX_WHITELIST_CHARS);
 
     b.includeCookies = readBool(json, "includeCookies", false);
     b.cookiesJson = b.includeCookies ? unb64(readString(json, "cookiesB64")) : "";
@@ -343,7 +418,8 @@ final class EnvironmentBundleCodec {
   private static String cap(String s, int max) {
     if (s == null) return "";
     String t = s.trim();
-    return t.length() > max ? t.substring(0, max) : t;
+    if (t.length() <= max) return t;
+    return t.substring(0, Character.isHighSurrogate(t.charAt(max - 1)) ? max - 1 : max);
   }
 
   private static String esc(String s) {

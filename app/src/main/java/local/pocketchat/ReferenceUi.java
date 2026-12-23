@@ -255,7 +255,7 @@ final class ReferenceUi {
     if(Build.VERSION.SDK_INT>=26)b.setAutoSizeTextTypeUniformWithConfiguration(12,14,1,TypedValue.COMPLEX_UNIT_SP);
   }
 
-  static int tone(int light,int dark){return AppAppearance.dark()?dark:light;}
+  static int tone(int light,int dark){return AppAppearance.color(AppAppearance.dark()?dark:light);}
   static int canvasBg(){return tone(0xfff2f3f6,0xff0d0e12);}
   static int cardBg(){return tone(0xffffffff,0xff1b1e26);}
   static int recessedBg(){return tone(0xfff3f4f8,0xff111319);}
@@ -266,16 +266,16 @@ final class ReferenceUi {
   static int brandAccent(){return tone(0xff0067d8,0xff6da4ff);}
   static int brandBlue(){return tone(0xff0052b4,0xff8cbaff);}
   static final int ACTIVE_CHIP_LIGHT=0xff0067d8,ACTIVE_CHIP_DARK=0xff1a64d4;
-  static int activeChipSolid(){return tone(ACTIVE_CHIP_LIGHT,ACTIVE_CHIP_DARK);}
+  static int activeChipSolid(){return AppAppearance.color(0xff1268ff);}
   static int brandBlueSolid(){return tone(0xff16171a,0xfff6f7f9);}
-  static int primaryOnSolid(){return tone(0xffffffff,0xff111216);}
+  static int primaryOnSolid(){return AppAppearance.dark()?0xff111216:Color.WHITE;}
   static int greenInk(){return tone(0xff0f7344,0xff34d38b);}
   static int amberAccent(){return tone(0xffd97706,0xffff852e);}
   static int amberInk(){return tone(0xffb54200,0xffffaa66);}
   static int redInk(){return tone(0xffc41c24,0xffff7a82);}
   static int redSolid(){return tone(0xffdc2626,0xffd42a36);}
   static int chevronInk(){return tone(0xff8c919c,0xff787f8d);}
-  static int dividerColor(){return tone(0x1a0f172a,0x1effffff);}
+  static int dividerColor(){return AppAppearance.warm()?DesignUi.LINE:tone(0x1a0f172a,0x1effffff);}
   static boolean isDestructiveLabel(String label){
     if(label==null||label.isEmpty())return false;
     return label.startsWith("删除")||label.startsWith("清空")||label.startsWith("放弃")||label.startsWith("重置")
@@ -320,6 +320,7 @@ final class ReferenceUi {
     IconTileDrawable(Context c,String glyph,int sizeDp,boolean destructive,boolean accent){super(c,glyph,sizeDp,destructive,accent);}
   }
   static final class RouteBridgeView extends ReferenceSurfaces.RouteBridgeView {
+    RouteBridgeView(Context c){super(c);}
     RouteBridgeView(Context c,int toneColor){super(c,toneColor);}
   }
 

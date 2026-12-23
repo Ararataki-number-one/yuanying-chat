@@ -15,7 +15,7 @@ final class EnvironmentOverviewInfo {
     String region="", regionCode="", regionSource="", regionTime="";
     String provider="", browser="浏览器未打开", language="独立 Chromium 默认", zone="尚未观测", agent="尚未观测";
     String connection="尚未配置网络";
-    boolean connected, verified, checking;
+    boolean connected, verified, checking, fingerprintConfigured;
   }
 
   static String clean(String value){return value==null?"":value.replaceAll("[\\p{Cntrl}]"," ").trim();}
@@ -97,7 +97,8 @@ final class EnvironmentOverviewInfo {
         if(remote!=null&&remote.getBoolean("open")
             &&identity.environmentId.equals(remote.getString("environmentId",""))
             &&identity.generation==remote.getInt("generation",-1)){
-          if(remote.getBoolean("fingerprintReady"))
+          value.fingerprintConfigured=remote.getBoolean("fingerprintReady");
+          if(value.fingerprintConfigured)
             value.browser=(remote.getBoolean("desktop")?"电脑版 ("+BrowserDisplay.DESKTOP_VIEWPORT_WIDTH+"px)":"手机版")+" · 独立 Chromium";
           String remoteAgent=clean(remote.getString("userAgent",""));
           if(!remoteAgent.isEmpty())value.agent=remoteAgent;
@@ -129,8 +130,9 @@ final class EnvironmentOverviewInfo {
 
     BrowserFingerprintController fp=browser.fp;
     ChromiumFingerprintSpec spec=fp==null?null:fp.spec;
-    if(fp!=null&&spec!=null&&fp.stateReady&&fp.state!=null
-        &&identity.equals(fp.state.identity))
+    value.fingerprintConfigured=fp!=null&&spec!=null&&fp.stateReady&&fp.state!=null
+        &&identity.equals(fp.state.identity);
+    if(value.fingerprintConfigured)
       value.browser=(spec.desktop()?"电脑版 ("+BrowserDisplay.DESKTOP_VIEWPORT_WIDTH+"px)":"手机版")+" · 独立 Chromium";
     if(browser.selected!=null&&browser.selected.fingerprintReady){
       String actualAgent=clean(browser.activeUserAgent());

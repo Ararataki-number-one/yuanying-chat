@@ -9,15 +9,20 @@ import java.util.*;
 /** App-wide settings live here; profile options belong to the environment editor. */
 final class DesignSettingsUi {
   static void render(Activity a,LinearLayout box,Runnable refresh){
-    renderIdentityHero(a,box,refresh);
-    SettingsWorkspaceStyle.section(box,"启动、显示与安全","");
-    LinearLayout appearance=SettingsWorkspaceStyle.group(a);box.addView(appearance);
+    WorkspaceGrid columns=new WorkspaceGrid(a,18,14);
+    box.addView(columns,new LinearLayout.LayoutParams(-1,-2));
+    LinearLayout personal=DesignUi.column(a),services=DesignUi.column(a);
+    columns.addView(personal);
+    columns.addView(services);
+    renderIdentityHero(a,personal);
+    SettingsWorkspaceStyle.section(personal,"启动、显示与安全","");
+    LinearLayout appearance=SettingsWorkspaceStyle.group(a);personal.addView(appearance);
     int defaultSlot=AppSettings.defaultSlot(a);
     group(a,appearance,"默认环境与启动入口","默认："+(defaultSlot<0?"暂不可用":Profiles.display(a,defaultSlot)),"window",()->defaultEntry(a,refresh));
-    group(a,appearance,"显示与启动页","网页随深浅色同步 · 查看品牌启动页","appearance",()->appearance(a,refresh));
+    group(a,appearance,"显示与启动页","网页随深浅色同步 · 查看品牌启动页","appearance",()->appearance(a));
     group(a,appearance,"应用锁与隐私防窥",AppLockManager.settingsSummary(a),"shield",()->AppLockManager.showSettingsSheet(a,refresh));
-    SettingsWorkspaceStyle.section(box,"环境、下载与备份","");
-    LinearLayout workspaceGroup=SettingsWorkspaceStyle.group(a);box.addView(workspaceGroup);
+    SettingsWorkspaceStyle.section(services,"环境、下载与备份","");
+    LinearLayout workspaceGroup=SettingsWorkspaceStyle.group(a);services.addView(workspaceGroup);
     EnvironmentSpec.Identity target=BrowserSettingsUi.workspaceIdentity(a);
     String browserDetail="环境暂不可用";
     if(target!=null){
@@ -28,14 +33,14 @@ final class DesignSettingsUi {
     group(a,workspaceGroup,"环境配置备份","密码加密模板与偏好 · 恢复为新环境","backup",()->a.startActivity(new android.content.Intent(a,EnvironmentConfigBackupActivity.class)));
     group(a,workspaceGroup,"下载完成提醒",AppSettings.backgroundCompletionNotice(a)?"离开应用后提醒下载完成":"已关闭","bell",()->completionReminders(a,refresh));
     group(a,workspaceGroup,"通知与电池设置","下载提醒与代理连接","battery",()->FeatureDialogs.backgroundSettings(a));
-    SettingsWorkspaceStyle.section(box,"帮助与更新","");
-    LinearLayout help=SettingsWorkspaceStyle.group(a);box.addView(help);
+    SettingsWorkspaceStyle.section(services,"帮助与更新","");
+    LinearLayout help=SettingsWorkspaceStyle.group(a);services.addView(help);
     group(a,help,"应用更新",AppUpdateManager.settingsSummary(a),"download",()->AppUpdates.open(a));
     group(a,help,"导出诊断报告","已脱敏系统与线路诊断 · 一键复制或分享","activity",()->DiagnosticReport.show(a));
     group(a,help,"问题与建议","提交反馈 · 查看处理进度","feedback",()->FeedbackUi.open(a));
     group(a,help,"功能支持范围","查看支持的功能","shield",()->capabilities(a));
   }
-  private static void renderIdentityHero(Activity a,LinearLayout box,Runnable refresh){
+  private static void renderIdentityHero(Activity a,LinearLayout box){
     LinearLayout hero=DesignUi.column(a);
     hero.setPadding(DesignUi.dp(a,16),DesignUi.dp(a,15),DesignUi.dp(a,16),DesignUi.dp(a,15));
     hero.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(a,22f));
@@ -84,52 +89,16 @@ final class DesignSettingsUi {
     sepLp.setMarginStart(DesignUi.dp(a,2));sepLp.setMarginEnd(DesignUi.dp(a,2));
     hero.addView(sep,sepLp);
 
-    // Embedded 1-tap Appearance Segmented Switcher with smooth spring-gliding thumb
-    FrameLayout trackStage=new FrameLayout(a);
-    trackStage.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,4),DesignUi.dp(a,4),DesignUi.dp(a,4));
-    trackStage.setBackground(new ReferenceSurfaces.SegmentedTrackDrawable(a));
-    android.view.View thumb=new android.view.View(a);
-    thumb.setBackground(new ReferenceSurfaces.SegmentedThumbDrawable(a));
-    thumb.setVisibility(android.view.View.INVISIBLE);
-    thumb.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    trackStage.addView(thumb,new FrameLayout.LayoutParams(0,0));
-
-    LinearLayout track=DesignUi.row(a);
-    track.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-    String activeMode=AppAppearance.mode();
-    String[] shortLabels={"跟随系统","白天","黑夜"};
-    int activeIdx=0;
-    for(int i=0;i<AppAppearance.MODES.length;i++){
-      final String modeKey=AppAppearance.MODES[i];
-      boolean on=modeKey.equals(activeMode);
-      if(on)activeIdx=i;
-      Button seg=DesignUi.button(a,shortLabels[i],false,()->{
-        ReferenceUi.hapticTick(hero);
-        AppAppearance.choose(a,modeKey);
-        if(refresh!=null)refresh.run();
-      });
-      seg.setAllCaps(false);
-      seg.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,13f);
-      seg.setTypeface(on?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);
-      seg.setTextColor(on?ReferenceUi.inkPrimary():ReferenceUi.secondaryInk());
-      seg.setSingleLine(true);
-      seg.setMinHeight(DesignUi.dp(a,36));seg.setMinimumHeight(DesignUi.dp(a,36));
-      seg.setPadding(DesignUi.dp(a,8),DesignUi.dp(a,6),DesignUi.dp(a,8),DesignUi.dp(a,6));
-      seg.setBackground(new android.graphics.drawable.RippleDrawable(
-          android.content.res.ColorStateList.valueOf(ReferenceUi.tone(0x10111827,0x1cffffff)),
-          new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT),
-          new ReferenceSurfaces.AdaptiveSurface(a,11,android.graphics.Color.WHITE,android.graphics.Color.WHITE)));
-      seg.setSelected(on);
-      seg.setContentDescription("外观模式："+AppAppearance.LABELS[i]+(on?"，当前已选":""));
-      ReferenceUi.attachPressScale(seg,0.96f);
-      NativeControls.markPrepared(seg);
-      LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(0,DesignUi.dp(a,36),1);
-      if(i>0)slp.setMarginStart(DesignUi.dp(a,4));
-      track.addView(seg,slp);
-    }
-    trackStage.addView(track,new FrameLayout.LayoutParams(-1,-2));
-    ReferenceControls.attachSlidingThumb(thumb,track,"settings.appearance",activeIdx);
-    hero.addView(trackStage,new LinearLayout.LayoutParams(-1,-2));
+    hero.addView(new AppearancePicker(a),new LinearLayout.LayoutParams(-1,-2));
+    TextView status=DesignUi.badge(a,PocketRustCore.statusSummary(),
+        PocketRustCore.isNativeActive()?ReferenceUi.greenInk():ReferenceUi.amberInk());
+    LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(-2,-2);
+    badge.topMargin=DesignUi.dp(a,14);
+    hero.addView(status,badge);
+    TextView modules=ReferenceUi.workspaceText(a,PocketRustCore.modulesSummary(),
+        ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
+    modules.setPadding(0,DesignUi.dp(a,5),0,0);
+    hero.addView(modules,new LinearLayout.LayoutParams(-1,-2));
 
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
     lp.bottomMargin=DesignUi.dp(a,12);
@@ -272,23 +241,9 @@ final class DesignSettingsUi {
     });
     d.show();
   }
-  static void appearance(Activity a,Runnable refresh){
+  static void appearance(Activity a){
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"显示与启动页").asSheet();
-    LinearLayout modes=ReferenceUi.modalGroup(a);
-    final Runnable[] renderModes={null};
-    String[] modeHints={"随系统深浅色与定时设置自动切换","始终使用浅色应用界面","始终使用深色应用界面"};
-    renderModes[0]=()->{
-      modes.removeAllViews();
-      String active=AppAppearance.mode();
-      for(int i=0;i<AppAppearance.MODES.length;i++){
-        final String modeKey=AppAppearance.MODES[i];
-        ReferenceUi.modalChoice(modes,AppAppearance.LABELS[i],modeHints[i],active.equals(modeKey),()->{
-          AppAppearance.choose(a,modeKey);refresh.run();renderModes[0].run();
-        });
-      }
-    };
-    renderModes[0].run();
-    d.body.addView(modes,new LinearLayout.LayoutParams(-1,-2));
+    d.body.addView(new AppearancePicker(a),new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"网页配色");
     ReferenceUi.StatusStrip webColors=new ReferenceUi.StatusStrip(a,ReferenceUi.brandAccent(),"网页配色随深浅色同步通知内置 Chromium 引擎。");
     d.body.addView(webColors.view,new LinearLayout.LayoutParams(-1,-2));

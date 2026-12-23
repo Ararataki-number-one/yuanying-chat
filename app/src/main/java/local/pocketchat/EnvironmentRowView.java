@@ -16,12 +16,13 @@ import java.util.Locale;
 import java.util.Set;
 import org.json.JSONObject;
 
-/** Compact single-band environment row holder and inline title badge strip for WindowHomeActivity. */
+/** A keyed card. Reuses the same title, badge and actions when the window crosses the grid breakpoint. */
 final class EnvironmentRowView {
   private final WindowHomeActivity a;
-  final LinearLayout root,card,head;
+  final LinearLayout root,card,head,titles,topLine;
   final InlineTitleRow titleRow;
-  final View separator;
+  private boolean grid;
+  private final View badgeGap;
   final FrameLayout checkHost;
   final View checkRing;
   final ImageView checkMark;
@@ -35,7 +36,7 @@ final class EnvironmentRowView {
   /** Measures trailing compact badges first so the primary title stays snug when short and ellipsizes cleanly when long. */
   static final class InlineTitleRow extends ViewGroup {
     private final int gapPx;
-    InlineTitleRow(Context context,int gapPx){super(context);this.gapPx=gapPx;}
+    InlineTitleRow(Context context){super(context);gapPx=ReferenceUi.dp(context,6);}
     @Override protected void onMeasure(int widthSpec,int heightSpec){
       int availW=MeasureSpec.getSize(widthSpec);
       int modeW=MeasureSpec.getMode(widthSpec);
@@ -76,8 +77,8 @@ final class EnvironmentRowView {
     root=DesignUi.column(a);
     card=DesignUi.card(a);
     head=DesignUi.row(a);
-    titleRow=new InlineTitleRow(a,a.dp(6));
-    separator=new View(a);
+    badgeGap=new android.widget.Space(a);
+    titleRow=new InlineTitleRow(a);
     checkHost=new FrameLayout(a);
     checkRing=new View(a);
     checkMark=new ImageView(a);
@@ -87,12 +88,17 @@ final class EnvironmentRowView {
     badge=ReferenceUi.crisp(a.workspaceText("",ReferenceUi.STATUS_SIZE,DesignUi.MUTED,true));
     more=ReferenceUi.more(a,()->{ReferenceUi.hapticTick(card);if(value!=null)a.menu(value.optInt("slot"));});
 
-    root.addView(separator,new LinearLayout.LayoutParams(-1,a.dp(8)));
     root.addView(card);
     card.setPadding(a.dp(13),a.dp(11),a.dp(6),a.dp(11));
     card.setClickable(true);card.setFocusable(true);
     ReferenceUi.attachPressScale(card,0.985f);
-    card.setOnClickListener(v->{ReferenceUi.hapticTick(v);if(value!=null){if(a.selecting)a.toggleSelection(value);else a.openExpected(value,"chat",true);}});
+    card.setOnClickListener(v->{
+      ReferenceUi.hapticTick(v);
+      if(value==null)return;
+      if(a.selecting)a.toggleSelection(value);
+      else if(grid)a.workbench.inspect(value);
+      else a.openExpected(value,"chat",true);
+    });
     card.setOnLongClickListener(v->{ReferenceUi.hapticClick(v);if(value!=null)a.toggleSelection(value);return true;});
     checkHost.setClickable(true);checkHost.setFocusable(true);
     checkHost.setOnClickListener(v->{ReferenceUi.hapticTick(v);if(value!=null)a.toggleSelection(value);});
@@ -105,9 +111,9 @@ final class EnvironmentRowView {
     head.setGravity(Gravity.CENTER_VERTICAL);
     head.addView(checkHost,new LinearLayout.LayoutParams(a.dp(30),a.dp(42)));
     head.addView(emblem,new LinearLayout.LayoutParams(a.dp(40),a.dp(40)));
-    LinearLayout titles=DesignUi.column(a);
+    titles=DesignUi.column(a);
     titles.setPadding(a.dp(12),0,a.dp(4),0);
-    LinearLayout topLine=DesignUi.row(a);
+    topLine=DesignUi.row(a);
     topLine.setGravity(Gravity.CENTER_VERTICAL);
     name.setTextSize(TypedValue.COMPLEX_UNIT_SP,15.5f);
     name.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
@@ -129,15 +135,38 @@ final class EnvironmentRowView {
     card.addView(head,new LinearLayout.LayoutParams(-1,-2));
   }
 
+  private void setGrid(boolean useGrid){
+    if(grid==useGrid)return;
+    grid=useGrid;
+    ((ViewGroup)titles.getParent()).removeView(titles);
+    ((ViewGroup)badge.getParent()).removeView(badge);
+    if(grid){
+      titles.setPadding(0,a.dp(6),a.dp(8),a.dp(3));
+      head.addView(badge,2,new LinearLayout.LayoutParams(-2,-2));
+      head.addView(badgeGap,2,new LinearLayout.LayoutParams(0,0,1));
+      card.addView(titles,new LinearLayout.LayoutParams(-1,-2));
+    }else{
+      head.removeView(badgeGap);
+      titles.setPadding(a.dp(12),0,a.dp(4),0);
+      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
+      lp.setMarginStart(a.dp(6));
+      topLine.addView(badge,lp);
+      head.addView(titles,2,new LinearLayout.LayoutParams(0,-2,1));
+    }
+  }
+
   void bind(JSONObject row,Set<Integer> running,long now,int defaultSlot){
+    setGrid(ThemedActivity.isTabletWide(a));
+    boolean inspecting=grid&&!a.selecting&&a.workbench.isInspected(row);
     int id=row.optInt("slot");
     String homeUrl=BrowserPreferences.home(Profiles.context(a,id));
     String homeLabel=BrowserHomePresets.label(homeUrl,a.cachedCustomHomes);
-    String stamp=(AppAppearance.dark()?"D|":"L|")+homeLabel+"|"+EnvironmentPresentation.stamp(row,running,now,defaultSlot,a.selecting,a.selectedIds.contains(id));
+    String stamp=AppAppearance.paletteId()+"|"+grid+"|"+inspecting+"|"+homeLabel+"|"+EnvironmentPresentation.stamp(row,running,now,defaultSlot,a.selecting,a.selectedIds.contains(id));
     if(!binding.changed(stamp))return;
     boolean active=EnvironmentPresentation.active(row,running),fresh=EnvironmentPresentation.fresh(row,now),problem=!row.optString("problem").isEmpty();
     boolean isChecked=a.selectedIds.contains(id);
-    card.setBackground(EnvironmentWorkspaceStyle.card(a,active||id==defaultSlot,a.selecting&&isChecked,16f));
+    card.setSelected(inspecting||a.selecting&&isChecked);
+    card.setBackground(EnvironmentWorkspaceStyle.card(a,active||id==defaultSlot,card.isSelected(),16f));
     checkHost.setVisibility(a.selecting?View.VISIBLE:View.GONE);
     emblem.setVisibility(a.selecting?View.GONE:View.VISIBLE);emblem.bind(id);
     checkRing.setBackground(isChecked
@@ -158,10 +187,10 @@ final class EnvironmentRowView {
       star.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       titleRow.addView(star,new ViewGroup.LayoutParams(a.dp(12),a.dp(12)));
     }
-    if(id==defaultSlot){
+    if(id==defaultSlot&&!grid){
       titleRow.addView(ReferenceUi.microTag(a,"默认",2),new ViewGroup.LayoutParams(-2,-2));
     }
-    if(!row.optString("draft").isEmpty()){
+    if(!row.optString("draft").isEmpty()&&!grid){
       titleRow.addView(ReferenceUi.microTag(a,"草稿",-1),new ViewGroup.LayoutParams(-2,-2));
     }
     String group=row.optString("group");
@@ -189,6 +218,6 @@ final class EnvironmentRowView {
     }
     more.setVisibility(a.selecting?View.GONE:View.VISIBLE);more.setContentDescription("更多操作 "+row.optString("name"));
     String metaDesc=String.format(Locale.ROOT,"%02d",id+1)+(group.isEmpty()?"":"，"+group)+(id==defaultSlot?"，默认":"")+"，主页 "+homeLabel+"，"+modeLabel;
-    card.setContentDescription((a.selecting?"选择环境：":"打开环境：")+row.optString("name")+(row.optBoolean("favorite")?"，已收藏":"")+"，"+metaDesc+"，"+netLabel+"，"+statusText);
+    card.setContentDescription((a.selecting?"选择环境：":grid?"查看环境：":"打开环境：")+row.optString("name")+(row.optBoolean("favorite")?"，已收藏":"")+"，"+metaDesc+"，"+netLabel+"，"+statusText);
   }
 }

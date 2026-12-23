@@ -40,6 +40,7 @@ class LiquidGlassDrawable extends Drawable {
   private float hotspotX,hotspotY,touchX,touchY,bumpX,bumpY,lightX=-.72f,lightY=-.69f,travelDirection=1f;
   private ValueAnimator animation;
   private int alpha=255;
+  private int palette;
   private boolean dark,pressed,gpuBroken,rasterDeformed;
   private GlassLensRenderer renderer;
   private Bitmap restingRaster,pressedRaster;
@@ -50,7 +51,7 @@ class LiquidGlassDrawable extends Drawable {
   LiquidGlassDrawable(Context context,int radiusDp){
     this.context=context.getApplicationContext();
     density=context.getResources().getDisplayMetrics().density;
-    requestedRadius=Math.max(0,radiusDp*density);dark=AppAppearance.dark();
+    requestedRadius=Math.max(0,radiusDp*density);dark=AppAppearance.dark();palette=AppAppearance.paletteId();
   }
 
   /** Bind only an independent native content sibling, never the chat document. */
@@ -62,8 +63,8 @@ class LiquidGlassDrawable extends Drawable {
   }
 
   void refresh(){
-    boolean next=AppAppearance.dark();if(dark==next)return;
-    dark=next;stopAnimation();pressed=false;strength=bend=0f;prepare();invalidateSelf();
+    if(palette==AppAppearance.paletteId())return;
+    palette=AppAppearance.paletteId();dark=AppAppearance.dark();stopAnimation();pressed=false;strength=bend=0f;prepare();invalidateSelf();
   }
 
   @Override protected void onBoundsChange(Rect bounds){
@@ -227,6 +228,7 @@ class LiquidGlassDrawable extends Drawable {
   private static float clamp(float value,float low,float high){return Math.max(low,Math.min(high,value));}
 
   @Override public void draw(Canvas canvas){
+    if(palette!=AppAppearance.paletteId())refresh();
     if(body.isEmpty()||alpha==0)return;
     if(Build.VERSION.SDK_INT>=33&&canvas.isHardwareAccelerated()&&colorFilter==null&&!gpuBroken){
       try{

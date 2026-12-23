@@ -138,7 +138,7 @@ final class AppHub {
     ReferenceUi.markWorkspaceNav(workspaceTabs,page);
   }
   void onAppearanceChanged(){
-    mark();
+    marked=false;mark();
     if(networkWorkspace!=null)networkWorkspace.onAppearanceChanged();
     if(settingsWorkspace!=null)settingsWorkspace.onAppearanceChanged();
     if(downloadScreen!=null){

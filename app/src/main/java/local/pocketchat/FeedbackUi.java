@@ -29,7 +29,7 @@ import org.json.JSONObject;
 final class FeedbackUi {
   static final String DRAFT="feedbackDraftV1";
 
-  private static int tone(int light,int dark){return AppAppearance.dark()?dark:light;}
+  private static int tone(int light,int dark){return ReferenceUi.tone(light,dark);}
   private static int appleBlue(){return ReferenceUi.brandBlue();}
   private static int appleGreenText(){return ReferenceUi.greenInk();}
   private static int appleRedText(){return ReferenceUi.redInk();}

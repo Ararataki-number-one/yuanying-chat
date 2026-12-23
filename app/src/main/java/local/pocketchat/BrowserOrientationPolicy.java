@@ -54,6 +54,19 @@ final class BrowserOrientationPolicy {
     return widthDp >= 600;
   }
 
+  static boolean isTabletWide(int smallestDp, int widthDp) {
+    return smallestDp >= 600 && widthDp >= 720;
+  }
+
+  static int managementOrientation(int smallestDp, Class<?> screen, Class<?>... workspaces) {
+    if (smallestDp >= 600) {
+      for (Class<?> workspace : workspaces) {
+        if (workspace.isAssignableFrom(screen)) return ANDROID_USER;
+      }
+    }
+    return ANDROID_PORTRAIT;
+  }
+
   static int topBarHeightDp(int widthDp, int heightDp) {
     return isCompactLandscape(widthDp, heightDp) ? 38 : 46;
   }

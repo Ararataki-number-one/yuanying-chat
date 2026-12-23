@@ -198,7 +198,7 @@ final class DesignDownloads {
       boolean show=chips.size()>1;
       Row.visible(scopeChipScroll,show);
       if(!show)return;
-      StringBuilder structSb=new StringBuilder(AppAppearance.dark()?"D|":"L|");
+      StringBuilder structSb=new StringBuilder(AppAppearance.paletteId()+"|");
       for(Map.Entry<String,String> entry:chips)structSb.append(entry.getKey()).append('=').append(entry.getValue()).append(';');
       String structStamp=structSb.toString();
       String stamp=structStamp+query.owner;
@@ -469,7 +469,7 @@ final class DesignDownloads {
       int color="failed".equals(state)?ReferenceUi.redInk():saved?DownloadWorkspaceStyle.savedColor(DownloadMetadataValues.name(row)):"paused".equals(state)?ReferenceUi.secondaryInk():ReferenceUi.greenInk();
       String glyph=saved?DownloadWorkspaceStyle.savedGlyph(DownloadMetadataValues.name(row)):"paused".equals(state)?"pause":"failed".equals(state)?"info":"download";
       int stateColor=saved?ReferenceUi.greenInk():color;
-      String next=(AppAppearance.dark()?"D:":"L:")+glyph+":"+color+":"+stateColor;
+      String next=(AppAppearance.paletteId()+":")+glyph+":"+color+":"+stateColor;
       if(!next.equals(appearance)){
         appearance=next;
         int tintAlpha=AppAppearance.dark()?0x24000000:0x12000000;

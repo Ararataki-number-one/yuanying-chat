@@ -141,10 +141,10 @@ final class GlassDock extends LinearLayout {
       float corner=Math.min(radius,Math.min(highlight.width(),highlight.height())/2f);
       if(workspaceSelection){
         // Crisp luminous crystal lens clearly framing the active destination.
-        paint.setColor(Color.WHITE);paint.setAlpha(Math.round((dark?28f:196f)*opacity));
+        paint.setColor(dark?0xffa2b9df:DesignUi.CARD);paint.setAlpha(Math.round((dark?36f:216f)*opacity));
         canvas.drawRoundRect(highlight,corner,corner,paint);
       }
-      float tint=workspaceSelection?(dark?26f:18f):18f;
+      float tint=AppAppearance.warm()?40f:workspaceSelection?(dark?31f:28f):24f;
       paint.setColor(DesignUi.BLUE);paint.setAlpha(Math.round((tint+8f*flow)*opacity));
       canvas.drawRoundRect(highlight,corner,corner,paint);
       if(flow>0f){
@@ -159,8 +159,8 @@ final class GlassDock extends LinearLayout {
       float stroke=.75f*density;
       rim.set(highlight);rim.inset(stroke*.5f,stroke*.5f);
       paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(stroke);
-      paint.setColor(workspaceSelection?(dark?Color.WHITE:0xff0067d8):Color.WHITE);
-      float restingRim=workspaceSelection?(dark?44f:24f):(dark?22f:54f);
+      paint.setColor(dark?0xffb5d3ff:DesignUi.BLUE);
+      float restingRim=dark?58f:AppAppearance.warm()?46f:31f;
       paint.setAlpha(Math.round((restingRim+(dark?34f:90f)*flow)*opacity));
       canvas.drawRoundRect(rim,Math.max(0f,corner-stroke*.5f),Math.max(0f,corner-stroke*.5f),paint);
       paint.setStyle(Paint.Style.FILL);

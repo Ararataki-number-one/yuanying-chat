@@ -678,6 +678,7 @@ final class BrowserFingerprintController {
     exp.audioEnabled=activeSpec.audio;
     exp.clientRectsEnabled=activeSpec.clientRects;
 
+    exp.rustAudit=PortableFingerprint.audit(activeSpec,dp,exp,snap);
     return FingerprintLiveReport.evaluate(snap,exp);
   }
 
@@ -738,6 +739,7 @@ final class BrowserFingerprintController {
       a.message("请等待当前前台网页、线路与指纹原生确认完成后再自测");return;
     }
     if(observing)return;String url=currentUrl;long operation=++observationGeneration;observing=true;
+    tab.observedScore=-1;
     observationTimeout=()->finishObservation(tab,view,currentState,b,url,operation,null,"当前网页自测未响应");
     a.fingerprintMain.postDelayed(observationTimeout,9500);
     String kickoffJs="(()=>{const p=globalThis.__pocketchatStartLiveProbes;return typeof p==='function'?String(p()):'sync';})()";
@@ -910,6 +912,7 @@ final class BrowserFingerprintController {
           :"网页自测失败："+err);
       if(!pause&&err==null&&a.foreground&&!a.destroyed){
         FingerprintLiveReport.Report report=buildLiveReport(savedReceipt,url);
+        a.recordInspectorScore(tab,report);
         if(report!=null)showLiveReportModal(report,expectedState);
       }
     },failure->{

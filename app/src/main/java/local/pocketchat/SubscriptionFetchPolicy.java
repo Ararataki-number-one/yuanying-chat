@@ -163,7 +163,9 @@ final class SubscriptionFetchPolicy {
 
   private static byte[] download(Request request, String rawUrl, int connectTimeoutMs,
       int readTimeoutMs, int maxBytes) throws FetchException {
-    String normalized = NetworkRoutePolicy.normalizeSubscriptionUrl(rawUrl);
+    String cleaned = rawUrl != null && rawUrl.length() <= NetworkRoutePolicy.MAX_SUBSCRIPTION_URL_LENGTH
+        ? PocketRustCore.cleanSubscriptionUrl(rawUrl) : null;
+    String normalized = NetworkRoutePolicy.normalizeSubscriptionUrl(cleaned != null ? cleaned : rawUrl);
     if (normalized.isEmpty()) {
       throw new FetchException("订阅地址无效，请填写完整的 HTTP/HTTPS 地址", false);
     }

@@ -9,9 +9,18 @@ import android.view.View;
 final class ReferenceSurfaces {
   private ReferenceSurfaces() {}
 
+  private static int blendArgb(int from,int to,float t){
+    float r=Math.max(0f,Math.min(1f,t)),inv=1f-r;
+    int a=Math.round(((from>>>24)&0xff)*inv+((to>>>24)&0xff)*r);
+    int cr=Math.round(((from>>>16)&0xff)*inv+((to>>>16)&0xff)*r);
+    int cg=Math.round(((from>>>8)&0xff)*inv+((to>>>8)&0xff)*r);
+    int cb=Math.round((from&0xff)*inv+(to&0xff)*r);
+    return (a<<24)|(cr<<16)|(cg<<8)|cb;
+  }
+
   static class AdaptiveSurface extends GradientDrawable {
     final int lightFill,darkFill,lightStroke,darkStroke,strokePx;
-    private boolean synced,lastDark;
+    private int lastPalette;
     AdaptiveSurface(Context c,int radiusDp,int lightFill,int darkFill){this(c,radiusDp,lightFill,darkFill,0,0,0);}
     AdaptiveSurface(Context c,int radiusDp,int lightFill,int darkFill,int lightStroke,int darkStroke){
       this(c,radiusDp,lightFill,darkFill,lightStroke,darkStroke,Math.max(1,Math.round(ReferenceUi.dpF(c,0.55f))));
@@ -21,11 +30,10 @@ final class ReferenceSurfaces {
       setCornerRadius(ReferenceUi.dp(c,radiusDp));sync();
     }
     void sync(){
-      boolean dark=AppAppearance.dark();
-      if(synced&&lastDark==dark)return;
-      synced=true;lastDark=dark;
-      setColor(dark?darkFill:lightFill);
-      int stroke=dark?darkStroke:lightStroke;
+      if(lastPalette==AppAppearance.paletteId())return;
+      lastPalette=AppAppearance.paletteId();
+      setColor(lightFill==darkFill?lightFill:ReferenceUi.tone(lightFill,darkFill));
+      int stroke=ReferenceUi.tone(lightStroke,darkStroke);
       setStroke(stroke==0?0:strokePx,stroke);
     }
     @Override public void draw(Canvas canvas){sync();super.draw(canvas);}
@@ -57,10 +65,10 @@ final class ReferenceSurfaces {
       if(face.isEmpty())return;
       boolean dark=AppAppearance.dark();
       float r=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
-      fill.setColor(dark?darkBg:lightBg);
+      fill.setColor(ReferenceUi.tone(lightBg,darkBg));
       canvas.drawRoundRect(face,r,r,fill);
       rim.setStrokeWidth(Math.max(1f,(dark?0.58f:0.68f)*density));
-      rim.setColor(dark?0x1bffffff:0x150f172a);
+      rim.setColor(AppAppearance.warm()?DesignUi.LINE:dark?0x1bffffff:0x150f172a);
       canvas.drawRoundRect(edge,Math.max(0f,r-0.38f*density),Math.max(0f,r-0.38f*density),rim);
       Shader sp=dark?darkTopSpine:lightTopSpine;
       if(sp!=null&&face.width()>r*2f+2f){
@@ -111,7 +119,7 @@ final class ReferenceSurfaces {
       if(face.isEmpty())return;
       boolean dark=AppAppearance.dark();
       float r=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
-      fill.setColor(dark?0xb8171a21:0xccffffff);
+      fill.setColor((ReferenceUi.cardBg()&0xffffff)|(dark?0xb8000000:0xcc000000));
       canvas.drawRoundRect(face,r,r,fill);
       rim.setStrokeWidth(Math.max(1f,0.75f*density));
       rim.setColor(dark?0x22ffffff:0x1a0f172a);
@@ -139,7 +147,7 @@ final class ReferenceSurfaces {
     }
     @Override protected void onBoundsChange(Rect b){face.set(b);edge.set(face);edge.inset(0.35f*density,0.35f*density);}
     protected void drawBase(Canvas canvas,boolean dark,float r){
-      fill.setColor(dark?0xff111319:0xfff3f4f8);
+      fill.setColor(ReferenceUi.recessedBg());
       canvas.drawRoundRect(face,r,r,fill);
       rim.setStrokeWidth(Math.max(1f,0.55f*density));
       rim.setColor(dark?0x18ffffff:0x16111827);
@@ -205,7 +213,7 @@ final class ReferenceSurfaces {
       return (a<<24)|(cr<<16)|(cg<<8)|cb;
     }
     @Override protected void drawBase(Canvas canvas,boolean dark,float r){
-      fill.setColor(dark?0xff232734:0xffffffff);
+      fill.setColor(ReferenceUi.cardBg());
       canvas.drawRoundRect(face,r,r,fill);
       if(face.width()>r*2f+2f){
         rim.setStrokeWidth(Math.max(1f,0.65f*density));
@@ -220,8 +228,8 @@ final class ReferenceSurfaces {
       float r=Math.min(radiusDp*density,Math.min(face.width(),face.height())*.5f);
       int alpha=enabled?255:140;fill.setAlpha(alpha);rim.setAlpha(alpha);
       drawBase(canvas,dark,r);
-      int restColor=danger?(dark?0xffff5c64:0xffdc2626):(dark?0x42ffffff:0x42111827);
-      int activeColor=danger?(dark?0xffff5c64:0xffdc2626):(dark?0xff6da4ff:0xff0067d8);
+      int restColor=danger?ReferenceUi.redInk():(dark?0x42ffffff:0x42111827);
+      int activeColor=danger?ReferenceUi.redInk():ReferenceUi.brandAccent();
       float fp=Math.max(0f,Math.min(1f,focusProgress));
       if(fp>0.01f){
         int haloAlpha=Math.round((dark?38f:26f)*fp*(enabled?1f:0.5f));
@@ -243,7 +251,7 @@ final class ReferenceSurfaces {
   static class SegmentedTrackDrawable extends RecessedBoxDrawable {
     SegmentedTrackDrawable(Context c){super(c,16f);}
     @Override protected void drawBase(Canvas canvas,boolean dark,float r){
-      fill.setColor(dark?0xff141720:0xffe8ebf1);
+      fill.setColor(ReferenceUi.recessedBg());
       canvas.drawRoundRect(face,r,r,fill);
       rim.setStrokeWidth(Math.max(1f,0.5f*density));
       rim.setColor(dark?0x14ffffff:0x0f0f172a);
@@ -261,7 +269,7 @@ final class ReferenceSurfaces {
     @Override public void draw(Canvas canvas){
       if(face.isEmpty())return;
       boolean dark=AppAppearance.dark();float r=Math.min(12f*density,Math.min(face.width(),face.height())*.5f);
-      fill.setColor(dark?0xff262b38:0xffffffff);canvas.drawRoundRect(face,r,r,fill);
+      fill.setColor(ReferenceUi.cardBg());canvas.drawRoundRect(face,r,r,fill);
       rim.setStrokeWidth(Math.max(1f,0.55f*density));rim.setColor(dark?0x22ffffff:0x100f172a);
       canvas.drawRoundRect(edge,Math.max(0f,r-0.28f*density),Math.max(0f,r-0.28f*density),rim);
       if(face.width()>r*2f+2f){
@@ -320,9 +328,9 @@ final class ReferenceSurfaces {
       if(face.isEmpty())return;
       boolean dark=AppAppearance.dark();
       float r=Math.min(14f*density,Math.min(face.width(),face.height())*.5f);
-      int bg=level==2?(dark?0xff141e2e:0xfff0f6ff):level>0?(dark?0xff13221c:0xfff1fbf5):level==0?(dark?0xff211a12:0xfffff8f0):(dark?0xff241518:0xfffff3f4);
-      int bar=level==2?(dark?0xff6da4ff:0xff0067d8):level>0?(dark?0xff34d38b:0xff0f7344):level==0?(dark?0xffff852e:0xffd97706):(dark?0xffff7a82:0xffdc2626);
-      int border=level==2?(dark?0x366da4ff:0x240067d8):level>0?(dark?0x3334d38b:0x240f7344):level==0?(dark?0x33ff852e:0x28d97706):(dark?0x33ff7a82:0x26dc2626);
+      int bar=level==2?ReferenceUi.brandAccent():level>0?ReferenceUi.greenInk():level==0?ReferenceUi.amberAccent():ReferenceUi.redInk();
+      int bg=blendArgb(DesignUi.CARD,bar,dark?.11f:.065f);
+      int border=(bar&0x00ffffff)|(dark?0x33000000:0x26000000);
       fill.setColor(bg);canvas.drawRoundRect(face,r,r,fill);
       float barInsetV=Math.min(11f*density,face.height()*0.22f);
       float barL=face.left+5f*density,barR=barL+3f*density;
@@ -340,7 +348,7 @@ final class ReferenceSurfaces {
     final Context c;final String glyph;final Ui.Icon icon;final boolean destructive,accent,boxed;final int sizePx,radiusPx,insetPx;
     final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG),rim=new Paint(Paint.ANTI_ALIAS_FLAG),glint=new Paint(Paint.ANTI_ALIAS_FLAG);
     final RectF box=new RectF();final float strokePx,density;
-    private Shader cachedFill;private boolean cachedDark;private int cachedW,cachedH;
+    private Shader cachedFill;private int cachedPalette;private int cachedW,cachedH;
     IconTileDrawable(Context c,String glyph,int sizeDp,boolean destructive,boolean accent){
       this.c=c;this.glyph=glyph==null?"":glyph;this.destructive=destructive;this.accent=accent;
       this.density=c.getResources().getDisplayMetrics().density;
@@ -378,7 +386,13 @@ final class ReferenceSurfaces {
       boolean dark=AppAppearance.dark();
       int fam=semanticFamily();
       int fg,fillTop,fillBot,edge;
-      if(fam==-1){
+      if(AppAppearance.warm()){
+        fg=fam<0?ReferenceUi.redInk():fam==2?ReferenceUi.greenInk():
+            fam==3?ReferenceUi.amberInk():fam==0?ReferenceUi.secondaryInk():ReferenceUi.brandBlue();
+        fillTop=DesignUi.CARD;
+        fillBot=blendArgb(DesignUi.CARD,fg,.12f);
+        edge=blendArgb(DesignUi.CARD,fg,.2f);
+      }else if(fam==-1){
         fg=dark?0xffff858d:0xffd92332;
         fillTop=dark?0xff361920:0xfffff0f1;
         fillBot=dark?0xff261218:0xffffe1e4;
@@ -415,8 +429,8 @@ final class ReferenceSurfaces {
         edge=dark?0x26ffffff:0x1a0f172a;
       }
       if(boxed){
-        if(cachedFill==null||cachedDark!=dark||cachedW!=b.width()||cachedH!=b.height()){
-          cachedDark=dark;cachedW=b.width();cachedH=b.height();
+        if(cachedFill==null||cachedPalette!=AppAppearance.paletteId()||cachedW!=b.width()||cachedH!=b.height()){
+          cachedPalette=AppAppearance.paletteId();cachedW=b.width();cachedH=b.height();
           cachedFill=new LinearGradient(box.left,box.top,box.left,box.bottom,fillTop,fillBot,Shader.TileMode.CLAMP);
         }
         paint.setShader(cachedFill);
@@ -477,14 +491,6 @@ final class ReferenceSurfaces {
       checkedFraction=checked?1f:0f;
       invalidateSelf();
     }
-    private static int blendArgb(int from,int to,float t){
-      float r=Math.max(0f,Math.min(1f,t)),inv=1f-r;
-      int a=Math.round(((from>>>24)&0xff)*inv+((to>>>24)&0xff)*r);
-      int cr=Math.round(((from>>>16)&0xff)*inv+((to>>>16)&0xff)*r);
-      int cg=Math.round(((from>>>8)&0xff)*inv+((to>>>8)&0xff)*r);
-      int cb=Math.round((from&0xff)*inv+(to&0xff)*r);
-      return (a<<24)|(cr<<16)|(cg<<8)|cb;
-    }
     @Override public int getIntrinsicWidth(){return wPx;}
     @Override public int getIntrinsicHeight(){return hPx;}
     @Override public void draw(Canvas canvas){
@@ -493,7 +499,7 @@ final class ReferenceSurfaces {
       float top=b.centerY()-hPx*.5f,bottom=top+hPx;
       box.set(b.left,top,b.right,bottom);
       float r=hPx*.5f;
-      fill.setColor(blendArgb(dark?0xff272b36:0xffd5d9e2,dark?0xff3b82f6:0xff0067d8,checkedFraction));
+      fill.setColor(blendArgb(dark?0xff272b36:0xffd5d9e2,dark?0xff3b82f6:ReferenceUi.brandAccent(),checkedFraction));
       canvas.drawRoundRect(box,r,r,fill);
       edge.set(box);edge.inset(0.35f*density,0.35f*density);
       rim.setStrokeWidth(Math.max(1f,0.55f*density));
@@ -575,6 +581,7 @@ final class ReferenceSurfaces {
     private final float d;private final int toneColor;
     private float pulsePhase;
     private android.animation.ValueAnimator pulseAnim;
+    RouteBridgeView(Context c){this(c,ReferenceUi.secondaryInk());}
     RouteBridgeView(Context c,int toneColor){
       super(c);this.d=c.getResources().getDisplayMetrics().density;this.toneColor=toneColor;
       line.setStyle(Paint.Style.STROKE);line.setStrokeCap(Paint.Cap.ROUND);line.setStrokeJoin(Paint.Join.ROUND);
@@ -583,7 +590,7 @@ final class ReferenceSurfaces {
     }
     private boolean shouldPulse(){
       int g=ReferenceUi.greenInk();
-      return (toneColor==g||toneColor==0xff0f7344||toneColor==0xff34d38b)
+      return AppAppearance.color(toneColor)==g
           &&isAttachedToWindow()&&isShown()&&getWindowVisibility()==VISIBLE&&ReferenceUi.animationsEnabled();
     }
     private void syncPulse(){
@@ -621,8 +628,8 @@ final class ReferenceSurfaces {
       }
       float breath=pulseAnim!=null?(float)(0.5-0.5*Math.cos(pulsePhase*Math.PI*2d)):0f;
       int haloAlpha=Math.round(54-22*breath);
-      halo.setColor((toneColor&0x00ffffff)|(Math.max(12,haloAlpha)<<24));
-      core.setColor(toneColor);
+      halo.setColor((AppAppearance.color(toneColor)&0x00ffffff)|(Math.max(12,haloAlpha)<<24));
+      core.setColor(AppAppearance.color(toneColor));
       canvas.drawCircle(cx,cy,(5.0f+1.55f*breath)*d,halo);
       canvas.drawCircle(cx,cy,2.65f*d,core);
     }
@@ -636,6 +643,7 @@ final class ReferenceSurfaces {
     private float reveal=1f;
     private boolean revealed;
     private android.animation.ValueAnimator anim;
+    WaterfallTrackView(Context c){this(c,0f,1f,ReferenceUi.brandAccent());}
     WaterfallTrackView(Context c,float startFrac,float spanFrac,int toneColor){
       super(c);this.d=c.getResources().getDisplayMetrics().density;
       this.startFrac=Math.max(0f,Math.min(0.92f,startFrac));
@@ -674,7 +682,7 @@ final class ReferenceSurfaces {
       float x1=x0+(targetX1-x0)*reveal;
       if(x1-x0<h*0.4f)x1=Math.min(targetX1,x0+h*0.4f);
       seg.set(x0,0,x1,h);
-      fill.setColor(toneColor);
+      fill.setColor(AppAppearance.color(toneColor));
       canvas.drawRoundRect(seg,r,r,fill);
     }
   }

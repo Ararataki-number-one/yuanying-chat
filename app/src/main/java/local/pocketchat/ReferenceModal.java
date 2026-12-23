@@ -258,14 +258,13 @@ class ReferenceModal extends ThemedDialog {
     private final boolean topEdge;
     private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.DITHER_FLAG);
     private android.graphics.Shader shader;
-    private boolean lastDark;
+    private int lastCanvas;
     private int lastH;
     SheetFadeScrim(boolean topEdge){this.topEdge=topEdge;}
     private void rebuild(Rect b){
-      boolean dark=AppAppearance.dark();
-      lastDark=dark;lastH=b.height();
+      lastCanvas=ReferenceUi.canvasBg();lastH=b.height();
       if(b.isEmpty()){shader=null;return;}
-      int solid=dark?0xff121318:0xfff2f3f6;
+      int solid=lastCanvas;
       int high=(solid&0x00ffffff)|0xf0000000;
       int mid=(solid&0x00ffffff)|0x88000000;
       int clear=solid&0x00ffffff;
@@ -277,7 +276,7 @@ class ReferenceModal extends ThemedDialog {
     @Override protected void onBoundsChange(Rect bounds){rebuild(bounds);}
     @Override public void draw(android.graphics.Canvas canvas){
       Rect b=getBounds();if(b.isEmpty())return;
-      if(shader==null||lastDark!=AppAppearance.dark()||lastH!=b.height())rebuild(b);
+      if(shader==null||lastCanvas!=ReferenceUi.canvasBg()||lastH!=b.height())rebuild(b);
       if(shader==null)return;
       paint.setShader(shader);canvas.drawRect(b,paint);
     }

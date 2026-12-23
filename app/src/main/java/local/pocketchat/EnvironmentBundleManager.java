@@ -14,6 +14,7 @@ final class EnvironmentBundleManager {
   static final String PENDING_COOKIES_SLOT = "pending-bundle-cookies";
   static final String DRAFT_COOKIES_SLOT = "draft-editor-cookies";
   static final String DRAFT_SEED_SLOT = "draft-editor-seed";
+  private static final String PORTABLE_REGION = "pcenvPortableRegion";
 
   static final class StagedBatch {
     final String batchId;
@@ -38,6 +39,7 @@ final class EnvironmentBundleManager {
   }
 
   static final class ExportOptions {
+    boolean portable;
     boolean includeFingerprint = true;
     boolean includeNetwork = true;
     boolean includeAdBlock = true;
@@ -55,6 +57,17 @@ final class EnvironmentBundleManager {
     }
     EnvironmentBundleCodec.Bundle b = new EnvironmentBundleCodec.Bundle();
     b.envName = row.optString("name", "环境 " + (slot + 1)).trim();
+    ExportOptions o = opts == null ? new ExportOptions() : opts;
+    if (o.portable) {
+      ChromiumFingerprintStore.State state = ChromiumFingerprintStore.load(envCtx);
+      b.portableProfile = PortableFingerprint.export(ChromiumFingerprintSpec.from(state.spec()),
+          state.seed, CefriumEngine.chromiumVersion());
+      // Region is an imported display label. Never infer it from network state or private notes.
+      b.portableRegion = envCtx.getSharedPreferences("chat", Context.MODE_PRIVATE).getString(PORTABLE_REGION, "");
+      b.includeNetwork = b.includeBookmarks = b.includeCookies = b.includeVault = false;
+      b.adBlockWhitelistCsv = BrowserTrackerBlocker.serializeWhitelist(BrowserPreferences.adBlockWhitelist(envCtx));
+      return b;
+    }
     b.group = row.optString("group", "").trim();
     b.notes = row.optString("notes", "").trim();
     b.desktop = row.optBoolean("desktopSite", true);
@@ -63,8 +76,6 @@ final class EnvironmentBundleManager {
     b.homeUrl = BrowserPreferences.home(envCtx);
     b.exportedAtMs = System.currentTimeMillis();
     b.appVersion = AppVersion.name(context);
-
-    ExportOptions o = opts == null ? new ExportOptions() : opts;
     b.includeFingerprint = o.includeFingerprint;
     if (o.includeFingerprint) {
       try {
@@ -137,7 +148,7 @@ final class EnvironmentBundleManager {
     Context dest = Profiles.context(context, target);
     String finalName = (overrideName == null || overrideName.trim().isEmpty()) ? bundle.envName : overrideName.trim();
     if (finalName.isEmpty()) finalName = "环境 " + (target + 1);
-    if (finalName.length() > 24) finalName = finalName.substring(0, 24);
+    if (finalName.length() > 24) finalName = finalName.substring(0, Character.isHighSurrogate(finalName.charAt(23)) ? 23 : 24);
     final String envTitle = finalName;
 
     synchronized (EnvironmentSpecRepository.GATES[target]) {
@@ -153,6 +164,7 @@ final class EnvironmentBundleManager {
             .putBoolean("pageMode", true)
             .putFloat(BrowserPreferences.KEY_PAGE_ZOOM, BrowserPreferences.clampZoom(bundle.pageZoom))
             .putBoolean(BrowserPreferences.KEY_RESTORE_TABS, bundle.restoreTabs);
+        if (bundle.portableProfile != null) edit.putString(PORTABLE_REGION, bundle.portableRegion);
         if (bundle.homeUrl != null && !bundle.homeUrl.isEmpty() && BrowserAddressPolicy.allowed(bundle.homeUrl)) {
           edit.putString(BrowserPreferences.KEY_HOME, bundle.homeUrl);
         }

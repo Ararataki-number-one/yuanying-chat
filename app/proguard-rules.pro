@@ -13,6 +13,9 @@
 # Keep it in a named package on Android, even when R8 repackages other classes.
 -keep,allowshrinking,allowoptimization class org.yaml.snakeyaml.TypeDescription
 
+# Direct JNI uses the class and method names exported by libpocket_core.
+-keep class local.pocketchat.PocketRustCore { native <methods>; }
+
 # Keep local.pocketchat component subclasses instantiated by Android framework / process isolation.
 -keep public class local.pocketchat.PocketApplication { *; }
 -keep public class local.pocketchat.** extends android.app.Activity { *; }

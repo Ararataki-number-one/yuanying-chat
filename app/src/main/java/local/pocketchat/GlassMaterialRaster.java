@@ -20,8 +20,9 @@ final class GlassMaterialRaster {
     double bevel=Math.max(2*density,Math.min((dark?6.5:3.5)*density,Math.min(bx,by)*.30));
     double sigma=Math.max(8*density,Math.min(by*1.15,32*density)),sigma2=sigma*sigma;
     double ll=Math.hypot(lightX,lightY),lx=lightX/ll,ly=lightY/ll;
-    double veil=dark?.20:.24,shadowStrength=dark?.10:.012,shadowFalloff=dark?1.65:1.0;
-    double tr=dark?.11:.996,tg=dark?.135:.998,tb=dark?.185:1;
+    boolean warm=AppAppearance.warm();
+    double veil=warm?.38:dark?.24:.28,shadowStrength=dark?.10:.012,shadowFalloff=dark?1.65:1.0;
+    double tr=warm?.984:dark?.11:.996,tg=warm?.957:dark?.135:.998,tb=warm?.905:dark?.185:1;
     double aa=Math.max(.7,density*.28);
     for(int y=0;y<h;y++)for(int x=0;x<w;x++){
       double px=(x+.5)*sampleX-margin,py=(y+.5)*sampleY-margin,dx=px-width*.5,dy=py-height*.5;
@@ -68,14 +69,14 @@ final class GlassMaterialRaster {
       double b=reflection*eb+(1-reflection)*veil*tb;
       if(!dark){
         // Match the shader's narrow, directional inner return in premultiplied color.
-        double shoulder=Math.exp(-square((d+1.65*density)/density))*(.010+side*.020+back*.050);
+        double shoulder=Math.exp(-square((d+1.65*density)/density))*(.018+side*.020+back*.050+.025*Math.max(0,ny));
         r=shoulder*.36+(1-shoulder)*r;g=shoulder*.43+(1-shoulder)*g;b=shoulder*.53+(1-shoulder)*b;
         a=shoulder+(1-shoulder)*a;
       }
       double rim=Math.exp(-square((d+(dark?.75:.55)*density)/((dark?.65:.55)*density)));
       double soft=Math.exp(-Math.max(-d,0)/(1.8*density))*Math.pow(edge,.6);
       double caustic=Math.exp(-square((d+2.2*density)/(.85*density)));
-      double shine=clamp(rim*((dark?0:.22)+key*(dark?.68:.54)+back*.40)
+      double shine=clamp(rim*((dark?0:.22)+Math.max(0,-ny)*(dark?.19:.25)+key*(dark?.68:.54)+back*.40)
         +soft*((dark?0:.008)+key*.07+back*.04)+caustic*back*.07,0,.86);
       double broad=Math.exp(-square((fx*.55+fy*.8-lx*.4)*1.6));
       double touchRadius=Math.max(14*density,Math.min(by*1.35,34*density))*(.72+pressure*.28);
@@ -90,7 +91,7 @@ final class GlassMaterialRaster {
       r=shine+(1-shine)*r;g=shine+(1-shine)*g;b=shine+(1-shine)*b;
       a=shine+(1-shine)*a;
       double cool=pressure*crestContact*Math.exp(-square((d+2.7*density)/(1.9*density)))*(dark?.12:.14);
-      r=cool*(dark?.42:.50)+(1-cool)*r;g=cool*(dark?.68:.74)+(1-cool)*g;b=cool+(1-cool)*b;
+      r=cool*(warm?1:dark?.42:.50)+(1-cool)*r;g=cool*(dark?.68:.74)+(1-cool)*g;b=cool*(warm?.48:1)+(1-cool)*b;
       a=cool+(1-cool)*a;
       double surfaceAlpha=a*cover,alpha=surfaceAlpha+shadow*(1-surfaceAlpha);
       // setPixels accepts straight ARGB; the shader equivalent uses premultiplied P.

@@ -8,13 +8,13 @@ import android.view.ViewGroup;
 final class GlassNavigationRow extends ViewGroup {
   private final GlassDock dock;
   private final View reading;
-  private final int controlHeight,preferredDockWidth,gap,minTarget;
+  private final int controlHeight,gap,minTarget;
   private boolean stacked;
+
+  GlassNavigationRow(Context c){this(c,new GlassDock(c),new View(c),Ui.dp(c,72));}
 
   GlassNavigationRow(Context context,GlassDock dock,View reading,int controlHeight){
     super(context);this.dock=dock;this.reading=reading;this.controlHeight=controlHeight;
-    float scale=Math.max(1f,context.getResources().getConfiguration().fontScale);
-    preferredDockWidth=Ui.dp(context,Math.round(228+36*(scale-1f)));
     gap=Ui.dp(context,8);minTarget=Ui.dp(context,48);
     setClipChildren(false);setClipToPadding(false);
     addView(dock,new LayoutParams(LayoutParams.WRAP_CONTENT,controlHeight));
@@ -26,6 +26,8 @@ final class GlassNavigationRow extends ViewGroup {
   @Override public boolean shouldDelayChildPressedState(){return false;}
 
   @Override protected void onMeasure(int widthSpec,int heightSpec){
+    float scale=Math.max(1f,getResources().getConfiguration().fontScale);
+    int preferredDockWidth=Ui.dp(getContext(),Math.round((ThemedActivity.isTabletWide(getContext())?288:234)+36*(scale-1f)));
     int minimumAction=minTarget;
     int childHeight=Math.max(0,controlHeight-dock.getPaddingTop()-dock.getPaddingBottom());
     // Measure the native labels before choosing a row width. Large text keeps
