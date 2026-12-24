@@ -1,18 +1,10 @@
-# 元婴期院士 · Yuanying Chat
+# PocketChat · 元婴期院士（Android）
 
-## 最新正式版 4.0.0（165）
+**当前正式版：4.0.1-chromium（PocketChat 4.0.1 / versionCode 166）**
 
-面向 Android 12+ 全面基于 Glasmio 0.1.7 液态玻璃引擎重构全应用界面：全新五键底栏（浏览器｜环境｜下载｜网络｜设置）+ 右侧独立扩展圆球，回归原版顺手的浏览器布局与双行国旗/出口 IP/延迟遥测，统一重构环境工作台、下载、网络、更新、设置、工具面板与标签墙（浅色 / 曜石深色 / 暖砂三外观，Release Lint 0/0 与 16KB 对齐全通过）。
-
-沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
-
-- [下载 4.0.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.0.0-chromium/PocketChat-4.0.0-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.0.0-chromium)
-- [4.0.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.0.0-chromium)
-- [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
-
-安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
-
+- **直链下载（ARM64 正式签名版）**：[PocketChat-4.0.1-chromium-arm64.apk](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.0.1-chromium/PocketChat-4.0.1-chromium-arm64.apk)
+- **Release 页面与校验清单**：[v4.0.1-chromium](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.0.1-chromium)
+- **版本更新摘要**：基于 Glasmio 0.1.7 深度视觉精修版：浏览器 `[···]` 升级原地悬浮液态 GlasmioMenu 菜单并彻底与网页工具去重，顶栏进度条与单行加载胶囊更清晰；网页工具 4×4 网格去重描边并支持原生 10dp 渐进模糊；暖砂主题全站去冷灰（含自研暖砂 iOS 27 几何开关）；底栏录制层内防透字遮罩、环境概览上下渐隐无硬切、地址栏快捷站点 FlowRow 换行与设置页语言紧凑弹出器全面到位。
 ---
 
 **简体中文** | [English](README_EN.md)
