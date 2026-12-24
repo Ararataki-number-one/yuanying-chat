@@ -275,9 +275,8 @@ public class BrowserActivity extends ThemedActivity {
     BrowserToolbarUi.address(address);
     address.setPadding(dp(12),dp(8),dp(14),dp(8));
     GlassMotion.press(address,false);
-    BrowserToolbarUi.attachAddressGestures(address,()->switchTabBy(-1,true),()->switchTabBy(1,true),this::showTabs,()->BrowserSheetsUi.showAddressLongPress(this));
     LinearLayout topHeader=DesignUi.column(this);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
-    topBar=DesignUi.row(this);topBar.setGravity(Gravity.CENTER_VERTICAL);topBar.setPadding(dp(12),dp(3),dp(12),dp(5));topBar.setMinimumHeight(dp(46));topBar.setClipChildren(false);topBar.setClipToPadding(false);
+    topBar=DesignUi.row(this);topBar.setGravity(Gravity.CENTER_VERTICAL);topBar.setMinimumHeight(dp(46));topBar.setClipChildren(false);topBar.setClipToPadding(false);
     environmentName=ReferenceUi.text(this,Profiles.display(this,Profiles.slot(this)),14,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
     environmentName.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
     environmentName.setMinWidth(dp(84));environmentName.setMaxWidth(dp(164));environmentName.setMinHeight(dp(36));environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);environmentName.setPadding(dp(12),dp(5),dp(13),dp(5));
@@ -396,8 +395,7 @@ public class BrowserActivity extends ThemedActivity {
     windows=BrowserToolbarUi.tabCountAction(this,"网页窗口",this::showTabs);
     tools=BrowserToolbarUi.action(this,"grid","网页工具",this::toolsSheet);
     menu=BrowserToolbarUi.action(this,"more","浏览器菜单",this::menu);
-    browserBar=new BrowserToolbarUi.NavigationBar(this,address,home,windows,tools,menu);
-    browserBar.attachBarSwipeGestures(()->switchTabBy(-1,true),()->switchTabBy(1,true));
+    browserBar=new BrowserToolbarUi.NavigationBar(this);
     browserBar.addView(progress,new FrameLayout.LayoutParams(-1,dp(2),Gravity.TOP));
     root.addView(browserBar,new LinearLayout.LayoutParams(-1,-2));
     applyResponsiveChrome();
@@ -819,10 +817,8 @@ public class BrowserActivity extends ThemedActivity {
       hDp=Math.round(getResources().getDisplayMetrics().heightPixels/d);
     }
     int barH=dp(BrowserOrientationPolicy.topBarHeightDp(wDp,hDp));
-    boolean compact=BrowserOrientationPolicy.isCompactLandscape(wDp,hDp);
     if(topBar!=null){
       topBar.setMinimumHeight(barH);
-      topBar.setPadding(dp(BrowserOrientationPolicy.isWideScreen(wDp)?16:12),dp(compact?1:3),dp(BrowserOrientationPolicy.isWideScreen(wDp)?16:12),dp(compact?2:5));
       ViewGroup.LayoutParams lp=topBar.getLayoutParams();
       if(lp!=null&&lp.height!=barH){lp.height=barH;topBar.setLayoutParams(lp);}
     }
@@ -1073,7 +1069,7 @@ public class BrowserActivity extends ThemedActivity {
     CefriumBrowser current=web();
     boolean back=current!=null&&!current.isClosed()&&(selected.canGoBack||current.canGoBack());
     boolean fwd=current!=null&&!current.isClosed()&&(selected.canGoForward||current.canGoForward());
-    chrome.sync(back,fwd);
+    chrome.sync();
     if(toolsPanel!=null)toolsPanel.navigationState(back,fwd,selected.loading);
   }
 

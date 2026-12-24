@@ -47,7 +47,6 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
         val model = host.workbench
         val selecting = host.selecting
         val inspected = model.inspected
-        val recent = model.recent
         val filters = host.filters.toList()
         val filter = host.activeFilter
         val rows = host.shown.toList()
@@ -66,11 +65,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
                 Text(done, style = IosTypography.headline, maxLines = 1)
             })
         } else buildList {
-            if (recent != null) add(headerIcon("safari", t("继续浏览", "Continue browsing")) {
-                model.openBrowser(recent)
-            }) else if (model.total > 0) add(headerIcon("checkmark.circle", t("多选", "Select")) {
-                host.setSelecting(true)
-            })
+            add(headerIcon("magnifyingglass", t("搜索", "Search")) { PocketSearchLauncher.show(host) })
             if (!preparing) add(headerIcon("plus", t("新建环境", "Create environment")) { host.createWindow() })
         }
 

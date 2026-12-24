@@ -247,7 +247,7 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
     # Match only attributes belonging to this element, never names of nested intent filters.
     $portrait = @('BrandLaunchActivity', 'EnvironmentResetActivity', 'EnvironmentDeleteActivity',
                   'AppUpdateActivity', 'QrScanActivity') + @(1..7 | ForEach-Object { "ProfileActivity$_" })
-    $adaptive = @('BrowserActivity', 'MainActivity', 'WindowHomeActivity', 'AppSettingsActivity',
+    $adaptive = @('BrowserActivity', 'MainActivity', 'WindowHomeActivity', 'AppSettingsActivity', 'ExtensionsActivity',
                   'DownloadCenterActivity', 'NetworkImportActivity', 'EnvironmentConfigBackupActivity') +
                 @(1..7 | ForEach-Object { 'BrowserActivity$Profile' + $_ })
     $seen = @()
@@ -271,7 +271,7 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
         elseif ($adaptive -ccontains $name -and $orientation -eq '2') { $adaptiveCount++ }
         else { Fail "$Label APK 屏幕方向契约异常 ($name, orientation=$orientation)" }
     }
-    if ($portraitCount -ne 12 -or $adaptiveCount -ne 14 -or $seen.Count -ne 26) {
+    if ($portraitCount -ne 12 -or $adaptiveCount -ne 15 -or $seen.Count -ne 27) {
         Fail "$Label APK Activity 集合不完整 (portrait=$portraitCount, user=$adaptiveCount)"
     }
 

@@ -8,6 +8,7 @@ import java.util.WeakHashMap;
 /** Hosts the native management pages alongside the separate browser activity. */
 final class AppHub {
   static final int CHAT=0, DOWNLOADS=1, ENVIRONMENTS=2, SETTINGS=3, NETWORK=4;
+  static final int EXTENSIONS=5;
   final MainActivity a;
   final LinearLayout root,bar,workspaceBar,feedbackBar,footer;
   final TextView feedbackText;
@@ -62,7 +63,12 @@ final class AppHub {
   }
   void updateTick(){if(!a.active||a.destroyed||page==CHAT)return;if(page==DOWNLOADS||page==NETWORK)refresh();a.handler.postDelayed(tick,2500);}
   void select(int target){
-    if(target<CHAT||target>NETWORK)return;
+    if(target<CHAT||target>EXTENSIONS)return;
+    if(target==EXTENSIONS){
+      a.startActivity(new Intent(a,ExtensionsActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+      ReferenceUi.applyTabCrossfade(a);
+      return;
+    }
     if(target==ENVIRONMENTS){a.startActivity(new Intent(a,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));ReferenceUi.applyTabCrossfade(a);return;}
     if(target==DOWNLOADS){
       a.startActivity(new Intent(a,DownloadCenterActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));

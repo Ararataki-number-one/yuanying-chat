@@ -14,13 +14,15 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = 'assets/glasmio/sfcompose/'
 # Checked against SfSymbol.<clinit> in the 0.1.7 icons AAR. An unreviewed enum fails closed.
 ENUM = {
+    'Safari': 'safari', 'SafariFilled': 'safari.fill', 'Sparkles': 'sparkles',
     'SquareStack': 'square.stack', 'SquareStackFilled': 'square.stack.fill',
     'RadioWaves': 'dot.radiowaves.left.and.right', 'Download': 'arrow.down.circle',
     'DownloadFilled': 'arrow.down.circle.fill', 'Search': 'magnifyingglass', 'Gearshape': 'gearshape',
 }
 # Single-word string choices passed through local functions (the rest contain a dot).
 CHOICES = {'bookmark', 'clock', 'externaldrive', 'safari', 'globe', 'sparkles', 'checkmark', 'document', 'circle',
-           'link', 'folder', 'qrcode', 'trash', 'plus', 'network', 'ellipsis', 'command', 'xmark', 'desktopcomputer', 'touchid'}
+           'link', 'folder', 'qrcode', 'trash', 'plus', 'network', 'ellipsis', 'command', 'xmark', 'desktopcomputer', 'touchid',
+           'house', 'magnifyingglass', 'shield', 'gearshape'}
 
 
 def required():
@@ -31,7 +33,7 @@ def required():
     literals = set(re.findall(r'"([a-z0-9]+(?:\.[a-z0-9]+)*)"', kotlin))
     # Include variable-based icon branches. The two exceptions are stable menu IDs.
     names = {s for s in literals if '.' in s or s in CHOICES} - {'network.add', 'network.more'}
-    names.update(re.findall(r'(?:SfIcon\(|systemName\s*=\s*|headerIcon\(|SettingIcon\(|addTool\()\s*"([^"]+)"', src))
+    names.update(re.findall(r'(?:SfIcon\(|systemName\s*=\s*|headerIcon\(|SettingIcon\(|Tool\(|ExtensionSlot\(|Entry\()\s*"([^"]+)"', src))
     names.update(ENUM[key] for key in re.findall(r'\bSfSymbol\.(\w+)', src))
     if not files or not names:
         raise ValueError('No Compose icon usages found')

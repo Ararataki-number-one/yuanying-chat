@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
 import kotlin.math.roundToInt
 
@@ -40,10 +42,15 @@ internal fun workspaceStrings(): WorkspaceStrings {
 @Composable
 internal fun PocketGlasmioTheme(overlay: Boolean = false, content: @Composable () -> Unit) {
     PocketGlassPalette {
-        GlasmioBackdropHost(
-            sampledColor = if (overlay) Color.Transparent else LocalGlassColors.current.groupedBackground,
-            modifier = Modifier.fillMaxSize(),
-        ) { content() }
+        if (overlay) {
+            val fallback = rememberCanvasBackdrop(LocalGlassColors.current.groupedBackground)
+            GlasmioBackdropProvider(fallback, content)
+        } else {
+            GlasmioBackdropHost(
+                sampledColor = LocalGlassColors.current.groupedBackground,
+                modifier = Modifier.fillMaxSize(),
+            ) { content() }
+        }
     }
 }
 

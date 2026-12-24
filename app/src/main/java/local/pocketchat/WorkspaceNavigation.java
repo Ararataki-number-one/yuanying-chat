@@ -23,9 +23,9 @@ final class WorkspaceNavigation {
     ReferenceUi.applyTabCrossfade(a);
     if(!(a instanceof WindowHomeActivity))a.finish();
   }
-  /** Five-item native navigation uses AppHub page IDs, never compact indices. */
+  /** Workspace navigation uses AppHub page IDs, never compact indices. */
   static void selectPage(Activity a,int current,int target){
-    if(target<AppHub.CHAT||target>AppHub.NETWORK||target==current)return;
+    if(target<AppHub.CHAT||target>AppHub.EXTENSIONS||target==current)return;
     if(a instanceof MainActivity&&((MainActivity)a).hub!=null){((MainActivity)a).hub.select(target);return;}
     if(a instanceof WindowHomeActivity&&(target==AppHub.CHAT||target==AppHub.NETWORK)){
       WindowHomeActivity home=(WindowHomeActivity)a;int slot=home.lastWindow();
@@ -37,6 +37,7 @@ final class WorkspaceNavigation {
     Intent intent;
     if(target==AppHub.ENVIRONMENTS)intent=new Intent(a,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     else if(target==AppHub.DOWNLOADS)intent=new Intent(a,DownloadCenterActivity.class);
+    else if(target==AppHub.EXTENSIONS)intent=new Intent(a,ExtensionsActivity.class);
     else if(target==AppHub.SETTINGS)intent=new Intent(a,AppSettingsActivity.class);
     else{
       int slot=AppSettings.recentSlot(a);

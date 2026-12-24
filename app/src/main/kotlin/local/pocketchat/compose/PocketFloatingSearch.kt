@@ -21,7 +21,7 @@ import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.*
 
-/** Ctrl-K opens the visible workspace orb. Native browser windows host the same search in
+/** Ctrl-K opens the visible workspace search. Native browser windows host the same search in
  * a transient sibling, without copying or recording the web page as a blur source. */
 internal object PocketSearchLauncher {
     private class Binding(val view: View, val search: PocketSearchState)
@@ -73,13 +73,12 @@ internal object PocketSearchLauncher {
 internal class PocketSearchState {
     var active by mutableStateOf(false)
         private set
-    var bounds by mutableStateOf<Rect?>(null)
     var origin by mutableStateOf<Rect?>(null)
         private set
     var query by mutableStateOf(TextFieldValue())
     var submit: (() -> Unit)? = null
 
-    fun open(text: String = "", source: Rect? = bounds) {
+    fun open(text: String = "", source: Rect? = null) {
         if (active) return
         origin = source
         query = TextFieldValue(text, TextRange(text.length))

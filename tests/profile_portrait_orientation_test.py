@@ -24,7 +24,7 @@ class PortraitOrientationTest(unittest.TestCase):
     def test_workspace_and_browser_follow_user_rotation(self):
         base, feature = activities("app"), activities("chromium")
         adaptive = {"local.pocketchat." + name for name in
-                    ("WindowHomeActivity", "DownloadCenterActivity", "AppSettingsActivity",
+                    ("WindowHomeActivity", "DownloadCenterActivity", "AppSettingsActivity", "ExtensionsActivity",
                      "EnvironmentConfigBackupActivity", "NetworkImportActivity", "MainActivity", "BrowserActivity")}
         adaptive.update(f"local.pocketchat.BrowserActivity$Profile{n}" for n in range(1, 8))
         fixed = {"local.pocketchat.BrandLaunchActivity"}

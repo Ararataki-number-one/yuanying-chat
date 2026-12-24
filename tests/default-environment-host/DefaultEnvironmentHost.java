@@ -86,6 +86,18 @@ public final class DefaultEnvironmentHost{
   overview("Settings chat opens the actual recently selected profile 1 dashboard",settings.launched,recent);
   check("Settings browser tab resumes the recent browser without a forced homepage",Boolean.TRUE.equals(settings.launched.extras.get("openBrowserDirect"))&&!settings.launched.extras.containsKey("url"));
   check("Settings chat launches profile 1 once and finishes only its standalone screen",Profiles.lastActivity==1&&settings.finished&&c.identity(1).equals(recent));
+  Activity extensions=new ExtensionsActivity();
+  WorkspaceNavigation.selectPage(extensions,AppHub.EXTENSIONS,AppHub.CHAT);
+  overview("Extensions resumes the recent browser with the current identity",extensions.launched,recent);
+  check("Extensions finishes without forcing a homepage",extensions.finished&&Boolean.TRUE.equals(extensions.launched.extras.get("openBrowserDirect"))&&!extensions.launched.extras.containsKey("url"));
+  extensions=new ExtensionsActivity();WorkspaceNavigation.selectPage(extensions,AppHub.EXTENSIONS,AppHub.EXTENSIONS);
+  check("Extensions reselect stays in place",!extensions.finished&&extensions.launched==null);
+  for(Activity source:new Activity[]{new AppSettingsActivity(),new DownloadCenterActivity(),new WindowHomeActivity()}){
+   int page=source instanceof AppSettingsActivity?AppHub.SETTINGS:source instanceof DownloadCenterActivity?AppHub.DOWNLOADS:AppHub.ENVIRONMENTS;
+   WorkspaceNavigation.selectPage(source,page,AppHub.EXTENSIONS);
+   check("Extensions from page "+page+" retains only the manager",source.launched!=null&&source.launched.target==ExtensionsActivity.class
+       &&(source.launched.flags&Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)!=0&&source.finished==(page!=AppHub.ENVIRONMENTS));
+  }
   Object firstNonce=settings.launched.extras.get("manualEnvironmentOverview");
   settings=new AppSettingsActivity();WorkspaceNavigation.selectPage(settings,AppHub.SETTINGS,AppHub.CHAT);
   overview("A later settings chat opening carries a fresh current dashboard identity",settings.launched,recent);
@@ -105,7 +117,7 @@ public final class DefaultEnvironmentHost{
    home=new WindowHomeActivity();WorkspaceNavigation.selectPage(home,AppHub.ENVIRONMENTS,target);
    check("Manager stays available to create an environment for page "+target,home.launched==null&&!home.finished&&!home.problem.isEmpty()&&Profiles.lastActivity==-1);
   }
-  for(int target:new int[]{AppHub.CHAT,AppHub.ENVIRONMENTS,AppHub.DOWNLOADS,AppHub.NETWORK,AppHub.SETTINGS}){
+  for(int target:new int[]{AppHub.CHAT,AppHub.ENVIRONMENTS,AppHub.DOWNLOADS,AppHub.NETWORK,AppHub.SETTINGS,AppHub.EXTENSIONS}){
    MainActivity main=new MainActivity();WorkspaceNavigation.selectPage(main,-1,target);
    check("Owned MainActivity forwards page identity "+target+" to its hub",main.hub.selected==target&&main.hub.calls==1&&main.launched==null&&!main.finished);
   }
@@ -113,10 +125,10 @@ public final class DefaultEnvironmentHost{
   downloads=new DownloadCenterActivity();WorkspaceNavigation.selectPage(downloads,AppHub.DOWNLOADS,AppHub.DOWNLOADS);
   home=new WindowHomeActivity();WorkspaceNavigation.selectPage(home,AppHub.ENVIRONMENTS,AppHub.ENVIRONMENTS);
   check("Reselecting each standalone native destination is a no-op",settings.launched==null&&downloads.launched==null&&home.launched==null&&!settings.finished&&!downloads.finished&&!home.finished);
-  for(int target:new int[]{-1,5,99}){
+  for(int target:new int[]{-1,6,99}){
    settings=new AppSettingsActivity();WorkspaceNavigation.selectPage(settings,AppHub.SETTINGS,target);
    MainActivity main=new MainActivity();WorkspaceNavigation.selectPage(main,AppHub.NETWORK,target);
-   check("Invalid five-item page "+target+" cannot launch or reach the hub",settings.launched==null&&!settings.finished&&main.hub.calls==0&&main.launched==null&&!main.finished);
+   check("Invalid workspace page "+target+" cannot launch or reach the hub",settings.launched==null&&!settings.finished&&main.hub.calls==0&&main.launched==null&&!main.finished);
   }
  }
  static void overview(String label,Intent intent,EnvironmentSpec.Identity identity){
@@ -181,8 +193,8 @@ class Profiles{static final int MAX=8;static int lastActivity=-1;static Class<?>
 class J{static JSONObject obj(Object...x){JSONObject o=new JSONObject();try{for(int i=0;i<x.length;i+=2)o.put((String)x[i],x[i+1]);}catch(Exception e){throw new RuntimeException(e);}return o;}}
 
 /** Navigation dispatch boundary only; the real AppHub/View behavior is captured on Android. */
-class AppHub{static final int CHAT=0,DOWNLOADS=1,ENVIRONMENTS=2,SETTINGS=3,NETWORK=4;int selected=-1,calls;void select(int page){selected=page;calls++;}}
-class MainActivity extends Activity{AppHub hub=new AppHub();}class DownloadCenterActivity extends Activity{}class AppSettingsActivity extends Activity{}class AppUpdates{static void schedule(android.content.Context c){}}
+class AppHub{static final int CHAT=0,DOWNLOADS=1,ENVIRONMENTS=2,SETTINGS=3,NETWORK=4,EXTENSIONS=5;int selected=-1,calls;void select(int page){selected=page;calls++;}}
+class MainActivity extends Activity{AppHub hub=new AppHub();}class DownloadCenterActivity extends Activity{}class AppSettingsActivity extends Activity{}class ExtensionsActivity extends Activity{}class AppUpdates{static void schedule(android.content.Context c){}}
 class BrandLaunchActivity extends Activity{/* BRAND */}
 class WindowHomeActivity extends Activity{String problem="";int lastWindow(){return AppSettings.recentSlot(this);}void showProblem(String message){problem=message;}/* OPEN_WINDOW */}
 

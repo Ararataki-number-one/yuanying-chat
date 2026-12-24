@@ -24,22 +24,32 @@ import android.view.MotionEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sign
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.core.widget.doAfterTextChanged
 
 // Each host records only its own strip. The Chromium frame is a sibling, never a backdrop.
 internal class BrowserChromeCompose(private val a: BrowserActivity) {
-    var route by mutableStateOf("连接中")
-        private set
+    private var nodeLabel by mutableStateOf("网络待连接")
+    private var statusText by mutableStateOf("检测中…")
+    private var statusColorArgb by mutableIntStateOf(0xFFFF9500.toInt())
     private var healthy by mutableStateOf(false)
     private var name by mutableStateOf("")
     private var domain by mutableStateOf("")
     private var secure by mutableStateOf(false)
     private var loading by mutableStateOf(false)
-    private var back by mutableStateOf(false)
-    private var forward by mutableStateOf(false)
     private var count by mutableIntStateOf(1)
     private var webDark by mutableStateOf(false)
     private var findFocus by mutableIntStateOf(0)
@@ -99,17 +109,20 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         }
     }
 
-    fun network(label: String, ok: Boolean) { route = label; healthy = ok }
+    fun network(nodeLabel: String, statusText: String, statusColorArgb: Int, healthy: Boolean) {
+        this.nodeLabel = nodeLabel
+        this.statusText = statusText
+        this.statusColorArgb = statusColorArgb
+        this.healthy = healthy
+    }
     fun syncAppearance() { webDark = AppAppearance.webDark() }
-    fun sync(canBack: Boolean, canForward: Boolean) {
+    fun sync() {
         val tab = a.selected ?: return
         val url = tab.url.orEmpty()
         if (loading != tab.loading && tab.loading) compact = false
         domain = url.toUri().host?.removePrefix("www.") ?: a.address.text.toString()
         secure = url.startsWith("https://", true)
         loading = tab.loading
-        back = canBack
-        forward = canForward
         count = a.tabs.size
         webDark = AppAppearance.webDark()
     }
@@ -126,65 +139,128 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         }
     }
 
+    @Composable
+    fun Telemetry(modifier: Modifier = Modifier, alignment: Alignment.Horizontal = Alignment.End) {
+        val colors = LocalGlassColors.current
+        Column(modifier, horizontalAlignment = alignment, verticalArrangement = Arrangement.Center) {
+            Text(nodeLabel, style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum"), color = colors.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(6.dp).background(Color(statusColorArgb), CircleShape)
+                    .semantics { contentDescription = if (healthy) "线路正常" else "线路待确认" })
+                Text(statusText, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum"), color = colors.secondaryContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+
     fun header(): View {
         name = a.environmentName.text.toString()
         a.environmentName.doAfterTextChanged { name = it.toString() }
         return strip {
-            val scale by animateFloatAsState(if (compact) .88f else 1f, label = "environment pill")
-            GlassSurface(Modifier.fillMaxWidth().heightIn(max = 38.dp).graphicsLayer {
+            val scale by animateFloatAsState(if (compact) .88f else 1f, label = "browser header")
+            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp).graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-            }, shape = CircleShape) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).combinedClickable(onClick = { EnvironmentSwitcherUi.show(a) },
-                        onLongClick = { a.environmentTouch.performClick() }).padding(vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        BrowserEmblem(Profiles.slot(a))
-                        Text(name, Modifier.padding(start = 6.dp), style = IosTypography.subheadline,
+            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassSurface(Modifier.widthIn(min = 88.dp, max = 168.dp).fillMaxHeight().clip(CircleShape)
+                    .combinedClickable(onClick = a::openEnvironmentsHome, onLongClick = { EnvironmentSwitcherUi.show(a) },
+                        onClickLabel = "回到环境页", onLongClickLabel = "切换环境"), shape = CircleShape) {
+                    Row(Modifier.fillMaxHeight().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BrowserEmblem(Profiles.slot(a), 24)
+                        Text(name, Modifier.padding(start = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Row(Modifier.weight(1f).clickable { a.networkUi.show() }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                        Box(Modifier.size(7.dp).background(if (healthy) Color(0xFF30B66C) else Color(0xFFFF9500), CircleShape))
-                        Text(route, Modifier.padding(start = 5.dp), style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (tablet) GlasmioIconButton({ a.inspector.setOpen(!expanded) }, Modifier.size(34.dp)) {
-                        SfIcon("slider.horizontal.3", if (expanded) "收起检查器" else "展开检查器")
-                    }
+                }
+                Telemetry(Modifier.weight(1f).fillMaxHeight().clickable { a.networkUi.show() })
+                if (tablet) GlasmioIconButton({ a.inspector.setOpen(!expanded) }, Modifier.size(34.dp)) {
+                    SfIcon("slider.horizontal.3", if (expanded) "收起检查器" else "展开检查器")
+                }
+            }
+        }
+    }
+
+    @Composable private fun Windows() {
+        val ink = LocalGlassColors.current.content
+        val bounce = remember { Animatable(1f) }
+        var previous by remember { mutableIntStateOf(count) }
+        LaunchedEffect(count) {
+            if (previous != count) {
+                previous = count
+                bounce.snapTo(1.18f)
+                bounce.animateTo(1f, spring(dampingRatio = .48f))
+            }
+        }
+        GlassSurface(Modifier.size(42.dp).semantics { contentDescription = "网页窗口，$count 个标签页" },
+            shape = CircleShape, onClick = a::showTabs) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(18.dp).graphicsLayer { scaleX = bounce.value; scaleY = scaleX }
+                    .border(1.6.dp, ink, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
+                    Text(if (count >= 9) "9+" else count.coerceAtLeast(1).toString(), color = ink,
+                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"))
                 }
             }
         }
     }
 
     fun footer() = strip {
-        val colors = LocalGlassColors.current
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlasmioIconButton({ a.history(-1) }, Modifier.size(40.dp), enabled = back) { SfIcon("chevron.left", "后退") }
-            GlasmioIconButton({ a.history(1) }, Modifier.size(40.dp), enabled = forward) { SfIcon("chevron.right", "前进") }
-            GlassSurface(Modifier.weight(1f).padding(horizontal = 4.dp).height(46.dp), shape = CircleShape) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).fillMaxHeight().pointerInput(Unit) {
-                        var drag = 0f
-                        detectVerticalDragGestures(onDragStart = { drag = 0f },
-                            onDragEnd = { if (drag < -34.dp.toPx()) a.showTabs() }) { _, dy -> drag += dy }
-                    }.combinedClickable(onClick = a::openAddressDialog, onLongClick = { a.address.performLongClick() })
-                        .padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SfIcon(if (secure) "lock.fill" else "globe", if (secure) "HTTPS" else "HTTP", Modifier.size(15.dp))
-                        Text(domain.ifBlank { "网址或搜索" }, Modifier.padding(start = 5.dp),
-                            style = IosTypography.footnote, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    GlasmioIconButton(a::reloadOrStop, Modifier.size(36.dp)) {
-                        SfIcon(if (loading) "xmark" else "arrow.clockwise", if (loading) "停止" else "刷新", Modifier.size(17.dp))
+        // One recognizer for the entire bar prevents the native parent and the pill firing twice.
+        var pull by remember { mutableStateOf(Offset.Zero) }
+        val x by animateFloatAsState(pull.x, spring(stiffness = 1600f), label = "tab swipe")
+        val y by animateFloatAsState(pull.y, spring(stiffness = 1600f), label = "tab wall")
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).pointerInput(Unit) {
+            var distance = Offset.Zero
+            var fired = false
+            var address = false
+            fun damp(value: Float, limit: Int, curve: Int) =
+                sign(value) * limit.dp.toPx() * (1f - exp(-abs(value) / curve.dp.toPx()))
+            detectDragGestures(onDragStart = {
+                distance = Offset.Zero
+                fired = false
+                address = it.x in 96.dp.toPx()..(size.width - 96.dp.toPx())
+            }, onDragCancel = { pull = Offset.Zero }, onDragEnd = { pull = Offset.Zero }) { change, delta ->
+                if (fired) return@detectDragGestures
+                distance += delta
+                val dx = distance.x
+                val dy = distance.y
+                val horizontal = abs(dx) > abs(dy) * 1.2f
+                val upward = address && -dy > abs(dx) * 1.2f
+                pull = when {
+                    horizontal -> Offset(damp(dx, 16, 52), 0f)
+                    upward -> Offset(0f, damp(dy, 11, 42))
+                    else -> Offset.Zero
+                }
+                if ((horizontal && abs(dx) >= 42.dp.toPx()) || (upward && -dy >= 34.dp.toPx())) {
+                    change.consume()
+                    fired = true
+                    pull = Offset.Zero
+                    ReferenceUi.hapticTick(a.browserBar)
+                    if (upward) a.showTabs() else a.switchTabBy(if (dx < 0) 1 else -1, true)
+                }
+            }
+        }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassSurface(Modifier.size(42.dp).clip(CircleShape).combinedClickable(
+                onClick = { a.go(BrowserPreferences.home(a)) },
+                onLongClick = { BrowserSheetsUi.showHomeQuickSheet(a) }, onLongClickLabel = "主页与快捷入口"),
+                shape = CircleShape) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SfIcon("house", "主页") }
+            }
+            Windows()
+            GlassSurface(Modifier.weight(1f).height(44.dp).graphicsLayer { translationX = x; translationY = y },
+                shape = CircleShape) {
+                Row(Modifier.fillMaxSize().combinedClickable(onClick = a::openAddressDialog,
+                    onLongClick = { BrowserSheetsUi.showAddressLongPress(a) }).padding(start = 12.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SfIcon(if (secure) "lock.fill" else "globe", if (secure) "HTTPS" else "HTTP", size = 14.dp)
+                    Text(domain.ifBlank { "网址或搜索" }, Modifier.weight(1f).padding(horizontal = 5.dp),
+                        fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    GlasmioIconButton(a::reloadOrStop, Modifier.size(28.dp)) {
+                        SfIcon(if (loading) "xmark" else "arrow.clockwise", if (loading) "停止" else "刷新", size = 13.dp)
                     }
                 }
             }
-            Box {
-                GlasmioIconButton(a::showTabs, Modifier.size(42.dp)) { SfIcon("square.on.square", "标签页 $count") }
-                Text("$count", Modifier.align(Alignment.TopEnd).background(colors.accent, CircleShape)
-                    .padding(horizontal = 4.dp), style = TextStyle(fontSize = 11.sp, fontFeatureSettings = "tnum"), color = Color.White)
-            }
-            GlasmioIconButton(a::toolsSheet, Modifier.size(42.dp)) { SfIcon("ellipsis", "浏览器工具") }
+            GlasmioIconButton(a::toolsSheet, Modifier.size(42.dp)) { SfIcon("square.grid.2x2", "网页工具") }
+            GlasmioIconButton(a::menu, Modifier.size(42.dp)) { SfIcon("ellipsis", "浏览器菜单") }
         }
     }
 
@@ -218,6 +294,6 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
 }
 
 @Composable
-internal fun BrowserEmblem(slot: Int) {
-    WorkspaceVectorGlyph(EnvironmentPresentation.glyph(slot), Color(EnvironmentWorkspaceStyle.emblemColor(slot)), Modifier.size(28.dp))
+internal fun BrowserEmblem(slot: Int, size: Int = 28) {
+    WorkspaceVectorGlyph(EnvironmentPresentation.glyph(slot), Color(EnvironmentWorkspaceStyle.emblemColor(slot)), Modifier.size(size.dp))
 }

@@ -44,7 +44,7 @@ internal class PocketHubBridge(private val hub: AppHub) {
                     modifier = Modifier.fillMaxWidth().height(height),
                     sampledContent = { PanelSource(dock) },
                 ) { source ->
-                    PocketDock(page, source, navigation, search, hub::select,
+                    PocketDock(page, source, navigation, hub::select,
                         Modifier.align(Alignment.BottomCenter), insets)
                 }
             }

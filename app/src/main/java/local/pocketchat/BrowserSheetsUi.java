@@ -27,7 +27,7 @@ final class BrowserSheetsUi {
     return BrowserUtilitySheets.zoom(a,onDismissed);
   }
 
-  static void showMenu(BrowserActivity a){a.toolsSheet();}
+  static void showMenu(BrowserActivity a){BrowserToolsComposeSheet.menu(a);}
   static void showAdBlockSheet(BrowserActivity a){BrowserUtilitySheets.blocker(a);}
   static void showOrientationSheet(BrowserActivity a){BrowserUtilitySheets.orientation(a);}
   static void showLinkMenu(BrowserActivity a,String url){BrowserUtilitySheets.link(a,url,false);}
@@ -90,7 +90,7 @@ final class BrowserSheetsUi {
     BrowserUtilitySheets.link(a,clipTarget,true);
   }
 
-  static void showHomeQuickSheet(BrowserActivity a){a.openAddressDialog();}
+  static void showHomeQuickSheet(BrowserActivity a){BrowserUtilitySheets.home(a);}
   static void showQrResultSheet(BrowserActivity a,QrScanPolicy.Result parsed){
     if(a!=null&&!a.destroyed&&!a.isFinishing()&&parsed!=null&&parsed.kind!=QrScanPolicy.Kind.EMPTY)BrowserUtilitySheets.qr(a,parsed);
   }

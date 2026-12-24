@@ -74,8 +74,8 @@ internal class EnvironmentDashboardCompose(
                         if (v.ip.isNotBlank()) GlasmioIconButton({ copyBrowserText(a, "出口 IP", v.ip) }) { SfIcon("doc.on.doc", "复制出口 IP") }
                     }
                     Text(EnvironmentOverviewDashboard.flag(v.regionCode, v.region) + " " + v.region.ifBlank { "地区未取得" })
-                    NetworkNote(listOf(v.connection, v.ipTime, v.ipSource, v.regionSource).filter(String::isNotBlank).joinToString(" · "))
-                    Row {
+                    NetworkNote(listOf(v.connection, v.ipTime, v.ipSource, v.regionSource).filter(String::isNotBlank).distinct().joinToString(" · "))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         GlasmioButton(inspect::run) { Text("核验线路") }
                         GlasmioButton(queryIp::run) { Text("查询 IP") }
                     }
@@ -88,13 +88,13 @@ internal class EnvironmentDashboardCompose(
                 GlasmioListRow("编辑指纹", subtitle = v.language + " · " + v.zone, systemName = "touchid", onClick = {
                     guarded { back.run(); EnvironmentEditorUi.editTab(a, EnvironmentEditorUi.BROWSER) }
                 })
-                GlasmioListRow("实时自检", subtitle = v.browser + " · " + v.agent, onClick = inspectIdentity::run)
+                GlasmioListRow("实时自检", subtitle = v.browser + " · " + v.agent, systemName = "checkmark.shield", onClick = inspectIdentity::run)
                 GlasmioListRow("密码本 / 2FA", systemName = "key.fill", onClick = { guarded { EnvironmentVaultUi.showForEnvironment(a, slot) } })
                 GlasmioListRow("Cookie", systemName = "externaldrive", onClick = cookies::run)
-                GlasmioListRow("下载与存储", subtitle = DefaultDownloads.description(a), onClick = { guarded { EnvironmentEditorUi.storage(a) } })
+                GlasmioListRow("下载与存储", subtitle = DefaultDownloads.description(a), systemName = "folder", onClick = { guarded { EnvironmentEditorUi.storage(a) } })
                 GlasmioListRow(if (PocketRustCore.isNativeActive()) "导出 PCENV.v2" else "导出 PCENV.v1", systemName = "arrow.up.document",
                     onClick = { guarded { a.startActivity(EnvironmentConfigBackupActivity.exportIntent(a, identity, false)) } })
-                GlasmioListRow("环境信息与来源", subtitle = BrowserPreferences.homeLabel(a), onClick = details::run)
+                GlasmioListRow("环境信息与来源", subtitle = BrowserPreferences.homeLabel(a), systemName = "info.circle", onClick = details::run)
             }
             GlasmioGroupedList {
                 for (deleting in listOf(false, true)) {

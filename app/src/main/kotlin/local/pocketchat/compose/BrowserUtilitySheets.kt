@@ -15,6 +15,48 @@ import com.cefrium.CefriumBrowser
 import com.cefrium.CefriumJsDialogType
 
 internal object BrowserUtilitySheets {
+    @JvmStatic fun home(a: BrowserActivity) {
+        if (a.destroyed || a.isFinishing) return
+        val current = BrowserPreferences.home(a)
+        val custom = BrowserPreferences.customHomeSites(a)
+        val page = BrowserHomePresets.normalizeUrlOrEmpty(a.selected?.url.orEmpty())
+        PocketGlasmioDialogs.sheet(a, "主页与快捷入口") { close ->
+            NetworkSheetBody {
+                NetworkNote("当前主页：" + BrowserHomePresets.summary(current, custom))
+                GlasmioGroupedList {
+                    BrowserHomePresets.BUILT_IN.forEachIndexed { index, site ->
+                        GlasmioListRow(site.label, subtitle = site.domain, showTopSeparator = index > 0,
+                            systemName = if (site == BrowserHomePresets.match(page)) "checkmark.circle.fill" else "safari",
+                            onClick = { close(); a.go(site.url) })
+                    }
+                }
+                if (custom.isNotEmpty()) {
+                    NetworkNote("已收藏自定义主页")
+                    GlasmioGroupedList {
+                        custom.forEachIndexed { index, site ->
+                            GlasmioListRow(site.name, subtitle = BrowserHomePresets.hostLabel(site.url),
+                                systemName = if (site.url == current) "checkmark.circle.fill" else "globe",
+                                showTopSeparator = index > 0, onClick = { close(); a.go(site.url) })
+                        }
+                    }
+                }
+                GlasmioGroupedList {
+                    val canSet = page.isNotBlank() && page != current
+                    if (canSet) GlasmioListRow("将当前网页设为默认主页", subtitle = BrowserHomePresets.label(page, custom),
+                        systemName = "star.fill", showTopSeparator = false, onClick = {
+                            close()
+                            if (BrowserPreferences.saveHome(a, page)) {
+                                a.onHomePreferenceChanged()
+                                a.showGestureHud("已设为本环境主页")
+                            } else a.message("主页设置暂时无法保存，请重试")
+                        })
+                    GlasmioListRow("更改或自定义默认主页", systemName = "house", showTopSeparator = canSet,
+                        onClick = { close(); BrowserSettingsUi.show(a, a::onHomePreferenceChanged) })
+                }
+            }
+        }
+    }
+
     @JvmStatic fun javascript(a: BrowserActivity, type: CefriumJsDialogType, message: String?, default: String?,
                               callback: CefriumBrowser.JsDialogCallback) {
         val prompt = type == CefriumJsDialogType.PROMPT

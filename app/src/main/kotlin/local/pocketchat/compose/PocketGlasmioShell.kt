@@ -1,5 +1,7 @@
 package local.pocketchat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.Text
@@ -16,6 +18,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.glass.render.Backdrop
@@ -25,7 +31,8 @@ import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
 import io.github.neoruaa.glasmio.ui.*
 
-private const val SEARCH = -2
+private fun extensions(t: WorkspaceStrings) =
+    GlasmioTabItem(AppHub.EXTENSIONS, t("扩展", "Extensions"), SfSymbol.Sparkles)
 
 internal fun headerIcon(name: String, label: String, click: () -> Unit) =
     GlasmioHeaderAction(key = name, visualKey = name, contentDescription = label, onClick = click) { SfIcon(name, null) }
@@ -39,6 +46,8 @@ private fun tabs(page: Int): List<GlasmioTabItem<Int>> {
     val t = workspaceStrings()
     return remember(page, t) {
         listOf(
+            GlasmioTabItem(AppHub.CHAT, t("浏览器", "Browser"),
+                if (page == AppHub.CHAT) SfSymbol.SafariFilled else SfSymbol.Safari),
             GlasmioTabItem(AppHub.ENVIRONMENTS, t("环境", "Spaces"),
                 if (page == AppHub.ENVIRONMENTS) SfSymbol.SquareStackFilled else SfSymbol.SquareStack),
             GlasmioTabItem(AppHub.DOWNLOADS, t("下载", "Files"),
@@ -60,33 +69,48 @@ private fun dockInsets(): WindowInsets {
 @Composable
 internal fun PocketDock(
     page: Int, backdrop: Backdrop, navigation: GlasmioNavigationScrollState,
-    search: PocketSearchState, select: (Int) -> Unit, modifier: Modifier = Modifier,
+    select: (Int) -> Unit, modifier: Modifier = Modifier,
     insets: WindowInsets = dockInsets(),
 ) {
     val t = workspaceStrings()
     val style = glasmioNavigationBarStyle()
     val margin = if (style == GlasmioNavigationBarStyle.Horizontal)
         GlasmioAdaptiveNavigationDefaults.HorizontalLayoutSideMargin
-    else GlasmioAdaptiveNavigationDefaults.PortraitLayoutSideMargin
+    else 12.dp
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycle) {
+        var paused = false
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) paused = true
+            else if (event == Lifecycle.Event.ON_RESUME && paused) {
+                paused = false
+                resumeTick++
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     GlasmioBackdropProvider(backdrop) {
-        GlasmioNavigationBarWithTrailingItem(
-            items = tabs(page),
-            trailingItem = GlasmioTabItem(SEARCH, t("搜索", "Search"), SfSymbol.Search),
-            selectedKey = page,
-            onSelected = { if (it == SEARCH) search.open() else select(it) },
-            onReselect = select,
-            onExpand = navigation::expand,
-            compactProgress = navigation.compactProgress,
-            style = style,
-            detachTrailingItem = true,
-            backdrop = backdrop,
-            onItemBoundsChanged = { key, bounds -> if (key == SEARCH) search.bounds = bounds },
-            modifier = modifier.fillMaxWidth()
-                .padding(horizontal = margin)
-                .padding(bottom = glasmioNavigationBarBottomMargin(insets))
-                .glasmioNavigationScrollHint(navigation.scrollHintProgress)
-                .windowInsetsPadding(insets),
-        )
+        key(resumeTick) {
+            GlasmioNavigationBarWithTrailingItem(
+                items = tabs(page),
+                trailingItem = extensions(t),
+                selectedKey = page,
+                onSelected = select,
+                onReselect = select,
+                onExpand = navigation::expand,
+                compactProgress = navigation.compactProgress,
+                style = style,
+                detachTrailingItem = true,
+                backdrop = backdrop,
+                modifier = modifier.fillMaxWidth()
+                    .padding(horizontal = margin)
+                    .padding(bottom = glasmioNavigationBarBottomMargin(insets))
+                    .glasmioNavigationScrollHint(navigation.scrollHintProgress)
+                    .windowInsetsPadding(insets),
+            )
+        }
     }
 }
 
@@ -116,7 +140,7 @@ private fun Sidebar(
             }, placeholder = t("搜索记忆与命令", "Search memory & commands"))
         }
         GlasmioSidebarSectionHeader(t("工作区", "Workspace"), expanded, { expanded = it })
-        if (expanded) tabs(page).filter { it.label.contains(query, true) }.forEach { tab ->
+        if (expanded) (tabs(page) + extensions(t)).filter { it.label.contains(query, true) }.forEach { tab ->
             GlasmioSidebarRow(tab.label, tab.symbol, page == tab.key, onClick = { select(tab.key) })
         }
     }
@@ -173,15 +197,31 @@ internal fun PocketGlasmioScaffold(
                     },
                     topBarPreferredWidth = if (wide) minOf(560.dp, GlasmioTabBarDefaults.preferredWidth(tabItems, showsSidebar = true)) else null,
                     topBar = if (wide) ({ available ->
-                        GlasmioTabBar(
-                            items = tabItems, selectedKey = page, searchKey = SEARCH,
-                            onSelected = navigate, onReselect = navigate,
-                            onSearchClick = { search.open() }, onSidebarToggle = adaptive::toggleSidebar,
-                            sidebarToggleLabel = if (adaptive.sidebarExpanded) t("收起侧边栏", "Hide sidebar") else t("显示侧边栏", "Show sidebar"),
-                            onSearchBoundsChanged = { search.bounds = it },
-                            modifier = Modifier.widthIn(max = minOf(560.dp, available))
-                                .onGloballyPositioned { adaptive.tabBarBounds.value = it.boundsInWindow() },
-                        )
+                        // 0.1.7 fixes the trailing glyph to Search. Keep its hit target,
+                        // semantics and drag selection, replacing just the 17 dp glyph.
+                        var orb by remember { mutableStateOf<Rect?>(null) }
+                        Box(Modifier.widthIn(max = minOf(560.dp, available))
+                            .onGloballyPositioned { adaptive.tabBarBounds.value = it.boundsInWindow() }) {
+                            GlasmioTabBar(
+                                items = tabItems, selectedKey = page, searchKey = AppHub.EXTENSIONS,
+                                searchLabel = t("扩展", "Extensions"), onSelected = navigate, onReselect = navigate,
+                                onSearchClick = { navigate(AppHub.EXTENSIONS) }, onSidebarToggle = adaptive::toggleSidebar,
+                                sidebarToggleLabel = if (adaptive.sidebarExpanded) t("收起侧边栏", "Hide sidebar") else t("显示侧边栏", "Show sidebar"),
+                                onSearchBoundsChanged = { orb = it },
+                            )
+                            val bounds = adaptive.tabBarBounds.value
+                            val button = orb
+                            if (bounds != null && button != null && !button.isEmpty) {
+                                val colors = LocalGlassColors.current
+                                Box(Modifier.absoluteOffset {
+                                    (button.center - bounds.topLeft - androidx.compose.ui.geometry.Offset(13.dp.toPx(), 13.dp.toPx())).round()
+                                }.size(26.dp).background(colors.elevatedBackground, CircleShape),
+                                    contentAlignment = Alignment.Center) {
+                                    SfIcon("sparkles", null, size = 18.dp,
+                                        tint = if (page == AppHub.EXTENSIONS) colors.accent else colors.content)
+                                }
+                            }
+                        }
                     }) else null,
                 ) { header ->
                     CompositionLocalProvider(LocalBlurBackdrop provides modal) {
@@ -222,7 +262,7 @@ internal fun PocketGlasmioScaffold(
                         }
                     }
                 }
-                if (!wide) PocketDock(page, bottom, navigation, search, navigate,
+                if (!wide) PocketDock(page, bottom, navigation, navigate,
                     Modifier.align(Alignment.BottomCenter).graphicsLayer {
                         val progress = transition.progressState.value.coerceIn(0f, 1f)
                         alpha = 1f - progress
