@@ -289,7 +289,6 @@ internal fun PocketGlasmioScaffold(
         if (wide) 0.dp else glasmioNavigationBarStyle().surfaceHeight + glasmioNavigationBarBottomMargin(insets)
     val motion = headerMotion ?: remember { GlasmioNavHeaderMotion(page) }
     val collapse = rememberGlasmioHeaderCollapseState(listState)
-    val edge = rememberGlasmioHeaderScrollEdgeState(listState)
     val scroll = remember(collapse) { GlasmioHeaderScrollState(collapseProgress = { collapse.value }) }
     val currentHeader = remember(title, subtitle, back, actions, scroll, t) {
         GlasmioHeaderSpec(
@@ -351,8 +350,9 @@ internal fun PocketGlasmioScaffold(
                         Box(Modifier.fillMaxSize()) {
                             // PageBody installs GlasmioOverscrollHost and binds GlasmioVerticalScrollBar.
                             GlasmioPageBody(contentPadding = body, scrollBarState = listState,
-                                topBarBlurProgress = { edge.value }) { padding ->
-                                Box(Modifier.fillMaxSize()) {
+                                topBarBlurProgress = { 0f }) { padding ->
+                                BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    val inspectorWidth = (maxWidth * 0.30f).coerceIn(316.dp.coerceAtMost(maxWidth * 0.48f), 360.dp)
                                     Row(Modifier.fillMaxSize().nestedScroll(navigation.nestedScrollConnection)) {
                                         Box(Modifier.weight(1f)) {
                                             key(page) {
@@ -375,7 +375,7 @@ internal fun PocketGlasmioScaffold(
                                             }
                                         }
                                         if (wide && inspector != null) {
-                                            Box(Modifier.fillMaxWidth(.29f).widthIn(min = 256.dp, max = 360.dp).fillMaxHeight()
+                                            Box(Modifier.width(inspectorWidth).fillMaxHeight()
                                                 .padding(top = header.calculateTopPadding(), end = 16.dp, bottom = clearance + 16.dp)) {
                                                 inspector()
                                             }
@@ -386,8 +386,9 @@ internal fun PocketGlasmioScaffold(
                                         val bottomScrim = remember(canvas) {
                                             Brush.verticalGradient(
                                                 0.0f to Color.Transparent,
-                                                0.48f to canvas.copy(alpha = 0.58f),
-                                                0.82f to canvas.copy(alpha = 0.94f),
+                                                0.36f to canvas.copy(alpha = 0.64f),
+                                                0.64f to canvas.copy(alpha = 0.95f),
+                                                0.76f to canvas,
                                                 1.0f to canvas,
                                             )
                                         }
@@ -427,8 +428,9 @@ private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeadi
     val canvas = colors.groupedBackground
     val scrimBrush = remember(canvas) {
         Brush.verticalGradient(
-            0.0f to canvas.copy(alpha = 0.82f),
-            0.72f to canvas.copy(alpha = 0.56f),
+            0.0f to canvas,
+            0.74f to canvas.copy(alpha = 0.96f),
+            0.90f to canvas.copy(alpha = 0.72f),
             1.0f to Color.Transparent,
         )
     }
@@ -447,20 +449,26 @@ private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeadi
             }
             .background(scrimBrush)
             .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar.only(WindowInsetsSides.Top)))
-            .height(GlasmioToolbarDefaults.Height)
-            .padding(horizontal = horizontalSafe),
-        contentAlignment = Alignment.Center,
+            .padding(bottom = 10.dp),
     ) {
-        GlasmioToolbarTitle(
-            text = title,
-            style = IosTypography.headline.copy(fontWeight = FontWeight.SemiBold),
-            modifier = Modifier.fillMaxWidth().graphicsLayer {
-                val progress = collapse.value.coerceIn(0f, 1f)
-                translationY = (1f - progress) * 6.dp.toPx()
-            },
-            color = colors.content,
-            textAlign = TextAlign.Center,
-        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(GlasmioToolbarDefaults.Height)
+                .padding(horizontal = horizontalSafe),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlasmioToolbarTitle(
+                text = title,
+                style = IosTypography.headline.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.fillMaxWidth().graphicsLayer {
+                    val progress = collapse.value.coerceIn(0f, 1f)
+                    translationY = (1f - progress) * 6.dp.toPx()
+                },
+                color = colors.content,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
