@@ -264,30 +264,32 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                 if (status.bytes > 0) " · " + mb(status.bytes) + " MB" else ""
             else -> s("检查更新", "Check for updates")
         }
-        GlasmioCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (active) ProgressReadout(status, s)
-                if (primary != null) GlasmioButton(
-                    onClick = {
-                        when {
-                            status.receiving -> host.action("pause")
-                            status.resume -> host.action("resume")
-                            status.ready -> host.verifyForInstall(status.uri)
-                            status.phase == "available" -> host.action("download")
-                            else -> host.action("check")
-                        }
-                    }, emphasis = GlassEmphasis.Prominent, size = GlasmioButtonSize.Large,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(primary) }
-                if (active) GlasmioButton(onClick = {
-                    confirmation = Confirmation(
-                        s("取消下载？", "Cancel download?"),
-                        s("这会删除本次下载的临时文件。若想稍后继续，请选择暂停。", "This removes the partial download. Pause instead to keep it."),
-                        s("保留下载", "Keep download"), s("取消下载", "Cancel download"), true
-                    ) { host.action("cancel") }
-                }, destructive = true, modifier = Modifier.fillMaxWidth()) { Text(s("取消下载", "Cancel download")) }
-                RoutePreference(status, s)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (active || primary != null) GlasmioCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (active) ProgressReadout(status, s)
+                    if (primary != null) GlasmioButton(
+                        onClick = {
+                            when {
+                                status.receiving -> host.action("pause")
+                                status.resume -> host.action("resume")
+                                status.ready -> host.verifyForInstall(status.uri)
+                                status.phase == "available" -> host.action("download")
+                                else -> host.action("check")
+                            }
+                        }, emphasis = GlassEmphasis.Prominent, size = GlasmioButtonSize.Large,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(primary) }
+                    if (active) GlasmioButton(onClick = {
+                        confirmation = Confirmation(
+                            s("取消下载？", "Cancel download?"),
+                            s("这会删除本次下载的临时文件。若想稍后继续，请选择暂停。", "This removes the partial download. Pause instead to keep it."),
+                            s("保留下载", "Keep download"), s("取消下载", "Cancel download"), true
+                        ) { host.action("cancel") }
+                    }, destructive = true, modifier = Modifier.fillMaxWidth()) { Text(s("取消下载", "Cancel download")) }
+                }
             }
+            RoutePreference(status, s)
         }
     }
 
@@ -332,21 +334,25 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                 }
             }
         }
-        PocketMenuPickerRow(
-            title = s("更新线路", "Update route"),
-            icon = { SfIcon("network", null, size = 22.dp, tint = LocalGlassColors.current.accent) },
-            selectedValue = status.slot,
-            values = slots.keys.toList(),
-            valueText = { slots[it] ?: s("暂无环境", "No space") },
-            isEnabled = status.canChange && slots.isNotEmpty(),
-            onValueSelected = host::chooseRoute,
-            showTopSeparator = false,
-            menuWidth = 196.dp,
-        )
-        GlasmioGroupedTableFooter(
-            if (status.receiving || status.resume) s("续传使用原环境的线路。取消下载后可更换。", "Resuming keeps the original route. Cancel the download to change it.")
-            else s("更新使用所选环境的内置线路或手机网络。", "Updates use this space’s built-in route or the phone’s connection.")
-        )
+        Column {
+            GlasmioGroupedList {
+                PocketMenuPickerRow(
+                    title = s("更新线路", "Update route"),
+                    icon = { SfIcon("network", null, size = 22.dp, tint = LocalGlassColors.current.accent) },
+                    selectedValue = status.slot,
+                    values = slots.keys.toList(),
+                    valueText = { slots[it] ?: s("暂无环境", "No space") },
+                    isEnabled = status.canChange && slots.isNotEmpty(),
+                    onValueSelected = host::chooseRoute,
+                    showTopSeparator = false,
+                    menuWidth = 196.dp,
+                )
+            }
+            GlasmioGroupedTableFooter(
+                if (status.receiving || status.resume) s("续传使用原环境的线路。取消下载后可更换。", "Resuming keeps the original route. Cancel the download to change it.")
+                else s("更新使用所选环境的内置线路或手机网络。", "Updates use this space’s built-in route or the phone’s connection.")
+            )
+        }
     }
 
     @Composable

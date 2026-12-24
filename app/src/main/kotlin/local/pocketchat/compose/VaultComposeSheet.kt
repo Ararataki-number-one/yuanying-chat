@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
@@ -162,7 +163,7 @@ internal object VaultComposeSheet {
                                 "换个网站域名或账号关键词试试。",
                             ) else GlasmioContentUnavailableConfiguration.empty(
                                 "还没有保存凭据",
-                                "加密保存账号密码与 2FA 密钥，按当前站点自动优先排序。",
+                                "加密保存账号密码与 2FA 密钥\n按当前站点自动优先排序",
                                 systemName = "key",
                             ),
                             Modifier.fillMaxWidth().heightIn(min = 210.dp),
@@ -243,7 +244,15 @@ internal object VaultComposeSheet {
                         label = a.getString(R.string.vault_totp_seconds, code.remainingSec),
                         tone = if (expiring) StatusTone.WARNING else StatusTone.POSITIVE,
                     )
-                    SfIcon("doc.on.doc", "复制验证码", size = 16.dp, tint = colors.accent)
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.10f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SfIcon("doc.on.doc", "复制验证码", size = 16.dp, tint = colors.accent)
+                    }
                 }
                 GlasmioProgressView(
                     progress = (1f - (now % 30000L) / 30000f).coerceIn(0f, 1f),
@@ -303,6 +312,7 @@ internal object VaultComposeSheet {
                         GlasmioListRow(
                             if (reveal) "隐藏密码与密钥" else "显示密码与密钥",
                             systemName = if (reveal) "eye.slash" else "eye",
+                            showTopSeparator = false,
                             showDisclosure = false,
                             onClick = { reveal = !reveal },
                         )

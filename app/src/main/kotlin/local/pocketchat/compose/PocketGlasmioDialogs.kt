@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -120,6 +122,10 @@ internal object PocketGlasmioDialogs {
                 }
             }
         }
+        val sheetBackground: (@Composable BoxScope.() -> Unit)? = if (AppAppearance.warm()) {
+            val bg = LocalGlassColors.current.groupedBackground
+            { Box(Modifier.matchParentSize().background(bg)) }
+        } else null
         when {
             fitContent -> GlasmioBottomSheet(
                 visible = shown,
@@ -128,6 +134,7 @@ internal object PocketGlasmioDialogs {
                 onDismissRequest = close,
                 topBarBlurProgress = topBlur,
                 topBar = topBar,
+                contentBackground = sheetBackground,
                 content = body,
             )
             medium -> GlasmioBottomSheet(
@@ -141,6 +148,7 @@ internal object PocketGlasmioDialogs {
                 onDismissRequest = close,
                 topBarBlurProgress = topBlur,
                 topBar = topBar,
+                contentBackground = sheetBackground,
                 content = body,
             )
             else -> GlasmioBottomSheet(
@@ -149,6 +157,7 @@ internal object PocketGlasmioDialogs {
                 onDismissRequest = close,
                 topBarBlurProgress = topBlur,
                 topBar = topBar,
+                contentBackground = sheetBackground,
                 content = body,
             )
         }

@@ -66,19 +66,21 @@ internal object BrowserSettingsComposeSheet {
                     }, modifier = Modifier.fillMaxWidth()
                 )
                 if (!manual) {
-                    GlasmioGroupedList {
-                        PocketMenuPickerRow(
-                            title = s("主页预设", "Preset"),
-                            icon = { SfIcon("safari", null, size = 22.dp, tint = LocalGlassColors.current.accent) },
-                            selectedValue = match ?: BrowserHomePresets.CHATGPT,
-                            values = presets,
-                            valueText = { if (s.english && it == BrowserHomePresets.ANTIGRAVITY) "Antigravity" else it.label },
-                            onValueSelected = { choose(it.url) },
-                            showTopSeparator = false,
-                            menuWidth = 188.dp,
-                        )
+                    Column {
+                        GlasmioGroupedList {
+                            PocketMenuPickerRow(
+                                title = s("主页预设", "Preset"),
+                                icon = { SfIcon("safari", null, size = 22.dp, tint = LocalGlassColors.current.accent) },
+                                selectedValue = match ?: BrowserHomePresets.CHATGPT,
+                                values = presets,
+                                valueText = { if (s.english && it == BrowserHomePresets.ANTIGRAVITY) "Antigravity" else it.label },
+                                onValueSelected = { choose(it.url) },
+                                showTopSeparator = false,
+                                menuWidth = 188.dp,
+                            )
+                        }
+                        GlasmioGroupedTableFooter(home)
                     }
-                    SettingsNotice(home)
                 } else {
                     GlasmioGroupedList {
                         GlasmioTextField(
@@ -133,7 +135,7 @@ internal object BrowserSettingsComposeSheet {
                 GlasmioPreferenceGroupTitle(s("启动时", "On startup"))
                 GlasmioGroupedList {
                     SettingsToggle(s("恢复上次标签页", "Restore tabs"), restore,
-                        s("仅应用于此环境。", "Only for this space.")) { if (!saving) restore = it }
+                        s("仅应用于此环境", "Only for this space")) { if (!saving) restore = it }
                 }
                 SettingsNotice(error, true)
                 SettingsPrimary(if (saving) s("正在保存…", "Saving…") else s("保存", "Save"), !saving) {

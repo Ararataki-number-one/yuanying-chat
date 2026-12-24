@@ -6,9 +6,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kyant.capsule.ContinuousCapsule
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
@@ -151,6 +162,7 @@ internal object BrowserUtilitySheets {
                                 }
                             }
                         }
+                        val warm = AppAppearance.warm()
                         GlasmioSlider(
                             value = (percent / 100f).coerceIn(0.75f, 2.0f),
                             onValueChange = { raw ->
@@ -162,18 +174,36 @@ internal object BrowserUtilitySheets {
                             backdrop = sliderBackdrop,
                             trackConfiguration = trackConfig,
                             minimumTrackTintColor = colors.accent,
+                            maximumTrackTintColor = if (warm) Color(0xFFDFD5C5) else Color.Unspecified,
                         )
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            listOf("75%", "100%", "125%", "150%", "175%", "200%").forEach { tick ->
-                                Text(
-                                    tick,
-                                    style = GlasmioTheme.textStyles.caption2.copy(fontFeatureSettings = "tnum"),
-                                    color = if (tick == "$percent%") colors.accent else colors.tertiaryContent,
-                                    fontWeight = if (tick == "$percent%") FontWeight.SemiBold else FontWeight.Normal,
-                                )
+                        val tickValues = remember { listOf(75, 100, 125, 150, 175, 200) }
+                        Layout(
+                            modifier = Modifier.fillMaxWidth(),
+                            content = {
+                                tickValues.forEach { tick ->
+                                    Text(
+                                        "$tick%",
+                                        style = GlasmioTheme.textStyles.caption2.copy(fontFeatureSettings = "tnum"),
+                                        color = if (tick == percent) colors.accent else colors.secondaryContent,
+                                        fontWeight = if (tick == percent) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                    )
+                                }
+                            },
+                        ) { measurables, constraints ->
+                            val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
+                            val width = constraints.maxWidth
+                            val height = placeables.maxOfOrNull { it.height } ?: 0
+                            val insetPx = 16.5.dp.toPx()
+                            val span = (width - insetPx * 2f).coerceAtLeast(0f)
+                            layout(width, height) {
+                                placeables.forEachIndexed { index, placeable ->
+                                    val fraction = if (placeables.size <= 1) 0f else index.toFloat() / (placeables.size - 1)
+                                    val centerX = insetPx + span * fraction
+                                    val x = (centerX - placeable.width / 2f).roundToInt()
+                                        .coerceIn(0, (width - placeable.width).coerceAtLeast(0))
+                                    placeable.placeRelative(x, (height - placeable.height) / 2)
+                                }
                             }
                         }
                         Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
@@ -187,7 +217,7 @@ internal object BrowserUtilitySheets {
                                 style = GlasmioTheme.textStyles.subheadline,
                                 color = colors.content,
                             )
-                            GlasmioStepper(
+                            ZoomStepper(
                                 value = (percent / 5).coerceIn(15, 40),
                                 onValueChange = { applyPercent(it * 5) },
                                 range = 15..40,
@@ -246,7 +276,7 @@ internal object BrowserUtilitySheets {
                     listOf(
                         BrowserOrientationPolicy.MODE_AUTO to "跟随系统或设备方向自动旋转",
                         BrowserOrientationPolicy.MODE_LANDSCAPE to "适合宽屏桌面网页与视频播放",
-                        BrowserOrientationPolicy.MODE_PORTRAIT to "锁定竖屏单手阅读与浏览",
+                        BrowserOrientationPolicy.MODE_PORTRAIT to "适合单手阅读与浏览",
                     ).forEachIndexed { index, (mode, desc) ->
                         val active = a.orientationMode == mode
                         GlasmioListRow(
@@ -327,6 +357,76 @@ internal object BrowserUtilitySheets {
                         GlasmioListRow("复制文本", systemName = "doc.on.doc", onClick = { copyBrowserText(a, "扫码文本", result.rawText); close() })
                         GlasmioListRow("搜索此内容", systemName = "magnifyingglass", onClick = { close(); a.go(QrScanPolicy.searchUrl(result.rawText)) })
                     }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ZoomStepper(
+        value: Int,
+        onValueChange: (Int) -> Unit,
+        range: IntRange,
+        decreaseContentDescription: String,
+        increaseContentDescription: String,
+    ) {
+        if (!AppAppearance.warm()) {
+            GlasmioStepper(
+                value = value,
+                onValueChange = onValueChange,
+                range = range,
+                decreaseContentDescription = decreaseContentDescription,
+                increaseContentDescription = increaseContentDescription,
+            )
+            return
+        }
+        val colors = LocalGlassColors.current
+        val haptic = LocalHapticFeedback.current
+        val canDec = value > range.first
+        val canInc = value < range.last
+        Row(
+            Modifier
+                .width(94.dp)
+                .height(32.dp)
+                .clip(ContinuousCapsule)
+                .background(Color(0xFFEBE2D3)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .semantics { contentDescription = decreaseContentDescription }
+                    .clickable(enabled = canDec, role = Role.Button) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onValueChange((value - 1).coerceIn(range))
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                val tint = if (canDec) colors.content else colors.tertiaryContent
+                Canvas(Modifier.size(13.dp)) {
+                    val y = size.height / 2f
+                    drawLine(tint, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                }
+            }
+            Spacer(Modifier.width(0.5.dp).height(16.dp).background(colors.separator))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .semantics { contentDescription = increaseContentDescription }
+                    .clickable(enabled = canInc, role = Role.Button) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onValueChange((value + 1).coerceIn(range))
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                val tint = if (canInc) colors.content else colors.tertiaryContent
+                Canvas(Modifier.size(13.dp)) {
+                    val c = size.width / 2f
+                    val stroke = 1.6.dp.toPx()
+                    drawLine(tint, Offset(0f, c), Offset(size.width, c), strokeWidth = stroke, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(c, 0f), Offset(c, size.height), strokeWidth = stroke, cap = StrokeCap.Round)
                 }
             }
         }

@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -161,10 +162,18 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
         onDispose { search.submit = null }
     }
     key(query, scope) {
+        val dir = LocalLayoutDirection.current
+        val basePadding = glasmioHorizontalContentPadding(padding)
+        val contentPadding = PaddingValues(
+            start = basePadding.calculateStartPadding(dir) + 16.dp,
+            top = basePadding.calculateTopPadding() + 12.dp,
+            end = basePadding.calculateEndPadding(dir) + 16.dp,
+            bottom = basePadding.calculateBottomPadding() + 20.dp,
+        )
         LazyColumn(
-            modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
-            flingBehavior = rememberGlasmioFlingBehavior(), contentPadding = glasmioHorizontalContentPadding(padding),
-            verticalArrangement = Arrangement.spacedBy(GlasmioTheme.spacing.section),
+            modifier = Modifier.fillMaxSize().consumeWindowInsets(padding),
+            flingBehavior = rememberGlasmioFlingBehavior(), contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item("scopeHeader") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -179,7 +188,7 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
                             "${results.size} results · ${matches.size} commands")
                         Text(count, style = GlasmioTheme.textStyles.footnote.copy(fontFeatureSettings = "tnum"),
                             color = LocalGlassColors.current.secondaryContent,
-                            modifier = Modifier.padding(horizontal = 4.dp))
+                            modifier = Modifier.padding(horizontal = 16.dp))
                     }
                 }
             }
