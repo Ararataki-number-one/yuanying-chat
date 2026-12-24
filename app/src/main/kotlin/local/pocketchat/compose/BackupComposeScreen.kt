@@ -105,10 +105,16 @@ internal class BackupComposeScreen(private val host: EnvironmentConfigBackupActi
             content = {
                 Text(
                     "$kdf · AES-256-GCM", Modifier.padding(top = 4.dp),
-                    style = IosTypography.caption1, color = LocalGlassColors.current.secondaryContent
+                    style = GlasmioTheme.textStyles.caption1, color = LocalGlassColors.current.secondaryContent
                 )
             },
-            trailingContent = { GlasmioListValuePill(format, onClick = action, enabled = enabled) },
+            trailingContent = {
+                SemanticStatusPill(
+                    label = format,
+                    tone = if (enabled && format == "PCENV.v2") StatusTone.POSITIVE else StatusTone.NEUTRAL,
+                    onClick = if (enabled) action else null,
+                )
+            },
             showTopSeparator = !first,
             isEnabled = enabled,
             onClick = action

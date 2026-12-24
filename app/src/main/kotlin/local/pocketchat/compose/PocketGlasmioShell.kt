@@ -242,7 +242,7 @@ internal fun PocketGlasmioScaffold(
                                                     state = listState, flingBehavior = rememberGlasmioFlingBehavior(),
                                                     modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
                                                     contentPadding = glasmioHorizontalContentPadding(padding),
-                                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(GlasmioTheme.spacing.section),
                                                 ) {
                                                     item(key = "pageTitle") { LargeTitle(title, subtitle, collapse) }
                                                     content(wide)

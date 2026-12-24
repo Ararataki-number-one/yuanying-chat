@@ -187,9 +187,14 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                         if (ui.filter != 0) s("清除筛选", "Reset filter") else s("查看环境", "Spaces")) {
                         if (ui.filter != 0) ui.select(0) else (activity as MainActivity).hub.select(AppHub.ENVIRONMENTS)
                     }
-                }
-                items(visible, key = { "w:" + it.second.environmentId + ":" + it.second.slot }) { (item, state) ->
-                    Window(item, state, swipes, s)
+                } else item("routes") {
+                    GlasmioGroupedList {
+                        visible.forEachIndexed { idx, (item, state) ->
+                            key("w:" + state.environmentId + ":" + state.slot) {
+                                Window(item, state, swipes, s, separator = idx > 0)
+                            }
+                        }
+                    }
                 }
             } else if (catalog != null && readFailure.isEmpty()) {
                 val sources = if (tab == 1) entries else exits
@@ -233,7 +238,13 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
     }
 
     @Composable
-    private fun Window(item: JSONObject, window: WindowNetworkState, swipes: GlasmioSwipeActionsState, s: WorkspaceStrings) {
+    private fun Window(
+        item: JSONObject,
+        window: WindowNetworkState,
+        swipes: GlasmioSwipeActionsState,
+        s: WorkspaceStrings,
+        separator: Boolean,
+    ) {
         val colors = LocalGlassColors.current
         val measure = { sheets.operate(window, "measure") }
         val edit: () -> Unit = { ui.edit(item) }
@@ -252,32 +263,30 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         }
         val ip = if (window.ip.isBlank()) "" else (if (window.connected) "" else "上次 ") +
             networkFlag(NetworkCountryHint.code(window.region)) + window.ip
-        GlasmioGroupedList {
-            GlasmioListSwipeActions(state = swipes,
-                leadingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
-                    GlasmioContextualAction(title = s("测速", "Test"), systemName = "network",
-                        backgroundColor = colors.accent, handler = measure))),
-                trailingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
-                    GlasmioContextualAction(title = s("切换线路", "Change"), systemName = "slider.horizontal.3", handler = edit))),
-            ) {
-                GlasmioListRow(
-                    titleContent = { Name(window.name) },
-                    subtitleContent = {
-                        Column {
-                            Caption(networkRoute(window, item))
-                            if (ip.isNotBlank()) Caption(ip, true)
-                        }
-                    },
-                    modifier = if (window.slot == ui.focus && ui.windows.length() > 1)
-                        Modifier.background(colors.accent.copy(alpha = .08f)) else Modifier,
-                    leading = {
-                        WorkspaceVectorGlyph(EnvironmentPresentation.glyph(window.slot),
-                            Color(EnvironmentWorkspaceStyle.emblemColor(window.slot)), Modifier.size(40.dp))
-                    },
-                    trailing = { SemanticStatusPill(latency, latencyTone, onClick = { sheets.details(item) }) },
-                    showDisclosure = false, showTopSeparator = false, onClick = edit,
-                )
-            }
+        GlasmioListSwipeActions(state = swipes,
+            leadingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
+                GlasmioContextualAction(title = s("测速", "Test"), systemName = "network",
+                    backgroundColor = colors.accent, handler = measure))),
+            trailingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
+                GlasmioContextualAction(title = s("切换线路", "Change"), systemName = "slider.horizontal.3", handler = edit))),
+        ) {
+            GlasmioListRow(
+                titleContent = { Name(window.name) },
+                subtitleContent = {
+                    Column {
+                        Caption(networkRoute(window, item))
+                        if (ip.isNotBlank()) Caption(ip, true)
+                    }
+                },
+                modifier = if (window.slot == ui.focus && ui.windows.length() > 1)
+                    Modifier.background(colors.accent.copy(alpha = .08f)) else Modifier,
+                leading = {
+                    WorkspaceVectorGlyph(EnvironmentPresentation.glyph(window.slot),
+                        Color(EnvironmentWorkspaceStyle.emblemColor(window.slot)), Modifier.size(40.dp))
+                },
+                trailing = { SemanticStatusPill(latency, latencyTone, onClick = { sheets.details(item) }) },
+                showDisclosure = false, showTopSeparator = separator, onClick = edit,
+            )
         }
     }
 

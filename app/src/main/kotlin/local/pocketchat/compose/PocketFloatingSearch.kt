@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
 import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.*
 
@@ -163,45 +164,57 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
         LazyColumn(
             modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
             flingBehavior = rememberGlasmioFlingBehavior(), contentPadding = glasmioHorizontalContentPadding(padding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(GlasmioTheme.spacing.section),
         ) {
-            item {
-                GlasmioSegmentedControl(labels.mapIndexed { i, label -> i to label }, scope,
-                    { scope = it }, Modifier.fillMaxWidth())
-            }
-            if (scope == 0) item {
-                val count = if (results.isNullOrEmpty()) {
-                    t(host.getString(R.string.action_matches, matches.size,
-                        if (query.isBlank() && recent.isNotEmpty()) " · 最近使用优先" else ""),
-                        "${matches.size} commands")
-                } else t(host.getString(R.string.memory_matches, results.size, matches.size),
-                    "${results.size} results · ${matches.size} commands")
-                Text(count, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
-                    color = LocalGlassColors.current.secondaryContent)
-            }
-            if (matches.isNotEmpty()) item {
-                GlasmioGroupedList {
-                    matches.forEachIndexed { index, action ->
-                        GlasmioListRow(action.label, subtitle = action.detail, systemName = "command",
-                            showTopSeparator = index > 0, onClick = { execute(action) })
+            item("scopeHeader") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlasmioSegmentedControl(labels.mapIndexed { i, label -> i to label }, scope,
+                        { scope = it }, Modifier.fillMaxWidth())
+                    if (scope == 0) {
+                        val count = if (results.isNullOrEmpty()) {
+                            t(host.getString(R.string.action_matches, matches.size,
+                                if (query.isBlank() && recent.isNotEmpty()) " · 最近使用优先" else ""),
+                                "${matches.size} commands")
+                        } else t(host.getString(R.string.memory_matches, results.size, matches.size),
+                            "${results.size} results · ${matches.size} commands")
+                        Text(count, style = GlasmioTheme.textStyles.footnote.copy(fontFeatureSettings = "tnum"),
+                            color = LocalGlassColors.current.secondaryContent,
+                            modifier = Modifier.padding(horizontal = 4.dp))
                     }
                 }
             }
-            if (results == null) item { Text(t("正在检索…", "Searching…"), color = LocalGlassColors.current.secondaryContent) }
-            else if (results.isEmpty() && matches.isEmpty()) item {
+            if (matches.isNotEmpty()) item("commands") {
+                Column {
+                    GlasmioPreferenceGroupTitle(t("快捷命令", "Commands"))
+                    GlasmioGroupedList {
+                        matches.forEachIndexed { index, action ->
+                            GlasmioListRow(action.label, subtitle = action.detail, systemName = "command",
+                                showTopSeparator = index > 0, onClick = { execute(action) })
+                        }
+                    }
+                }
+            }
+            if (results == null) item("loading") {
+                Text(t("正在检索…", "Searching…"), style = GlasmioTheme.textStyles.subheadline,
+                    color = LocalGlassColors.current.secondaryContent)
+            } else if (results.isEmpty() && matches.isEmpty()) item("empty") {
                 GlasmioContentUnavailableView(GlasmioContentUnavailableConfiguration.search(
                     t("没有匹配的记录", "No results"), t("换个关键词试试", "Try another search.")))
-            }
-            else items(results, key = { it.id }) { hit ->
-                val symbol = when (hit.kind) {
-                    "bookmark" -> "bookmark"
-                    "history" -> "clock"
-                    "note" -> "text.pad.header"
-                    else -> "square.stack.3d.up"
-                }
-                GlasmioGroupedList {
-                    GlasmioListRow(hit.title, subtitle = hit.detail.ifEmpty { null }, systemName = symbol,
-                        showTopSeparator = false, onClick = { open(hit) })
+            } else if (results.isNotEmpty()) item("memoryResults") {
+                Column {
+                    GlasmioPreferenceGroupTitle(t("记忆与记录", "Memory & records"))
+                    GlasmioGroupedList {
+                        results.forEachIndexed { index, hit ->
+                            val symbol = when (hit.kind) {
+                                "bookmark" -> "bookmark"
+                                "history" -> "clock"
+                                "note" -> "text.pad.header"
+                                else -> "square.3.layers.3d"
+                            }
+                            GlasmioListRow(hit.title, subtitle = hit.detail.ifEmpty { null }, systemName = symbol,
+                                showTopSeparator = index > 0, onClick = { open(hit) })
+                        }
+                    }
                 }
             }
         }

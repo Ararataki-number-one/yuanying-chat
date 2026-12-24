@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,8 +39,12 @@ import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
+import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
+import io.github.neoruaa.glasmio.ui.GlasmioMenu
+import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
 import kotlin.math.roundToInt
 
 /** AppAppearance resolves system night mode in each process before invalidating Compose. */
@@ -66,12 +71,16 @@ internal fun PocketGlasmioTheme(overlay: Boolean = false, content: @Composable (
     PocketGlassPalette {
         if (overlay) {
             val fallback = rememberCanvasBackdrop(LocalGlassColors.current.groupedBackground)
-            GlasmioBackdropProvider(fallback, content)
+            GlasmioBackdropProvider(fallback) {
+                GlasmioTextSelectionHost(backdrop = fallback, content = content)
+            }
         } else {
             GlasmioBackdropHost(
                 sampledColor = LocalGlassColors.current.groupedBackground,
                 modifier = Modifier.fillMaxSize(),
-            ) { content() }
+            ) {
+                GlasmioTextSelectionHost(content = content)
+            }
         }
     }
 }
@@ -282,6 +291,79 @@ private fun WarmSandSwitch(
                 .background(Color(0xFFFFFDF9))
         )
     }
+}
+
+/**
+ * Unified iOS 27 inline pop-up picker row (trailing current value + chevron.up.chevron.down + compact GlasmioMenu).
+ * Uses a canvas backdrop so pop-up menus inside dialogs/sheets never sample a cropped dark edge.
+ */
+@Composable
+internal fun <T> PocketMenuPickerRow(
+    title: String,
+    selectedValue: T,
+    values: List<T>,
+    valueText: (T) -> String,
+    onValueSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    icon: (@Composable () -> Unit)? = null,
+    isEnabled: Boolean = true,
+    showTopSeparator: Boolean = true,
+    menuWidth: Dp = 196.dp,
+) {
+    val colors = LocalGlassColors.current
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = valueText(selectedValue)
+    val menuBackdrop = rememberCanvasBackdrop(colors.groupedBackground)
+    GlasmioPreferenceEntry(
+        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        icon = icon,
+        modifier = modifier,
+        showTopSeparator = showTopSeparator,
+        isEnabled = isEnabled,
+        onClick = { if (isEnabled && values.isNotEmpty()) expanded = true },
+        trailingContent = {
+            GlasmioMenu(
+                expanded = expanded,
+                onExpandedChange = { expanded = it },
+                itemCount = values.size.coerceAtLeast(1),
+                backdrop = menuBackdrop,
+                expandFromAnchor = Alignment.End,
+                menuWidth = menuWidth,
+                anchorEnabled = isEnabled && values.isNotEmpty(),
+                anchor = { open ->
+                    Row(
+                        Modifier
+                            .clickable(enabled = isEnabled && values.isNotEmpty(), onClick = open)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            selectedLabel,
+                            style = GlasmioTheme.textStyles.subheadline,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 148.dp),
+                        )
+                        SfIcon("chevron.up.chevron.down", null, size = 12.dp, tint = colors.tertiaryContent)
+                    }
+                },
+            ) { backdrop, close ->
+                values.forEach { option ->
+                    GlasmioMenuItem(
+                        valueText(option),
+                        {
+                            close()
+                            onValueSelected(option)
+                        },
+                        option == selectedValue,
+                        backdrop = backdrop,
+                    )
+                }
+            }
+        },
+    )
 }
 
 /** Reuse the exact cached paths drawn by native browser chrome, including the eight slot emblems. */

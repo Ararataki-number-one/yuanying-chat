@@ -198,7 +198,7 @@ internal class EnvironmentDashboardCompose(
                     guarded { back.run(); EnvironmentEditorUi.editTab(a, EnvironmentEditorUi.BROWSER) }
                 })
                 GlasmioListRow("实时自检", subtitle = checkSubtitle, systemName = "checkmark.shield", onClick = inspectIdentity::run)
-                GlasmioListRow("密码本 / 2FA", systemName = "key.fill", onClick = { guarded { EnvironmentVaultUi.showForEnvironment(a, slot) } })
+                GlasmioListRow("密码本 / 2FA", systemName = "key", onClick = { guarded { EnvironmentVaultUi.showForEnvironment(a, slot) } })
                 GlasmioListRow("Cookie", systemName = "cylinder.split.1x2", onClick = cookies::run)
                 GlasmioListRow("下载与存储", subtitle = DefaultDownloads.description(a), systemName = "folder", onClick = { guarded { EnvironmentEditorUi.storage(a) } })
                 GlasmioListRow(if (PocketRustCore.isNativeActive()) "导出 PCENV.v2" else "导出 PCENV.v1", systemName = "arrow.up.document",

@@ -67,12 +67,15 @@ internal object BrowserSettingsComposeSheet {
                 )
                 if (!manual) {
                     GlasmioGroupedList {
-                        GlasmioListPreference(
-                            title = { Text(s("主页预设", "Preset")) },
+                        PocketMenuPickerRow(
+                            title = s("主页预设", "Preset"),
                             icon = { SfIcon("safari", null, size = 22.dp, tint = LocalGlassColors.current.accent) },
-                            selectedValue = match ?: BrowserHomePresets.CHATGPT, values = presets,
+                            selectedValue = match ?: BrowserHomePresets.CHATGPT,
+                            values = presets,
                             valueText = { if (s.english && it == BrowserHomePresets.ANTIGRAVITY) "Antigravity" else it.label },
-                            onValueSelected = { choose(it.url) }
+                            onValueSelected = { choose(it.url) },
+                            showTopSeparator = false,
+                            menuWidth = 188.dp,
                         )
                     }
                     SettingsNotice(home)

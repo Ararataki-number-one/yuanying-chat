@@ -128,13 +128,6 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
         val adblock = remember(revision) { AppSettings.bool(host, BrowserPreferences.DEFAULT_AD_BLOCK, false) }
         val lock = remember(revision) { AppLockManager.settingsSummary(host) }
         val blockTitle = s("默认拦截广告与追踪", "Block ads and trackers by default")
-        val colors = LocalGlassColors.current
-        var languageMenuOpen by remember { mutableStateOf(false) }
-        val languageLabel = when (language) {
-            "zh-CN" -> "简体中文"
-            "en-US" -> "English"
-            else -> s("跟随系统", "System")
-        }
         Column {
             GlasmioPreferenceGroupTitle(s("启动、显示与安全", "Startup, display and security"))
             GlasmioGroupedList {
@@ -143,40 +136,24 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     if (defaultSlot >= 0) Profiles.display(host, defaultSlot) else s("暂无可用环境", "No space available"),
                     first = true
                 ) { DesignSettingsUi.defaultEntry(host, ::refresh) }
-                GlasmioPreferenceEntry(
-                    title = { Text(s("应用语言", "Language")) },
+                PocketMenuPickerRow(
+                    title = s("应用语言", "Language"),
                     icon = { SettingIcon("globe") },
-                    trailingContent = {
-                        GlasmioMenu(
-                            expanded = languageMenuOpen,
-                            onExpandedChange = { languageMenuOpen = it },
-                            itemCount = 3,
-                            expandFromAnchor = Alignment.End,
-                            menuWidth = 176.dp,
-                            anchor = { open ->
-                                Row(
-                                    Modifier.clickable(onClick = open).padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Text(languageLabel, style = IosTypography.subheadline, color = colors.secondaryContent)
-                                    SfIcon("chevron.up.chevron.down", null, size = 12.dp, tint = colors.tertiaryContent)
-                                }
-                            },
-                        ) { backdrop, close ->
-                            listOf("zh-CN" to "简体中文", "en-US" to "English", "system" to s("跟随系统", "System")).forEach { (code, label) ->
-                                GlasmioMenuItem(label, {
-                                    close()
-                                    if (language != code) {
-                                        AppSettings.put(host, AppLanguage.SETTING, code)
-                                        PocketThemeState.changed()
-                                        refresh()
-                                    }
-                                }, language == code, backdrop = backdrop)
-                            }
+                    selectedValue = language,
+                    values = listOf("zh-CN", "en-US", "system"),
+                    valueText = { when (it) {
+                        "zh-CN" -> "简体中文"
+                        "en-US" -> "English"
+                        else -> s("跟随系统", "System")
+                    } },
+                    menuWidth = 176.dp,
+                    onValueSelected = { code ->
+                        if (language != code) {
+                            AppSettings.put(host, AppLanguage.SETTING, code)
+                            PocketThemeState.changed()
+                            refresh()
                         }
                     },
-                    onClick = { languageMenuOpen = true },
                 )
                 Entry("sun.max", s("网页配色与启动页", "Page colors and launch screen")) {
                     DesignSettingsUi.appearance(host)

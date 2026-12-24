@@ -1,30 +1,39 @@
 package local.pocketchat
 
 import android.app.Activity
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogWindowProvider
+import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
+import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
 import io.github.neoruaa.glasmio.ui.*
-
-import android.view.WindowManager.LayoutParams.FLAG_SECURE
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.input.*
-import androidx.compose.ui.window.DialogWindowProvider
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import local.pocketchat.EnvironmentVaultCodec.Entry
 
@@ -41,16 +50,62 @@ import local.pocketchat.EnvironmentVaultCodec.Entry
     }
 }
 
-@Composable internal fun SecretField(label: String, value: String, multiline: Boolean = false, masked: Boolean = false,
-                                    change: (String) -> Unit) {
+@Composable internal fun SecretField(
+    label: String,
+    value: String,
+    multiline: Boolean = false,
+    masked: Boolean = false,
+    monospace: Boolean = true,
+    placeholder: String = label,
+    keyboardType: KeyboardType? = null,
+    change: (String) -> Unit,
+) {
     val colors = LocalGlassColors.current
-    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = ContinuousRoundedRectangle(12.dp)
+    val stroke = if (focused) colors.accent.copy(alpha = 0.65f) else colors.separator
+    val family = if (monospace) FontFamily.Monospace else null
+    val resolvedKeyboard = keyboardType ?: when {
+        masked -> KeyboardType.Password
+        monospace -> KeyboardType.Ascii
+        else -> KeyboardType.Text
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         NetworkNote(label)
-        BasicTextField(value, change, Modifier.fillMaxWidth().padding(8.dp), singleLine = !multiline,
-            minLines = if (multiline) 5 else 1, maxLines = if (multiline) 12 else 1,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = if (masked) KeyboardType.Password else KeyboardType.Ascii),
-            visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
-            textStyle = IosTypography.body.copy(color = colors.content, fontFamily = FontFamily.Monospace))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(colors.groupedBackground)
+                .border(if (focused) 1.dp else 0.5.dp, stroke, shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = change,
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                singleLine = !multiline,
+                minLines = if (multiline) 4 else 1,
+                maxLines = if (multiline) 10 else 1,
+                cursorBrush = SolidColor(colors.accent),
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    keyboardType = resolvedKeyboard,
+                ),
+                visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+                textStyle = GlasmioTheme.textStyles.body.copy(color = colors.content, fontFamily = family),
+                decorationBox = { field ->
+                    Box {
+                        if (value.isEmpty()) Text(
+                            placeholder,
+                            style = GlasmioTheme.textStyles.body.copy(fontFamily = family),
+                            color = colors.tertiaryContent,
+                        )
+                        field()
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -73,29 +128,71 @@ internal object VaultComposeSheet {
                     listOf(e.title, e.domain, e.username, e.note).any { it.contains(query.trim(), true) }
                 }
             }
-            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val sheetPadding = LocalGlasmioSheetContentPadding.current
+            val listState = rememberLazyListState()
+            val edge = rememberSheetLazyBlurProgress(listState)
+            val reportBlur = LocalSheetScrollProgress.current
+            LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
+            LazyColumn(
+                Modifier.fillMaxWidth(),
+                state = listState,
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = sheetPadding.calculateTopPadding() + 8.dp,
+                    bottom = sheetPadding.calculateBottomPadding() + 28.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 item { NetworkNote("$name · AES-256 · 当前站点优先") }
                 if (loaded == null) item { NetworkNote("正在解锁…") }
                 else if (loaded.status == EnvironmentVaultStore.LoadStatus.READ_ERROR) item {
-                    NetworkNote("读取失败，已锁定写入以保护原库。" + loaded.error, true)
-                    NetworkSubmit("重试读取") { revision++ }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        NetworkNote("读取失败，已锁定写入以保护原库。" + loaded.error, true)
+                        NetworkSubmit("重试读取") { revision++ }
+                    }
                 } else {
                     item { BrowserSearch(query, "搜索网站或账号") { query = it } }
                     item { NetworkSubmit("新增账号与 2FA") { editor(a, slot, null, host, "") { revision++ } } }
-                    if (entries.isEmpty()) item { NetworkNote("没有匹配的凭据") }
+                    if (entries.isEmpty()) item {
+                        val hasQuery = query.isNotBlank()
+                        GlasmioContentUnavailableView(
+                            if (hasQuery) GlasmioContentUnavailableConfiguration.search(
+                                "没有匹配的凭据",
+                                "换个网站域名或账号关键词试试。",
+                            ) else GlasmioContentUnavailableConfiguration.empty(
+                                "还没有保存凭据",
+                                "加密保存账号密码与 2FA 密钥，按当前站点自动优先排序。",
+                                systemName = "key",
+                            ),
+                            Modifier.fillMaxWidth().heightIn(min = 210.dp),
+                        )
+                    }
                     items(entries, key = { it.id }) { e ->
                         GlasmioGroupedList {
-                            GlasmioListRow(e.displayTitle(), subtitle = e.domain + " · " + e.username,
-                                systemName = "key.fill", onClick = { editor(a, slot, e, host, "") { revision++ } })
-                            if (e.hasTotp()) Code(a, e.totpSecret)
-                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            GlasmioListRow(
+                                e.displayTitle(),
+                                subtitle = listOf(e.domain, e.username).filter(String::isNotBlank).joinToString(" · "),
+                                systemName = "key",
+                                showTopSeparator = false,
+                                onClick = { editor(a, slot, e, host, "") { revision++ } },
+                            )
+                            if (e.hasTotp()) Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                Code(a, e.totpSecret)
+                            }
+                            Row(
+                                Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 if (browser != null && target != null && target.httpsOrigin.isNotEmpty() &&
                                     EnvironmentVaultCodec.isStrictAutofillMatch(e.domain, target.url)) {
-                                    GlasmioButton({ EnvironmentVaultUi.fill(browser, target, e, close) }) { Text("一键填入") }
+                                    GlasmioButton({ EnvironmentVaultUi.fill(browser, target, e, close) },
+                                        size = GlasmioButtonSize.Small, emphasis = GlassEmphasis.Prominent) { Text("一键填入") }
                                 }
-                                if (e.password.isNotEmpty()) GlasmioButton({ EnvironmentVaultUi.copyText(a, "密码", e.password) }) { Text("复制密码") }
-                                GlasmioButton({ editor(a, slot, e, host, "") { revision++ } }) { Text("编辑") }
+                                if (e.password.isNotEmpty()) GlasmioButton({ EnvironmentVaultUi.copyText(a, "密码", e.password) },
+                                    size = GlasmioButtonSize.Small) { Text("复制密码") }
+                                GlasmioButton({ editor(a, slot, e, host, "") { revision++ } },
+                                    size = GlasmioButtonSize.Small) { Text("编辑") }
                             }
                         }
                     }
@@ -105,21 +202,55 @@ internal object VaultComposeSheet {
     }
 
     @Composable fun Code(a: Activity, secret: String) {
+        val colors = LocalGlassColors.current
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(secret) { while (true) { now = System.currentTimeMillis(); delay(100) } }
         val code = remember(secret, now / 1000) { runCatching { TotpGenerator.generate(secret, now) }.getOrNull() }
         if (code == null) NetworkNote(a.getString(R.string.vault_totp_invalid), true)
-        else Column(Modifier.fillMaxWidth().clickable {
-            runCatching { TotpGenerator.generate(secret, System.currentTimeMillis()) }.getOrNull()?.let {
-                EnvironmentVaultUi.copyText(a, "2FA 验证码", it.code)
+        else {
+            val expiring = code.remainingSec <= 5
+            val warnColor = if (colors.isDark) Color(0xFFFF9F0A) else Color(0xFFD97706)
+            val progressColor = if (expiring) warnColor else colors.accent
+            val shape = ContinuousRoundedRectangle(14.dp)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(colors.groupedBackground)
+                    .clickable {
+                        runCatching { TotpGenerator.generate(secret, System.currentTimeMillis()) }.getOrNull()?.let {
+                            EnvironmentVaultUi.copyText(a, "2FA 验证码", it.code)
+                        }
+                    }
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        code.formattedCode,
+                        Modifier.weight(1f),
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (expiring) warnColor else colors.content,
+                    )
+                    SemanticStatusPill(
+                        label = a.getString(R.string.vault_totp_seconds, code.remainingSec),
+                        tone = if (expiring) StatusTone.WARNING else StatusTone.POSITIVE,
+                    )
+                    SfIcon("doc.on.doc", "复制验证码", size = 16.dp, tint = colors.accent)
+                }
+                GlasmioProgressView(
+                    progress = (1f - (now % 30000L) / 30000f).coerceIn(0f, 1f),
+                    modifier = Modifier.fillMaxWidth(),
+                    progressTintColor = progressColor,
+                )
             }
-        }.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(code.formattedCode, Modifier.weight(1f), fontSize = 24.sp, fontFamily = FontFamily.Monospace)
-                NetworkNote(a.getString(R.string.vault_totp_seconds, code.remainingSec))
-                SfIcon("doc.on.doc", "复制验证码")
-            }
-            GlasmioProgressView(1f - now % 30000 / 30000f, Modifier.fillMaxWidth())
         }
     }
 
@@ -155,19 +286,37 @@ internal object VaultComposeSheet {
                 }
             }
             NetworkSheetBody {
-                GlasmioGroupedList {
-                    listOf("名称", "网站域名", "账号 / 邮箱", "密码", "2FA 密钥或 otpauth URI", "备注").forEachIndexed { i, label ->
-                        if (i == 3 || i == 4) SecretField(label, values[i], masked = !reveal) { values[i] = it }
-                        else GlasmioTextField(values[i], { values[i] = it }, placeholder = label, modifier = Modifier.fillMaxWidth().padding(10.dp))
+                Column {
+                    GlasmioPreferenceGroupTitle("基本信息")
+                    GlasmioGroupedList {
+                        SecretField("名称", values[0], monospace = false, placeholder = "例如 ChatGPT 主账号") { values[0] = it }
+                        SecretField("网站域名", values[1], monospace = false, placeholder = "例如 example.com", keyboardType = KeyboardType.Uri) { values[1] = it }
+                        SecretField("账号 / 邮箱", values[2], monospace = false, placeholder = "name@example.com", keyboardType = KeyboardType.Email) { values[2] = it }
+                        SecretField("备注", values[5], monospace = false, placeholder = "可选说明") { values[5] = it }
                     }
-                    GlasmioListRow(if (reveal) "隐藏密码与密钥" else "显示密码与密钥", onClick = { reveal = !reveal })
-                    if (values[4].isNotBlank()) Code(a, values[4]) else NetworkNote(a.getString(R.string.vault_totp_hint))
                 }
-                NetworkNote(error, true)
+                Column {
+                    GlasmioPreferenceGroupTitle("安全凭据与 2FA")
+                    GlasmioGroupedList {
+                        SecretField("密码", values[3], masked = !reveal, placeholder = "输入登录密码") { values[3] = it }
+                        SecretField("2FA 密钥或 otpauth URI", values[4], masked = !reveal, placeholder = "Base32 密钥或 otpauth://") { values[4] = it }
+                        GlasmioListRow(
+                            if (reveal) "隐藏密码与密钥" else "显示密码与密钥",
+                            systemName = if (reveal) "eye.slash" else "eye",
+                            showDisclosure = false,
+                            onClick = { reveal = !reveal },
+                        )
+                        if (values[4].isNotBlank()) Box(Modifier.padding(12.dp)) { Code(a, values[4]) }
+                        else Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            NetworkNote(a.getString(R.string.vault_totp_hint))
+                        }
+                    }
+                }
+                if (error.isNotBlank()) NetworkNote(error, true)
                 NetworkSubmit("保存凭据", busy) { mutate(false) }
                 if (existing != null) GlasmioButton({
                     PocketGlasmioDialogs.alert(a, "删除凭据？", "同时删除账号、密码及 2FA 密钥。", "删除", true) { mutate(true) }
-                }) { Text("删除凭据", color = LocalGlassColors.current.destructive) }
+                }, Modifier.fillMaxWidth(), destructive = true) { Text("删除凭据") }
             }
         }
     }

@@ -1,5 +1,7 @@
 package local.pocketchat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -8,12 +10,15 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.preference.*
@@ -128,7 +133,7 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                             val row = item.optJSONObject("row") ?: continue
                             val slot = row.optInt("slot")
                             GlasmioListRow(row.optString("name").ifBlank { s("环境 ", "Space ") + (slot + 1) },
-                                systemName = "square.stack", showTopSeparator = i > 0, onClick = { host.configure(item) })
+                                systemName = "square.3.layers.3d", showTopSeparator = i > 0, onClick = { host.configure(item) })
                         }
                     }
                 }
@@ -170,22 +175,41 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                 }
                 item("paste") {
                     val hint = s("粘贴订阅链接、分享配置、代理 URI、Clash YAML 或 Base64", "Paste a subscription URL, shared configuration, proxy URI, Clash YAML or Base64")
+                    var pasteFocused by remember { mutableStateOf(false) }
+                    val wellShape = ContinuousRoundedRectangle(12.dp)
                     Column {
                         GlasmioPreferenceGroupTitle(s("粘贴配置", "Paste configuration"))
                         GlasmioCard(Modifier.fillMaxWidth()) {
-                            BasicTextField(state = input,
-                                modifier = Modifier.fillMaxWidth().padding(16.dp).semantics { contentDescription = hint },
-                                textStyle = IosTypography.footnote.copy(color = colors.content, fontFamily = FontFamily.Monospace),
-                                cursorBrush = SolidColor(colors.accent),
-                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 7),
-                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                                decorator = { field ->
-                                    Box {
-                                        if (input.text.isEmpty()) Text(hint, color = colors.secondaryContent, style = IosTypography.footnote)
-                                        field()
-                                    }
-                                })
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                                    .clip(wellShape)
+                                    .background(colors.groupedBackground)
+                                    .border(
+                                        if (pasteFocused) 1.dp else 0.5.dp,
+                                        if (pasteFocused) colors.accent.copy(alpha = 0.65f) else colors.separator,
+                                        wellShape,
+                                    )
+                                    .padding(12.dp),
+                            ) {
+                                BasicTextField(state = input,
+                                    modifier = Modifier.fillMaxWidth()
+                                        .onFocusChanged { pasteFocused = it.isFocused }
+                                        .semantics { contentDescription = hint },
+                                    textStyle = GlasmioTheme.textStyles.footnote.copy(color = colors.content, fontFamily = FontFamily.Monospace),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 7),
+                                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                                    decorator = { field ->
+                                        Box {
+                                            if (input.text.isEmpty()) Text(hint, color = colors.secondaryContent, style = GlasmioTheme.textStyles.footnote)
+                                            field()
+                                        }
+                                    })
+                            }
                         }
+                        Spacer(Modifier.height(14.dp))
                         GlasmioPreferenceGroupTitle(s("本地节点用途", "Local nodes"))
                         GlasmioSegmentedControl(
                             items = listOf(NetworkCatalog.ENTRY to s("入口", "Entry"), NetworkCatalog.EXIT to s("固定出口", "Fixed exit")),

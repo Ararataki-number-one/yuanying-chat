@@ -199,27 +199,47 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
         }
         val target = status.version.ifBlank { status.latest }
         val checked = status.checked.takeIf { it > 0 } ?: status.latestChecked
+        val badgeTone = when {
+            phase == "error" || phase == "paused" || phase == "available" -> StatusTone.WARNING
+            phase == "ready" || status.latestCode in 1..installedCode -> StatusTone.POSITIVE
+            else -> StatusTone.NEUTRAL
+        }
+        val badgeLabel = when {
+            phase == "ready" -> s("待安装", "Ready")
+            phase == "available" -> s("有新版", "Update")
+            phase == "error" -> s("失败", "Failed")
+            phase == "paused" -> s("已暂停", "Paused")
+            status.latestCode in 1..installedCode -> s("已是最新", "Up to date")
+            else -> s("当前版本", "Current")
+        }
         GlasmioCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     WorkspaceVectorGlyph("brand", colors.accent, Modifier.size(48.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = IosTypography.headline,
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, style = GlasmioTheme.textStyles.headline,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                        Text(channel(s, status.channel), style = IosTypography.footnote, color = colors.accent)
+                        Text(channel(s, status.channel), style = GlasmioTheme.textStyles.footnote, color = colors.accent)
                     }
-                    if (status.busy && !status.receiving)
+                    if (status.busy && !status.receiving) {
                         GlasmioProgressIndicator(color = colors.accent, size = 20.dp)
+                    } else {
+                        SemanticStatusPill(badgeLabel, badgeTone)
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("$installed ($installedCode)", style = IosTypography.subheadline.copy(fontFeatureSettings = "tnum"))
+                    Text("$installed ($installedCode)", style = GlasmioTheme.textStyles.subheadline.copy(fontFeatureSettings = "tnum"))
                     if (target.isNotBlank()) {
                         Text("→", color = colors.tertiaryContent)
                         val label = s(host.getString(R.string.latest_available_version, target), "Latest available $target")
-                        GlasmioListValuePill(target, onClick = {
-                            PocketGlasmioDialogs.info(host, label, channel(s, status.channel) + " · " +
-                                (status.code.takeIf { it > 0 } ?: status.latestCode))
-                        })
+                        SemanticStatusPill(
+                            target,
+                            if (status.latestCode > installedCode) StatusTone.WARNING else StatusTone.POSITIVE,
+                            onClick = {
+                                PocketGlasmioDialogs.info(host, label, channel(s, status.channel) + " · " +
+                                    (status.code.takeIf { it > 0 } ?: status.latestCode))
+                            },
+                        )
                     }
                 }
                 if (checked > 0) Text(s("上次检查 ", "Last checked ") + date(checked),
@@ -312,13 +332,16 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                 }
             }
         }
-        GlasmioListPreference(
-            title = { Text(s("更新线路", "Update route")) },
+        PocketMenuPickerRow(
+            title = s("更新线路", "Update route"),
             icon = { SfIcon("network", null, size = 22.dp, tint = LocalGlassColors.current.accent) },
-            selectedValue = status.slot, values = slots.keys.toList(),
+            selectedValue = status.slot,
+            values = slots.keys.toList(),
             valueText = { slots[it] ?: s("暂无环境", "No space") },
-            isEnabled = status.canChange && slots.isNotEmpty(), onValueSelected = host::chooseRoute,
-            showTopSeparator = false
+            isEnabled = status.canChange && slots.isNotEmpty(),
+            onValueSelected = host::chooseRoute,
+            showTopSeparator = false,
+            menuWidth = 196.dp,
         )
         GlasmioGroupedTableFooter(
             if (status.receiving || status.resume) s("续传使用原环境的线路。取消下载后可更换。", "Resuming keeps the original route. Cancel the download to change it.")
@@ -333,10 +356,12 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
         Column {
             GlasmioPreferenceGroupTitle(s("更新偏好", "Update preferences"))
             GlasmioGroupedList {
-                GlasmioListPreference(
-                    title = { Text(s("更新通道", "Release channel")) },
-                    selectedValue = status.channel, values = listOf("stable", "beta", "candidate"),
-                    valueText = { channel(s, it) }, isEnabled = status.canChange,
+                PocketMenuPickerRow(
+                    title = s("更新通道", "Release channel"),
+                    selectedValue = status.channel,
+                    values = listOf("stable", "beta", "candidate"),
+                    valueText = { channel(s, it) },
+                    isEnabled = status.canChange,
                     onValueSelected = { value ->
                         if (value != status.channel) {
                             if (bytes > 0 || value != "stable") {
@@ -349,7 +374,9 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                                 ) { host.setChannel(value) }
                             } else host.setChannel(value)
                         }
-                    }, showTopSeparator = false
+                    },
+                    showTopSeparator = false,
+                    menuWidth = 176.dp,
                 )
                 Preference("autoCheck", s("自动检查更新", "Check automatically"), status.autoCheck)
                 Preference("autoDownload", s("Wi-Fi 下自动下载新版", "Auto-download on Wi-Fi"), status.autoDownload)

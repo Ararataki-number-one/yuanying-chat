@@ -23,7 +23,7 @@ ENUM = {
 # Single-word string choices passed through local functions (the rest contain a dot).
 CHOICES = {'bookmark', 'clock', 'externaldrive', 'safari', 'globe', 'sparkles', 'checkmark', 'document', 'circle',
            'link', 'folder', 'qrcode', 'trash', 'plus', 'network', 'ellipsis', 'command', 'xmark', 'desktopcomputer', 'touchid',
-           'house', 'magnifyingglass', 'shield', 'gearshape', 'translate', 'key', 'star', 'checklist', 'cpu'}
+           'house', 'magnifyingglass', 'shield', 'gearshape', 'translate', 'key', 'star', 'checklist', 'cpu', 'shuffle', 'eye'}
 
 
 def required():

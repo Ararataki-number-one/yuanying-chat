@@ -66,10 +66,10 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
 
     fun filters() {
         PocketGlasmioDialogs.sheet(a, "筛选环境", fitContent = true) { close ->
-            NetworkSheetBody {
+            GlasmioSheetScrollColumn(spacing = 12.dp, extraBottom = 20.dp) {
                 GlasmioGroupedList {
                     listOf("全部环境", "已连接", "待连接 / 未配置").forEachIndexed { index, label ->
-                        Choice(label, "", ui.filter == index) {
+                        Choice(label, "", ui.filter == index, showTopSeparator = index > 0) {
                             ui.focus = -1
                             ui.filter = index
                             ui.render()
@@ -82,9 +82,16 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
     }
 
     @Composable
-    private fun Choice(title: String, subtitle: String, selected: Boolean, choose: () -> Unit) {
+    private fun Choice(
+        title: String,
+        subtitle: String,
+        selected: Boolean,
+        showTopSeparator: Boolean = true,
+        choose: () -> Unit,
+    ) {
         GlasmioListRow(title, subtitle = subtitle.ifEmpty { null }, showDisclosure = false,
-            trailing = { if (selected) SfIcon("checkmark", "已选择", tint = LocalGlassColors.current.accent) },
+            showTopSeparator = showTopSeparator,
+            trailing = { if (selected) SfIcon("checkmark", "已选择", size = 15.dp, tint = LocalGlassColors.current.accent) },
             onClick = choose)
     }
 
