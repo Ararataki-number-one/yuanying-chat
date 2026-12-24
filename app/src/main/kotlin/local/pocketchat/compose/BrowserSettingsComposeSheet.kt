@@ -11,7 +11,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.preference.*
 import io.github.neoruaa.glasmio.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,7 +84,7 @@ internal object BrowserSettingsComposeSheet {
                         showDisclosure = false, showTopSeparator = false
                     )
                 }
-                GlasmioPreferenceGroupTitle(s("默认主页", "Homepage"))
+                PocketSheetGroupTitle(s("默认主页", "Homepage"))
                 PocketSegmentedControl(
                     items = listOf(false to s("内置主页", "Presets"), true to s("自定义网址", "Custom URL")),
                     selected = manual, onSelected = {
@@ -132,7 +131,7 @@ internal object BrowserSettingsComposeSheet {
                         SettingsNotice(s("留空后将使用 ChatGPT 主页。", "Leave blank to use ChatGPT."))
                     }
                     if (favorites.isNotEmpty()) {
-                        GlasmioPreferenceGroupTitle(s("常用主页", "Saved shortcuts"))
+                        PocketSheetGroupTitle(s("常用主页", "Saved shortcuts"))
                         PocketSheetGroupedList {
                             favorites.forEachIndexed { index, site ->
                                 val checked = normalized == site.url
@@ -163,7 +162,7 @@ internal object BrowserSettingsComposeSheet {
                         }
                     }
                 }
-                GlasmioPreferenceGroupTitle(s("启动时", "On startup"))
+                PocketSheetGroupTitle(s("启动时", "On startup"))
                 PocketSheetGroupedList {
                     SettingsToggle(s("恢复上次标签页", "Restore tabs"), restore,
                         s("仅应用于此环境", "Only for this space")) { if (loaded && !saving) restore = it }
@@ -210,7 +209,7 @@ internal object BrowserSettingsComposeSheet {
             var name by remember { mutableStateOf(BrowserHomePresets.sanitizeCustomName("", url)) }
             var error by remember { mutableStateOf("") }
             SettingsSheetBody {
-                GlasmioPreferenceGroupTitle(BrowserHomePresets.hostLabel(url))
+                PocketSheetGroupTitle(BrowserHomePresets.hostLabel(url))
                 PocketSheetGroupedList {
                     GlasmioTextField(
                         value = name, onValueChange = { name = it.take(BrowserHomePresets.MAX_CUSTOM_NAME_LEN) },

@@ -356,6 +356,23 @@ internal fun <T> PocketSegmentedControl(
     }
 }
 
+/** High-contrast section title for modal sheets; bypasses Glasmio fitContent SheetTextMaterial washout. */
+@Composable
+internal fun PocketSheetGroupTitle(title: String, modifier: Modifier = Modifier) {
+    PocketThemeState.revision
+    Text(
+        title,
+        style = IosTypography.body.copy(fontWeight = FontWeight(590)),
+        color = LocalGlassColors.current.secondaryContent,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(top = 8.dp, bottom = 6.dp),
+    )
+}
+
 /** Native GlasmioGroupedTableFooter in Light/Dark, and warm secondaryContent ink in Warm Sand. */
 @Composable
 internal fun PocketGroupedFooter(text: String, modifier: Modifier = Modifier) {

@@ -29,10 +29,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import java.util.function.Consumer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -86,10 +89,26 @@ internal object BrowserLibraryComposeSheets {
                 val focus = remember { FocusRequester() }
                 val colors = LocalGlassColors.current
                 val warm = AppAppearance.warm()
+                val dialogView = LocalView.current
+                DisposableEffect(dialogView) {
+                    val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+                    val activityWindow = a.window
+                    if (dialogWindow != null) {
+                        WindowCompat.getInsetsController(dialogWindow, dialogView).isAppearanceLightStatusBars = false
+                    }
+                    if (activityWindow != null) {
+                        WindowCompat.getInsetsController(activityWindow, activityWindow.decorView).isAppearanceLightStatusBars = false
+                    }
+                    onDispose {
+                        if (activityWindow != null && !a.isDestroyed) {
+                            WindowCompat.getInsetsController(activityWindow, activityWindow.decorView).isAppearanceLightStatusBars = !AppAppearance.dark()
+                        }
+                    }
+                }
                 val backdropScrim = when {
                     colors.isDark -> Color.Black.copy(alpha = 0.64f)
-                    warm -> Color(0xFF231C16).copy(alpha = 0.48f)
-                    else -> Color.Black.copy(alpha = 0.42f)
+                    warm -> Color(0xFF1F1A15).copy(alpha = 0.58f)
+                    else -> Color.Black.copy(alpha = 0.54f)
                 }
                 val suggestionShape = remember { ContinuousRoundedRectangle(14.dp) }
                 val suggestionBg = if (colors.isDark) Color(0xFF2C2C2E) else colors.groupedBackground
