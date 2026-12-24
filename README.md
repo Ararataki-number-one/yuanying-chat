@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 2.4.20（161）
+## 最新正式版 2.5.0（162）
 
-彻底修复 Release 包导入订阅一直转圈圈的 R8 SnakeYAML 初始化崩溃与并发阻塞根因：在 proguard-rules 保留 TypeDescription 包名并接入 DEX 包名门禁，新增独立 8 槽位 SubscriptionTask 硬总超时与轻量化 SubscriptionPreviewCore 本地预览，统一输出 [read]/[fetch]/[core]/[parse]/[save] 脱敏阶段诊断（1,280 项自动化回归与 Lint 0 错误全通过）。
+全面接入统一 Rust 共享内核（Direct JNI，支持跨端加密环境包 PCENV.v2 与 iPad 互通、Aho-Corasick 追踪拦截、TOTP 及订阅节点预览）、SymHost 三款实时热切换主题（原装极简浅色 / 曜石深色 / 暖砂创作者 + 跟随系统）与 Android 平板横屏自适应三栏工作台；完整保留 2.4.20 订阅导入修复，2,249 项自动化验证与 Release Lint 0 错误全通过。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 2.4.20 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.4.20-chromium/PocketChat-2.4.20-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.4.20-chromium)
-- [2.4.20 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.4.20-chromium)
+- [下载 2.5.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v2.5.0-chromium/PocketChat-2.5.0-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v2.5.0-chromium)
+- [2.5.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v2.5.0-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
