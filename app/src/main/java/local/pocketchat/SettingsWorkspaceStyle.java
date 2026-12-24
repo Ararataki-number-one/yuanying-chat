@@ -3,7 +3,6 @@ package local.pocketchat;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
-import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
@@ -27,7 +26,7 @@ final class SettingsWorkspaceStyle {
     TextView name=ReferenceUi.crisp(text(context,title,12,ReferenceUi.tone(0xff4e535e,0xff949ba8),true));
     name.setTypeface(ReferenceUi.TYPE_SEMIBOLD);name.setLetterSpacing(0.045f);
     name.setPadding(0,0,DesignUi.dp(context,8),0);
-    if(Build.VERSION.SDK_INT>=28)name.setAccessibilityHeading(true);
+    name.setAccessibilityHeading(true);
     heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));
     if(!scope.isEmpty()){
       TextView hint=ReferenceUi.microTag(context,scope,2);

@@ -26,8 +26,10 @@ def member(text,needle):
  raise ValueError(needle)
 
 def opening_helpers(source):
- constants=next(line for line in source.splitlines() if 'static final String NONCE=' in line)
- if 'static final String DIRECT=' in source:constants+='\n'+next(line for line in source.splitlines() if 'static final String DIRECT=' in line)
+ # Opening metadata can span multiple lines. Extract complete declarations.
+ constants='\n'.join(source[start:source.index(';',start)+1]
+                     for key in ('NONCE','DIRECT','LIST_SOURCE')
+                     if (start:=source.find('static final String '+key+'='))>=0)
  names=['static Intent opening(','static Intent browserOpening(','static Intent detailsOpening(','static void mark(']
  return constants+'\n'+'\n'.join(member(source,name) for name in names if name in source)
 

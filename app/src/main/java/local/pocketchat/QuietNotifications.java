@@ -78,7 +78,7 @@ final class QuietNotifications {
       .setVisibility(Notification.VISIBILITY_SECRET).setOnlyAlertOnce(true).setOngoing(true)
       .setShowWhen(false).setLocalOnly(true).setBadgeIconType(Notification.BADGE_ICON_NONE)
       .setPriority(Notification.PRIORITY_MIN).setSound(null).setVibrate(new long[0]);
-    if(Build.VERSION.SDK_INT>=31)builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED);
+    builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFERRED);
     return builder.build();
   }
 }

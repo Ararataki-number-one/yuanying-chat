@@ -3,13 +3,20 @@ import android.content.Context;import android.os.Bundle;import java.io.*;import 
 
 /** Explicit storage/IPC/process adapters. Marked methods and complete proof/coordinator are production. */
 final class SecretStore {final Context context;int writes;SecretStore(Context c){context=c;}byte[] get(String key){byte[] value=context.records.get(key);return value==null?null:value.clone();}void put(String key,byte[] value)throws Exception{if("before".equals(context.storeFailure))throw new IOException("synthetic write rejected");writes++;context.records.put(key,value.clone());if("pending-network".equals(key))context.pending=new String(value,StandardCharsets.UTF_8);if("after".equals(context.storeFailure))throw new IOException("synthetic lost acknowledgment");if("replace".equals(context.storeFailure))context.pending=J.obj("environmentIntent",J.obj("id","candidate-b")).toString();}void remove(String key){context.records.remove(key);}}
-final class Profiles {static int slot(Context c){return ((EnvironmentSpec.Identity)c.identity).slot;}static Context context(Object object,int slot){return object instanceof GuardedService?((GuardedService)object).context:(Context)object;}}
+final class CefriumSetupProvider {static boolean isMainProcess(Context c){return true;}}
+final class Profiles {
+ static final int MAX=8;
+ static int processSlot(){return 0;}
+ static Context global(Context c){throw new AssertionError("Unexpected remote context");}
+ static int slot(Context c){return ((EnvironmentSpec.Identity)c.identity).slot;}static Context context(Object object,int slot){return object instanceof GuardedService?((GuardedService)object).context:(Context)object;}}
 final class ProfileCatalog {final Context context;ProfileCatalog(Context c){context=c;}static ProfileCatalog get(Context c){return new ProfileCatalog(c);}EnvironmentSpec.Identity identity(int slot)throws Exception{EnvironmentSpec.Identity value=(EnvironmentSpec.Identity)context.identity;if(value.slot!=slot)throw new IOException("owner");return value;}interface Action<T>{T run()throws Exception;}<T>T withIdentity(EnvironmentSpec.Identity expected,Action<T> action)throws Exception{synchronized(context.monitor){if(!expected.equals(context.identity))throw new IOException("owner changed");return action.run();}}}
 final class EnvironmentSpecRepository {final Context context;EnvironmentSpecRepository(Context c){context=c;}EnvironmentSpec load(){return (EnvironmentSpec)context.model;}static JSONObject strictObject(byte[] bytes)throws Exception{if(bytes==null)throw new IOException("absent");return new JSONObject(new String(bytes,StandardCharsets.UTF_8));}}
 final class EnvironmentSpecRuntime {interface Action<T>{T run()throws Exception;}static <T>T withIntent(Context c,Action<T> action)throws Exception{synchronized(c.monitor){return action.run();}}static void requireIdentity(Context c,EnvironmentSpec.Identity identity)throws Exception{if(!identity.equals(c.identity))throw new IOException("owner changed");}static EnvironmentSpec.NetworkBinding binding(EnvironmentSpec.Identity id,String mode,JSONObject settings,String proxy){return new EnvironmentSpec.NetworkBinding(mode,"entry-source",settings.optString("entry"),"exit-source",settings.optString("exit"),"manual","fixed-exit",NativeNetwork.transportFingerprint(settings),"exit-revision");}
  @SELECT_POLICY@
 }
-final class NetworkChanges {static String hash(Context c){return c.hash;}static JSONObject pendingStrict(Context c)throws Exception{c.pendingReads++;return new JSONObject(c.pending);}static JSONObject intent(JSONObject p){return p.optJSONObject("environmentIntent");}static void validateSaved(Context c,JSONObject p)throws Exception{if(!c.cacheValid)throw new IOException("source cache changed");}}
+final class NetworkChanges {
+ static String pending(Context c){throw new AssertionError("Unexpected remote change");}
+ static String hash(Context c){return c.hash;}static JSONObject pendingStrict(Context c)throws Exception{c.pendingReads++;return new JSONObject(c.pending);}static JSONObject intent(JSONObject p){return p.optJSONObject("environmentIntent");}static void validateSaved(Context c,JSONObject p)throws Exception{if(!c.cacheValid)throw new IOException("source cache changed");}}
 final class NetworkSourceSelection {interface Action<T>{T run()throws Exception;}static <T>T withActiveSnapshot(Context c,Action<T> action)throws Exception{synchronized(c.monitor){return action.run();}}static String payloadHash(byte[] bytes){return Sha256.hash(bytes);}static String snapshotGeneration(String role,String id,long revision,byte[] bytes){return Sha256.hash(role+"|"+id+"|"+revision+"|"+payloadHash(bytes));}static void restore(SecretStore vault,String slot,byte[] bytes)throws Exception{if(bytes==null)vault.remove(slot);else vault.put(slot,bytes);}static final class ActiveSnapshot {@AUTHORITY_RECORDS@
  final SecretStore vault;final Map<String,byte[]> before=new LinkedHashMap<>(),after=new LinkedHashMap<>();boolean writing;ActiveSnapshot(SecretStore vault){this.vault=vault;}
  @ACTIVE_MATCHES@
@@ -18,18 +25,7 @@ final class NetworkSourceSelection {interface Action<T>{T run()throws Exception;
 }}
 final class NetworkCatalog {static final String ENTRY="entry",EXIT="exit";static void put(JSONObject value,String key,Object item){try{value.put(key,item);}catch(Exception failure){throw new IllegalArgumentException(failure);}}}
 final class NetworkShareSelection {static int published;static void runningApplied(Context c,NetworkCoreApplication proof){published++;}}
-final class ChatSession {
- static ChatSession current;static ChatSession peek(){return current;}final Context context;boolean deleted,transferActive,submitting,operation,configurationCapture,upload,known;int resourceChoosers,resourceFilePreparations,requests;final int environmentGeneration;final String environmentId;long navigationEpoch=1,work=1,sequence=1;String binding="bound-resource",document="document-12345678";Object pendingCapture=new Object();java.util.function.Consumer<TaskGuardSnapshot> callback;
- ChatSession(Context c){context=c;EnvironmentSpec.Identity owner=(EnvironmentSpec.Identity)c.identity;environmentGeneration=owner.generation;environmentId=owner.environmentId;}boolean uploading(){return upload;}TaskGuardSnapshot taskGuardSnapshot(){return new TaskGuardSnapshot(known,false,false,submitting,operation,transferActive,0,environmentGeneration,environmentId,navigationEpoch,binding,document,sequence,work);}void requestTaskGuardStatus(String id,java.util.function.Consumer<TaskGuardSnapshot> callback){requests++;this.callback=callback;}void idleReply(){known=true;sequence++;java.util.function.Consumer<TaskGuardSnapshot> value=callback;callback=null;value.accept(taskGuardSnapshot());}
-}
-final class NetworkUiProvider {
- static int wakes;static NetworkUiProvider instance;static void sessionAvailable(){wakes++;}final Context profile;final NativeNetwork.Main main=new NativeNetwork.Main();final Executor io=Runnable::run;boolean maintenanceStopped;long nativeWorkEpoch,drainRevision;int drains;NetworkUiProvider(Context c){profile=c;}
- void observeSession(){}void drainPending(){if(ChatSession.peek()!=null&&taskIdle(ChatSession.peek(),ChatSession.peek().taskGuardSnapshot()))drains++;}
- @TASK_IDLE@
- @NATIVE_BUSY@
- @NATIVE_STATIC_EVENT@
- @NATIVE_REFRESH@
-}
+final class NetworkUiProvider {static void chromiumRouteReady(){}}
 final class NetworkDiagnostics {enum Reason{REQUESTED,REPLACE,START_FAILED} }
 
 final class GuardedService {
@@ -103,13 +99,43 @@ public final class ConfigurationHost {
   try(Fixture f=new Fixture()){NetworkCoreApplication old=NetworkCoreApplication.capture(OWNER,"candidate-a",1,f.c.hash,f.n);f.n.worker.paused=true;f.n.verifiedRoute=new NativeNetwork.ExitRouteReceipt(f.n,f.n.transport.state);f.n.scheduleProofRefresh(f.n.verifiedRoute);check("Same-core reverification schedules proof refresh after outer work exits",NetworkCoreApplication.observed(f.n)==null&&f.n.worker.tasks.size()==1);f.n.worker.runAll();check("Same-core reverification refreshes the cached exact receipt",NetworkCoreApplication.observed(f.n)!=null&&NetworkCoreApplication.observed(f.n).route==f.n.verifiedRoute&&old.route!=f.n.verifiedRoute);}
   try(Fixture f=new Fixture()){NetworkCoreApplication.capture(OWNER,"candidate-a",1,f.c.hash,f.n);f.n.currentEntry="Entry|automatic-next";f.n.routeSerial++;f.n.verifiedRoute=new NativeNetwork.ExitRouteReceipt(f.n,f.n.transport.state);f.n.worker.paused=true;f.n.scheduleProofRefresh(f.n.verifiedRoute);f.n.worker.runAll();check("Automatic entry verification publishes the new actual route receipt",NetworkCoreApplication.observed(f.n)!=null&&NetworkCoreApplication.observed(f.n).route.entry.equals("Entry|automatic-next"));}
   try(Fixture f=new Fixture()){f.c.records.put("subscription","newer-source-bytes".getBytes(StandardCharsets.UTF_8));check("A core proof cannot mix newer authority providers with the old runtime",rejects(()->NetworkCoreApplication.capture(OWNER,"candidate-a",1,f.c.hash,f.n)));}
-  try(Fixture f=new Fixture()){f.c.pending=new JSONObject(f.c.pending).put("applicationPolicy","defer").toString();ChatSession session=new ChatSession(f.c);ChatSession.current=session;NetworkUiProvider provider=new NetworkUiProvider(f.c);NetworkUiProvider.instance=provider;session.transferActive=true;int reads=f.c.pendingReads;NetworkUiProvider.nativeWorkChanged(session);check("Active native download does not read a candidate or request browser status",session.requests==0&&f.c.pendingReads==reads);session.transferActive=false;Object preserved=session.pendingCapture;String saved=f.c.pending;NetworkUiProvider.nativeWorkChanged(session);check("Native download completion requests one finite guard despite stale unknown status",session.requests==1&&provider.drains==0);session.idleReply();check("Fresh end-event guard drains exact deferred candidate without response capture",provider.drains==1&&session.pendingCapture==preserved&&saved.equals(f.c.pending));}
-  try(Fixture f=new Fixture()){f.c.pending=new JSONObject(f.c.pending).put("applicationPolicy","defer").toString();ChatSession session=new ChatSession(f.c);ChatSession.current=session;NetworkUiProvider provider=new NetworkUiProvider(f.c);NetworkUiProvider.instance=provider;NetworkUiProvider.nativeWorkChanged(session);java.util.function.Consumer<TaskGuardSnapshot> old=session.callback;session.work++;session.transferActive=true;NetworkUiProvider.nativeWorkChanged(session);session.known=true;old.accept(new TaskGuardSnapshot(true,false,false,false,false,false,0,OWNER.generation,OWNER.environmentId,1,session.binding,session.document,1,1));check("A new native task retires the previous completion edge and idle callback",provider.drains==0);}
-  try(Fixture f=new Fixture()){f.c.pending=new JSONObject(f.c.pending).put("applicationPolicy","defer").toString();ChatSession session=new ChatSession(f.c);ChatSession.current=session;NetworkUiProvider provider=new NetworkUiProvider(f.c);NetworkUiProvider.instance=provider;NetworkUiProvider.nativeWorkChanged(session);f.c.pending=J.obj("environmentIntent",J.obj("id","candidate-b"),"applicationPolicy","defer").toString();session.idleReply();check("A late native completion cannot drain a replaced saved candidate",provider.drains==0);}
-  try(Fixture f=new Fixture()){f.c.pending=new JSONObject(f.c.pending).put("applicationPolicy","defer").toString();ChatSession session=new ChatSession(f.c);ChatSession.current=session;NetworkUiProvider provider=new NetworkUiProvider(f.c);NetworkUiProvider.instance=provider;NetworkUiProvider.nativeWorkChanged(session);f.c.identity=new EnvironmentSpec.Identity(0,OWNER.generation+1,OWNER.environmentId);session.idleReply();check("A late native completion cannot wake a recreated environment",provider.drains==0);}
-  NetworkUiProvider.instance=null;ChatSession.current=null;
+  // Native downloads retain a Chromium route lease. The old ChatSession
+  // completion callback no longer participates in configuration admission.
+  try(Fixture f=new Fixture()){
+    String pending=f.c.pending;
+    try(ChromiumRouteLease.Handle download=ChromiumRouteLease.acquireDownload(0)){
+      int reads=f.c.pendingReads;
+      f.apply();
+      check("An active download keeps the saved candidate unread",!f.ok&&f.c.pendingReads==reads&&f.n.transport.service.node.starts==0);
+      check("Download release is required before route admission",ChromiumRouteLease.REASON.equals(f.detail)&&pending.equals(f.c.pending));
+    }
+    f.apply();
+    check("The same candidate applies after final release",f.ok&&f.n.transport.service.node.starts==1&&pending.equals(f.c.pending));
+  }
+  try(Fixture f=new Fixture()){
+    ChromiumRouteLease.Handle first=ChromiumRouteLease.acquireDownload(0);
+    try(ChromiumRouteLease.Handle newer=ChromiumRouteLease.acquireDownload(0)){
+      first.close();
+      f.apply();
+      check("An old completion cannot release a newer active download",!f.ok&&f.n.transport.service.node.starts==0);
+    }
+  }
+  try(Fixture f=new Fixture()){
+    try(ChromiumRouteLease.Handle download=ChromiumRouteLease.acquireDownload(0)){
+      f.c.pending=J.obj("environmentIntent",J.obj("id","candidate-b"),"applicationPolicy","defer").toString();
+    }
+    f.apply();
+    check("A late download completion cannot apply a replaced candidate",!f.ok&&f.n.transport.service.node.starts==0);
+  }
+  try(Fixture f=new Fixture()){
+    try(ChromiumRouteLease.Handle download=ChromiumRouteLease.acquireDownload(0)){
+      f.c.identity=new EnvironmentSpec.Identity(0,OWNER.generation+1,OWNER.environmentId);
+    }
+    f.apply();
+    check("A late completion cannot apply settings to a recreated environment",!f.ok&&f.n.transport.service.node.starts==0);
+  }
   try(Fixture f=new Fixture()){NetworkCoreApplication proof=NetworkCoreApplication.capture(OWNER,"candidate-a",1,f.c.hash,f.n);f.n.settings=new JSONObject(){@Override public String optString(String key){throw new AssertionError("Scoped share must not inspect full config");}@Override public String toString(){throw new AssertionError("Scoped share must not serialize full config");}};check("Scoped current proof reads no unselected configuration or credentials",proof.current(f.n));}
   JSONObject pending=J.obj("applicationPolicy","unselected");check("A saved but undecided candidate cannot auto drain",!NetworkApplyCoordinator.automatic(pending));pending.put("applicationPolicy","immediate");check("A lost immediate process lease never auto drains after restart",!NetworkApplyCoordinator.automatic(pending));pending.put("applicationPolicy","defer");check("Only explicitly safe deferred policy is drainable",NetworkApplyCoordinator.automatic(pending));pending.put("applicationPolicy","failed");check("Failed apply waits for explicit retry",!NetworkApplyCoordinator.automatic(pending));pending.put("applicationPolicy","unknown-policy");check("Malformed policy is not silently immediate or auto",rejects(()->NetworkApplyCoordinator.automatic(pending)));
-  System.out.println(J.obj("status","passed","passed",checks.length(),"checks",checks,"actualAndroidExecution",false,"actualCoreExecution",false,"actualBinderExecution",false,"scope","Production core proof/coordinator and exact native operation/source publisher/service generation guard with explicit storage, process and IPC adapters; no Android or real proxy admission claim."));
+  System.out.println(J.obj("status","passed","passed",checks.length(),"checks",checks,"actualAndroidExecution",false,"actualCoreExecution",false,"actualBinderExecution",false,"scope","Production local Chromium route lease, core proof/coordinator and exact native operation/source publisher/service generation guard with explicit storage, process and IPC adapters; no Android or real proxy admission claim."));
  }
 }

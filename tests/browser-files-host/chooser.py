@@ -44,6 +44,8 @@ public final class Uri {
   private Uri(String raw){value=raw;parsed=java.net.URI.create(raw);}
   public static Uri parse(String raw){return new Uri(raw);}
   public String getScheme(){return parsed.getScheme();}
+  public String getHost(){return parsed.getHost();}
+  public int getPort(){return parsed.getPort();}
   public String getAuthority(){return parsed.getRawAuthority();}
   public java.util.List<String> getPathSegments(){java.util.List<String> result=new java.util.ArrayList<>();for(String part:parsed.getPath().split("/"))if(!part.isEmpty())result.add(part);return result;}
   public String toString(){return value;}
@@ -163,11 +165,27 @@ public final class AlertDialog implements DialogInterface {
 }''',
 'android/os/Process.java':'''package android.os;public final class Process {public static int myUid(){return 1000;}public static int myPid(){return 1234;}}''',
 'android/os/Looper.java':'''package android.os;public final class Looper {public static Looper getMainLooper(){return new Looper();}}''',
-'android/os/Handler.java':'''package android.os;public final class Handler {public int removed;public Handler(Looper ignored){}public void removeCallbacksAndMessages(Object token){removed++;}}''',
+'android/os/Handler.java':'''package android.os;public final class Handler {public int removed;public Handler(Looper ignored){}public void removeCallbacks(Runnable r){}public void removeCallbacksAndMessages(Object token){removed++;}}''',
 'android/os/Build.java':'''package android.os;public final class Build {public static final class VERSION {public static int SDK_INT=29;}}''',
-'android/webkit/ValueCallback.java':'''package android.webkit;public interface ValueCallback<T> {void onReceiveValue(T value);}''',
-'android/webkit/WebView.java':'''package android.webkit;public final class WebView {public String url;public WebView(String value){url=value;}public String getUrl(){return url;}}''',
-'android/webkit/WebChromeClient.java':'''package android.webkit;public final class WebChromeClient {public abstract static class FileChooserParams {public static final int MODE_OPEN=0,MODE_OPEN_MULTIPLE=1,MODE_OPEN_FOLDER=2,MODE_SAVE=3;public abstract int getMode();public abstract String[] getAcceptTypes();}}''',
+'com/cefrium/CefriumFileChooserCallback.java':'''package com.cefrium;
+public interface CefriumFileChooserCallback { void select(String[] paths); void cancel(); }''',
+'com/cefrium/CefriumBrowser.java':'''package com.cefrium;
+public final class CefriumBrowser {
+  public String url;public boolean closed;
+  public CefriumBrowser(String url){this.url=url;}
+  public boolean isClosed(){return closed;}
+  public String getUrl(){return url;}
+}''',
+'com/cefrium/CefriumFileChooserParams.java':'''package com.cefrium;
+public final class CefriumFileChooserParams {
+  public enum Mode {OPEN,OPEN_MULTIPLE,OPEN_FOLDER,SAVE}
+  private final Mode mode;private final String[] types;
+  public CefriumFileChooserParams(Mode mode,String... types){this.mode=mode;this.types=types;}
+  public Mode getMode(){return mode;}
+  public java.util.List<String> getAcceptTypes(){return types==null?null:java.util.Arrays.asList(types);}
+}''',
+'local/pocketchat/ReferenceUi.java':'''package local.pocketchat;
+final class ReferenceUi {static class Modal {void dismiss(){}}}''',
 'android/webkit/MimeTypeMap.java':'''package android.webkit;
 public final class MimeTypeMap {
   public static MimeTypeMap getSingleton(){return new MimeTypeMap();}
@@ -243,11 +261,23 @@ def main():
     args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     (args.output/'results.json').unlink(missing_ok=True)
     files_path=PROD/'BrowserFiles.java';source=files_path.read_text()
-    prefix=source[:source.index('  void download(String url,')]
-    destroyed=member(source,'void destroy()')
-    handoff=member(source,'void handoff(')
-    chooser=prefix+'  '+handoff+'\n  '+destroyed+'\n}\n'
-    native_names=('BrowserDownloadTransfer.java','BrowserDownloadStore.java','BrowserAddressPolicy.java','DownloadFileFormat.java','DownloadMetadataValues.java','DownloadTaskRevisions.java','DownloadPublicationJournal.java','SealedFileIo.java')
+    # Exercise the production callbacks and lifecycle without starting Chromium.
+    # The unrelated live transfer boundary must stay unreachable in this fixture.
+    prefix=source[:source.index('  void bind(CefriumBrowser')]
+    chooser=prefix.replace('import android.widget.*;', '').replace('import com.cefrium.CefriumDownloadClient;', '')
+    signatures=('private void resetPdfExportState(', 'void message(', 'private static void cancelCallback(',
+                'void clear(Pending ', 'boolean choose(CefriumBrowser ', 'static Intent chooserIntent(',
+                'boolean result(int request,', 'static Uri[] selectedUris(', 'boolean selectable(Uri ',
+                'static boolean selectable(Activity ', 'void cancelFor(', 'void cancel()',
+                'static boolean webAddress(', 'static String downloadAddress(', 'private static int effectivePort(',
+                'private static String safeUrl(', 'void destroy()')
+    members={signature:member(source,signature) for signature in signatures}
+    chooser+='\n'.join(members.values())+'''
+      private static final class Transfer {}
+      private void cancelTransfer(Transfer ignored,String reason){throw new AssertionError("Unexpected live download");}
+    }
+    '''
+    native_names=('BrowserStabilityPolicy.java','TabHibernationPolicy.java','BrowserDownloadTransfer.java','BrowserDownloadStore.java','BrowserAddressPolicy.java','DownloadFileFormat.java','DownloadMetadataValues.java','DownloadTaskRevisions.java','DownloadPublicationJournal.java','SealedFileIo.java')
     resolver_path=PROD/'SavedDownloadProvider.java'
     resolver_source=resolver_path.read_text()
     resolved=member(resolver_source,'static File resolve(')
@@ -272,8 +302,8 @@ def main():
         (args.output/'stdout.txt').write_text(run.stdout);(args.output/'stderr.txt').write_text(run.stderr);run.check_returncode()
         report=json.loads(run.stdout)
     unchanged=all(sha((ROOT/path).read_bytes())==value for path,value in hashes.items())
-    report.update(sourceSha256=hashes,chooserPrefixSha256=sha(prefix.encode()),destroyMemberSha256=sha(destroyed.encode()),handoffMemberSha256=sha(handoff.encode()),generatedChooserSha256=sha(chooser.encode()),resolveMemberSha256=sha(resolved.encode()),legacySafeNameMemberSha256=sha(legacy_name.encode()),executionInputsUnchanged=unchanged,
-        scope='Exact production BrowserFiles chooser/handoff/destroy, BrowserDownloadTransfer, BrowserAddressPolicy, BrowserDownloadStore, DownloadPublicationJournal, SealedFileIo and SavedDownloadProvider resolver with controlled Android, catalogue and global DownloadLibrary adapters.',
+    report.update(sourceSha256=hashes,chooserPrefixSha256=sha(prefix.encode()),chooserMembersSha256={sig:sha(body.encode()) for sig,body in members.items()},generatedChooserSha256=sha(chooser.encode()),resolveMemberSha256=sha(resolved.encode()),legacySafeNameMemberSha256=sha(legacy_name.encode()),executionInputsUnchanged=unchanged,
+        scope='Exact production BrowserFiles Cefrium chooser, download address validation and destroy methods, BrowserStabilityPolicy, BrowserDownloadTransfer, BrowserAddressPolicy, BrowserDownloadStore, DownloadPublicationJournal, SealedFileIo and SavedDownloadProvider resolver with controlled Cefrium, Android, catalogue and global DownloadLibrary adapters.',
         actualAndroidExecution=False,actualPickerExecution=False,actualProviderPermissionExecution=False)
     assert unchanged,'Production or test source changed while verifying'
     (args.output/'results.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')

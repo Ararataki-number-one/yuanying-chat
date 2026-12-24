@@ -5,6 +5,7 @@ The same fixed desired behaviors can replay a historical --source. This is JVM
 fault injection, not Android, the native core, real routing or phone evidence.
 """
 import argparse
+import os
 import hashlib
 import importlib.util
 import json
@@ -33,7 +34,9 @@ def production_harness(source):
                '  void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap)',
                '  JSONObject startupState(', '  void stopFailedTransaction(',
                '  void stopOwnedCore(', '  void clearReadyState(']
-    optional_methods = ['  private void recoverFirstVerifiedRoute(', '  JSONObject recoveryState(', '  static boolean ordinaryRecoveryFailure(',
+    optional_methods = ['  static boolean entryOnlyExit(', '  void selectNow(String name,boolean userInitiated)',
+                        '  void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap,RecoveryRoute recovery,boolean userInitiated)',
+                        '  private void recoverFirstVerifiedRoute(', '  JSONObject recoveryState(', '  static boolean ordinaryRecoveryFailure(',
                         '  RouteProbe startupProbe(String name,int index,String epoch,RecoveryRoute recovery)',
                         '  void firstVerifiedRoute(String rejected,StartupRoute bootstrap,RecoveryRoute recovery)',
                         '  void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap,RecoveryRoute recovery)']
@@ -67,7 +70,8 @@ def main():
     java_file.write_text(harness)
     clock = work / 'SystemClock.java'
     clock.write_text('package android.os;public class SystemClock{public static long offset;public static long elapsedRealtime(){return System.nanoTime()/1000000+offset;}public static void advance(long delta){offset+=delta;}}')
-    production = [ROOT / 'app/src/main/java/local/pocketchat' / name for name in ('ChromiumRouteLease.java', 'NetworkHealthPolicy.java', 'NetworkWork.java', 'NetworkDiagnostics.java')]
+    production = [ROOT / 'app/src/main/java/local/pocketchat' / name for name in ('ChromiumRouteLease.java', 'Sha256.java', 'NetworkRoutePolicy.java', 'NetworkHealthPolicy.java', 'NetworkWork.java', 'NetworkDiagnostics.java')]
+    production += sorted((ROOT / 'tests/network-lease-boundary').rglob('*.java'))
     inputs = [*production, template, helper, pathlib.Path(__file__).resolve()]
     digests = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
     compiler = subprocess.run([str(args.java_home / 'bin/javac'), '-encoding', 'UTF-8', '-cp', str(args.json_jar), '-d', str(work), str(java_file), str(clock), *map(str, production)], capture_output=True, text=True, timeout=60)
@@ -75,7 +79,7 @@ def main():
     (work / 'compile.stderr').write_text(compiler.stderr)
     if compiler.returncode:
         raise RuntimeError(compiler.stderr)
-    run = subprocess.run([str(args.java_home / 'bin/java'), '-cp', str(work)+':'+str(args.json_jar), 'local.pocketchat.NativeNetwork', args.scenario], capture_output=True, text=True, timeout=30)
+    run = subprocess.run([str(args.java_home / 'bin/java'), '-cp', str(work)+os.pathsep+str(args.json_jar), 'local.pocketchat.NativeNetwork', args.scenario], capture_output=True, text=True, timeout=30)
     (work / 'execution.stdout').write_text(run.stdout)
     (work / 'execution.stderr').write_text(run.stderr)
     result = json.loads(run.stdout)

@@ -34,6 +34,8 @@ final class BrowserDownloadStore {
       }catch(RuntimeException ignored){return false;}
     }
   }
+  // Keep the API 28 local destination for browser-files host recovery fixtures.
+  @SuppressWarnings("ObsoleteSdkInt")
   Target create(String requested,String mime)throws IOException {
     String name=safeName(requested);
     if(Build.VERSION.SDK_INT<29)return createLocal(name);

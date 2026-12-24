@@ -12,7 +12,7 @@ import java.util.*;
 /** App-owned default destinations. Existing names are never overwritten. */
 final class DefaultDownloads {
   static String directory(Context c){return Environment.DIRECTORY_DOWNLOADS+"/元婴期院士/窗口_"+(Profiles.slot(c)+1)+"/";}
-  static String description(Context c){return Build.VERSION.SDK_INT>=29?directory(c):"应用内文件/窗口_"+(Profiles.slot(c)+1)+"（可在下载页打开、分享或另存为）";}
+  static String description(Context c){return directory(c);}
   static final class Target {
     final Context c;final Uri uri;final String name,location;final File file,part;
     Target(Context c,Uri uri,String name,String location,File file){this.c=c;this.uri=uri;this.name=name;this.location=location;this.file=file;part=file==null?null:new File(file.getParentFile(),"payload.part");}
@@ -21,7 +21,6 @@ final class DefaultDownloads {
     void abort(){try{if(file!=null){part.delete();file.delete();file.getParentFile().delete();}else c.getContentResolver().delete(uri,null,null);}catch(Exception ignored){}}
   }
   static Target create(Context c,String name,String mime)throws IOException {
-    if(Build.VERSION.SDK_INT<29)return local(c,name);
     Uri pending=null;
     try{
       ContentResolver resolver=c.getContentResolver();
@@ -44,7 +43,6 @@ final class DefaultDownloads {
     }
   }
   static String uniqueName(Context c,String name)throws IOException {
-    if (Build.VERSION.SDK_INT < 29) throw new IOException("当前系统不支持公共下载目录");
     for(int i=0;i<10000;i++){
       String candidate=DownloadFileFormat.numberedName(name,i);
       try(Cursor row=c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{MediaStore.MediaColumns._ID},MediaStore.MediaColumns.RELATIVE_PATH+"=? AND "+MediaStore.MediaColumns.DISPLAY_NAME+"=?",new String[]{directory(c),candidate},null)){
@@ -64,7 +62,7 @@ final class DefaultDownloads {
   }
   /** Caller retains the destination lease through metadata publication. */
   static void recoverOwned(Context c,JSONObject task){String pending=task.optString("pendingDestination");if(pending.isEmpty())return;boolean saved=false,verified=false;Uri uri=Uri.parse(pending);try{
-    if(Build.VERSION.SDK_INT>=29&&"media".equals(uri.getAuthority())){try(Cursor row=c.getContentResolver().query(uri,new String[]{MediaStore.MediaColumns.IS_PENDING,MediaStore.MediaColumns.RELATIVE_PATH,MediaStore.MediaColumns.OWNER_PACKAGE_NAME},null,null,null)){if(row!=null){if(!row.moveToFirst())verified=true;else if(directory(c).equals(row.getString(1))&&c.getPackageName().equals(row.getString(2))){saved=row.getInt(0)==0;verified=saved||c.getContentResolver().delete(uri,null,null)==1;}}}}
+    if("media".equals(uri.getAuthority())){try(Cursor row=c.getContentResolver().query(uri,new String[]{MediaStore.MediaColumns.IS_PENDING,MediaStore.MediaColumns.RELATIVE_PATH,MediaStore.MediaColumns.OWNER_PACKAGE_NAME},null,null,null)){if(row!=null){if(!row.moveToFirst())verified=true;else if(directory(c).equals(row.getString(1))&&c.getPackageName().equals(row.getString(2))){saved=row.getInt(0)==0;verified=saved||c.getContentResolver().delete(uri,null,null)==1;}}}}
     else if((c.getPackageName()+".saved-downloads").equals(uri.getAuthority())){File file=SavedDownloadProvider.resolve(c,uri);if(uri.getPathSegments().get(0).equals(String.valueOf(Profiles.slot(c)))){saved=file.isFile();verified=true;if(!saved){new File(file.getParentFile(),"payload.part").delete();file.getParentFile().delete();}}}
     if(saved){JSONObject recovered=J.parse(task.toString());DownloadTasks.put(recovered,"uri",pending);saved=!DownloadLibrary.get(c).isRemoved(recovered);}
     if(saved){DownloadTasks.put(task,"state","saved","reason","","uri",pending,"location",task.optString("pendingLocation"),"name",task.optString("pendingName",task.optString("name","文件")));JSONObject facts=SavedDownloadMetadata.describe(c,uri);for(String key:new String[]{"actualName","actualMime"})if(facts.has(key))DownloadTasks.put(task,key,facts.opt(key));DownloadMetadataValues.checked(task,DownloadMetadataValues.bytes(facts),facts.optString("sizeSource","provider-size"),facts.optString("metadataResult","unknown"));}

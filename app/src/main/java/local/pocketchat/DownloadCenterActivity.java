@@ -1,7 +1,6 @@
 package local.pocketchat;
 
 import android.content.Intent;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -20,7 +19,6 @@ public class DownloadCenterActivity extends ThemedActivity {
     super.onCreate(state);
     actions=SavedFileActions.restore(this,state);
     if(actions==null)actions=new SavedFileActions(this);
-    if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
     screen=new DownloadsComposeScreen(this,state);
     setContentView(screen.view());
     if(state==null||state.getBoolean("downloadNoticePending"))openNotifiedFile(getIntent());

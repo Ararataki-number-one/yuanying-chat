@@ -6,24 +6,45 @@ import java.util.function.BiFunction;
 public final class NetworkApplyHostTest {
   static final JSONArray checks=new JSONArray();
   static void check(String name,boolean pass){checks.put(J.obj("name",name,"pass",pass));if(!pass)throw new AssertionError(name);}
-  static void providerObservation()throws Exception{
-    NetworkUiProvider provider=new NetworkUiProvider();ChatSession session=new ChatSession();ChatSession.current=session;
-    provider.retry.defer("saved-before-observer","等待网页恢复",100);long initial=provider.retry.nextAttempt;
-    provider.observeSession();
-    check("Production synchronous first observer callback only records its baseline",provider.observedSession==session&&provider.retry.observed&&!provider.retry.event.isEmpty()&&provider.retry.nextAttempt==initial&&provider.main.queued.isEmpty());
-    provider.observeSession();check("Repeated attachment retains one production observer",session.observers.size()==1&&provider.main.queued.isEmpty());
-    for(int i=0;i<100;i++){session.state.put("draft","typed-"+i);provider.sessionChanged();}
-    check("Full production observer ignores every-character draft changes",provider.retry.nextAttempt==initial&&provider.main.queued.isEmpty());
-    session.state.put("composer",false);provider.sessionChanged();check("Unavailable composer observation retains the deferred deadline",provider.retry.nextAttempt==initial&&provider.main.queued.isEmpty());
-    session.state.put("composer",true);provider.sessionChanged();check("Actual composer recovery posts exactly one pending wakeup",provider.retry.nextAttempt==0&&provider.main.queued.size()==1);
-    provider.retry.defer("saved-before-observer","等待完整草稿",200);provider.main.queued.clear();long second=provider.retry.nextAttempt;
-    for(int i=0;i<100;i++)provider.sessionChanged();check("A new failure on the recovered page retains its backoff",provider.retry.nextAttempt==second&&provider.main.queued.isEmpty());
-    session.resourceBusy=true;session.resourceSequence++;provider.sessionChanged();session.resourceBusy=false;session.resourceSequence++;provider.sessionChanged();check("Actual busy-to-idle transition still wakes pending work",provider.retry.nextAttempt==0&&provider.main.queued.size()==1);
-    provider.retry.defer("saved-before-observer","等待任务结束",300);provider.main.queued.clear();session.pending=new Object();session.state.put("busy",true);session.resourceBusy=true;session.resourceSequence++;provider.sessionChanged();session.resourceBusy=false;session.resourceSequence++;provider.sessionChanged();check("Fresh same-work idle wakes apply with stale pending and full reply state retained",provider.retry.nextAttempt==0&&provider.main.queued.size()==1&&session.pending!=null&&session.state.optBoolean("busy"));
-    provider.retry.defer("saved-before-observer","等待新任务确认",400);provider.main.queued.clear();long unknownDeadline=provider.retry.nextAttempt;session.workGeneration++;session.resourceKnown=false;session.resourceSequence++;provider.sessionChanged();check("Unknown new submission never borrows a prior idle event",provider.retry.nextAttempt==unknownDeadline&&provider.main.queued.isEmpty());
-    session.resourceKnown=true;session.resourceSequence++;provider.sessionChanged();check("A new bound current-work proof releases the deferred action",provider.retry.nextAttempt==0&&provider.main.queued.size()==1);
-    provider.retry.clear();provider.main.queued.clear();session.state.put("composer",false);provider.sessionChanged();session.state.put("composer",true);provider.sessionChanged();check("Cancelled work cannot be woken by a later page recovery",provider.retry.key.isEmpty()&&provider.main.queued.isEmpty());
-    ChatSession.current=null;provider.observeSession();check("Production detach removes the prior session observer",provider.observedSession==null&&session.observers.isEmpty());
+  static void providerObservation(){
+    NetworkUiProvider provider=new NetworkUiProvider();
+    ChromiumRouteLease.Registry registry=new ChromiumRouteLease.Registry();
+    Runnable observe=()->provider.observeChromiumLease(registry.snapshot());
+    registry.addListener(observe);
+    provider.retry.defer("saved-before-observer","waiting",100);
+    long initial=provider.retry.nextAttempt;
+    observe.run();
+    check("Initial observer callback records only the baseline",provider.retry.observed&&provider.retry.nextAttempt==initial&&provider.main.queued.isEmpty());
+    registry.addListener(observe);
+    for(int i=0;i<100;i++)observe.run();
+    check("Duplicate observations cannot wake an idle retry",provider.retry.nextAttempt==initial&&provider.main.queued.isEmpty());
+    ChromiumRouteLease.Handle surface=registry.acquireSurface();
+    ChromiumRouteLease.Handle download=registry.acquireDownload();
+    ChromiumRouteLease.Snapshot stale=registry.snapshot();
+    check("Busy surface and download preserve the deferred deadline",provider.chromiumUnavailable&&provider.retry.nextAttempt==initial&&provider.main.queued.isEmpty());
+    surface.close();
+    check("A retained download still prevents release",provider.chromiumUnavailable&&provider.main.queued.isEmpty());
+    download.close();
+    check("Final lease release wakes pending work once",provider.retry.nextAttempt==0&&provider.main.queued.size()==1);
+    provider.main.queued.remove(0).run();
+    check("Main handler drains the pending operation",provider.drains==1);
+    provider.retry.defer("saved-before-observer","waiting",200);
+    long second=provider.retry.nextAttempt;
+    provider.observeChromiumLease(stale);
+    check("A stale busy callback cannot retire the new retry",!provider.chromiumUnavailable&&provider.retry.nextAttempt==second);
+    ChromiumRouteLease.Handle change=registry.tryChange();
+    check("An active change also blocks a retry",provider.chromiumUnavailable&&provider.retry.nextAttempt==second);
+    change.close();
+    change.close();
+    check("Repeated release does not duplicate the wake",provider.retry.nextAttempt==0&&provider.main.queued.size()==1);
+    provider.main.queued.clear();
+    provider.maintenanceStopped=true;
+    registry.acquireSurface().close();
+    check("Stopped provider ignores later callbacks",provider.main.queued.isEmpty());
+    registry.removeListener(observe);
+    provider.maintenanceStopped=false;
+    registry.acquireDownload().close();
+    check("Detached observer receives no release",provider.main.queued.isEmpty());
   }
   static final class PausedMap extends ConcurrentHashMap<String,JSONObject> {
     final CountDownLatch observed=new CountDownLatch(1),resume=new CountDownLatch(1);volatile boolean barrier;String boundary="";
@@ -76,4 +97,10 @@ public final class NetworkApplyHostTest {
     providerObservation();concurrentRetirement();
     System.out.println(J.obj("status","passed","passed",checks.length(),"checks",checks,"actualAndroidExecution",false,"actualProviderInvocation",false,"productionRetryClass",true,"productionJobMethodsExtractedVerbatim",true,"productionObserverMethodsExtractedVerbatim",true,"twoActualThreads",true));
   }
+}
+
+final class PendingHandler {
+  final java.util.List<Runnable> queued=new java.util.ArrayList<>();
+  void removeCallbacks(Runnable action){queued.removeIf(item->item==action);}
+  void post(Runnable action){queued.add(action);}
 }

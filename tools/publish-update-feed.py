@@ -17,7 +17,7 @@ def metadata(m,notes):
         assert m['nativeRegression']=='passed'
     assert len(notes)<12000
     return dict(schema=1,package=m['package'],version=m['version'],versionCode=m['versionCode'],
-        abi='arm64-v8a',minSdk=26,bytes=m['bytes'],sha256=m['sha256'],signerSha256=m['signerSha256'],
+        abi='arm64-v8a',minSdk=31,bytes=m['bytes'],sha256=m['sha256'],signerSha256=m['signerSha256'],
         downloadUrl=f"https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v{m['version']}-gecko/{m['filename']}",
         notes=notes,sourceCommit=m['sourceCommit'])
 

@@ -3,7 +3,6 @@ package local.pocketchat;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.Build;
 import android.provider.MediaStore;
 import java.io.File;
 import java.io.FileInputStream;
@@ -123,7 +122,7 @@ final class DownloadPublicationJournal {
         return matchesContents(input, receipt);
       }
     }
-    if (Build.VERSION.SDK_INT < 29 || !"media".equals(uri.getAuthority()) || path.size() != 3
+    if (!"media".equals(uri.getAuthority()) || path.size() != 3
         || !"downloads".equals(path.get(1)) || !path.get(2).matches("[0-9]+")) return false;
     try (Cursor cursor = profile.getContentResolver().query(uri, new String[]{
         MediaStore.MediaColumns.IS_PENDING, MediaStore.MediaColumns.RELATIVE_PATH,

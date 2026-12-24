@@ -117,7 +117,7 @@ public class BrowserActivity extends ThemedActivity {
 
   private static boolean launch(Activity host,String url,Intent request,String diagnostics){
     int slot=Profiles.slot(host);
-    if(slot<0||slot>=Profiles.MAX||slot>0&&Build.VERSION.SDK_INT<28)return false;
+    if(slot<0||slot>=Profiles.MAX)return false;
     try{
       EnvironmentSpec.Identity identity=ProfileCatalog.get(host).identity(slot);
       if(!EnvironmentOverviewUi.matchesBrowserRequest(request,identity)||!BrowserPreferences.startBrowser(Profiles.context(host,slot)))return false;
@@ -140,7 +140,7 @@ public class BrowserActivity extends ThemedActivity {
   @Override protected void onCreate(Bundle state){
     super.onCreate(state);
     handleBack(this::navigateBack);
-    if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+    getWindow().setDecorFitsSystemWindows(false);
     openedEnvironment=environmentIdentity();
     if(openedEnvironment==null||!acceptsOpening(getIntent())){finish();return;}
     CefriumEngine.enforceSingleActiveSlot(openedEnvironment.slot);
@@ -316,7 +316,7 @@ public class BrowserActivity extends ThemedActivity {
     congestionBar.addView(dismissCongestion,new LinearLayout.LayoutParams(dp(36),dp(36)));
     congestionBar.setVisibility(View.GONE);
     root.addView(congestionBar,new LinearLayout.LayoutParams(-1,-2));
-    findBar=DesignUi.row(this);findBar.setGravity(Gravity.CENTER_VERTICAL);findBar.setPadding(dp(10),dp(6),dp(6),dp(6));findBar.setBackgroundColor(ReferenceUi.frostBg());findText=new EditText(this);findText.setSingleLine(true);findText.setTextSize(14.5f);findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));findText.setIncludeFontPadding(true);if(Build.VERSION.SDK_INT>=28)findText.setFallbackLineSpacing(true);findText.setMinimumHeight(dp(42));findText.setPadding(dp(12),dp(8),dp(12),dp(8));findText.setHint("在网页中查找");findText.setContentDescription("页内查找文字");findText.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    findBar=DesignUi.row(this);findBar.setGravity(Gravity.CENTER_VERTICAL);findBar.setPadding(dp(10),dp(6),dp(6),dp(6));findBar.setBackgroundColor(ReferenceUi.frostBg());findText=new EditText(this);findText.setSingleLine(true);findText.setTextSize(14.5f);findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));findText.setIncludeFontPadding(true);findText.setFallbackLineSpacing(true);findText.setMinimumHeight(dp(42));findText.setPadding(dp(12),dp(8),dp(12),dp(8));findText.setHint("在网页中查找");findText.setContentDescription("页内查找文字");findText.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     findText.setOnEditorActionListener((view,action,event)->{if(action==EditorInfo.IME_ACTION_SEARCH||action==EditorInfo.IME_ACTION_DONE||event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){String q=findText.getText().toString();if(web()!=null&&!web().isClosed()&&!q.isEmpty()){findAutoFocused=true;web().find(q,true,false,true);}return true;}return false;});
     findBar.addView(findText,new LinearLayout.LayoutParams(0,-2,1));
     findCount=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(this,"",12,ReferenceUi.secondaryInk(),true)));findCount.setPadding(dp(8),0,dp(4),0);findBar.addView(findCount);
@@ -791,21 +791,14 @@ public class BrowserActivity extends ThemedActivity {
   void applyImmersiveSystemBars(boolean immersive){
     try{
       Window w=getWindow();if(w==null)return;
-      if(Build.VERSION.SDK_INT>=30){
-        WindowInsetsController ctrl=w.getInsetsController();
-        if(ctrl!=null){
-          if(immersive){
-            ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            ctrl.hide(WindowInsets.Type.statusBars()|WindowInsets.Type.navigationBars());
-          }else{
-            ctrl.show(WindowInsets.Type.statusBars()|WindowInsets.Type.navigationBars());
-          }
+      WindowInsetsController ctrl=w.getInsetsController();
+      if(ctrl!=null){
+        if(immersive){
+          ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+          ctrl.hide(WindowInsets.Type.statusBars()|WindowInsets.Type.navigationBars());
+        }else{
+          ctrl.show(WindowInsets.Type.statusBars()|WindowInsets.Type.navigationBars());
         }
-      }else{
-        View decor=w.getDecorView();
-        int flags=decor.getSystemUiVisibility();
-        int mask=View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
-        decor.setSystemUiVisibility(immersive?(flags|mask):(flags&~mask));
       }
     }catch(RuntimeException ignored){}
   }

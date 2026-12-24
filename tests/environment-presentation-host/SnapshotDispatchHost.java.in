@@ -18,12 +18,25 @@ public final class SnapshotDispatchHost {
       void setVisibility(int next){visibility=next;}
     }
     final Label problem=new Label();
+    String notice="";
+    boolean noticeError;
+    Runnable clearNoticeTask;
+    final Handler handler=new Handler();
+    static class Handler {
+      void removeCallbacks(Runnable action){}
+      void postDelayed(Runnable action,long delay){throw new AssertionError("Error notices must persist");}
+    }
+    void invalidateScreen(){
+      problem.setText(notice);
+      problem.setVisibility(notice.isEmpty()?View.GONE:View.VISIBLE);
+    }
     boolean isDestroyed(){return destroyed;}
     boolean isFinishing(){return finishing;}
     void renderSnapshot(EnvironmentHomeSnapshot value){
       if(value!=snapshot)throw new AssertionError("foreign snapshot");renders++;
     }
     CURRENT_SHOW_PROBLEM
+    CURRENT_SHOW_NOTICE
     CURRENT_ACCEPT
     CURRENT_RENDER
   }

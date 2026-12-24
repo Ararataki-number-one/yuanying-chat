@@ -6,7 +6,7 @@
     自动从 app/build.gradle 读取 versionName / versionCode、从当前 git HEAD 读取源码提交与树哈希，
     并在本机终端私密读取签名密钥库密码（不落盘、不回显，结束自动清理），完成全链路发布：
       1. 校验本地工具链、干净 git 工作区、docs/RELEASE-v<Version>.md 发布说明
-      2. 校验未签名 ARM64 APK 契约（包名、版本、minSdk=26、非 debuggable、逐项核对 Activity 方向、libcef.so、libmihomo.so、libpocket_core.so）并 16KB 页对齐
+      2. 校验未签名 ARM64 APK 契约（包名、版本、minSdk=31、非 debuggable、逐项核对 Activity 方向、libcef.so、libmihomo.so、libpocket_core.so）并 16KB 页对齐
       3. 可选自动推送 release/chromium-<Version> 分支，校验远端提交与标签可用性
       4. 使用原正式版证书签名（apksigner --alignment-preserved true）
       5. 验证签名证书 SHA-256 与 16KB 页对齐，并生成符合客户端更新协议的 release-manifest.json
@@ -235,7 +235,7 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
     if ($badgingText -notmatch "package: name='local\.pocketchat' versionCode='$VersionCode' versionName='$([regex]::Escape($Version))'") {
         Fail "$Label APK 包名或版本不匹配 (期望 local.pocketchat / $VersionCode / $Version)"
     }
-    if ($badgingText -notmatch "minSdkVersion:'26'") { Fail "$Label APK minSdkVersion 不是 26" }
+    if ($badgingText -notmatch "minSdkVersion:'31'") { Fail "$Label APK minSdkVersion 不是 31" }
     if ($badgingText -notmatch "native-code: 'arm64-v8a'") { Fail "$Label APK native-code 不是 arm64-v8a" }
     if ($badgingText -match 'android\.permission\.(?:READ_PHONE_STATE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)\b') {
         Fail "$Label APK 含有不应合并的旧版存储或电话权限"
@@ -309,7 +309,7 @@ function Assert-AppUpdateContract([string]$ManifestJson, [string]$FeedJson) {
         if ($o.version -ne $Version) { Fail "$n version != $Version" }
         if ($o.versionCode -ne $VersionCode) { Fail "$n versionCode != $VersionCode" }
         if ($o.abi -ne "arm64-v8a") { Fail "$n abi != arm64-v8a" }
-        if ($o.minSdk -lt 26 -or $o.minSdk -gt 100) { Fail "$n minSdk 无效" }
+        if ($o.minSdk -lt 31 -or $o.minSdk -gt 100) { Fail "$n minSdk 无效" }
         if ($o.bytes -le 0 -or $o.bytes -gt $MaxApkBytes) { Fail "$n bytes 无效" }
         if ($o.sha256 -cnotmatch '^[a-f0-9]{64}$') { Fail "$n sha256 格式无效" }
         if ($o.signerSha256 -cne $ExpectedSignerSha256) { Fail "$n signerSha256 不匹配" }
@@ -481,7 +481,7 @@ function New-ManifestObject([int64]$Bytes, [string]$Sha256, [int]$PortraitCount)
         sourceTree                      = $SourceTree
         engine                          = $Engine
         abi                             = "arm64-v8a"
-        minSdk                          = 26
+        minSdk                          = 31
         portraitActivities              = $PortraitCount
         filename                        = $AssetName
         schema                          = 1
@@ -504,7 +504,7 @@ function New-FeedObject([int64]$Bytes, [string]$Sha256, [string]$PublishedAt) {
         version         = $Version
         versionCode     = $VersionCode
         abi             = "arm64-v8a"
-        minSdk          = 26
+        minSdk          = 31
         bytes           = $Bytes
         sha256          = $Sha256
         signerSha256    = $ExpectedSignerSha256

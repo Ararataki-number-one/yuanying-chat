@@ -26,6 +26,7 @@ class NativeNetwork {
  NativeNetwork(){verifiedRoute=new ExitRouteReceipt(this,null);}
  boolean verifiedRouteCurrent(){if(busyAfterIdentityCheck){busy=true;busyAfterIdentityCheck=false;}return ready&&!recoveryBlocked&&verifiedRoute!=null&&verifiedRoute.matches(this,null);}
  boolean coreAlive(){return process!=null&&process.isAlive();}
+ void refreshLatency(boolean foregroundBrowser){} // No background scheduler on the JVM.
  boolean routeBusy(){return busy;}boolean backgroundIdle(){return false;}boolean lowLatency(){return false;}
  boolean maintenanceCancelled(){return maintenance.get()!=null&&maintenance.get().cancelled;}
  boolean cancelledVerifiedRouteCurrent(){Thread.interrupted();return verifiedRouteCurrent();}

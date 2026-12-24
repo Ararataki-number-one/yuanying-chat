@@ -32,7 +32,6 @@ import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.Image;
 import android.media.ImageReader;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -137,20 +136,15 @@ public final class QrScanActivity extends Activity {
     if (decor == null) return;
     w.setStatusBarColor(Color.TRANSPARENT);
     w.setNavigationBarColor(Color.TRANSPARENT);
-    if (Build.VERSION.SDK_INT >= 30) {
-      w.setDecorFitsSystemWindows(false);
-      try {
-        WindowInsetsController ctrl = decor.getWindowInsetsController();
-        if (ctrl == null) ctrl = w.getInsetsController();
-        if (ctrl != null) {
-          ctrl.setSystemBarsAppearance(0,
-              WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
-        }
-      } catch (RuntimeException ignored) {}
-    } else {
-      decor.setSystemUiVisibility(
-          View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-    }
+    w.setDecorFitsSystemWindows(false);
+    try {
+      WindowInsetsController ctrl = decor.getWindowInsetsController();
+      if (ctrl == null) ctrl = w.getInsetsController();
+      if (ctrl != null) {
+        ctrl.setSystemBarsAppearance(0,
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+      }
+    } catch (RuntimeException ignored) {}
   }
 
   private static MultiFormatReader createReader() {

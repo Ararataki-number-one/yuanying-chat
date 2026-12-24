@@ -7,9 +7,9 @@ import java.io.*;
 import java.util.*;
 
 final class AppUpdateFiles {
-  static long code(PackageInfo info){return Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;}
-  static int flags(){return Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;}
-  static Set<String> signers(PackageInfo info){Set<String> out=new HashSet<>();if(info==null)return out;Signature[] signatures=Build.VERSION.SDK_INT>=28?(info.signingInfo==null?null:info.signingInfo.getApkContentsSigners()):info.signatures;if(signatures!=null)for(Signature signature:signatures)out.add(AppUpdatePolicy.hash(signature.toByteArray()));return out;}
+  static long code(PackageInfo info){return info.getLongVersionCode();}
+  static int flags(){return PackageManager.GET_SIGNING_CERTIFICATES;}
+  static Set<String> signers(PackageInfo info){Set<String> out=new HashSet<>();if(info==null)return out;Signature[] signatures=info.signingInfo==null?null:info.signingInfo.getApkContentsSigners();if(signatures!=null)for(Signature signature:signatures)out.add(AppUpdatePolicy.hash(signature.toByteArray()));return out;}
   static long installed(Context c){try{return code(c.getPackageManager().getPackageInfo(c.getPackageName(),0));}catch(Exception e){return Long.MAX_VALUE;}}
   static void archive(Context c,File file,long versionCode,String version)throws IOException {
     PackageManager pm=c.getPackageManager();PackageInfo candidate=pm.getPackageArchiveInfo(file.getAbsolutePath(),flags()),current;

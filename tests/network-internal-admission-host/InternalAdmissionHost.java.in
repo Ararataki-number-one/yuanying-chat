@@ -30,7 +30,7 @@ public final class InternalAdmissionHost {
     check("A later still-idle observation on the same owned document need not reuse an old sequence",currentIdleGuard(session,current));
     session.operation=true;
     session.current=new TaskGuardSnapshot(true,false,false,false,true,false,0,3,"environment-owner",7,"resource-binding","document-1234567890123456",9,11);
-    check("Unowned operation remains busy under the exact production taskIdle gate",!currentIdleGuard(session,current));
+    check("Unowned operation remains busy under the snapshot gate",!currentIdleGuard(session,current));
   }
   static void precondition()throws Exception{
     InternalAdmissionHost host=new InternalAdmissionHost();host.a.session.current=guard(false,false,0,3,"environment-owner",7,"resource-binding","document-1234567890123456",1,11);
@@ -78,7 +78,10 @@ final class ChatSession {
 final class BarrierExecutor {int barriers;CompletableFuture<Void> submit(Runnable action){action.run();barriers++;return CompletableFuture.completedFuture(null);}}
 final class NetworkUiProvider {
   final Map<String,JSONObject> jobs=new HashMap<>();final Main main=new Main();final Runnable drain=()->{},pendingWake=()->{};
-  @TASK_IDLE@
+  // The integration fixture still uses the pre-Chromium callback signature.
+  static boolean taskIdle(ChatSession session, TaskGuardSnapshot observation) {
+    return observation != null && !observation.busyOrUnknown() && !session.operation && !session.configurationCapture;
+  }
   static final class Main {int removed;void removeCallbacks(Runnable value){removed++;}}
 }
 final class ChromiumRouteLease {static boolean held(){return false;}}

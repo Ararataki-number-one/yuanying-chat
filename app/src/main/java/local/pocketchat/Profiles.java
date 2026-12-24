@@ -2,12 +2,11 @@ package local.pocketchat;
 
 import android.app.Application;
 import android.content.*;
-import android.os.Build;
 import org.json.*;
 
 final class Profiles {
   static final int MAX=8;
-  static int processSlot(){if(Build.VERSION.SDK_INT<28)return 0;String process=Application.getProcessName();if(process!=null)for(int id=1;id<MAX;id++)if(process.endsWith(":profile"+id))return id;return 0;}
+  static int processSlot(){String process=Application.getProcessName();if(process!=null)for(int id=1;id<MAX;id++)if(process.endsWith(":profile"+id))return id;return 0;}
   static int slot(Context c){Context app=c instanceof ProfileContext?c:c.getApplicationContext();return app instanceof ProfileContext?((ProfileContext)app).slot:processSlot();}
   static Context global(Context c){Context app=c.getApplicationContext();while(app instanceof ProfileContext)app=((ProfileContext)app).getBaseContext();return app;}
   static Context context(Context c,int id){Context root=global(c);return root instanceof PocketApplication?((PocketApplication)root).profile(id):new ProfileContext(root,id);}
@@ -170,5 +169,5 @@ final class Profiles {
       byte[] baseline=source.get("exit-baseline");if(baseline!=null)copy.records.put("exit-baseline",baseline);copy.records.put("network",settings.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));return copy;
     });
   }
-  static void open(MainActivity a,int id){if(!ProfileCatalog.get(a).available(id))return;if(id==slot(a))return;if(Build.VERSION.SDK_INT<28){a.status("独立登录环境需要 Android 9 或更新版本");return;}a.startActivity(new Intent(a,activity(id)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
+  static void open(MainActivity a,int id){if(!ProfileCatalog.get(a).available(id))return;if(id==slot(a))return;a.startActivity(new Intent(a,activity(id)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}
 }

@@ -107,7 +107,7 @@ def record(args):
         require(check_payload(path, role, ABI) is bool(role), f'Unexpected native Chromium placement: {filename}')
         outputs[filename] = dict(identity(path), contentsSha256=apk_contents(path))
     result = dict(schema=1, sourceCommit=source, sourceTree=tree, runId=github_identity('GITHUB_RUN_ID'),
-                  runAttempt=github_identity('GITHUB_RUN_ATTEMPT'), abi=ABI, minSdk=26, version=version,
+                  runAttempt=github_identity('GITHUB_RUN_ATTEMPT'), abi=ABI, minSdk=31, version=version,
                   versionCode=version_code, bundle=identity(args.bundle), apks=outputs)
     args.output.write_text(json.dumps(result, indent=2) + '\n')
 
@@ -122,7 +122,7 @@ def validate_build(build, release, build_commit):
     require(immutable.get('chromiumBuild') == build, 'Chromium bundle proof differs from the exact CI artifact')
     expected = {'schema': 1, 'sourceCommit': release['sourceCommit'],
                 'sourceTree': git('rev-parse', release['sourceCommit'] + '^{tree}'),
-                'runId': release['buildRunId'], 'runAttempt': release['buildRunAttempt'], 'minSdk': 26,
+                'runId': release['buildRunId'], 'runAttempt': release['buildRunAttempt'], 'minSdk': 31,
                 'abi': ABI, 'version': release['version'], 'versionCode': release['versionCode']}
     require(all(type(build.get(k)) is type(v) and build[k] == v for k, v in expected.items()),
             'Chromium build identity differs from original acceptance')

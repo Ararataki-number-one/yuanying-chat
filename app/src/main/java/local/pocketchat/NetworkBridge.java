@@ -7,12 +7,11 @@ final class NetworkBridge {
   interface Decision{void required(JSONObject choice,Consumer<String> select);}
   interface ShareResult{void done(NetworkSharePreparation.Frozen frozen,NetworkSharePreparation.Failure failure);}
   static final ExecutorService worker=Executors.newCachedThreadPool();static final Handler main=new Handler(Looper.getMainLooper());
-  static Uri uri(Context c,int slot){if(slot<0||slot>=Profiles.MAX)throw new IllegalArgumentException();if(slot>0&&Build.VERSION.SDK_INT<28)throw new IllegalStateException("独立窗口需要 Android 9 或更新版本");return Uri.parse("content://"+c.getPackageName()+".network-ui"+slot);}
+  static Uri uri(Context c,int slot){if(slot<0||slot>=Profiles.MAX)throw new IllegalArgumentException();return Uri.parse("content://"+c.getPackageName()+".network-ui"+slot);}
   static void run(Context c,int slot,String action,JSONObject candidate,String baseline,Result cb){run(c,slot,action,candidate,baseline,null,null,cb);}
   static void run(Context c,int slot,String action,JSONObject candidate,String baseline,EnvironmentSpec.Identity expected,Result cb){run(c,slot,action,candidate,baseline,expected,null,cb);}
   static void run(Context c,int slot,String action,JSONObject candidate,String baseline,EnvironmentSpec.Identity expected,Decision decision,Result cb){
     if(expected!=null&&expected.slot!=slot){main.post(()->cb.done(false,"此环境已改变，请重新打开网络设置",new JSONObject()));return;}
-    if(slot>0&&Build.VERSION.SDK_INT<28){main.post(()->cb.done(false,"独立窗口需要 Android 9 或更新版本",new JSONObject()));return;}
     final String configuration=candidate==null?"{}":candidate.toString();Context root=Profiles.global(c);
     worker.execute(()->{boolean ok=false;String message="此窗口暂时无法完成操作，请稍后再试";JSONObject state=new JSONObject(),outcome=null;
       try{

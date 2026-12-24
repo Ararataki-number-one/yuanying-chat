@@ -188,8 +188,19 @@ final class DesignSettingsUi {
     CompoundButton enabled=ReferenceUi.modalSwitchRow(card,"离开应用后提醒下载完成",AppSettings.backgroundCompletionNotice(a));
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(d.body,"下载完成后可提醒；网页回复状态请直接查看原网页。使用应用时保持安静；系统仍可能显示后台服务的静默提示。");
-    enabled.setOnCheckedChangeListener((button,value)->{AppSettings.put(a,"backgroundCompletionNotice",String.valueOf(value));if(value){DownloadNotifications.channels(a);if(android.os.Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)a.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},91);}refresh.run();});
+    enabled.setOnCheckedChangeListener((button,value)->setCompletionReminders(a,value,refresh));
     d.buttons("",()->{},"完成",d::dismiss);d.show();
+  }
+  static void setCompletionReminders(Activity a,boolean enabled,Runnable refresh){
+    AppSettings.put(a,"backgroundCompletionNotice",String.valueOf(enabled));
+    if(enabled){
+      DownloadNotifications.channels(a);
+      if(android.os.Build.VERSION.SDK_INT>=33
+          &&a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+        a.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},91);
+      }
+    }
+    refresh.run();
   }
   static void defaultEntry(Activity a,Runnable refresh){
     JSONArray rows=ProfileCatalog.get(a).list();

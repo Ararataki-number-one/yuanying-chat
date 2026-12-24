@@ -495,13 +495,12 @@ final class DesignDownloads {
   static ReferenceUi.Modal folder(Activity a){
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"保存位置").asSheet();
     LinearLayout card=ReferenceUi.modalGroup(a);card.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,12),DesignUi.dp(a,14),DesignUi.dp(a,12));
-    boolean scoped=Build.VERSION.SDK_INT>=29;
-    String path=scoped?"Download/元婴期浏览器/窗口_编号/":"各环境的应用内文件目录";
+    String path="Download/元婴期浏览器/窗口_编号/";
     LinearLayout head=DesignUi.row(a);head.setGravity(Gravity.CENTER_VERTICAL);head.setPadding(DesignUi.dp(a,2),0,DesignUi.dp(a,2),DesignUi.dp(a,8));
     TextView cap=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"默认保存路径",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),true));
     cap.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
     head.addView(cap,new LinearLayout.LayoutParams(0,-2,1));
-    head.addView(ReferenceUi.microTag(a,scoped?"共享下载":"应用目录",0),new LinearLayout.LayoutParams(-2,-2));
+    head.addView(ReferenceUi.microTag(a,"共享下载",0),new LinearLayout.LayoutParams(-2,-2));
     card.addView(head,new LinearLayout.LayoutParams(-1,-2));
     LinearLayout well=DesignUi.column(a);well.setBackground(new ReferenceUi.RecessedBoxDrawable(a,12f));
     well.setPadding(DesignUi.dp(a,12),DesignUi.dp(a,10),DesignUi.dp(a,12),DesignUi.dp(a,10));

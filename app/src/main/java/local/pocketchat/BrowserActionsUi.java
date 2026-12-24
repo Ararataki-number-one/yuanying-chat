@@ -5,7 +5,6 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 import android.os.IBinder;
 import android.text.Editable;
 import android.text.InputType;
@@ -143,13 +142,11 @@ final class BrowserActionsUi {
 
   void defaultBrowser(){
     try{
-      if(Build.VERSION.SDK_INT>=29){
-        android.app.role.RoleManager roles=a.getSystemService(android.app.role.RoleManager.class);
-        if(roles!=null&&roles.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER)){
-          if(roles.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)){a.message("当前已是系统默认浏览器");return;}
-          a.startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER),0x2800);
-          return;
-        }
+      android.app.role.RoleManager roles=a.getSystemService(android.app.role.RoleManager.class);
+      if(roles!=null&&roles.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER)){
+        if(roles.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)){a.message("当前已是系统默认浏览器");return;}
+        a.startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER),0x2800);
+        return;
       }
       a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
     }catch(ActivityNotFoundException unavailable){a.message("请在系统设置中选择默认浏览器");}

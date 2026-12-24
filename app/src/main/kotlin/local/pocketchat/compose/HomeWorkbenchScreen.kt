@@ -1,135 +1,136 @@
 package local.pocketchat
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.neoruaa.glasmio.core.*
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.scaffold.*
+import io.github.neoruaa.glasmio.ui.*
 import org.json.JSONObject
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-/** The Activity keeps all catalog mutations, selection identities and lifecycle scheduling. */
+/** All actions retain the catalog identity captured by the displayed snapshot. */
 internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
     private var revision by mutableIntStateOf(0)
+    private var refreshing by mutableStateOf(false)
     fun refresh() { revision++ }
+    fun finishRefresh() { refreshing = false }
 
     fun view() = ComposeView(host).apply {
-        setContent { PocketComposeTheme { Workbench() } }
+        setContent { PocketGlasmioTheme { Workbench() } }
     }
 
     @Composable
     private fun Workbench() {
         revision
-        var searching by remember { mutableStateOf(false) }
         val t = workspaceStrings()
         val wide = wideWorkbench()
+        val model = host.workbench
         val selecting = host.selecting
-        val inspector = host.workbench
-        val inspected = inspector.inspected
+        val inspected = model.inspected
+        val recent = model.recent
+        val filters = host.filters.toList()
         val filter = host.activeFilter
-        val grid = rememberLazyGridState()
+        val rows = host.shown.toList()
+        val tasks = host.maintenance.toList()
+        val notice = host.notice
+        val noticeError = host.noticeError
+        val preparing = host.preparing
+        val swipes = rememberGlasmioSwipeActionsState()
+        val selectedCount = host.selectedIds.size
+        val subtitle = if (selecting) t("已选 ${selectedCount} 个", "$selectedCount selected") else
+            t("${model.total} / ${Profiles.MAX} 个环境 · ${model.activeCount} 个运行中",
+                "${model.total} / ${Profiles.MAX} spaces · ${model.activeCount} running")
+        val actions = if (selecting) {
+            val done = t("完成", "Done")
+            listOf(GlasmioHeaderAction("done", done, done, { host.setSelecting(false) }) {
+                Text(done, style = IosTypography.headline, maxLines = 1)
+            })
+        } else buildList {
+            if (recent != null) add(headerIcon("safari", t("继续浏览", "Continue browsing")) {
+                model.openBrowser(recent)
+            }) else if (model.total > 0) add(headerIcon("checkmark.circle", t("多选", "Select")) {
+                host.setSelecting(true)
+            })
+            if (!preparing) add(headerIcon("plus", t("新建环境", "Create environment")) { host.createWindow() })
+        }
+
         BackHandler(selecting || filter.isNotEmpty()) {
             if (selecting) host.setSelecting(false) else filter("")
         }
-        GlassWorkspace(host, AppHub.ENVIRONMENTS, !selecting, starsEnabled = host.snapshot?.stars == true, select = { page ->
-            if (page == AppHub.NETWORK && inspected != null && (wide || host.lastWindow() < 0)) {
-                host.openExpected(inspected, "network", false)
-            } else if (page == AppHub.ENVIRONMENTS) {
-                grid.requestScrollToItem(0)
-            } else WorkspaceNavigation.selectPage(host, AppHub.ENVIRONMENTS, page)
-        }, overlays = { layer ->
-            Row(Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp)) {
-                val icons = MiuixIcons.Symbol
-                if (!selecting) {
-                    LiquidGlassActionPill(layer, icons.Search, t("全局记忆搜索", "Search memory")) { searching = true }
-                    LiquidGlassActionPill(layer, icons.Theme, t("切换主题", "Change theme")) { AppAppearance.showPicker(host) }
-                }
-                LiquidGlassActionPill(layer, if (selecting) icons.Close1 else icons.MultiSelect,
-                    t(if (selecting) "完成" else "多选", if (selecting) "Done" else "Select"), selecting) {
-                    host.setSelecting(!selecting)
-                }
-                if (!selecting && !host.preparing) {
-                    LiquidGlassActionPill(layer, icons.Add, t("新建环境", "Create environment"), true) { host.createWindow() }
+        LaunchedEffect(selecting, filter) { swipes.close() }
+        PocketGlasmioScaffold(
+            host, AppHub.ENVIRONMENTS, t("环境", "Spaces"), subtitle, actions,
+            refreshing = refreshing,
+            onRefresh = { refreshing = true; host.refresh() },
+            select = { page ->
+                if (page == AppHub.NETWORK && inspected != null && (wide || host.lastWindow() < 0)) {
+                    host.openExpected(inspected, "network", false)
+                } else WorkspaceNavigation.selectPage(host, AppHub.ENVIRONMENTS, page)
+            },
+            inspector = if (!selecting && inspected != null) ({ Inspector(inspected, t) }) else null,
+        ) { tablet ->
+            if (selecting) item("selection") { SelectionTools(t) }
+            if (preparing) item("preparing") {
+                Text(t("正在准备新环境…", "Preparing environment…"), style = IosTypography.subheadline)
+            }
+            if (notice.isNotBlank()) item("notice") {
+                val colors = LocalGlassColors.current
+                Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (noticeError) colors.destructive else colors.secondaryContent, style = IosTypography.subheadline)
+            }
+            if (filters.isNotEmpty()) item("filters") { Filters(t, filters, filter) }
+            items(tasks, key = { "task" + EnvironmentPresentation.key(it) }) { row ->
+                val action = if (row.optBoolean("deleting")) t("继续清理", "Resume deletion")
+                    else t("继续重置", "Resume reset")
+                GlasmioGroupedList {
+                    GlasmioListRow(action, subtitle = row.optString("name"), showTopSeparator = false,
+                        onClick = { host.resumeMaintenance(row) })
                 }
             }
-        }) {
-            revision
-            val colors = MiuixTheme.colorScheme
-            Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 12.dp else 16.dp)) {
-                Column(Modifier.heightIn(min = 76.dp).padding(top = 8.dp, end = if (selecting) 52.dp else 185.dp)) {
-                    Text(t("环境", "Spaces"), Modifier.semantics { heading() }, color = colors.onBackground,
-                        fontWeight = FontWeight.Bold, fontSize = 28.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (selecting) t("已选 ${host.selectedIds.size} 个", "${host.selectedIds.size} selected")
-                        else t("${inspector.total} 个环境 · ${inspector.activeCount} 运行中",
-                            "${inspector.activeCount} of ${inspector.total} active"),
-                        fontSize = 12.sp, color = colors.onBackgroundVariant)
-                }
-                if (selecting) SelectionTools(t)
-                if (host.preparing) WorkspaceNotice(t("正在准备新环境…", "Preparing environment…"))
-                WorkspaceNotice(host.notice, host.noticeError)
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    val rows = host.shown.toList()
-                    val tasks = host.maintenance.toList()
-                    val filters = host.filters.toList()
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(if (wide) 2 else 1), state = grid,
-                        modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
-                        overscrollEffect = null,
-                        contentPadding = PaddingValues(top = 8.dp, bottom = if (!wide && !selecting) 102.dp else 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(11.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        item("metrics", span = { GridItemSpan(maxLineSpan) }) { Metrics(t) { searching = true } }
-                        if (filters.isNotEmpty()) item("filters", span = { GridItemSpan(maxLineSpan) }) {
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                filters.forEach { key ->
-                                    val label = when (key) {
-                                        "" -> t("全部", "All")
-                                        WindowHomeActivity.FILTER_FAVORITE -> t("★ 收藏", "★ Favorites")
-                                        else -> key
-                                    }
-                                    WorkspacePill(label, key == filter) { filter(key) }
+            if (rows.isEmpty() && tasks.isEmpty() && host.snapshot != null && !preparing) {
+                item("empty") { EmptySpaces(t) }
+            } else if (tablet) {
+                items(rows.chunked(2), key = { "pair" + EnvironmentPresentation.key(it.first()) }) { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pair.forEach { row ->
+                            key(EnvironmentPresentation.key(row)) {
+                                GlasmioCard(Modifier.weight(1f)) {
+                                    Space(row, true, false, selecting, swipes, t)
                                 }
                             }
                         }
-                        items(tasks, key = { "task" + EnvironmentPresentation.key(it) }) { row ->
-                            WorkspacePill((if (row.optBoolean("deleting")) t("继续清理", "Delete") else t("继续重置", "Reset")) +
-                                " · " + row.optString("name")) { host.resumeMaintenance(row) }
-                        }
-                        items(rows, key = { EnvironmentPresentation.key(it) }) { row ->
-                            EnvironmentCard(row, wide, selecting, t)
-                        }
-                        if (host.snapshot != null && rows.isEmpty() && tasks.isEmpty()) {
-                            item("start", span = { GridItemSpan(maxLineSpan) }) {
-                                PocketCard(Modifier.fillMaxWidth()) {
-                                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(t("还没有环境", "No environments"), color = colors.onSurface, fontWeight = FontWeight.Bold)
-                                        Spacer(Modifier.height(12.dp))
-                                        WorkspacePill(t("新建环境", "Create environment"), true) { host.createWindow() }
-                                    }
-                                }
-                            }
-                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
-                    if (wide && inspected != null && !selecting) Inspector(inspected, t)
+                }
+            } else if (rows.isNotEmpty()) item("environments") {
+                // At most Profiles.MAX rows. One group keeps the inset hairlines and swipe corners continuous.
+                GlasmioGroupedList {
+                    rows.forEachIndexed { index, row ->
+                        key(EnvironmentPresentation.key(row)) { Space(row, false, index > 0, selecting, swipes, t) }
+                    }
                 }
             }
         }
-        if (searching) MemorySearchSheet(host) { searching = false }
     }
 
     private fun filter(value: String) {
@@ -138,115 +139,27 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
     }
 
     @Composable
-    private fun Metrics(t: WorkspaceStrings, search: () -> Unit) {
-        revision
-        val m = host.workbench
-        val colors = MiuixTheme.colorScheme
-        val rust = PocketRustCore.isNativeActive()
-        val labels = listOf(t("运行中", "Active"), t("核验线路", "Verified"), t("指纹防护", "Shield"),
-            (if (rust) "FTS5" else "Java") + " · " + if (host.indexed < 0) "—" else host.indexed.toString())
-        val values = listOf(m.activeCount.toString(), m.verifiedCount.toString(), m.shieldCount.toString(),
-            if (rust) "0.2.0" else t("回退", "Local"))
-        PocketCard(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (i in labels.indices) {
-                    if (i > 0) Spacer(Modifier.width(1.dp).height(30.dp).background(colors.dividerLine))
-                    Column(Modifier.weight(1f).then(if (i == 3) Modifier.clickable(onClick = search) else Modifier)
-                        .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(values[i], color = if (i == 3) colors.primary else colors.onSurface,
-                            fontSize = if (i == 3) 17.sp else 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
-                        Text(labels[i], color = colors.onSurfaceSecondary, fontSize = 11.sp)
-                    }
+    private fun Filters(t: WorkspaceStrings, values: List<String>, current: String) {
+        val haptics = LocalHapticFeedback.current
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            values.forEach { value ->
+                val label = when (value) {
+                    "" -> t("全部", "All")
+                    WindowHomeActivity.FILTER_FAVORITE -> t("★ 收藏", "★ Favorites")
+                    else -> value
                 }
-            }
-        }
-    }
-
-    @Composable
-    private fun EnvironmentCard(row: JSONObject, wide: Boolean, selecting: Boolean, t: WorkspaceStrings) {
-        revision
-        PocketThemeState.revision
-        val slot = row.optInt("slot")
-        val colors = MiuixTheme.colorScheme
-        val now = System.currentTimeMillis()
-        val active = EnvironmentPresentation.active(row, host.live())
-        val fresh = EnvironmentPresentation.fresh(row, now)
-        val checked = if (selecting) host.selectedIds.contains(slot) else wide && host.workbench.inspected === row
-        val tint = Color(EnvironmentWorkspaceStyle.emblemColor(slot))
-        val stateColor = when {
-            row.optString("problem").isNotEmpty() -> colors.error
-            active && fresh -> Color(DesignUi.GREEN)
-            else -> colors.onSurfaceSecondary
-        }
-        val title = row.optString("name")
-        PocketCard(Modifier.fillMaxWidth().clip(PocketLarge)
-            .then(if (checked) Modifier.border(2.dp, colors.primary, PocketLarge) else Modifier)
-            .semantics { selected = checked }.combinedClickable(
-                onClick = {
-                    when {
-                        selecting -> host.toggleSelection(row)
-                        wide -> host.workbench.inspect(row)
-                        else -> host.openExpected(row, "chat", true)
-                    }
-                }, onLongClick = { host.toggleSelection(row) }, onLongClickLabel = t("多选", "Select")
-            )) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).background(tint.copy(alpha = .13f), PocketSmall),
-                        contentAlignment = Alignment.Center) {
-                        Text(if (selecting && checked) "✓" else (slot + 1).toString().padStart(2, '0'),
-                            fontWeight = FontWeight.Bold, color = tint, fontSize = 16.sp)
-                    }
-                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text((if (row.optBoolean("favorite")) "★ " else "") + title, color = colors.onSurface,
-                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis, maxLines = 1)
-                        val tags = listOfNotNull(row.optString("group").ifBlank { null },
-                            if (host.snapshot.defaultSlot == slot) t("默认", "Default") else null,
-                            if (row.optString("draft").isNotEmpty()) t("有草稿", "Draft") else null)
-                        Text(tags.joinToString(" · ").ifEmpty { WindowHomeActivity.recentUse(row.optLong("opened"), now) },
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceSecondary, fontSize = 12.sp)
-                    }
-                    if (!selecting) Box(Modifier.size(42.dp).clip(PocketPill).clickable { host.menu(row) },
-                        contentAlignment = Alignment.Center) {
-                        SymbolGlyph(MiuixIcons.Symbol.More, t("管理", "Manage ") + title, colors.onSurfaceSecondary)
-                    }
-                }
-                Spacer(Modifier.height(11.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(EnvironmentPresentation.status(row, active, fresh),
-                        Modifier.background(stateColor.copy(alpha = .11f), PocketPill).padding(horizontal = 9.dp, vertical = 5.dp),
-                        fontSize = 11.sp, color = stateColor, fontWeight = FontWeight.Medium)
-                    Text(EnvironmentPresentation.network(row, active, fresh), Modifier.weight(1f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = colors.onSurfaceSecondary)
-                    if (!selecting && !wide) WorkspacePill(t("打开", "Open"), true) {
-                        host.workbench.openBrowser(row)
-                    }
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun Inspector(row: JSONObject, t: WorkspaceStrings) {
-        revision
-        val m = host.workbench
-        val colors = MiuixTheme.colorScheme
-        Column(Modifier.fillMaxWidth(.29f).widthIn(min = 188.dp, max = 328.dp)
-            .verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-            PocketCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(t("环境检查器", "Inspector"), color = colors.primary, fontSize = 13.sp)
-                    Text(row.optString("name"), fontSize = 21.sp, color = colors.onSurface, fontWeight = FontWeight.Bold)
-                    for ((label, value) in listOf(t("代理线路", "Route") to m.route, t("指纹防护", "Fingerprint") to m.shield)) {
-                        Text(label, color = colors.onSurfaceSecondary, fontSize = 12.sp)
-                        Text(value, fontSize = 14.sp, color = colors.onSurface)
-                    }
-                    WorkspacePill(t("打开浏览器", "Open browser"), true) { m.openBrowser(row) }
-                    WorkspacePill(t("编辑环境", "Edit")) { host.openExpected(row, "edit", false) }
-                    WorkspacePill(t("网络配置", "Network")) { host.openExpected(row, "network", false) }
-                    WorkspacePill(t("速记与分组", "Note & group")) { host.metadata(row) }
-                    WorkspacePill(if (PocketRustCore.isNativeActive()) "PCENV.v2" else "PCENV.v1") { m.exportBundle(row) }
-                }
+                val active = value == current
+                GlasmioButton(
+                    onClick = {
+                        if (!active) {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            filter(value)
+                        }
+                    },
+                    modifier = Modifier.semantics { selected = active },
+                    size = GlasmioButtonSize.Medium,
+                    emphasis = if (active) GlassEmphasis.Prominent else GlassEmphasis.Regular,
+                ) { Text(label) }
             }
         }
     }
@@ -254,15 +167,280 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
     @Composable
     private fun SelectionTools(t: WorkspaceStrings) {
         revision
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val ids = host.selectedIds
-            val all = ids.containsAll(host.visibleIds)
-            WorkspacePill(if (all) t("取消全选", "Deselect") else t("全选", "Select all"), all) { host.selectVisible() }
-            if (ids.isNotEmpty()) {
-                WorkspacePill(t("批量分组", "Group")) { host.batchGroup() }
-                WorkspacePill(t("收藏", "Favorite")) { host.batchFavorite(true) }
-                WorkspacePill(t("取消收藏", "Unfavorite")) { host.batchFavorite(false) }
+        val all = host.visibleIds.isNotEmpty() && host.selectedIds.containsAll(host.visibleIds)
+        val any = host.selectedIds.isNotEmpty()
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlasmioButton(onClick = host::selectVisible, size = GlasmioButtonSize.Small) {
+                Text(if (all) t("取消全选", "Deselect all") else t("全选", "Select all"))
             }
+            GlasmioButton(onClick = { host.batchGroup() }, enabled = any, size = GlasmioButtonSize.Small) {
+                Text(t("批量分组", "Group"))
+            }
+            GlasmioButton(onClick = { host.batchFavorite(true) }, enabled = any, size = GlasmioButtonSize.Small) {
+                Text(t("收藏", "Favorite"))
+            }
+            GlasmioButton(onClick = { host.batchFavorite(false) }, enabled = any, size = GlasmioButtonSize.Small) {
+                Text(t("取消收藏", "Unfavorite"))
+            }
+        }
+    }
+
+    @Composable
+    private fun EmptySpaces(t: WorkspaceStrings) {
+        Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            GlasmioContentUnavailableView(
+                GlasmioContentUnavailableConfiguration.empty(
+                    t("还没有环境", "No environments yet"),
+                    t("创建独立浏览器环境，隔离指纹、代理与登录状态",
+                        "Create separate browser environments with independent fingerprints, proxies and sign-ins."),
+                    systemName = "square.stack.3d.up",
+                ),
+            )
+            GlasmioButton(onClick = host::createWindow, emphasis = GlassEmphasis.Prominent,
+                size = GlasmioButtonSize.Large) { Text(t("新建环境", "Create environment")) }
+        }
+    }
+
+    private fun network(row: JSONObject, t: WorkspaceStrings): String = when (val mode = row.optString("mode")) {
+        "内置网络" -> t(mode, "Built-in network")
+        "手机网络" -> t(mode, "Device network")
+        "" -> t("暂无线路", "No route")
+        else -> mode
+    }
+
+    private fun recentUse(row: JSONObject, t: WorkspaceStrings): String {
+        val opened = row.optLong("opened")
+        val now = System.currentTimeMillis()
+        if (!t.english) return WindowHomeActivity.recentUse(opened, now)
+        val elapsed = (now - opened).coerceAtLeast(0)
+        return when {
+            opened <= 0 -> "Never opened"
+            elapsed < 60_000 -> "Just now"
+            elapsed < 3_600_000 -> "${elapsed / 60_000}m ago"
+            elapsed < 86_400_000 -> "${elapsed / 3_600_000}h ago"
+            elapsed < 604_800_000 -> "${elapsed / 86_400_000}d ago"
+            else -> WindowHomeActivity.recentUse(opened, now)
+        }
+    }
+
+    private fun status(row: JSONObject, t: WorkspaceStrings): String? = when {
+        row.optString("problem").isNotBlank() -> t("需处理", "Review")
+        row.optInt("slot") in host.workbench.activeSlots -> t("运行中", "Running")
+        else -> null
+    }
+
+    @Composable
+    private fun Emblem(slot: Int) {
+        PocketThemeState.revision
+        WorkspaceVectorGlyph(EnvironmentPresentation.glyph(slot), Color(EnvironmentWorkspaceStyle.emblemColor(slot)),
+            Modifier.size(40.dp))
+    }
+
+    @Composable
+    private fun Space(
+        row: JSONObject, tablet: Boolean, separator: Boolean, selecting: Boolean,
+        swipes: GlasmioSwipeActionsState, t: WorkspaceStrings,
+    ) {
+        revision
+        val slot = row.optInt("slot")
+        val colors = LocalGlassColors.current
+        val favorite = row.optBoolean("favorite")
+        val checked = if (selecting) slot in host.selectedIds else tablet && row === host.workbench.inspected
+        val live = status(row, t)
+        val name = row.optString("name")
+        val metadata = listOfNotNull(
+            if (host.snapshot.defaultSlot == slot) t("默认", "Default") else null,
+            row.optString("group").ifBlank { null },
+            network(row, t),
+            recentUse(row, t),
+        ).joinToString(" · ")
+        val title: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (favorite) {
+                    SfIcon("star.fill", t("已收藏", "Favorite"), size = 13.dp, tint = colors.accent)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(name, style = IosTypography.headline, color = colors.content, fontSize = 16.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val subtitle: @Composable () -> Unit = {
+            Text(metadata, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
+                color = colors.secondaryContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val menu: @Composable () -> Unit = {
+            if (selecting) SfIcon(if (checked) "checkmark.circle.fill" else "circle",
+                null, tint = if (checked) colors.accent else colors.tertiaryContent)
+            else SpaceMenu(row, t)
+        }
+        val modifier = Modifier.fillMaxWidth()
+            .then(if (checked) Modifier.background(colors.accent.copy(alpha = .10f)) else Modifier)
+            .semantics { selected = checked }
+            .combinedClickable(
+                onClick = {
+                    when {
+                        selecting -> host.toggleSelection(row)
+                        tablet -> host.workbench.inspect(row)
+                        else -> host.workbench.openBrowser(row)
+                    }
+                },
+                onLongClick = { host.toggleSelection(row) },
+                onLongClickLabel = t("多选", "Select"),
+            )
+        GlasmioListSwipeActions(
+            state = swipes, enabled = !selecting,
+            leadingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
+                GlasmioContextualAction(
+                    title = if (favorite) t("取消收藏", "Unfavorite") else t("收藏", "Favorite"),
+                    systemName = "star.fill", backgroundColor = Color(0xFFFF9500),
+                ) {
+                    val identity = WindowHomeActivity.selectionIdentity(row)
+                    if (identity != null) {
+                        val catalog = ProfileCatalog.get(host)
+                        host.saveMenuChoice(catalog, identity) { catalog.favorite(slot, !favorite) }
+                    }
+                },
+            )),
+            trailingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
+                GlasmioContextualAction(title = t("网络", "Network"), systemName = "network",
+                    backgroundColor = colors.accent) { host.openExpected(row, "network", false) },
+                GlasmioContextualAction(title = t("编辑", "Edit"), systemName = "slider.horizontal.3") {
+                    host.openExpected(row, "edit", false)
+                },
+            ), performsFirstActionWithFullSwipe = false),
+        ) {
+            if (tablet) {
+                Column(modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Emblem(slot)
+                        menu()
+                    }
+                    title()
+                    subtitle()
+                    Box(Modifier.heightIn(min = 32.dp), contentAlignment = Alignment.CenterStart) {
+                        if (live != null && !selecting) StatusPill(row, live)
+                    }
+                }
+            } else {
+                GlasmioListRow(
+                    titleContent = title, subtitleContent = subtitle, modifier = modifier,
+                    leading = { Emblem(slot) }, showTopSeparator = separator, showDisclosure = false,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (live != null && !selecting) StatusPill(row, live)
+                            menu()
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun StatusPill(row: JSONObject, label: String) {
+        GlasmioListValuePill(label, onClick = {
+            if (row.optString("problem").isNotBlank()) host.openExpected(row, "network", false)
+            else host.workbench.openBrowser(row)
+        })
+    }
+
+    private fun vault(row: JSONObject, t: WorkspaceStrings) {
+        val slot = row.optInt("slot")
+        if (EnvironmentWorkspacePolicy.sameIdentity(row, ProfileCatalog.get(host).item(slot))) {
+            EnvironmentVaultUi.showForEnvironment(host, slot)
+        } else host.showProblem(t("环境已变化，请刷新后重新选择", "The environment changed. Refresh and try again."))
+    }
+
+    private fun exportTitle(t: WorkspaceStrings) =
+        t("导出 ", "Export ") + if (PocketRustCore.isNativeActive()) "PCENV.v2" else "PCENV.v1"
+
+    @Composable
+    private fun SpaceMenu(row: JSONObject, t: WorkspaceStrings) {
+        var expanded by remember { mutableStateOf(false) }
+        // GlasmioMenu hosts the native GlasmioContextMenu and owns the anchor morph.
+        GlasmioMenu(
+            expanded = expanded, onExpandedChange = { expanded = it }, itemCount = 7,
+            anchor = { open ->
+                GlasmioIconButton(open) {
+                    SfIcon("ellipsis", t("管理 ", "Manage ") + row.optString("name"))
+                }
+            },
+        ) { backdrop, close ->
+            GlasmioMenuItem(t("打开浏览器", "Open browser"), { close(); host.workbench.openBrowser(row) },
+                systemName = "safari", backdrop = backdrop)
+            GlasmioMenuItem(t("网络配置", "Network"), { close(); host.openExpected(row, "network", false) },
+                systemName = "network", backdrop = backdrop)
+            GlasmioMenuItem(t("编辑环境", "Edit environment"), { close(); host.openExpected(row, "edit", false) },
+                systemName = "slider.horizontal.3", backdrop = backdrop)
+            GlasmioMenuItem(t("密码本 / 2FA", "Passwords / 2FA"), { close(); vault(row, t) },
+                systemName = "lock.shield", backdrop = backdrop)
+            GlasmioMenuItem(t("速记与分组", "Notes & group"), { close(); host.metadata(row) },
+                systemName = "text.pad.header", backdrop = backdrop)
+            GlasmioMenuItem(exportTitle(t), { close(); host.workbench.exportBundle(row) },
+                systemName = "arrow.up.document", backdrop = backdrop)
+            GlasmioMenuItem(t("更多管理…", "More actions…"), { close(); host.menu(row) },
+                systemName = "ellipsis.circle", backdrop = backdrop)
+        }
+    }
+
+    @Composable
+    private fun Inspector(row: JSONObject, t: WorkspaceStrings) {
+        revision
+        val colors = LocalGlassColors.current
+        val model = host.workbench
+        val live = status(row, t)
+        val protection = when {
+            !model.fingerprintReady -> t("待网页确认", "Awaiting page")
+            model.protectedMode -> t("防护模式", "Protected")
+            else -> t("兼容模式", "Compatibility")
+        }
+        val device = if (model.desktop) t("电脑版", "Desktop") else t("手机版", "Mobile")
+        val score = if (model.score >= 0) " · ${model.score} / 100" else ""
+        val route = if (model.verified) t("内置网络 · 已核验", "Built-in network · Verified") else network(row, t)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            GlasmioCard(Modifier.fillMaxWidth()) {
+                Column {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Emblem(row.optInt("slot"))
+                            Column(Modifier.weight(1f)) {
+                                Text(row.optString("name"), style = IosTypography.headline, color = colors.content,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(live ?: t("未运行", "Inactive"), style = IosTypography.footnote,
+                                    color = if (row.optString("problem").isNotBlank()) colors.destructive else colors.secondaryContent)
+                            }
+                        }
+                        Reading(t("代理线路", "Route"), route)
+                        Reading(t("出口 IP", "Exit IP"), model.exitIp.ifBlank { "—" }, monospace = true)
+                        Reading(t("指纹防护", "Fingerprint"), "$device · $protection$score")
+                        GlasmioButton(
+                            onClick = { model.openBrowser(row) }, emphasis = GlassEmphasis.Prominent,
+                            size = GlasmioButtonSize.Large, modifier = Modifier.fillMaxWidth(),
+                        ) { Text(t("打开浏览器", "Open browser")) }
+                    }
+                    GlasmioListRow(t("网络配置", "Network"), systemName = "network",
+                        onClick = { host.openExpected(row, "network", false) })
+                    GlasmioListRow(t("编辑环境", "Edit environment"), systemName = "slider.horizontal.3",
+                        onClick = { host.openExpected(row, "edit", false) })
+                    GlasmioListRow(t("密码本 / 2FA", "Passwords / 2FA"), systemName = "lock.shield",
+                        onClick = { vault(row, t) })
+                    GlasmioListRow(t("速记与分组", "Notes & group"), systemName = "text.pad.header",
+                        onClick = { host.metadata(row) })
+                    GlasmioListRow(exportTitle(t), systemName = "arrow.up.document", onClick = { model.exportBundle(row) })
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Reading(label: String, value: String, monospace: Boolean = false) {
+        val colors = LocalGlassColors.current
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
+            Text(label, style = IosTypography.footnote, color = colors.secondaryContent)
+            Text(value, style = IosTypography.subheadline, color = colors.content,
+                fontFamily = if (monospace) FontFamily.Monospace else IosTypography.fontFamily)
         }
     }
 }

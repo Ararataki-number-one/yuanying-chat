@@ -7,7 +7,6 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
-import android.os.Build;
 import android.text.Layout;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -31,7 +30,7 @@ final class ReferenceUi {
   /** Include the actual CJK fallback metrics, including on enlarged labels. */
   static void readable(TextView view){
     view.setIncludeFontPadding(true);
-    if(Build.VERSION.SDK_INT>=28)view.setFallbackLineSpacing(true);
+    view.setFallbackLineSpacing(true);
     view.setLineSpacing(dp(view.getContext(),2),1f);
   }
   static void single(TextView v){v.setSingleLine(true);v.setEllipsize(TextUtils.TruncateAt.END);}
@@ -48,12 +47,10 @@ final class ReferenceUi {
   static final Typeface TYPE_DISPLAY=buildType(700),TYPE_TITLE=buildType(650),TYPE_SEMIBOLD=buildType(600),
       TYPE_MEDIUM=buildType(500),TYPE_REGULAR=buildType(400),TYPE_MONO=buildMono();
   private static Typeface buildType(int weight){
-    if(Build.VERSION.SDK_INT>=28)return Typeface.create(Typeface.DEFAULT,weight,false);
-    return Typeface.create(weight>=600?"sans-serif-medium":"sans-serif",weight>=650?Typeface.BOLD:Typeface.NORMAL);
+    return Typeface.create(Typeface.DEFAULT,weight,false);
   }
   private static Typeface buildMono(){
-    if(Build.VERSION.SDK_INT>=28)return Typeface.create(Typeface.MONOSPACE,500,false);
-    return Typeface.MONOSPACE;
+    return Typeface.create(Typeface.MONOSPACE,500,false);
   }
   static Typeface type(int weight){
     if(weight>=700)return TYPE_DISPLAY;
@@ -66,7 +63,7 @@ final class ReferenceUi {
   /** Single-line titles, buttons, chips and labels: remove extra font padding for optical centering. */
   static <T extends TextView> T crisp(T view){
     view.setIncludeFontPadding(false);
-    if(Build.VERSION.SDK_INT>=28)view.setFallbackLineSpacing(true);
+    view.setFallbackLineSpacing(true);
     view.setLineSpacing(0f,1f);
     return view;
   }
@@ -78,7 +75,7 @@ final class ReferenceUi {
   /** Multi-line CJK prose and banners: airy 1.45x line height + balanced wrapping to eliminate orphans. */
   static <T extends TextView> T prose(T view){
     view.setIncludeFontPadding(false);
-    if(Build.VERSION.SDK_INT>=28)view.setFallbackLineSpacing(true);
+    view.setFallbackLineSpacing(true);
     view.setLineSpacing(dpF(view.getContext(),3.5f),1.08f);
     balancedBreaks(view);
     view.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
@@ -96,7 +93,7 @@ final class ReferenceUi {
     v.setTextSize(TypedValue.COMPLEX_UNIT_SP,subPage?22.5f:32f);
     v.setTypeface(TYPE_DISPLAY);v.setLetterSpacing(subPage?-0.026f:-0.032f);
     v.setTextColor(inkPrimary());crisp(v);
-    if(Build.VERSION.SDK_INT>=28)v.setAccessibilityHeading(true);
+    v.setAccessibilityHeading(true);
     return v;
   }
   static TextView heroTitle(Context c,String value){
@@ -120,7 +117,7 @@ final class ReferenceUi {
 
   static void hapticTick(View v){if(v!=null)v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
   static void hapticClick(View v){if(v!=null)v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);}
-  static void hapticConfirm(View v){if(v!=null)v.performHapticFeedback(Build.VERSION.SDK_INT>=30?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.VIRTUAL_KEY);}
+  static void hapticConfirm(View v){if(v!=null)v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);}
   static boolean animationsEnabled(){return ValueAnimator.areAnimatorsEnabled();}
   static final android.view.animation.OvershootInterpolator POP=new android.view.animation.OvershootInterpolator(1.6f);
   private static final int STAGGER_DONE_TAG=0x50435354;
@@ -243,7 +240,7 @@ final class ReferenceUi {
 
   static void hapticReject(View v){
     if(v==null)return;
-    v.performHapticFeedback(Build.VERSION.SDK_INT>=30?HapticFeedbackConstants.REJECT:HapticFeedbackConstants.LONG_PRESS);
+    v.performHapticFeedback(HapticFeedbackConstants.REJECT);
     if(!animationsEnabled())return;
     float d=dpF(v.getContext(),5f);
     ObjectAnimator a=ObjectAnimator.ofFloat(v,View.TRANSLATION_X,0f,-d,d,-d*.6f,d*.6f,0f);
@@ -403,70 +400,66 @@ final class ReferenceUi {
   static void insets(Activity a,View root){insets(a,root,null,null);}
   static void insets(Activity a,View root,java.util.function.Consumer<Boolean> keyboard){insets(a,root,keyboard,null);}
   static void insets(Activity a,View root,java.util.function.Consumer<Boolean> keyboard,ImeAnimationListener imeAnimation){
-    a.getWindow().setStatusBarColor(CHAT_BG);a.getWindow().setNavigationBarColor(WHITE);if(Build.VERSION.SDK_INT>=29)a.getWindow().setNavigationBarContrastEnforced(false);
-    if(Build.VERSION.SDK_INT>=30){
-      final boolean[] imeAnimating={false};
-      final boolean[] lastImeVisible={false};
-      final WindowInsets[] deferredFinal={null};
-      final Runnable[] safetyTimeout={null};
-      final java.util.function.Consumer<WindowInsets> applyPadding=ins->{
-        Insets safe=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
-        if(root.getPaddingLeft()!=safe.left||root.getPaddingTop()!=safe.top||root.getPaddingRight()!=safe.right||root.getPaddingBottom()!=safe.bottom){
-          root.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+    a.getWindow().setStatusBarColor(CHAT_BG);a.getWindow().setNavigationBarColor(WHITE);a.getWindow().setNavigationBarContrastEnforced(false);
+    final boolean[] imeAnimating={false};
+    final boolean[] lastImeVisible={false};
+    final WindowInsets[] deferredFinal={null};
+    final Runnable[] safetyTimeout={null};
+    final java.util.function.Consumer<WindowInsets> applyPadding=ins->{
+      Insets safe=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+      if(root.getPaddingLeft()!=safe.left||root.getPaddingTop()!=safe.top||root.getPaddingRight()!=safe.right||root.getPaddingBottom()!=safe.bottom){
+        root.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+      }
+    };
+    root.setOnApplyWindowInsetsListener((v,ins)->{
+      boolean imeVisible=ins.isVisible(WindowInsets.Type.ime())&&ins.getInsets(WindowInsets.Type.ime()).bottom>0;
+      lastImeVisible[0]=imeVisible;
+      if(imeAnimating[0]){
+        deferredFinal[0]=ins;
+        Insets bars=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+        int keepBottom=Math.max(bars.bottom,v.getPaddingBottom());
+        if(v.getPaddingLeft()!=bars.left||v.getPaddingTop()!=bars.top||v.getPaddingRight()!=bars.right||v.getPaddingBottom()!=keepBottom){
+          v.setPadding(bars.left,bars.top,bars.right,keepBottom);
         }
-      };
-      root.setOnApplyWindowInsetsListener((v,ins)->{
-        boolean imeVisible=ins.isVisible(WindowInsets.Type.ime())&&ins.getInsets(WindowInsets.Type.ime()).bottom>0;
-        lastImeVisible[0]=imeVisible;
-        if(imeAnimating[0]){
-          deferredFinal[0]=ins;
-          Insets bars=ins.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-          int keepBottom=Math.max(bars.bottom,v.getPaddingBottom());
-          if(v.getPaddingLeft()!=bars.left||v.getPaddingTop()!=bars.top||v.getPaddingRight()!=bars.right||v.getPaddingBottom()!=keepBottom){
-            v.setPadding(bars.left,bars.top,bars.right,keepBottom);
-          }
-        }else{
-          deferredFinal[0]=null;
-          applyPadding.accept(ins);
-        }
-        if(keyboard!=null)keyboard.accept(imeVisible);
-        return WindowInsets.CONSUMED;
-      });
-      root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP){
-        @Override public void onPrepare(WindowInsetsAnimation animation){
-          if((animation.getTypeMask()&WindowInsets.Type.ime())!=0){
-            imeAnimating[0]=true;
-            if(safetyTimeout[0]!=null)root.removeCallbacks(safetyTimeout[0]);
-            safetyTimeout[0]=()->{
-              safetyTimeout[0]=null;
-              if(!imeAnimating[0])return;
-              imeAnimating[0]=false;
-              WindowInsets pending=deferredFinal[0];deferredFinal[0]=null;
-              if(pending!=null)applyPadding.accept(pending);
-              if(imeAnimation!=null)imeAnimation.onImeAnimationEnd(lastImeVisible[0]);
-            };
-            root.postDelayed(safetyTimeout[0],600);
-            if(imeAnimation!=null)imeAnimation.onImeAnimationStart();
-          }
-        }
-        @Override public WindowInsets onProgress(WindowInsets insets,java.util.List<WindowInsetsAnimation> runningAnimations){
-          applyPadding.accept(insets);
-          return insets;
-        }
-        @Override public void onEnd(WindowInsetsAnimation animation){
-          if((animation.getTypeMask()&WindowInsets.Type.ime())!=0){
-            if(safetyTimeout[0]!=null){root.removeCallbacks(safetyTimeout[0]);safetyTimeout[0]=null;}
+      }else{
+        deferredFinal[0]=null;
+        applyPadding.accept(ins);
+      }
+      if(keyboard!=null)keyboard.accept(imeVisible);
+      return WindowInsets.CONSUMED;
+    });
+    root.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP){
+      @Override public void onPrepare(WindowInsetsAnimation animation){
+        if((animation.getTypeMask()&WindowInsets.Type.ime())!=0){
+          imeAnimating[0]=true;
+          if(safetyTimeout[0]!=null)root.removeCallbacks(safetyTimeout[0]);
+          safetyTimeout[0]=()->{
+            safetyTimeout[0]=null;
+            if(!imeAnimating[0])return;
             imeAnimating[0]=false;
             WindowInsets pending=deferredFinal[0];deferredFinal[0]=null;
             if(pending!=null)applyPadding.accept(pending);
             if(imeAnimation!=null)imeAnimation.onImeAnimationEnd(lastImeVisible[0]);
-          }
+          };
+          root.postDelayed(safetyTimeout[0],600);
+          if(imeAnimation!=null)imeAnimation.onImeAnimationStart();
         }
-      });
-    }else{root.setFitsSystemWindows(true);if(keyboard!=null)root.getViewTreeObserver().addOnGlobalLayoutListener(()->{
-      Rect visible=new Rect();a.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);int missing=a.getWindow().getDecorView().getHeight()-visible.bottom;
-      keyboard.accept(missing>dp(a,120));
-    });}root.requestApplyInsets();
+      }
+      @Override public WindowInsets onProgress(WindowInsets insets,java.util.List<WindowInsetsAnimation> runningAnimations){
+        applyPadding.accept(insets);
+        return insets;
+      }
+      @Override public void onEnd(WindowInsetsAnimation animation){
+        if((animation.getTypeMask()&WindowInsets.Type.ime())!=0){
+          if(safetyTimeout[0]!=null){root.removeCallbacks(safetyTimeout[0]);safetyTimeout[0]=null;}
+          imeAnimating[0]=false;
+          WindowInsets pending=deferredFinal[0];deferredFinal[0]=null;
+          if(pending!=null)applyPadding.accept(pending);
+          if(imeAnimation!=null)imeAnimation.onImeAnimationEnd(lastImeVisible[0]);
+        }
+      }
+    });
+    root.requestApplyInsets();
   }
 
   // --- Modal dialog alias (implemented in ReferenceModal) ---

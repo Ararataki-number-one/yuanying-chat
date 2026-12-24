@@ -13,7 +13,6 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -147,10 +146,8 @@ final class BrowserSheetsUi {
     d.show();
     if(d.getWindow()!=null){
       d.getWindow().setDimAmount(AppAppearance.dark()?.20f:.08f);
-      if(Build.VERSION.SDK_INT>=31){
-        d.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-        d.getWindow().setBackgroundBlurRadius(0);
-      }
+      d.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+      d.getWindow().setBackgroundBlurRadius(0);
     }
     return d;
   }

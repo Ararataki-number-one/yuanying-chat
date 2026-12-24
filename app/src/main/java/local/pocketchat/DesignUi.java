@@ -232,7 +232,7 @@ final class DesignUi {
     root.addView(head,new LinearLayout.LayoutParams(-1,-2));
     root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));return box;
   }
-  static void section(LinearLayout box,String title,String detail){TextView h=text(box.getContext(),title,13,MUTED);h.setPadding(dp(box.getContext(),16),dp(box.getContext(),22),dp(box.getContext(),16),dp(box.getContext(),8));if(Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);box.addView(h);if(!detail.isEmpty())note(box,detail);}
+  static void section(LinearLayout box,String title,String detail){TextView h=text(box.getContext(),title,13,MUTED);h.setPadding(dp(box.getContext(),16),dp(box.getContext(),22),dp(box.getContext(),16),dp(box.getContext(),8));h.setAccessibilityHeading(true);box.addView(h);if(!detail.isEmpty())note(box,detail);}
   static void scope(MainActivity a,LinearLayout box){
     LinearLayout row=row(a);TextView label=text(a,"环境 · "+Profiles.display(a,Profiles.slot(a)),13,MUTED);label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
     row.addView(label,new LinearLayout.LayoutParams(0,-2,1));Button change=button(a,"切换",false,()->a.startActivity(new Intent(a,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));

@@ -190,7 +190,7 @@ final class EnvironmentOverviewDashboard extends LinearLayout {
   }
   TextView label(String text,int size,int color,boolean bold){return ReferenceUi.text(a,text,size,color,bold);}
   LinearLayout card(LinearLayout parent){LinearLayout v=DesignUi.column(a);v.setPadding(a.dp(18),a.dp(16),a.dp(18),a.dp(14));v.setBackground(new ReferenceUi.CardSurfaceDrawable(a,20f));cards.add(v);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=a.dp(12);parent.addView(v,p);return v;}
-  void heading(LinearLayout card,String text,Button action){LinearLayout row=DesignUi.row(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,0,0,a.dp(6));TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,text,15,ReferenceUi.inkPrimary(),true));title.setTypeface(ReferenceUi.TYPE_SEMIBOLD);if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);row.addView(title,new LinearLayout.LayoutParams(0,-2,1));if(action!=null)row.addView(action,new LinearLayout.LayoutParams(-2,-2));card.addView(row);}
+  void heading(LinearLayout card,String text,Button action){LinearLayout row=DesignUi.row(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,0,0,a.dp(6));TextView title=ReferenceUi.crisp(ReferenceUi.workspaceText(a,text,15,ReferenceUi.inkPrimary(),true));title.setTypeface(ReferenceUi.TYPE_SEMIBOLD);title.setAccessibilityHeading(true);row.addView(title,new LinearLayout.LayoutParams(0,-2,1));if(action!=null)row.addView(action,new LinearLayout.LayoutParams(-2,-2));card.addView(row);}
   private View addSpecDivider(LinearLayout card){
     View rule=ReferenceUi.modalDivider(a,0);
     LinearLayout.LayoutParams rlp=(LinearLayout.LayoutParams)rule.getLayoutParams();

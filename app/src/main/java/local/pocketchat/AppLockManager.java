@@ -9,7 +9,6 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
-import android.os.Build;
 import android.os.CancellationSignal;
 import android.view.Gravity;
 import android.view.View;
@@ -257,34 +256,26 @@ final class AppLockManager {
       return;
     }
     authInFlight = true;
-    if (Build.VERSION.SDK_INT >= 29) {
-      try {
-        BiometricPrompt.Builder builder = new BiometricPrompt.Builder(a)
-            .setTitle(title)
-            .setSubtitle(subtitle);
-        if (Build.VERSION.SDK_INT >= 30) {
-          builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK
-              | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
-        } else {
-          @SuppressWarnings("deprecation")
-          BiometricPrompt.Builder compat = builder.setDeviceCredentialAllowed(true);
-          builder = compat;
+    try {
+      BiometricPrompt.Builder builder = new BiometricPrompt.Builder(a)
+          .setTitle(title)
+          .setSubtitle(subtitle);
+      builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK
+          | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+      builder.build().authenticate(new CancellationSignal(), a.getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+        @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+          authInFlight = false;
+          if (onSuccess != null) onSuccess.run();
         }
-        builder.build().authenticate(new CancellationSignal(), a.getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
-          @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-            authInFlight = false;
-            if (onSuccess != null) onSuccess.run();
-          }
-          @Override public void onAuthenticationError(int errorCode, CharSequence errString) {
-            authInFlight = false;
-            if (onCancel != null) onCancel.run();
-          }
-          @Override public void onAuthenticationFailed() {}
-        });
-        return;
-      } catch (RuntimeException ignored) {
-        // Fall through to KeyguardManager credential intent if OEM BiometricPrompt throws.
-      }
+        @Override public void onAuthenticationError(int errorCode, CharSequence errString) {
+          authInFlight = false;
+          if (onCancel != null) onCancel.run();
+        }
+        @Override public void onAuthenticationFailed() {}
+      });
+      return;
+    } catch (RuntimeException ignored) {
+      // Fall through to KeyguardManager credential intent if OEM BiometricPrompt throws.
     }
     try {
       KeyguardManager km = (KeyguardManager) a.getSystemService(Context.KEYGUARD_SERVICE);

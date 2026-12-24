@@ -90,12 +90,16 @@ final class ChromiumDownloadTasks {
           "received", 0, "total", Math.max(-1, total)));
     }
 
-    void progress(long received, long total) {
+    void progress(long received, long total, long speed, boolean paused) {
       long now = android.os.SystemClock.elapsedRealtime();
-      if (lastProgress != 0 && now - lastProgress < PROGRESS_INTERVAL_MS) return;
+      // A paused transfer remains active and holds its existing recovery lease.
+      if (lastProgress != 0 && now - lastProgress < PROGRESS_INTERVAL_MS
+          && paused == record.row.optBoolean("paused")) return;
       lastProgress = now;
       put(record.row, "received", received);
       put(record.row, "total", total);
+      put(record.row, "paused", paused);
+      put(record.row, "speed", paused ? 0L : Math.max(speed, 0L));
       change("downloading");
     }
 

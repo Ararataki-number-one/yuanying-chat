@@ -1,4 +1,4 @@
-"""The base and on-demand feature must agree on the phone orientation policy."""
+"""The adaptive workspace and browser rotate, while utility screens stay portrait."""
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -12,7 +12,6 @@ import portrait_orientation as calibration
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 TOOLS = "{http://schemas.android.com/tools}"
-RESOLUTION = "com.google.android.gms.common.api.GoogleApiActivity"
 
 
 def activities(module):
@@ -22,30 +21,27 @@ def activities(module):
 
 
 class PortraitOrientationTest(unittest.TestCase):
-    def test_all_app_screens_and_engine_profiles_request_portrait(self):
+    def test_workspace_and_browser_follow_user_rotation(self):
         base, feature = activities("app"), activities("chromium")
-        expected = {"local.pocketchat." + name for name in
-                    ("BrandLaunchActivity", "WindowHomeActivity", "DownloadCenterActivity",
-                     "AppSettingsActivity", "MainActivity", "BrowserActivity", "ChromiumModuleInstallActivity")}
-        expected.update(f"local.pocketchat.ProfileActivity{n}" for n in range(1, 8))
-        expected.update(f"local.pocketchat.BrowserActivity$Profile{n}" for n in range(1, 8))
-        self.assertLessEqual(expected, set(base))
+        adaptive = {"local.pocketchat." + name for name in
+                    ("WindowHomeActivity", "DownloadCenterActivity", "AppSettingsActivity",
+                     "EnvironmentConfigBackupActivity", "NetworkImportActivity", "MainActivity", "BrowserActivity")}
+        adaptive.update(f"local.pocketchat.BrowserActivity$Profile{n}" for n in range(1, 8))
+        fixed = {"local.pocketchat.BrandLaunchActivity"}
+        fixed.update(f"local.pocketchat.ProfileActivity{n}" for n in range(1, 8))
+        self.assertLessEqual(adaptive | fixed, set(base))
         self.assertIn("local.pocketchat.CefriumBrowserActivity", feature)
         for name, activity in {**base, **feature}.items():
-            if name != RESOLUTION:
-                with self.subTest(component=name):
-                    self.assertEqual(activity.get(ANDROID + "screenOrientation"), "portrait")
+            with self.subTest(component=name):
+                orientation = "user" if name in adaptive else "portrait"
+                self.assertEqual(activity.get(ANDROID + "screenOrientation"), orientation)
 
-    def test_translucent_sdk_resolution_follows_its_caller_on_oreo(self):
+    def test_translucent_orientation_has_one_android_12_default(self):
         resources = ROOT / "app/src/main/res"
-        attr = activities("app")[RESOLUTION].get(ANDROID + "screenOrientation")
-        self.assertEqual(attr, "@integer/transparent_activity_orientation")
-        # API 26 cannot request a fixed orientation for a translucent activity.
-        for folder, orientation in (("values", 3), ("values-v27", 1)):
-            with self.subTest(folder=folder):
-                xml = ET.parse(resources / folder / "window_orientation.xml")
-                value = xml.findtext("integer[@name='transparent_activity_orientation']")
-                self.assertEqual(int(value), orientation)
+        xml = ET.parse(resources / "values/window_orientation.xml")
+        value = xml.findtext("integer[@name='transparent_activity_orientation']")
+        self.assertEqual(int(value), 1)
+        self.assertFalse((resources / "values-v27/window_orientation.xml").exists())
 
 
 class RotationCalibrationTest(unittest.TestCase):

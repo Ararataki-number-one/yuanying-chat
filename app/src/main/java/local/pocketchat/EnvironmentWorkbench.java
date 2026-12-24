@@ -2,16 +2,21 @@ package local.pocketchat;
 
 import android.content.Intent;
 import android.os.Bundle;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.json.JSONObject;
 
 /** Snapshot-derived inspector and counters. Only verified live browser evidence counts. */
 final class EnvironmentWorkbench {
   private final WindowHomeActivity home;
-  JSONObject inspected;
+  JSONObject inspected,recent;
+  final Set<Integer> activeSlots=new HashSet<>();
   private String selectedKey="";
   int activeCount,verifiedCount,shieldCount,total;
-  String shield="",route="";
+  boolean verified,desktop,fingerprintReady,protectedMode;
+  int score;
+  String exitIp="";
 
   EnvironmentWorkbench(WindowHomeActivity home){this.home=home;}
 
@@ -50,33 +55,36 @@ final class EnvironmentWorkbench {
 
   void render(List<JSONObject> all,List<JSONObject> shown,EnvironmentHomeSnapshot snapshot,long now){
     inspected=null;
+    recent=null;
+    activeSlots.clear();
     for(JSONObject row:shown){
       if(selectedKey.equals(EnvironmentPresentation.key(row))){inspected=row;break;}
       if(inspected==null||row.optInt("slot")==snapshot.defaultSlot)inspected=row;
     }
     selectedKey=inspected==null?"":EnvironmentPresentation.key(inspected);
-    int active=0,verified=0,protectedEnvironments=0;
+    int verifiedRoutes=0,protectedEnvironments=0;
     for(JSONObject row:all){
       BrowserActivity browser=owner(row);
-      if(browser!=null||EnvironmentWorkspacePolicy.running(row,snapshot.running,now))active++;
+      boolean running=browser!=null||EnvironmentWorkspacePolicy.running(row,snapshot.running,now);
+      if(running)activeSlots.add(row.optInt("slot"));
+      if((running||row.optLong("opened")>0)&&(recent==null||row.optLong("opened")>recent.optLong("opened")))recent=row;
       boolean checked=verifiedRoute(browser);
       boolean ready=browser!=null&&browser.selected!=null&&browser.selected.fingerprintReady
           &&browser.fp!=null&&browser.fp.stateReady&&browser.fp.spec!=null
           &&browser.fp.state!=null&&browser.selected.fingerprintPolicy==browser.fp.state;
-      if(checked)verified++;
+      if(checked)verifiedRoutes++;
       if(ready&&browser.fp.spec.protectedMode())protectedEnvironments++;
       if(row==inspected){
-        String template=(ready?browser.fp.spec.desktop():row.optBoolean("desktopSite"))?"电脑版":"手机版";
-        String protection=ready?(browser.fp.spec.protectedMode()?"防护模式":"兼容模式"):"待网页确认";
-        int score=ready?browser.currentInspectorScore():-1;
-        shield=template+" · "+protection+(score<0?"":"\n网页自测 "+score+" / 100");
-        String network=EnvironmentPresentation.network(row,EnvironmentPresentation.active(row,snapshot.running),
-            EnvironmentPresentation.fresh(row,now));
-        route=checked?"内置网络 · 已核验":network;
+        desktop=ready?browser.fp.spec.desktop():row.optBoolean("desktopSite");
+        fingerprintReady=ready;
+        protectedMode=ready&&browser.fp.spec.protectedMode();
+        score=ready?browser.currentInspectorScore():-1;
+        verified=checked;
+        exitIp=checked&&browser.networkUi!=null?browser.networkUi.currentExitIp():"";
       }
     }
-    activeCount=active;
-    verifiedCount=verified;
+    activeCount=activeSlots.size();
+    verifiedCount=verifiedRoutes;
     shieldCount=protectedEnvironments;
     total=all.size();
   }

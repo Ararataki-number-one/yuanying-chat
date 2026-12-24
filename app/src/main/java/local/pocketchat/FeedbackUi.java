@@ -290,7 +290,7 @@ final class FeedbackUi {
     payload.addView(metaBar,new LinearLayout.LayoutParams(-1,-2));
     TextView heading=ReferenceUi.workspaceText(activity,issueTitleText,15,DesignUi.TEXT,true);
     heading.setTextIsSelectable(true);
-    if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+    heading.setAccessibilityHeading(true);
     payload.addView(heading);
     divider(payload,10,0);
     addPreviewBody(activity,payload,issueBodyText);
@@ -462,7 +462,7 @@ final class FeedbackUi {
           TextView section=ReferenceUi.workspaceText(activity,line.substring(3).trim(),
               ReferenceUi.ACTION_SIZE,DesignUi.MUTED,true);
           section.setPadding(0,DesignUi.dp(activity,10),0,0);
-          if(Build.VERSION.SDK_INT>=28)section.setAccessibilityHeading(true);
+          section.setAccessibilityHeading(true);
           issue.addView(section);
         }else{
           divider(issue,10,4);
@@ -493,7 +493,7 @@ final class FeedbackUi {
 
   private static TextView label(Activity activity,String text){
     TextView label=ReferenceUi.workspaceText(activity,text,ReferenceUi.SECONDARY_SIZE,DesignUi.MUTED,true);
-    if(Build.VERSION.SDK_INT>=28)label.setAccessibilityHeading(true);
+    label.setAccessibilityHeading(true);
     return label;
   }
 

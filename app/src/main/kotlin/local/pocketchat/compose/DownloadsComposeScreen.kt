@@ -6,41 +6,36 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.maxLengthTrim
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
+import com.kyant.capsule.ContinuousRoundedRectangle
+import io.github.neoruaa.glasmio.core.*
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.scaffold.*
+import io.github.neoruaa.glasmio.ui.*
 import org.json.JSONArray
 import org.json.JSONObject
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.*
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /** One bounded display request per visible host. All library, verification and deletion I/O stays off main. */
 internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, state: Bundle?) {
@@ -50,7 +45,6 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
         prefs.getString("query", ""), prefs.getString("owner", ""),
         prefs.getInt("kind", 0), prefs.getInt("sort", 0)
     ))
-    private val search = TextFieldState(query.text)
     private var filter by mutableIntStateOf((state?.getInt("filter") ?: 0).coerceIn(0, 3))
     private var anchor = state?.getString("downloadAnchor").orEmpty()
     private var viewed = ""
@@ -61,7 +55,9 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
     private val collection = DownloadCollectionSession.get(host).files
     private var collecting by mutableStateOf(state?.getBoolean("downloadCollecting") ?: false)
     private var selected by mutableStateOf(emptySet<String>())
-    private var showTools by mutableStateOf(state?.getBoolean("downloadToolsExpanded") ?: false)
+    private var refreshing by mutableStateOf(false)
+    private var deletion by mutableStateOf(emptyList<JSONObject>())
+    private var cancellation by mutableStateOf<JSONObject?>(null)
 
     private val main = Handler(Looper.getMainLooper())
     private val reads = DownloadReadGate()
@@ -93,7 +89,7 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
     }
 
     fun view() = ComposeView(host).apply {
-        setContent { PocketWorkspace(host, AppHub.DOWNLOADS) { Downloads() } }
+        setContent { PocketGlasmioTheme { Downloads() } }
     }
 
     fun save(out: Bundle) {
@@ -101,7 +97,6 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
         out.putString("downloadAnchor", anchor)
         out.putString("downloadCollection", collection.snapshot().toString())
         out.putBoolean("downloadCollecting", collecting)
-        out.putBoolean("downloadToolsExpanded", showTools)
     }
 
     fun resume() {
@@ -114,6 +109,7 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
     fun pause() {
         main.removeCallbacksAndMessages(null)
         watch?.close()
+        refreshing = false
         watch = null
         epoch++
         scope.invalidate()
@@ -133,7 +129,7 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
         val ticket = epoch
         fun complete() {
             reads.complete()
-            if (watch != null && reads.replay(epoch)) refresh()
+            if (watch != null && reads.replay(epoch)) refresh() else refreshing = false
         }
         DownloadDisplayCache.request(host, filter, anchor, viewed, query, scope, { result ->
             if (ticket == epoch && result.currentFormat()) {
@@ -198,34 +194,32 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
         }
     }
 
-    private fun confirmDelete(s: WorkspaceStrings) {
-        val rows = collection.selected.values.toList()
-        if (rows.isEmpty() || actions.busy || actions.exporting != null) return
-        val dialog = ReferenceUi.Modal(host, s("永久删除所选文件？", "Delete selected files permanently?")).asSheet()
-        dialog.note(rows.joinToString("\n") { DownloadMetadataValues.name(it) })
-        dialog.buttons(s("取消", "Cancel"), dialog::dismiss, s("删除", "Delete") + " (" + rows.size + ")", {
-            dialog.dismiss()
-            if (!actions.closed && !actions.busy && actions.exporting == null) {
-                actions.busy = true
-                actions.worker.execute {
-                    val failed = rows.filter {
-                        actions.closed || runCatching { SavedFileDeletion.remove(host, it) }.isFailure
-                    }
-                    actions.main.post {
-                        actions.busy = false
-                        if (!actions.closed) {
-                            collection.clear()
-                            failed.forEach { collection.toggle(it) }
-                            collecting = failed.isNotEmpty()
-                            syncSelection()
-                            notice = if (failed.isEmpty()) "" else s("部分删除失败，已保留选择。", "Some files could not be deleted and remain selected.")
-                            refresh()
-                        }
-                    }
+    private fun reload() {
+        if (watch == null) return
+        refreshing = true
+        DownloadLibraryChanges.revision.incrementAndGet()
+        refresh()
+    }
+
+    private fun deleteSelection(rows: List<JSONObject>, s: WorkspaceStrings) {
+        if (rows.isEmpty() || actions.closed || actions.busy || actions.exporting != null) return
+        actions.busy = true
+        actions.worker.execute {
+            val failed = rows.filter {
+                actions.closed || runCatching { SavedFileDeletion.remove(host, it) }.isFailure
+            }
+            actions.main.post {
+                actions.busy = false
+                if (!actions.closed) {
+                    collection.clear()
+                    failed.forEach { collection.toggle(it) }
+                    collecting = failed.isNotEmpty()
+                    syncSelection()
+                    notice = if (failed.isEmpty()) "" else s("部分删除失败，已保留选择。", "Some files could not be deleted and remain selected.")
+                    refresh()
                 }
             }
-        })
-        dialog.show()
+        }
     }
 
     @Composable
@@ -238,153 +232,172 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
                 .mapNotNull { window.rows.optJSONObject(it) }.distinctBy(DownloadListPolicy::key)
         }
         val list = rememberLazyListState()
+        val swipe = rememberGlasmioSwipeActionsState()
+        var review by remember { mutableStateOf(false) }
         BackHandler(enabled = collecting) { clearSelection() }
-        LaunchedEffect(search) {
-            snapshotFlow { search.text.toString() }.collect { value ->
-                if (value != query.text) change(query.text(value), debounce = true)
-            }
-        }
         LaunchedEffect(navigation) {
             if (navigation > 0) list.scrollToItem(0)
         }
-        LaunchedEffect(files, list) {
-            snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.key is String }?.key }
+        LaunchedEffect(list, files) {
+            val keys = files.mapTo(mutableSetOf(), DownloadListPolicy::key)
+            snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.key in keys }?.key }
                 .collect { viewed = it as? String ?: "" }
         }
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            WorkspaceHeading(s("下载", "Downloads")) {
-                WorkspacePill(s("位置", "Folder")) { DesignDownloads.folder(host) }
-                WorkspacePill(if (collecting) s("完成", "Done") else s("多选", "Select")) {
+        val summary = when {
+            collecting -> s("已选 ${selected.size} 个文件", "${selected.size} selected")
+            readFailed -> s("刷新失败", "Unable to refresh")
+            window == null -> s("读取中…", "Loading…")
+            window.total > files.size -> "${window.start + 1}–${window.start + files.size} / ${window.total}"
+            else -> s("${window.total} 个项目", if (window.total == 1) "1 item" else "${window.total} items")
+        }
+        PocketGlasmioScaffold(
+            host, AppHub.DOWNLOADS, s("下载", "Downloads"), subtitle = summary, listState = list,
+            refreshing = refreshing, onRefresh = ::reload,
+            actions = listOf(
+                headerIcon("folder", s("保存位置", "Folder")) { DesignDownloads.folder(host) },
+                headerIcon(if (collecting) "checkmark.circle.fill" else "checkmark.circle",
+                    if (collecting) s("完成", "Done") else s("多选", "Select")) {
                     if (collecting) clearSelection() else collecting = true
                 }
+            )
+        ) {
+            item { Search(s, result) }
+            if (collecting) item { SelectionBar(s, files) { review = true } }
+            if (notice.isNotEmpty()) item {
+                GlasmioGroupedList {
+                    GlasmioListRow(notice, titleColor = GlasmioTheme.colors.destructive,
+                        onClick = { notice = "" }, showTopSeparator = false, showDisclosure = false)
+                }
             }
-            if (collecting) SelectionBar(s, files)
-            LazyColumn(
-                Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 26.dp)
-            ) {
-                item { Search(s, result) }
-                if (notice.isNotEmpty()) item {
-                    Box(Modifier.clickable { notice = "" }) { WorkspaceNotice(notice, true) }
+            if (readFailed) item {
+                GlasmioButton(onClick = ::reload) { Text(s("刷新失败，点击重试", "Refresh failed. Retry")) }
+            }
+            val stored = result?.update?.getLong("packageStoredBytes") ?: 0L
+            if (stored > 0 || result?.update?.getBoolean("packageDeleteRetry") == true) item {
+                GlasmioGroupedList {
+                    GlasmioListRow(
+                        s("管理更新安装包", "Manage update package"), systemName = "app.badge",
+                        detail = DownloadTasks.amount(stored), showTopSeparator = false, onClick = { AppUpdates.open(host) }
+                    )
                 }
-                if (readFailed) item {
-                    WorkspacePill(s("刷新失败，点击重试", "Refresh failed. Retry"), danger = true) { refresh() }
-                }
-                val stored = result?.update?.getLong("packageStoredBytes") ?: 0L
-                if (stored > 0 || result?.update?.getBoolean("packageDeleteRetry") == true) item {
-                    PocketCard(Modifier.fillMaxWidth()) {
-                        ArrowPreference(
-                            title = s("管理更新安装包", "Manage update package"),
-                            summary = DownloadTasks.amount(stored), onClick = { AppUpdates.open(host) }
-                        )
-                    }
-                }
-                if (result != null && window != null) {
-                    if (window.total == 0) item {
-                        GroupHeading(s("暂无匹配的文件或任务", "No matching files or tasks"))
-                    } else {
-                        item {
-                            Row(
-                                Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                GroupHeading("${window.start + 1}–${window.start + files.size} / ${window.total}")
-                                if (window.newer) WorkspacePill(s("回到第一条", "First")) { navigate() }
-                            }
-                        }
-                        items(files, key = DownloadListPolicy::key) { file -> FileCard(s, result, file) }
-                        item {
-                            ScrollingActions {
-                                if (window.previous.isNotEmpty()) WorkspacePill(s("上一页", "Previous")) { navigate(window.previous) }
-                                if (window.next.isNotEmpty()) WorkspacePill(s("下一页", "Next")) { navigate(window.next) }
-                            }
+            }
+            if (result != null && window != null) {
+                if (window.total == 0) item {
+                    val restricted = query.restricted() || filter != 0
+                    GlasmioContentUnavailableView(
+                        GlasmioContentUnavailableConfiguration.empty(
+                            if (restricted) s("没有匹配的下载", "No matching downloads") else s("还没有下载", "No downloads"),
+                            if (restricted) s("试试其他关键词或清除筛选", "Try another search or clear filters.")
+                            else s("下载的文件会显示在这里", "Your downloads will appear here."),
+                            systemName = "arrow.down.circle"
+                        ), Modifier.fillMaxWidth().heightIn(min = 224.dp)
+                    )
+                } else {
+                    if (window.newer) item { SmallAction(s("回到第一条", "First")) { navigate() } }
+                    items(files, key = DownloadListPolicy::key) { file -> FileRow(s, result, file, swipe) }
+                    if (window.previous.isNotEmpty() || window.next.isNotEmpty()) item {
+                        ScrollingActions {
+                            if (window.previous.isNotEmpty()) SmallAction(s("上一页", "Previous")) { navigate(window.previous) }
+                            if (window.next.isNotEmpty()) SmallAction(s("下一页", "Next")) { navigate(window.next) }
                         }
                     }
-                } else if (!readFailed) item { GroupHeading(s("读取中…", "Loading…")) }
+                }
+            } else if (!readFailed) item {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    GlasmioProgressIndicator()
+                }
             }
         }
+        SelectionReview(s, review) { review = false }
+        Confirmations(s)
     }
 
     @Composable
     private fun ScrollingActions(content: @Composable RowScope.() -> Unit) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), content = content)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 
     @Composable
-    private fun SelectionBar(s: WorkspaceStrings, files: List<JSONObject>) {
+    private fun SmallAction(label: String, danger: Boolean = false, click: () -> Unit) {
+        GlasmioButton(onClick = click, size = GlasmioButtonSize.Small, destructive = danger) { Text(label) }
+    }
+
+    @Composable
+    private fun SelectionBar(s: WorkspaceStrings, files: List<JSONObject>, review: () -> Unit) {
         ScrollingActions {
-            WorkspacePill(s("选本页", "Select page")) {
+            SmallAction(s("选本页", "Select page")) {
                 for (row in files) {
                     if (DownloadCollection.eligible(row) && !collection.contains(row)) toggle(row)
                 }
             }
             if (selected.isNotEmpty()) {
-                WorkspacePill(s("已选 ", "Selected ") + selected.size) {
-                    val dialog = ReferenceUi.Modal(host, s("已选文件", "Selected files")).asSheet()
-                    val group = ReferenceUi.modalGroup(host)
-                    for (row in collection.selected.values) {
-                        ReferenceUi.modalRowAction(group, "close", DownloadMetadataValues.name(row), false) {
-                            toggle(row)
-                            dialog.dismiss()
-                        }
-                    }
-                    dialog.body.addView(group)
-                    dialog.note(s("点击文件可移出选择。", "Tap a file to remove it."))
-                    dialog.show()
-                }
-                WorkspacePill(s("分享", "Share")) {
+                SmallAction(s("已选 ", "Selected ") + selected.size, click = review)
+                SmallAction(s("分享", "Share")) {
                     DownloadCollectionShare.share(host, actions, collection.snapshot(), ::syncSelection)
                 }
-                WorkspacePill(s("删除", "Delete"), danger = true) { confirmDelete(s) }
+                SmallAction(s("删除", "Delete"), danger = true) {
+                    if (!actions.busy && actions.exporting == null) deletion = collection.selected.values.toList()
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
+    }
+
+    @Composable
+    private fun SelectionReview(s: WorkspaceStrings, visible: Boolean, close: () -> Unit) {
+        GlasmioBottomSheet(visible = visible, onDismissRequest = close, title = s("已选文件", "Selected files")) {
+            val padding = LocalGlasmioSheetContentPadding.current
+            GlasmioSheetCardList(
+                Modifier.fillMaxWidth().weight(1f),
+                state = rememberLazyListState(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
+                    bottom = padding.calculateBottomPadding() + 16.dp)
+            ) {
+                items(selected.toList(), key = { it }) { key ->
+                    collection.selected[key]?.let { row ->
+                        GlasmioGroupedList {
+                            GlasmioListRow(
+                                DownloadMetadataValues.name(row), systemName = "minus.circle",
+                                onClick = { toggle(row); if (selected.isEmpty()) close() },
+                                showDisclosure = false, showTopSeparator = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     @Composable
     private fun Search(s: WorkspaceStrings, result: DownloadDisplayCache.Page?) {
-        PocketThemeState.revision
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val hint = s("搜索文件或环境", "Search files or environments")
+        var active by remember { mutableStateOf(false) }
+        var text by remember { mutableStateOf(TextFieldValue(query.text)) }
+        val focus = LocalFocusManager.current
+        fun close() {
+            active = false
+            focus.clearFocus()
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val labels = if (s.english) listOf("All", "Active", "Saved", "Failed") else listOf("全部", "进行中", "已完成", "失败")
+            GlasmioSegmentedControl(labels.mapIndexed { i, label -> i to label }, filter, {
+                filter = it
+                navigate()
+            }, Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BasicTextField(
-                    state = search, inputTransformation = InputTransformation.maxLengthTrim(200),
-                    modifier = Modifier.weight(1f).background(Color(DesignUi.CARD), PocketPill)
-                        .semantics { contentDescription = hint }.padding(horizontal = 16.dp, vertical = 13.dp),
-                    textStyle = TextStyle(color = Color(DesignUi.TEXT), fontSize = 16.sp),
-                    cursorBrush = SolidColor(Color(DesignUi.BLUE)), lineLimits = TextFieldLineLimits.SingleLine,
-                    decorator = { input ->
-                        Box {
-                            if (search.text.isEmpty()) Text(hint, color = Color(DesignUi.MUTED), fontSize = 15.sp)
-                            input()
-                        }
-                    }
+                GlasmioSearchBar(
+                    query = text,
+                    onQueryChange = {
+                        text = if (it.text.length <= 200) it else it.copy(text = it.text.take(200))
+                        if (text.text != query.text) change(query.text(text.text), debounce = true)
+                    },
+                    active = active, onActiveChange = { active = it }, onClose = ::close, onSearch = { close() },
+                    placeholder = s("搜索文件或环境", "Search files or environments"),
+                    closeContentDescription = s("关闭搜索", "Close search"), modifier = Modifier.weight(1f)
                 )
-                WorkspacePill(s("筛选", "Filters"), active = showTools || query.restricted()) { showTools = !showTools }
-            }
-            ScrollingActions {
-                val states = if (s.english) listOf("All", "Active", "Saved", "Failed") else listOf("全部", "进行中", "已完成", "失败")
-                states.forEachIndexed { i, label ->
-                    WorkspacePill(label, active = filter == i) { filter = i; navigate() }
-                }
-            }
-            if (showTools) {
-                ScrollingActions {
-                    val kinds = if (s.english) listOf("All types", "Documents", "Images", "Media", "Archives", "Apps", "Other") else DownloadQuery.KINDS.toList()
-                    kinds.forEachIndexed { i, name -> WorkspacePill(name, active = query.kind == i) { change(query.kind(i)) } }
-                }
-                ScrollingActions {
-                    result?.scopes?.forEach { (key, name) -> WorkspacePill(name, active = query.owner == key) { change(query.owner(key)) } }
-                }
-                ScrollingActions {
-                    val sorts = if (s.english) listOf("Active first", "Newest", "Oldest", "Largest", "Name") else DownloadQuery.SORTS.toList()
-                    sorts.forEachIndexed { i, title -> WorkspacePill(title, active = query.sort == i) { change(query.sort(i)) } }
-                }
-            }
-            if (query.restricted() || query.sort != 0 || filter != 0) {
-                WorkspacePill(s("清除搜索与筛选", "Reset search and filters")) {
+                Filters(s, result) {
+                    text = TextFieldValue()
                     filter = 0
-                    search.clearText()
+                    close()
                     change(DownloadQuery.all())
                 }
             }
@@ -392,73 +405,265 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
     }
 
     @Composable
-    private fun FileCard(s: WorkspaceStrings, result: DownloadDisplayCache.Page, row: JSONObject) {
-        PocketThemeState.revision
+    private fun Filters(s: WorkspaceStrings, result: DownloadDisplayCache.Page?, reset: () -> Unit) {
+        var expanded by remember { mutableStateOf(false) }
+        val anchor = rememberGlasmioMenuAnchorState()
+        val title = s("筛选与排序", "Filter and sort")
+        val restricted = query.restricted() || query.sort != 0 || filter != 0
+        GlasmioIconButton(
+            onClick = { expanded = true },
+            modifier = Modifier.glasmioMenuAnchor(anchor, onOpenMenu = { expanded = true })
+        ) {
+            SfIcon(if (restricted) "line.3.horizontal.decrease.circle.fill" else "line.3.horizontal.decrease.circle", title)
+        }
+        if (!expanded) return
+        val kinds = if (s.english) listOf("All types", "Documents", "Images", "Media", "Archives", "Apps", "Other")
+            else DownloadQuery.KINDS.toList()
+        val sorts = if (s.english) listOf("Active first", "Newest", "Oldest", "Largest", "Name")
+            else DownloadQuery.SORTS.toList()
+        val owners = result?.scopes.orEmpty().map { (key, name) ->
+            key to when (key) {
+                "" -> s(name, "All environments")
+                "historical" -> s(name, "Past environments")
+                "unknown" -> s(name, "Unknown owner")
+                else -> name
+            }
+        }
+        GlasmioCascadingMenu(
+            anchorBounds = anchor.bounds, menuAnchorState = anchor, title = title,
+            expandedDescription = s("已展开", "Expanded"), collapsedDescription = s("已收起", "Collapsed"),
+            onDismiss = { expanded = false },
+            items = listOf(
+                GlasmioCascadingMenuItem(s("文件类型", "File type"), systemName = "text.document",
+                    children = kinds.mapIndexed { i, label ->
+                        GlasmioCascadingMenuItem(label, checked = query.kind == i, onClick = { change(query.kind(i)) })
+                    }),
+                GlasmioCascadingMenuItem(s("环境", "Environment"), systemName = "square.stack.3d.up",
+                    enabled = owners.isNotEmpty(), children = owners.map { (key, name) ->
+                        GlasmioCascadingMenuItem(name, checked = query.owner == key, onClick = { change(query.owner(key)) })
+                    }),
+                GlasmioCascadingMenuItem(s("排序", "Sort"), systemName = "arrow.up.arrow.down",
+                    children = sorts.mapIndexed { i, label ->
+                        GlasmioCascadingMenuItem(label, checked = query.sort == i, onClick = { change(query.sort(i)) })
+                    }),
+                GlasmioCascadingMenuItem(s("清除搜索与筛选", "Reset search and filters"), systemName = "arrow.counterclockwise",
+                    enabled = restricted, separatorBefore = true, onClick = reset)
+            )
+        )
+    }
+
+    @Composable
+    private fun FileRow(s: WorkspaceStrings, result: DownloadDisplayCache.Page, row: JSONObject, swipe: GlasmioSwipeActionsState) {
         val key = DownloadListPolicy.key(row)
         val state = row.optString("state")
         val saved = state == "saved"
         val selectable = collecting && DownloadCollection.eligible(row)
         val picked = selected.contains(DownloadCollection.key(row))
-        val frame = if (picked) Modifier.border(2.dp, Color(DesignUi.BLUE), PocketLarge) else Modifier
-        PocketCard(Modifier.fillMaxWidth().then(frame)) {
-            Column(
-                Modifier.fillMaxWidth().semantics { if (selectable) this.selected = picked }
-                    .clickable {
+        val colors = GlasmioTheme.colors
+        val time = result.times[key].orEmpty().removePrefix("保存于 ").removePrefix("开始于 ")
+        val detail = if (saved) DownloadTasks.amount(DownloadMetadataValues.bytes(row)) else taskLabel(s, row)
+        val metadata = listOf(result.environmentLabels[key].orEmpty(), detail, time).filter { it.isNotBlank() }.joinToString(" · ")
+        fun share() = useFile(row) { SavedFileActions.share(host, it) }
+        fun remove() = useFile(row) { deletion = listOf(it) }
+        fun open() = useFile(row) { SavedFileActions.open(host, it) }
+        GlasmioGroupedList {
+            GlasmioListSwipeActions(
+                state = swipe, enabled = saved && !collecting,
+                trailingSwipeActions = GlasmioSwipeActionsConfiguration(
+                    listOf(
+                        GlasmioContextualAction(style = GlasmioContextualActionStyle.Destructive,
+                            systemName = "trash", contentDescription = s("删除", "Delete"), handler = ::remove),
+                        GlasmioContextualAction(systemName = "square.and.arrow.up", backgroundColor = colors.accent,
+                            contentDescription = s("分享", "Share"), handler = ::share)
+                    ), performsFirstActionWithFullSwipe = false
+                )
+            ) {
+                GlasmioListRow(
+                    titleContent = { Filename(DownloadMetadataValues.name(row)) },
+                    subtitleContent = {
+                        Text(metadata, color = colors.secondaryContent, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    },
+                    leading = {
+                        if (selectable) SfIcon(if (picked) "checkmark.circle.fill" else "circle", null,
+                            size = 26.dp, tint = if (picked) colors.accent else colors.tertiaryContent)
+                        else FileIcon(row, saved)
+                    },
+                    modifier = Modifier.semantics { if (selectable) this.selected = picked },
+                    showDisclosure = false, showTopSeparator = false,
+                    onClick = {
                         when {
                             selectable -> toggle(row)
-                            saved -> useFile(row) { actions.show(it) }
+                            saved -> open()
                             else -> DesignDownloads.open(host, row, actions)
                         }
-                    }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val name = DownloadMetadataValues.name(row)
-                val symbol = with(MiuixIcons.Symbol) {
-                    when (DownloadQuery.kind(row)) {
-                        2 -> Image
-                        3 -> Video
-                        4 -> Folder
-                        5 -> AppData
-                        else -> File
+                    },
+                    trailing = {
+                        if (!collecting || !saved) Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (saved) SmallAction(s("打开", "Open"), click = ::open)
+                            FileMenu(s, row, saved, ::share, ::remove)
+                        }
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    WorkspaceGlyph(symbol)
-                    Text(
-                        if (picked) "✓  $name" else name, color = Color(DesignUi.TEXT), fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                val detail = if (saved) DownloadTasks.amount(DownloadMetadataValues.bytes(row)) else DownloadTasks.label(state)
-                Text(
-                    result.environmentLabels[key].orEmpty() + " · " + detail, fontSize = 14.sp,
-                    color = Color(if (state == "failed") DesignUi.RED else DesignUi.MUTED)
                 )
-                Text(result.times[key].orEmpty(), fontSize = 13.sp, color = Color(DesignUi.MUTED))
-                if (saved && !collecting) ScrollingActions {
-                    WorkspacePill(s("打开", "Open")) { useFile(row) { SavedFileActions.open(host, it) } }
-                    WorkspacePill(s("分享", "Share")) { useFile(row) { SavedFileActions.share(host, it) } }
-                    WorkspacePill(s("更多", "More")) { useFile(row) { actions.show(it) } }
-                }
-                if (!saved) TaskProgress(s, row, state)
             }
+            if (!saved) TaskProgress(s, row, state)
         }
     }
 
     @Composable
-    private fun TaskProgress(s: WorkspaceStrings, row: JSONObject, state: String) {
-        PocketThemeState.revision
-        val total = row.optLong("total", -1)
-        val busy = DownloadListPolicy.busy(state)
-        if (total > 0) {
-            val progress = (row.optLong("received").toFloat() / total).coerceIn(0f, 1f)
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-        } else if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        Text(DownloadTasks.progress(row), fontSize = 13.sp, color = Color(DesignUi.MUTED))
-        val reason = row.optString("reason")
-        if (reason.isNotEmpty()) Text(reason, color = Color(DesignUi.RED), fontSize = 14.sp)
-        val updated = row.optLong("updated")
-        if (busy && updated > 0 && System.currentTimeMillis() - updated > 15000) {
-            Text(s("进度暂未更新", "Waiting for progress"), color = Color(DesignUi.MUTED), fontSize = 13.sp)
+    private fun FileIcon(row: JSONObject, saved: Boolean) {
+        val symbol = if (!saved) "arrow.down.circle.fill" else when (DownloadQuery.kind(row)) {
+            2 -> "photo.fill"
+            3 -> "film.fill"
+            4 -> "archivebox.fill"
+            5 -> "app.badge"
+            else -> "text.document.fill"
         }
+        val tint = if (saved) GlasmioTheme.colors.accent else cobalt
+        Box(Modifier.size(34.dp).clip(ContinuousRoundedRectangle(10.dp)).background(tint.copy(alpha = .12f)),
+            contentAlignment = Alignment.Center) { SfIcon(symbol, null, size = 19.dp, tint = tint) }
+    }
+
+    // Android only supports middle ellipsis on a single line. Measure a two-line
+    // candidate and trim the middle, preserving the suffix and complete Unicode code points.
+    @Composable
+    private fun Filename(name: String) {
+        val measurer = rememberTextMeasurer()
+        val style = IosTypography.headline.copy(fontSize = 16.sp)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val width = constraints.maxWidth
+            val visible = remember(name, style, width, measurer) {
+                fun fits(text: String) = !measurer.measure(text, style, maxLines = 2,
+                    constraints = Constraints(maxWidth = width)).hasVisualOverflow
+                if (fits(name)) name else {
+                    val count = name.codePointCount(0, name.length)
+                    var low = 0
+                    var high = count
+                    var best = "…"
+                    while (low < high) {
+                        val keep = (low + high) / 2
+                        val suffix = minOf(keep, maxOf(7, keep / 3))
+                        val candidate = name.substring(0, name.offsetByCodePoints(0, keep - suffix)) + "…" +
+                            name.substring(name.offsetByCodePoints(name.length, -suffix))
+                        if (fits(candidate)) {
+                            best = candidate
+                            low = keep + 1
+                        } else high = keep
+                    }
+                    best
+                }
+            }
+            Text(visible, style = style, color = GlasmioTheme.colors.content, maxLines = 2,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = name })
+        }
+    }
+
+    @Composable
+    private fun FileMenu(s: WorkspaceStrings, row: JSONObject, saved: Boolean, share: () -> Unit, remove: () -> Unit) {
+        var expanded by remember { mutableStateOf(false) }
+        val controllable = DownloadTaskControls.supported(row)
+        val paused = row.optBoolean("paused")
+        GlasmioMenu(
+            expanded = expanded, onExpandedChange = { expanded = it },
+            itemCount = if (saved) 4 else if (controllable) 3 else 1,
+            anchor = { open ->
+                GlasmioIconButton(open, size = 36.dp) {
+                    SfIcon("ellipsis", s("管理 ", "Manage ") + DownloadMetadataValues.name(row), size = 17.dp)
+                }
+            }
+        ) { backdrop, close ->
+            if (saved) {
+                GlasmioMenuItem(s("分享", "Share"), { share(); close() }, systemName = "square.and.arrow.up", backdrop = backdrop)
+                GlasmioMenuItem(s("另存为", "Save As"), { useFile(row) { actions.export(it) }; close() },
+                    systemName = "folder", backdrop = backdrop)
+                GlasmioMenuItem(s("详细信息", "Details"), { useFile(row) { actions.details(it) }; close() },
+                    systemName = "info.circle", backdrop = backdrop)
+                GlasmioMenuItem(s("删除", "Delete"), { remove(); close() }, destructive = true, systemName = "trash", backdrop = backdrop)
+            } else {
+                if (controllable) {
+                    GlasmioMenuItem(if (paused) s("继续下载", "Resume") else s("暂停", "Pause"), {
+                        DownloadTaskControls.send(host, row, if (paused) DownloadTaskControls.RESUME else DownloadTaskControls.PAUSE)
+                        close()
+                    }, systemName = if (paused) "play.fill" else "pause.fill", backdrop = backdrop)
+                    GlasmioMenuItem(s("取消下载", "Cancel download"), { cancellation = row; close() },
+                        destructive = true, systemName = "xmark.circle", backdrop = backdrop)
+                }
+                GlasmioMenuItem(s("任务详情", "Task details"), { DesignDownloads.open(host, row, actions); close() },
+                    systemName = "info.circle", backdrop = backdrop)
+            }
+        }
+    }
+
+    private fun taskLabel(s: WorkspaceStrings, row: JSONObject): String {
+        val state = row.optString("state")
+        if (state == "downloading" && row.optBoolean("paused")) return s("已暂停", "Paused")
+        return s(DownloadTasks.label(state), when (state) {
+            "preparing" -> "Connecting"
+            "downloading" -> "Downloading"
+            "paused" -> "Paused"
+            "choosing" -> "Choose destination"
+            "saving" -> "Saving"
+            "cancelled" -> "Cancelled"
+            else -> "Failed"
+        })
+    }
+
+    private val cobalt = Color(0xFF3478F6)
+
+    @Composable
+    private fun TaskProgress(s: WorkspaceStrings, row: JSONObject, state: String) {
+        val total = row.optLong("total", -1)
+        val paused = row.optBoolean("paused")
+        val busy = DownloadListPolicy.busy(state) && !paused
+        val updated = row.optLong("updated")
+        val stale = busy && updated > 0 && System.currentTimeMillis() - updated > 15000
+        val speed = row.optLong("speed")
+        val rate = if (state == "downloading" && busy && !stale && speed > 0) " · ${DownloadTasks.amount(speed)}/s" else ""
+        val reason = row.optString("reason")
+        val colors = GlasmioTheme.colors
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (total > 0) {
+                val progress = (row.optLong("received").toFloat() / total).coerceIn(0f, 1f)
+                GlasmioProgressView(progress, Modifier.fillMaxWidth(), progressTintColor = cobalt)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (total <= 0 && busy) GlasmioProgressIndicator(color = cobalt, size = 16.dp)
+                Text(DownloadTasks.progress(row) + rate, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
+                    color = colors.secondaryContent)
+            }
+            if (reason.isNotEmpty()) Text(reason, color = colors.destructive, style = IosTypography.footnote)
+            if (stale) Text(s("进度暂未更新", "Waiting for progress"), color = colors.secondaryContent, style = IosTypography.footnote)
+        }
+    }
+
+    @Composable
+    private fun Confirmations(s: WorkspaceStrings) {
+        val files = deletion
+        val task = cancellation
+        val count = files.size
+        val message = if (task != null) DownloadMetadataValues.name(task) else files.take(3)
+            .joinToString("\n") { DownloadMetadataValues.name(it) } + if (count > 3) "\n…" else ""
+        fun dismiss() {
+            deletion = emptyList()
+            cancellation = null
+        }
+        GlasmioAlertDialog(
+            visible = count > 0 || task != null, onDismissRequest = ::dismiss,
+            title = if (task != null) s("取消下载？", "Cancel download?")
+                else s("永久删除 $count 个文件？", if (count == 1) "Delete this file permanently?" else "Delete $count files permanently?"),
+            message = message,
+            buttons = listOf(
+                GlasmioAlertButtonSpec(s("返回", "Back"), ::dismiss, GlasmioAlertButtonRole.Cancel),
+                GlasmioAlertButtonSpec(if (task != null) s("取消下载", "Cancel download") else s("删除", "Delete"), {
+                    dismiss()
+                    when {
+                        task != null -> DownloadTaskControls.send(host, task, DownloadTaskControls.CANCEL)
+                        collecting -> deleteSelection(files, s)
+                        files.size == 1 -> actions.remove(files.single())
+                    }
+                }, GlasmioAlertButtonRole.Destructive)
+            )
+        )
     }
 }

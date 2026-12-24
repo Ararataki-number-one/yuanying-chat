@@ -8,7 +8,6 @@ import android.graphics.*;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.os.Build;
 import java.io.IOException;
 import android.text.*;
 import android.view.Gravity;
@@ -72,7 +71,7 @@ final class EnvironmentEditorUi {
     TextView h=new TextView(c);h.setText(title);h.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12f);
     h.setTypeface(ReferenceUi.TYPE_SEMIBOLD);h.setLetterSpacing(0.045f);h.setTextColor(tone(0xff4e535e,0xff949ba8));ReferenceUi.crisp(h);
     h.setPadding(DesignUi.dp(c,16),DesignUi.dp(c,parent.getChildCount()==0?6:20),DesignUi.dp(c,16),DesignUi.dp(c,6));
-    if(Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);
+    h.setAccessibilityHeading(true);
     parent.addView(h,new LinearLayout.LayoutParams(-1,-2));
   }
 
@@ -686,20 +685,16 @@ final class EnvironmentEditorUi {
     if(window!=null){
       window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
       window.setDimAmount(0f);
-      if(Build.VERSION.SDK_INT>=30){
-        window.setDecorFitsSystemWindows(false);
-        root.setOnApplyWindowInsetsListener((v,ins)->{
-          android.graphics.Insets safe=ins.getInsets(
-              android.view.WindowInsets.Type.systemBars()
-                  |android.view.WindowInsets.Type.displayCutout()
-                  |android.view.WindowInsets.Type.ime());
-          v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
-          return ins;
-        });
-        root.requestApplyInsets();
-      }else{
-        root.setFitsSystemWindows(true);
-      }
+      window.setDecorFitsSystemWindows(false);
+      root.setOnApplyWindowInsetsListener((v,ins)->{
+        android.graphics.Insets safe=ins.getInsets(
+            android.view.WindowInsets.Type.systemBars()
+                |android.view.WindowInsets.Type.displayCutout()
+                |android.view.WindowInsets.Type.ime());
+        v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+        return ins;
+      });
+      root.requestApplyInsets();
       window.setLayout(-1,-1);
       AppAppearance.window(window);
       window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ReferenceUi.canvasBg()));

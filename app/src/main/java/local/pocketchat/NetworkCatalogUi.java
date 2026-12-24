@@ -2,7 +2,6 @@ package local.pocketchat;
 
 import android.app.Activity;
 import android.graphics.Color;
-import android.os.Build;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -40,7 +39,7 @@ final class NetworkCatalogUi {
   void listHeader(String name,Runnable add){
     LinearLayout head=DesignUi.row(a);head.setPadding(dp(2),0,0,0);
     TextView title=NetworkWorkspaceStyle.text(a,name,17,ReferenceUi.TEXT,true);
-    if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
+    title.setAccessibilityHeading(true);
     head.addView(title,new LinearLayout.LayoutParams(0,-2,1));
     Button create=NetworkWorkspaceStyle.smallAction(a,"＋ 添加",add);
     create.setContentDescription("添加"+name);

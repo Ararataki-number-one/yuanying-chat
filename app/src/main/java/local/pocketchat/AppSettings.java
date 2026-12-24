@@ -8,6 +8,8 @@ final class AppSettings {
   static boolean bool(Context c,String key,boolean fallback){return Boolean.parseBoolean(get(c,key,String.valueOf(fallback)));}
   static boolean backgroundCompletionNotice(Context c){return bool(c,"backgroundCompletionNotice",false);}
   static int requestedDefault(Context c){try{return Integer.parseInt(get(c,"defaultSlot","0"));}catch(Exception invalid){return -1;}}
+  // The default-environment host suite also validates legacy slot eligibility on API 27.
+  @SuppressWarnings("ObsoleteSdkInt")
   static boolean eligibleDefault(org.json.JSONObject row){int slot=row.optInt("slot",-1);return slot>=0&&slot<Profiles.MAX&&(android.os.Build.VERSION.SDK_INT>=28||slot==0)&&row.optBoolean("created")&&!row.optBoolean("deleting");}
   static boolean selectable(org.json.JSONObject row){return eligibleDefault(row)&&!row.optBoolean("resetting");}
   static int firstAvailable(org.json.JSONArray rows,int excluded){for(int i=0;i<rows.length();i++){org.json.JSONObject row=rows.optJSONObject(i);if(row!=null&&row.optInt("slot",-1)!=excluded&&selectable(row))return row.optInt("slot");}return -1;}

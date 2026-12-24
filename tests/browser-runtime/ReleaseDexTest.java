@@ -11,6 +11,10 @@ import java.util.zip.ZipFile;
 /** Offline DEX contract. References and string literals do not count as class or method definitions. */
 public final class ReleaseDexTest {
   private static final String BRIDGE = "Llocal/pocketchat/PocketRustCore;";
+  private static final String GLASS = "Lio/github/neoruaa/glasmio/glass/LiquidMenuNativeField;";
+  private static final Set<String> GLASS_METHODS = Set.of(
+      "buildNative([FFFFII[FI[F)Z", "packNative([FIIILjava/nio/ByteBuffer;)Z",
+      "buildContactNative([FFFFIIF[F)Z", "buildNavigationPathNative([F[F)I", "releaseNative()V");
   private static final String YAML = "Lorg/yaml/snakeyaml/TypeDescription;";
   private static final int STATIC = 0x8;
   private static final int NATIVE = 0x100;
@@ -73,8 +77,8 @@ public final class ReleaseDexTest {
     return result.append(')').append(type(dex.getInt(proto + 4))).toString().replace("Ljava/lang/String;", "L");
   }
 
-  private void verifyBridge(int owner, int classData) {
-    require(classData != 0, "empty PocketRustCore");
+  private void verifyBridge(int owner, int classData, boolean rust) {
+    require(classData != 0, "empty JNI class");
     ByteBuffer cursor = dex.duplicate().position(classData);
     int fields = uleb(cursor) + uleb(cursor);
     int direct = uleb(cursor);
@@ -83,7 +87,7 @@ public final class ReleaseDexTest {
       uleb(cursor); // field_idx_diff
       uleb(cursor); // access_flags
     }
-    Set<String> missing = new HashSet<>(EXPECTED);
+    Set<String> missing = new HashSet<>(rust ? EXPECTED : GLASS_METHODS);
     int methodIndex = 0;
     for (int i = 0; i < direct + virtual; i++) {
       if (i == direct) methodIndex = 0;
@@ -92,7 +96,7 @@ public final class ReleaseDexTest {
       int code = uleb(cursor);
       if ((flags & NATIVE) == 0) continue;
       String name = signature(methodIndex, owner);
-      require(i < direct && (flags & STATIC) != 0 && code == 0, "invalid JNI flags or code " + name);
+      require(i < direct && ((flags & STATIC) != 0) == rust && code == 0, "invalid JNI flags or code " + name);
       require(missing.remove(name), "unexpected or duplicate JNI signature " + name);
     }
     require(missing.isEmpty(), "missing JNI methods " + missing);
@@ -105,9 +109,9 @@ public final class ReleaseDexTest {
       int definition = start + 32 * i;
       int owner = dex.getInt(definition);
       String name = type(owner);
-      if (!BRIDGE.equals(name) && !YAML.equals(name)) continue;
+      if (!BRIDGE.equals(name) && !GLASS.equals(name) && !YAML.equals(name)) continue;
       require(classes.add(name), "duplicate DEX definition " + name);
-      if (BRIDGE.equals(name)) verifyBridge(owner, dex.getInt(definition + 24));
+      if (!YAML.equals(name)) verifyBridge(owner, dex.getInt(definition + 24), BRIDGE.equals(name));
     }
   }
 
@@ -125,10 +129,11 @@ public final class ReleaseDexTest {
           }
         }
       }
+      require(classes.contains(GLASS), "missing LiquidMenuNativeField definition");
       require(classes.contains(YAML), "missing SnakeYAML TypeDescription definition");
       require(classes.contains(BRIDGE), "missing PocketRustCore definition");
       System.out.println("  [OK] " + Path.of(apk).getFileName()
-          + " DEX TypeDescription + PocketRustCore 23/23 static native signatures");
+          + " DEX TypeDescription + PocketRustCore 23/23 static native signatures + Glasmio 5/5 instance native signatures");
     }
   }
 }

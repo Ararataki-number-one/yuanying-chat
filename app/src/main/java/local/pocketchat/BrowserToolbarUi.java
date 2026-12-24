@@ -141,7 +141,7 @@ final class BrowserToolbarUi {
     view.setTextSize(14);view.setSingleLine(true);view.setEllipsize(TextUtils.TruncateAt.END);
     view.setTypeface(ReferenceUi.TYPE_MEDIUM);
     view.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);view.setIncludeFontPadding(true);
-    if(android.os.Build.VERSION.SDK_INT>=28)view.setFallbackLineSpacing(true);
+    view.setFallbackLineSpacing(true);
     view.setTextColor(DesignUi.GLASS_INK);view.setHintTextColor(DesignUi.GLASS_MUTED);
     view.setMinWidth(0);view.setMinimumWidth(0);view.setMinHeight(ReferenceUi.dp(context,48));view.setMinimumHeight(ReferenceUi.dp(context,48));
     view.setPadding(ReferenceUi.dp(context,14),ReferenceUi.dp(context,8),ReferenceUi.dp(context,14),ReferenceUi.dp(context,8));

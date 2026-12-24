@@ -2,7 +2,6 @@ package local.pocketchat;
 
 import android.app.Dialog;
 import android.content.Context;
-import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -91,20 +90,16 @@ final class EnvironmentCreationWizard {
     if(w!=null){
       w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
       w.setDimAmount(0f);
-      if(Build.VERSION.SDK_INT>=30){
-        w.setDecorFitsSystemWindows(false);
-        screen.setOnApplyWindowInsetsListener((v,ins)->{
-          android.graphics.Insets safe=ins.getInsets(
-              android.view.WindowInsets.Type.systemBars()
-                  |android.view.WindowInsets.Type.displayCutout()
-                  |android.view.WindowInsets.Type.ime());
-          v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
-          return ins;
-        });
-        screen.requestApplyInsets();
-      }else{
-        screen.setFitsSystemWindows(true);
-      }
+      w.setDecorFitsSystemWindows(false);
+      screen.setOnApplyWindowInsetsListener((v,ins)->{
+        android.graphics.Insets safe=ins.getInsets(
+            android.view.WindowInsets.Type.systemBars()
+                |android.view.WindowInsets.Type.displayCutout()
+                |android.view.WindowInsets.Type.ime());
+        v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+        return ins;
+      });
+      screen.requestApplyInsets();
       w.setLayout(-1,-1);
       AppAppearance.window(w);
       w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ReferenceUi.canvasBg()));

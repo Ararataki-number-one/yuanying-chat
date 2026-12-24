@@ -230,6 +230,7 @@ final class BrowserFiles {
           item.getSuggestedName(),item.getMimeType());
       if(!downloadCurrent(job))throw new IOException("浏览器连接已变化，未开始下载");
       transfer=job;
+      job.controls.attach(activity);
       callback.allow(job.payload.getAbsolutePath());
       main.postDelayed(job.monitor,500);
       message("开始下载文件…");
@@ -257,8 +258,9 @@ final class BrowserFiles {
     if(count>BrowserDownloadTransfer.MAX_BYTES||total>BrowserDownloadTransfer.MAX_BYTES){
       failTransfer(job,"文件超过 512 MB 下载限额",false);return;
     }
-    job.task.progress(Math.max(count,0),total);
+    job.task.progress(Math.max(count,0),total,item.getCurrentSpeed(),item.isPaused());
     if(!item.isComplete()){
+      if(item.isPaused()){message("下载已暂停");return;}
       long safeCount=Math.max(count,0);
       if(total>0){
         int pct=(int)Math.min(100L,safeCount*100L/total);
@@ -280,6 +282,7 @@ final class BrowserFiles {
       failTransfer(job,mismatch.getMessage(),false);return;
     }
     job.saving=true;
+    job.controls.detach();
     main.removeCallbacks(job.monitor);
     String fileName=format.name==null?unnamedFile(format.mime):format.name;
     BrowserDownloadTransfer.Result completed=new BrowserDownloadTransfer.Result(job.payload,target,"",format.mime,count);
@@ -343,6 +346,7 @@ final class BrowserFiles {
   private void failTransfer(Transfer job,String reason,boolean cancelled){
     if(job==null||job.cancelled)return;
     job.cancelled=true;
+    job.controls.detach();
     main.removeCallbacks(job.monitor);
     try{if(!job.source.isClosed())job.source.cancelDownload(job.id);}catch(RuntimeException ignored){}
     job.task.fail(ChromiumDownloadTasks.failure(new IOException(reason),cancelled));
@@ -554,6 +558,7 @@ final class BrowserFiles {
     final ChromiumRouteLease.Handle lease;
     final ChromiumDownloadTasks.Lease taskLease;
     final ChromiumDownloadTasks.Task task;
+    final DownloadTaskControls controls;
     final EnvironmentSpec.Identity owner;
     final Object routeStamp;
     final Runnable monitor=this::watch;
@@ -565,6 +570,15 @@ final class BrowserFiles {
       this.directory=directory;this.lease=lease;this.taskLease=taskLease;this.task=task;this.owner=owner;this.routeStamp=routeStamp;
       this.suggestedName=suggestedName;this.suggestedMime=suggestedMime;
       payload=new File(directory,"payload.part");
+      controls=new DownloadTaskControls(task.id,this::control);
+    }
+    private void control(int command){
+      if(destroyed||transfer!=this||saving||cancelled)return;
+      try{
+        if(command==DownloadTaskControls.CANCEL)cancelActiveDownload();
+        else if(command==DownloadTaskControls.PAUSE)source.pauseDownload(id);
+        else if(command==DownloadTaskControls.RESUME&&downloadCurrent(this))source.resumeDownload(id);
+      }catch(RuntimeException unavailable){message("当前下载状态已变化");}
     }
     private void watch(){
       if(destroyed||transfer!=this||saving||cancelled)return;

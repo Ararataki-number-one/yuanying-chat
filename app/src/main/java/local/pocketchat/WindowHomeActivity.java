@@ -54,11 +54,13 @@ public class WindowHomeActivity extends ThemedActivity {
 
   @Override public void onCreate(Bundle state){
     super.onCreate(state);
-    if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
     screen=new HomeWorkbenchScreen(this);
     setContentView(screen.view());
     Context workspaceContext=Profiles.global(this);
-    snapshotQueue=new EnvironmentRefreshQueue<>(snapshotWorker,task->handler.post(task),()->EnvironmentHomeSnapshot.read(workspaceContext),this::acceptSnapshot,error->{if(workspaceVisible)showProblem(SNAPSHOT_READ_PROBLEM);});
+    snapshotQueue=new EnvironmentRefreshQueue<>(snapshotWorker,task->handler.post(task),
+        ()->EnvironmentHomeSnapshot.read(workspaceContext),
+        value->{screen.finishRefresh();acceptSnapshot(value);},
+        error->{screen.finishRefresh();if(workspaceVisible)showProblem(SNAPSHOT_READ_PROBLEM);});
 
     // This small workspace always shows every eligible environment. Old saved
     // searches and views must never silently hide a card on this page.
@@ -102,7 +104,6 @@ public class WindowHomeActivity extends ThemedActivity {
     super.onConfigurationChanged(config);
     renderCached();
   }
-  @Override public void onBackPressed(){if(selecting){setSelecting(false);return;}if(!activeFilter.isEmpty()){activeFilter="";renderCached();return;}super.onBackPressed();}
   Set<Integer> live(){return snapshot==null?Collections.emptySet():snapshot.running;}
   int lastWindow(){return AppSettings.recentSlot(this);}
   static boolean matches(JSONObject row,String query,String group){
@@ -345,7 +346,6 @@ public class WindowHomeActivity extends ThemedActivity {
   void openWindow(int id,String action){
     if(id<0||id>=Profiles.MAX)return;
     if(!ProfileCatalog.get(this).available(id))return;
-    if(id>0&&Build.VERSION.SDK_INT<28){showProblem("独立环境需要 Android 9 或更新版本");return;}
     ProfileCatalog.get(this).opened(id);
     Intent opening="chat".equals(action)?EnvironmentOverviewUi.browserOpening(this,id):new Intent(this,Profiles.activity(id)).putExtra("openWindowAction",action).putExtra("returnToEnvironmentList","edit".equals(action))
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
@@ -353,7 +353,6 @@ public class WindowHomeActivity extends ThemedActivity {
   }
   void createWindow(){
     if(preparing)return;
-    if(Build.VERSION.SDK_INT<28){showProblem("独立环境需要 Android 9 或更新版本");return;}
     JSONArray rows=ProfileCatalog.get(this).list();
     JSONObject next=firstEmptySlot(rows);
     if(next==null){showProblem("已达到 8 个环境");return;}

@@ -6,6 +6,7 @@ C begins before B selection and returns a positive delay during B verification.
 This is bounded JVM fault injection, not native/Android/real-network evidence.
 """
 import argparse
+import os
 import hashlib
 import importlib.util
 import json
@@ -61,13 +62,14 @@ def main():
     work=args.output.parent/(args.output.stem+'-host');work.mkdir(parents=True,exist_ok=True)
     java_file=work/'NativeNetwork.java';java_file.write_text(harness)
     clock=work/'SystemClock.java';clock.write_text('package android.os;public class SystemClock{public static volatile long offset;public static long elapsedRealtime(){return System.nanoTime()/1000000+offset;}public static void advance(long delta){offset+=delta;}}')
-    production=[ROOT/'app/src/main/java/local/pocketchat'/name for name in ('ChromiumRouteLease.java','NetworkHealthPolicy.java','NetworkWork.java','NetworkDiagnostics.java','LatencyProbePolicy.java')]
+    production=[ROOT/'app/src/main/java/local/pocketchat'/name for name in ('ChromiumRouteLease.java', 'Sha256.java', 'NetworkRoutePolicy.java','NetworkHealthPolicy.java','NetworkWork.java','NetworkDiagnostics.java','LatencyProbePolicy.java')]
+    production+=sorted((ROOT/'tests/network-lease-boundary').rglob('*.java'))
     inputs=[*production,helper,suite_path,ROOT/'tests/network-recovery-host/RecoverySearchHarness.java.txt',boundary,Path(__file__).resolve()]
     hashes={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
     compile_run=subprocess.run([str(args.java_home/'bin/javac'),'-encoding','UTF-8','-cp',str(args.json_jar),'-d',str(work),str(java_file),str(clock),*map(str,production)],capture_output=True,text=True,timeout=60)
     (work/'compile.stdout').write_text(compile_run.stdout);(work/'compile.stderr').write_text(compile_run.stderr)
     if compile_run.returncode:raise RuntimeError(compile_run.stderr)
-    run=subprocess.run([str(args.java_home/'bin/java'),'-cp',str(work)+':'+str(args.json_jar),'local.pocketchat.NativeNetwork',args.scenario],capture_output=True,text=True,timeout=30)
+    run=subprocess.run([str(args.java_home/'bin/java'),'-cp',str(work)+os.pathsep+str(args.json_jar),'local.pocketchat.NativeNetwork',args.scenario],capture_output=True,text=True,timeout=30)
     (work/'execution.stdout').write_text(run.stdout);(work/'execution.stderr').write_text(run.stderr)
     value=json.loads(run.stdout)
     unchanged=source_path.read_text()==source and all(hashlib.sha256((ROOT/p).read_bytes()).hexdigest()==digest for p,digest in hashes.items())

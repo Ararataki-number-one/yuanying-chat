@@ -47,7 +47,7 @@ final class AppAppearance {
   static void install(Application app){
     // UI preferences belong to the application's own activity processes.
     if(android.os.Process.myUid()!=app.getApplicationInfo().uid)return;
-    if(Build.VERSION.SDK_INT>=28&&!AppearanceColors.ownsUi(app.getPackageName(),Application.getProcessName()))return;
+    if(!AppearanceColors.ownsUi(app.getPackageName(),Application.getProcessName()))return;
     installed=true;
     refresh(app);
     IntentFilter filter=new IntentFilter(app.getPackageName()+".APPEARANCE_CHANGED");
@@ -89,16 +89,21 @@ final class AppAppearance {
   static void detach(Activity a){activities.remove(a);}
   static void window(Window w){
     if(w==null)return;
-    w.setStatusBarColor(ReferenceUi.CHAT_BG);w.setNavigationBarColor(DesignUi.CARD);
+    Window.Callback owner=w.getCallback();
+    boolean edge=owner instanceof WindowHomeActivity||owner instanceof DownloadCenterActivity
+        ||owner instanceof AppSettingsActivity||owner instanceof EnvironmentConfigBackupActivity
+        ||owner instanceof BrandLaunchActivity;
+    if(edge)w.setDecorFitsSystemWindows(false);
+    w.setStatusBarColor(edge?Color.TRANSPARENT:ReferenceUi.CHAT_BG);
+    w.setNavigationBarColor(edge?Color.TRANSPARENT:DesignUi.CARD);
     int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
     View decor=w.getDecorView();decor.setSystemUiVisibility(dark?decor.getSystemUiVisibility()&~flags:decor.getSystemUiVisibility()|flags);
-    if(Build.VERSION.SDK_INT>=29){w.setNavigationBarContrastEnforced(false);w.setStatusBarContrastEnforced(false);decor.setForceDarkAllowed(false);}
-    if(Build.VERSION.SDK_INT>=30&&w.getInsetsController()!=null)w.getInsetsController().setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+    w.setNavigationBarContrastEnforced(false);w.setStatusBarContrastEnforced(false);decor.setForceDarkAllowed(false);
+    if(w.getInsetsController()!=null)w.getInsetsController().setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
     w.setBackgroundDrawable(new ColorDrawable(DesignUi.BG));
   }
   static void watch(Dialog d){dialogs.add(d);}
   static void dialogBlur(Window window,Context context){
-    if(Build.VERSION.SDK_INT<31)return;
     int radius=Ui.dp(context,18);
     WindowManager.LayoutParams attributes=window.getAttributes();
     attributes.flags|=WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
@@ -165,8 +170,8 @@ final class AppAppearance {
     }
     int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;View decor=d.getWindow().getDecorView();
     decor.setSystemUiVisibility(dark?decor.getSystemUiVisibility()&~flags:decor.getSystemUiVisibility()|flags);
-    if(Build.VERSION.SDK_INT>=29)decor.setForceDarkAllowed(false);
-    if(Build.VERSION.SDK_INT>=30&&d.getWindow().getInsetsController()!=null)
+    decor.setForceDarkAllowed(false);
+    if(d.getWindow().getInsetsController()!=null)
       d.getWindow().getInsetsController().setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
   }
   static AlertDialog.Builder dialog(Context c){

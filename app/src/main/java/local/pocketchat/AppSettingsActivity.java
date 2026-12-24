@@ -1,7 +1,6 @@
 package local.pocketchat;
 
 import android.content.Intent;
-import android.os.Build;
 import android.os.Bundle;
 
 /** App-wide preferences remain independent of any running browser. */
@@ -36,7 +35,6 @@ public class AppSettingsActivity extends ThemedActivity {
 
   @Override public void onCreate(Bundle state){
     super.onCreate(state);
-    if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
     screen=new SettingsComposeScreen(this);
     setContentView(screen.view());
   }

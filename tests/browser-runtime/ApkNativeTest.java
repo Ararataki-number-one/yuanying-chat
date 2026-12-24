@@ -4,7 +4,9 @@ import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipFile;
+import java.nio.charset.StandardCharsets;
 
 /** Read the ELF program headers from the actual APK, including transitive Compose/Cefrium libraries. */
 public final class ApkNativeTest {
@@ -12,14 +14,48 @@ public final class ApkNativeTest {
     if (!condition) throw new AssertionError("Invalid ELF/ABI or 16 KiB alignment: " + name);
   }
 
+  // Verify the actual SFCompose payload index, including dynamically selected glyphs.
+  private static void checkSymbols(ZipFile apk) throws Exception {
+    String root = "assets/glasmio/sfcompose/";
+    String symbols = """
+        app.badge archivebox.fill arrow.counterclockwise arrow.down.circle arrow.down.circle.fill
+        arrow.left.arrow.right arrow.trianglehead.2.clockwise.rotate.90 arrow.up.arrow.down
+        arrow.up.document bell.badge bookmark checkmark.circle checkmark.circle.fill chevron.left
+        chevron.right circle clock command document dot.radiowaves.left.and.right ellipsis
+        ellipsis.circle exclamationmark.bubble externaldrive externaldrive.badge.icloud film.fill folder
+        gearshape globe info.circle line.3.horizontal.decrease.circle
+        line.3.horizontal.decrease.circle.fill lock.shield magnifyingglass minus.circle network
+        pause.fill photo.fill play.fill plus safari shield.lefthalf.filled slider.horizontal.3 sparkles
+        square.and.arrow.up square.stack square.stack.3d.up square.stack.fill star.fill sun.max
+        text.document text.document.fill text.pad.header text.page.badge.magnifyingglass trash
+        xmark.circle
+        """;
+    Set<String> missing = new HashSet<>(Set.of(symbols.trim().split("\\s+")));
+    int count = missing.size();
+    try (InputStream stream = new GZIPInputStream(apk.getInputStream(apk.getEntry(root + "index.sfc")))) {
+      String index = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+      for (String name : symbols.trim().split("\\s+")) {
+        String prefix = "\nsymbols/" + name + ".json\t";
+        int start = index.indexOf(prefix);
+        if (start < 0) continue;
+        start += prefix.length();
+        String chunk = index.substring(start, index.indexOf('\t', start));
+        if (apk.getEntry(root + chunk + ".sfc") != null) missing.remove(name);
+      }
+    }
+    if (!missing.isEmpty()) throw new AssertionError("Missing SFCompose payloads " + missing);
+    System.out.printf("  [OK] %d SFCompose symbols in %s%n", count, Path.of(apk.getName()).getFileName());
+  }
+
   public static void main(String[] args) throws Exception {
     for (String file : args) {
       Path path = Path.of(file);
       String abi = path.getFileName().toString().contains("-arm64-v8a-") ? "arm64-v8a" : "x86_64";
       int machine = abi.equals("arm64-v8a") ? 183 : 62;
-      Set<String> missing = new HashSet<>(Set.of("libcef.so", "libmihomo.so", "libpocket_core.so"));
+      Set<String> missing = new HashSet<>(Set.of("libcef.so", "libmihomo.so", "libpocket_core.so", "libglasmio_liquid_menu_sdf.so"));
       int count = 0, segments = 0;
       try (ZipFile apk = new ZipFile(file)) {
+        checkSymbols(apk);
         for (var e : apk.stream().filter(it -> it.getName().startsWith("lib/") && it.getName().endsWith(".so")).toList()) {
           String name = e.getName();
           check(name.startsWith("lib/" + abi + "/"), name);

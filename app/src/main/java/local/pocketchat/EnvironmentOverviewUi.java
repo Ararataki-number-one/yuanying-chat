@@ -3,7 +3,6 @@ package local.pocketchat;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Window;
@@ -106,7 +105,7 @@ final class EnvironmentOverviewUi {
     if(window!=null){
       window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
       window.setDimAmount(0);
-      if(Build.VERSION.SDK_INT>=30)window.setDecorFitsSystemWindows(false);
+      window.setDecorFitsSystemWindows(false);
       window.setLayout(-1,-1);
       AppAppearance.window(window);
       window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(ReferenceUi.canvasBg()));

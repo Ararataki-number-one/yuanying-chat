@@ -5,7 +5,6 @@ import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.*;
@@ -41,7 +40,6 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
         pendingExportIsPcenv=EnvironmentBundleCodec.isPcenvFile(encrypted);
       }
     }else if(state!=null&&state.getBoolean(IMPORT_PICKER_PENDING))picker=IMPORT;
-    if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
     screen=new BackupComposeScreen(this);
     setContentView(screen.view());
     if(picker==EXPORT)message("请选择备份保存位置");

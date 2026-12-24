@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Execute the full production Client against explicit, controlled Android API adapters."""
-import argparse, hashlib, json, pathlib, re, shutil, subprocess, tempfile
+import argparse, os, hashlib, json, pathlib, re, shutil, subprocess, tempfile
 
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 HERE=pathlib.Path(__file__).resolve().parent
@@ -35,7 +35,7 @@ def load_before_snapshot():
     if (set(metadata)!=set(expected)|{'scope'} or any(type(metadata.get(key))is not type(value) or metadata.get(key)!=value for key,value in expected.items())
             or not isinstance(metadata['scope'],str) or not metadata['scope']):
         raise ValueError('Immutable before-source provenance differs')
-    client=(HERE/metadata['snapshotFile']).read_bytes();helper=(ROOT/metadata['sharedHelperPath']).read_bytes()
+    client=(HERE/metadata['snapshotFile']).read_bytes().replace(b'\r\n',b'\n');helper=(ROOT/metadata['sharedHelperPath']).read_bytes()
     if len(client)!=metadata['bytes'] or sha(client)!=BEFORE_CLIENT_SHA256 or len(helper)!=metadata['sharedHelperBytes'] or sha(helper)!=BEFORE_J_SHA256:
         raise ValueError('Immutable full before class or shared whole J differs')
     return client,helper,metadata
@@ -139,7 +139,7 @@ def main():
             (run_dir/(name+'-compile-stdout.log')).write_bytes(compile_run.stdout)
             (run_dir/(name+'-compile-stderr.log')).write_bytes(compile_run.stderr)
             if compile_run.returncode:raise RuntimeError(name+' compile failed: '+compile_run.stderr.decode())
-            execute=subprocess.run([java,'-cp',str(classes)+':'+str(jar),'local.pocketchat.NetworkTransportClientHost'],cwd=ROOT,capture_output=True,timeout=45)
+            execute=subprocess.run([java,'-cp',str(classes)+os.pathsep+str(jar),'local.pocketchat.NetworkTransportClientHost'],cwd=ROOT,capture_output=True,timeout=45)
             (run_dir/(name+'-stdout.log')).write_bytes(execute.stdout);(run_dir/(name+'-stderr.log')).write_bytes(execute.stderr)
             report=json.loads(execute.stdout)
             (run_dir/(name+'-report.json')).write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')

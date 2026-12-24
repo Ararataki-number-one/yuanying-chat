@@ -1,4 +1,5 @@
 package local.pocketchat;
+import java.io.IOException;
 import android.app.Activity;import android.os.Build;import android.content.*;import android.database.*;import android.database.sqlite.*;import org.json.*;import java.util.*;
 public final class DefaultEnvironmentHost{
  static final JSONArray checks=new JSONArray();static void check(String name,boolean pass){checks.put(J.obj("name",name,"pass",pass));}
@@ -210,3 +211,4 @@ class EnvironmentOverviewUi {
   /* OPENING_HELPERS */
 }
 class SystemClock{static long elapsedRealtime(){return 123456L;}}
+class ReferenceUi{static void applyTabCrossfade(Activity activity){}}

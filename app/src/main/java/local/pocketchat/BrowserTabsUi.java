@@ -12,7 +12,6 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -105,18 +104,14 @@ final class BrowserTabsUi {
     LinearLayout root = DesignUi.column(a);
     root.setBackgroundColor(ReferenceUi.canvasBg());
     root.setContentDescription("网页窗口");
-    if (Build.VERSION.SDK_INT >= 30) {
-      root.setOnApplyWindowInsetsListener((v, ins) -> {
-        android.graphics.Insets safe = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-        if (v.getPaddingLeft() != safe.left || v.getPaddingTop() != safe.top
-            || v.getPaddingRight() != safe.right || v.getPaddingBottom() != safe.bottom) {
-          v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-        }
-        return WindowInsets.CONSUMED;
-      });
-    } else {
-      root.setFitsSystemWindows(true);
-    }
+    root.setOnApplyWindowInsetsListener((v, ins) -> {
+      android.graphics.Insets safe = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+      if (v.getPaddingLeft() != safe.left || v.getPaddingTop() != safe.top
+          || v.getPaddingRight() != safe.right || v.getPaddingBottom() != safe.bottom) {
+        v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+      }
+      return WindowInsets.CONSUMED;
+    });
 
     LinearLayout headerHost = DesignUi.column(a);
     headerHost.setBackgroundColor(ReferenceUi.canvasBg());
@@ -531,7 +526,7 @@ final class BrowserTabsUi {
     if (window != null) {
       window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
       window.setDimAmount(0f);
-      if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false);
+      window.setDecorFitsSystemWindows(false);
       window.setLayout(-1, -1);
       AppAppearance.window(window);
       window.setBackgroundDrawable(new ColorDrawable(ReferenceUi.canvasBg()));

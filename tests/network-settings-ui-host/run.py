@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exact production UI helpers; no Android UI/lifecycle execution claim."""
-import argparse,hashlib,importlib.util,json,pathlib,subprocess
+import argparse,os,hashlib,importlib.util,json,pathlib,subprocess
 parser=argparse.ArgumentParser();parser.add_argument('--java-home',required=True,type=pathlib.Path);parser.add_argument('--json-jar',required=True,type=pathlib.Path);parser.add_argument('--output',required=True,type=pathlib.Path);args=parser.parse_args()
 root=pathlib.Path(__file__).resolve().parents[2];work=root/'work/network-settings-ui-host';work.mkdir(parents=True,exist_ok=True)
 spec=importlib.util.spec_from_file_location('extract',root/'tools/gecko/run_network_core_host.py'); extract=importlib.util.module_from_spec(spec); spec.loader.exec_module(extract)
@@ -99,10 +99,10 @@ public class UiSnapshotTest {
 p=work/'UiSnapshotTest.java';p.write_text(p.read_text().replace('待应用\n已保存','待应用\\n已保存'))
 jdk=args.java_home/'bin';jar=args.json_jar
 policy=root/'app/src/main/java/local/pocketchat/NetworkOptimizationPolicy.java'
-subprocess.run([str(jdk/'javac'),'-encoding','UTF-8','-cp',str(jar),'-d',str(work),str(p),str(policy),str(root/'app/src/main/java/local/pocketchat/Sha256.java'),str(root/'tests/browser-runtime/NetworkOptimizationPolicyTest.java')],check=True)
+subprocess.run([str(jdk/'javac'),'-encoding','UTF-8','-cp',str(jar),'-d',str(work),str(p),str(policy),str(policy.with_name('NetworkRoutePolicy.java')),str(root/'app/src/main/java/local/pocketchat/Sha256.java'),str(root/'tests/browser-runtime/NetworkOptimizationPolicyTest.java')],check=True)
 results={}
 for test in ['UiSnapshotTest','NetworkOptimizationPolicyTest']:
- run=subprocess.run([str(jdk/'java'),'-cp',str(work)+':'+str(jar),'local.pocketchat.'+test],check=True,text=True,capture_output=True);results[test]=json.loads(run.stdout)
-files=[source,policy,root/'app/src/main/java/local/pocketchat/Sha256.java',root/'tests/NetworkReferenceTestActivity.java',pathlib.Path(__file__)]
+ run=subprocess.run([str(jdk/'java'),'-cp',str(work)+os.pathsep+str(jar),'local.pocketchat.'+test],check=True,text=True,capture_output=True);results[test]=json.loads(run.stdout)
+files=[source,policy,policy.with_name('NetworkRoutePolicy.java'),root/'app/src/main/java/local/pocketchat/Sha256.java',root/'tests/NetworkReferenceTestActivity.java',pathlib.Path(__file__)]
 report={'results':results,'sourceCommit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip(),'sourceDirty':bool(subprocess.check_output(['git','status','--porcelain'],cwd=root,text=True)),'files':{str(f.relative_to(root)):hashlib.sha256(f.read_bytes()).hexdigest() for f in files},'actualAndroidExecution':False,'extractedMethods':names}
 args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n');print(json.dumps(results,ensure_ascii=False))

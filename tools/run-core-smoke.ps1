@@ -122,38 +122,22 @@ if (-not $SkipGradleBuild) {
     $env:JAVA_HOME = $JavaHome
     $env:ANDROID_HOME = $AndroidHome
     $env:ANDROID_USER_HOME = Join-Path $ToolchainRoot "android-user"
-    # AAPT2 on Windows cannot open transformed Material resource paths beyond MAX_PATH.
-    # Use the same offline cache through a short-lived drive alias.
-    $cacheDrive = $null
-    $env:GRADLE_USER_HOME = $GradleUser
+    # AGP checks the canonical extraction path of transformed AARs. A subst
+    # alias can make the recorded input and the actual output disagree.
+    $env:GRADLE_USER_HOME = (Resolve-Path -LiteralPath $GradleUser).Path
     $env:GRADLE_OPTS = "-Xmx4g -Dfile.encoding=UTF-8"
     Push-Location $RepoRoot
     try {
-        if ($GradleUser.Length -gt 85 -and $env:OS -eq "Windows_NT") {
-            foreach ($drive in 'G:', 'P:', 'T:', 'V:', 'Y:') {
-                if (Test-Path -LiteralPath "$drive\") { continue }
-                & subst.exe $drive $GradleUser
-                if (!$LASTEXITCODE) {
-                    $cacheDrive = $drive
-                    $env:GRADLE_USER_HOME = "$drive\"
-                    break
-                }
-            }
-        }
         & $GradleBat :app:verifyRustCoreBinaries :app:verifyMihomoBinaries :app:assembleDebug :app:assembleRelease :app:lintRelease --no-daemon --offline
         if ($LASTEXITCODE -ne 0) { throw "Gradle 构建/Lint 失败 ($LASTEXITCODE)" }
     } finally {
         Pop-Location
-        if ($cacheDrive) {
-            $env:GRADLE_USER_HOME = $GradleUser
-            & subst.exe $cacheDrive /D
-        }
     }
     $lintPath = Join-Path $RepoRoot 'app\build\reports\lint-results-release.xml'
     [xml]$lintXml = Get-Content -LiteralPath $lintPath -Raw -Encoding UTF8
     $lintErrors = $lintXml.SelectNodes('/issues/issue[@severity="Error" or @severity="Fatal"]').Count
     $lintWarnings = $lintXml.SelectNodes('/issues/issue[@severity="Warning"]').Count
-    if ($lintErrors -ne 0) { throw "Lint Release errors: $lintErrors" }
+    if ($lintErrors -or $lintWarnings) { throw "Lint Release: $lintErrors errors, $lintWarnings warnings" }
     Write-Host "  [OK] Debug/Release APK, Lint Release: $lintErrors errors, $lintWarnings warnings" -ForegroundColor Green
 } else {
     Write-Host "`n>>> 2/4 已跳过 Gradle 构建 (-SkipGradleBuild)" -ForegroundColor Yellow
@@ -189,13 +173,14 @@ try {
     $z.Entries | Group-Object {
         if ($_.FullName -match '^lib/') { 'lib/*' }
         elseif ($_.FullName -match '^classes.*\.dex$') { 'classes*.dex' }
+        elseif ($_.FullName -match '^assets/glasmio/sfcompose/') { 'SFCompose' }
         elseif ($_.FullName -match '^assets/') { 'assets/*' }
         elseif ($_.FullName -match '^res/') { 'res/*' }
         elseif ($_.FullName -eq 'resources.arsc') { 'resources.arsc' }
         else { 'other' }
     } | ForEach-Object {
         $comp = ($_.Group | Measure-Object CompressedLength -Sum).Sum
-        [PSCustomObject]@{ Group = $_.Name; Count = $_.Count; CompMB = [Math]::Round($comp / 1MB, 2) }
+        [PSCustomObject]@{ Group = $_.Name; Count = $_.Count; Bytes = [long]$comp; RawBytes = [long]($_.Group | Measure-Object Length -Sum).Sum; CompMB = [Math]::Round($comp / 1MB, 2) }
     } | Sort-Object CompMB -Descending | Format-Table -AutoSize
 } finally { $z.Dispose() }
 

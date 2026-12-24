@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
-import android.os.Build;
 import android.text.Layout;
 import android.util.TypedValue;
 import android.view.*;
@@ -153,7 +152,7 @@ final class ReferenceControls {
     TextView h=new TextView(c);h.setText(title);h.setTextSize(TypedValue.COMPLEX_UNIT_SP,12f);
     h.setTypeface(ReferenceUi.TYPE_SEMIBOLD);h.setLetterSpacing(0.045f);h.setTextColor(ReferenceUi.tone(0xff4e535e,0xff949ba8));ReferenceUi.crisp(h);
     h.setPadding(dp(c,16),dp(c,parent.getChildCount()==0?4:18),dp(c,16),dp(c,6));
-    if(Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);
+    h.setAccessibilityHeading(true);
     parent.addView(h,new LinearLayout.LayoutParams(-1,-2));
     return h;
   }
@@ -1259,7 +1258,7 @@ final class ReferenceControls {
     for(int i=0;i<DesignUi.NAV.length;i++){
       final int n=i;Button b=ReferenceUi.link(a,DesignUi.NAV[i],()->action.accept(n));b.setTextSize(12);b.setGravity(Gravity.CENTER);
       b.setSingleLine(false);b.setMaxLines(1);b.setHorizontallyScrolling(false);b.setEllipsize(null);
-      b.setIncludeFontPadding(true);if(Build.VERSION.SDK_INT>=28)b.setFallbackLineSpacing(true);
+      b.setIncludeFontPadding(true);b.setFallbackLineSpacing(true);
       b.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
       b.setMinWidth(dp(a,48));b.setMinimumWidth(dp(a,48));
       b.setPadding(dp(a,2),dp(a,8),dp(a,2),dp(a,8));
@@ -1295,7 +1294,7 @@ final class ReferenceControls {
       final int destination=WORKSPACE_PAGES[i];
       Button b=ReferenceUi.link(a,WORKSPACE_LABELS[i],()->action.accept(destination));b.setTextSize(12);b.setGravity(Gravity.CENTER);
       b.setSingleLine(false);b.setMaxLines(2);b.setHorizontallyScrolling(false);b.setEllipsize(null);
-      b.setIncludeFontPadding(true);if(Build.VERSION.SDK_INT>=28)b.setFallbackLineSpacing(true);
+      b.setIncludeFontPadding(true);b.setFallbackLineSpacing(true);
       b.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
       b.setMinWidth(dp(a,48));b.setMinimumWidth(dp(a,48));b.setContentDescription(WORKSPACE_LABELS[i]);
       int iconDp=destination==AppHub.CHAT?20:22,iconSize=dp(a,iconDp);

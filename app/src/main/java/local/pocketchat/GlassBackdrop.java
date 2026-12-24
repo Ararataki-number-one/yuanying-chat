@@ -28,6 +28,7 @@ final class GlassBackdrop extends FrameLayout {
   private WeakReference<View> scrollEdge;
   private boolean glassActive,recording,notifying;
   private long sourceRevision;
+  Runnable onSourceChanged;
 
   GlassBackdrop(Context context){super(context);}
 
@@ -130,6 +131,7 @@ final class GlassBackdrop extends FrameLayout {
     if(recording||notifying)return;
     notifying=true;
     try{
+      if(onSourceChanged!=null)onSourceChanged.run();
       // View invalidations are coalesced by Android; no idle/pre-draw frame pump.
       for(View host:controls)if(host!=null&&host.isAttachedToWindow()&&!isInsideSource(host))host.invalidate();
     }finally{notifying=false;}

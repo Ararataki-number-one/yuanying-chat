@@ -32,7 +32,7 @@ public class MainActivity extends ThemedActivity {
       startActivity(new Intent(this,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
       finish();return;
     }
-    if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+    getWindow().setDecorFitsSystemWindows(false);
     prefs=getSharedPreferences("chat",MODE_PRIVATE);
     nativeSavedFiles=SavedFileActions.restore(this,state);
     downloadUiState=state==null?null:state.getBundle("uxDownloads");

@@ -6,7 +6,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.*;
-import android.os.Build;
 import android.view.*;
 import android.widget.*;
 
@@ -37,7 +36,7 @@ class ReferenceModal extends ThemedDialog {
     head.setPadding(0,0,0,ReferenceUi.dp(a,6));
     titleBox=DesignUi.column(a);titleBox.setGravity(Gravity.CENTER_VERTICAL);titleBox.setMinimumHeight(ReferenceUi.dp(a,48));
     heading=ReferenceUi.heroTitle(a,title);heading.setMaxLines(3);heading.setContentDescription(title);
-    if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+    heading.setAccessibilityHeading(true);
     titleBox.addView(heading,new LinearLayout.LayoutParams(-1,-2));
     subtitleView=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(a,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false)));
     subtitleView.setMaxLines(2);subtitleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -86,7 +85,7 @@ class ReferenceModal extends ThemedDialog {
     getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));getWindow().setDimAmount(AppAppearance.dark()?.64f:.56f);getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     AppAppearance.dialogBlur(getWindow(),a);
     getWindow().setGravity(Gravity.CENTER);getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-    if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,in)->{
+    root.setOnApplyWindowInsetsListener((v,in)->{
       v.removeCallbacks(pendingResizeTask);
       v.post(pendingResizeTask);
       return in;

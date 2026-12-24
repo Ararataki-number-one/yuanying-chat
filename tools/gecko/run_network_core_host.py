@@ -33,7 +33,9 @@ def main():
     work=ROOT/'work/plan-repairs/network-core/host';work.mkdir(parents=True,exist_ok=True)
     start_signature='  boolean runStartOperation(int mode)' if '  boolean runStartOperation(int mode)' in source else '  void runStartOperation(int mode)'
     methods=[start_signature,'  void scanSubset(', '  void selectNow(', '  void rescan(', '  void health(boolean reuseRecent)', '  static long exitRetryDelayMs(', '  boolean retainVerifiedRoute(']
-    added=['  void recoverExistingRoute(', '  RetainedRouteFailure retained(', '  boolean retainedFailure(', '  boolean unchangedVerifiedSelection(', '  void commitSelection(', '  void selectVerifiedRoute(String name,boolean measure)', '  void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap)', '  void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap,RecoveryRoute recovery)', '  JSONObject recoveryState(', '  private StartupRoute startupRoute(', '  JSONObject startupState(', '  void abortStartup(', '  void verifyExitWhenDue(', '  boolean retainedOutcomeCurrent(', '  void stopFailedTransaction(', '  void stopOwnedCore(', '  void clearReadyState(']
+    added=['  void selectNow(String name,boolean userInitiated)',
+           '  void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap,RecoveryRoute recovery,boolean userInitiated)',
+           '  void recoverExistingRoute(', '  RetainedRouteFailure retained(', '  boolean retainedFailure(', '  boolean unchangedVerifiedSelection(', '  void commitSelection(', '  void selectVerifiedRoute(String name,boolean measure)', '  void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap)', '  void selectVerifiedRoute(String name,boolean measure,StartupRoute bootstrap,RecoveryRoute recovery)', '  JSONObject recoveryState(', '  private StartupRoute startupRoute(', '  JSONObject startupState(', '  void abortStartup(', '  void verifyExitWhenDue(', '  boolean retainedOutcomeCurrent(', '  void stopFailedTransaction(', '  void stopOwnedCore(', '  void clearReadyState(']
     classes=block(source,'  static final class ExitRouteReceipt ')
     if '  static final class StartupRoute ' in source:classes+='\n'+block(source,'  static final class StartupRoute ')+'\n'+block(source,'  static final class StartupRouteFailure ')
     else:classes+='\nstatic final class StartupRoute {ExitRouteReceipt core;} static final class StartupRouteFailure extends IOException {StartupRouteFailure(Exception cause){super(cause);}}'
@@ -55,6 +57,7 @@ def main():
     (work/'NativeNetwork.java').write_text(harness)
     (work/'SystemClock.java').write_text('package android.os;public class SystemClock{public static long elapsedRealtime(){return System.nanoTime()/1000000;}}')
     production=[ROOT/'app/src/main/java/local/pocketchat'/name for name in ['ChromiumRouteLease.java','NetworkHealthPolicy.java','NetworkOptimizationPolicy.java','NetworkWork.java','NetworkDiagnostics.java']]
+    production.extend(sorted((ROOT/'tests/network-lease-boundary').rglob('*.java')))
     jar=args.json_jar.resolve();classes_path=work/'classes';classes_path.mkdir(exist_ok=True)
     inputs=[*production,template,pathlib.Path(__file__).resolve()];hashes={str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in inputs}
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip();dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True))

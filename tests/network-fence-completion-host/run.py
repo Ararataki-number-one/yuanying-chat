@@ -42,39 +42,32 @@ def main():
         ('PRODUCTION_RECORD', prod, '  void recordResult(String id,boolean ok,String message,JSONObject operationResult)'),
         ('PRODUCTION_CAPTURE', prod, '  void captureTransition('),
         ('PRODUCTION_GATE', prod, '  void commitGate('),
-        ('PRODUCTION_RELEASE', prod, '  void releaseCapture('),
+        ('PRODUCTION_OWNS', prod, '  boolean owns('),
+        ('PRODUCTION_IDLE', prod, '  boolean fenceIdle('),
         ('PRODUCTION_FINISH', prod, '  void finish('),
         ('FIXTURE_RECORD', fix, '    @Override void recordResult('),
         ('FIXTURE_INTERNAL', fix, '  static boolean internalJobId('),
         ('FIXTURE_OWNER', fix, '  NetworkUiProvider.Transition caseOwner('),
-        ('FIXTURE_COMPLETION', fix, '  JSONObject completionState('),
-        ('FIXTURE_CURRENT', fix, '  JSONObject currentOwnership('),
-        ('FIXTURE_REQUIRE', fix, '  static void requireCompletionOwner('),
     ]:
         snippets[key] = method(source, signature)
-    predicate = '!state.optBoolean("operation")&&!state.optBoolean("configurationCapture")&&state.optBoolean("touchRestored")'
-    assert fix.count(predicate) == 1
-    snippets['ORIGINAL_PREDICATE'] = predicate
     rendered = template
     for key, value in snippets.items(): rendered = rendered.replace('@' + key + '@', value)
     assert not re.search(r'@[A-Z_]+@', rendered)
     inputs = [production, fixture, ROOT/'app/src/main/java/local/pocketchat/J.java', ROOT/'app/src/main/java/local/pocketchat/ChromiumRouteLease.java', HERE/'run.py', HERE/'Boundaries.java']
+    adapters = sorted((ROOT / "tests/network-lease-boundary").rglob("*.java"))
+    inputs.extend(adapters)
     hashes = {str(path.relative_to(ROOT)): digest(path.read_bytes()) for path in inputs}
     cases = []
-    for variant in ['pristine', 'touch-mutant', 'capture-mutant']:
+    for variant in ['pristine', 'release-mutant', 'owner-mutant']:
         work = out / variant; work.mkdir(exist_ok=True)
         source = rendered
-        if variant == 'touch-mutant':
-            old = 'session.web.setOnTouchListener(transition.previousTouch)'
+        if variant != 'pristine':
+            old = 'transition.routeChange.close();' if variant == 'release-mutant' else 'transition.cancelled=true;'
             assert source.count(old) == 1
-            source = source.replace(old, 'session.web.setOnTouchListener(transition.touchFence)')
-        elif variant == 'capture-mutant':
-            old = 'session.configurationCapture=false;session.operation=false;transition.capture=false;session.wakePolling();'
-            assert source.count(old) == 1
-            source = source.replace(old, 'session.wakePolling();')
+            source = source.replace(old, '')
         java = work/'Boundaries.java'; java.write_text(source)
         classes=work/'classes'; classes.mkdir(exist_ok=True)
-        command=[str(a.java_home/'bin/javac'),'-encoding','UTF-8','-cp',str(a.json_jar.resolve()),'-d',str(classes),str(java),str(ROOT/'app/src/main/java/local/pocketchat/J.java'),str(ROOT/'app/src/main/java/local/pocketchat/ChromiumRouteLease.java')]
+        command=[str(a.java_home/'bin/javac'),'-J-Duser.language=en','-encoding','UTF-8','-cp',str(a.json_jar.resolve()),'-d',str(classes),str(java),*map(str,adapters),str(ROOT/'app/src/main/java/local/pocketchat/J.java'),str(ROOT/'app/src/main/java/local/pocketchat/ChromiumRouteLease.java')]
         compiled=subprocess.run(command,capture_output=True,text=True)
         (work/'javac.log').write_text(compiled.stdout+compiled.stderr)
         if compiled.returncode: raise RuntimeError((compiled.stdout+compiled.stderr)[-12000:])
@@ -86,11 +79,11 @@ def main():
             if expected==0: assert ran.returncode==0,(mode,ran.stdout,ran.stderr)
             else:
                 assert ran.returncode!=0,(mode,ran.stdout)
-                failure='complete-late-save: capture and touch fence released' if variant=='touch-mutant' else 'Missing or invalid original completion proof'
+                failure='Completion callback saw released route' if variant=='release-mutant' else 'Completion callback saw retired owner'
                 assert failure in ran.stderr,(mode,ran.stderr)
             cases.append(dict(variant=variant,mode=mode,status='passed',expectedRejection=bool(expected),exitCode=ran.returncode,generatedSourceSha256=digest(java.read_bytes()),logSha256=digest(log.read_bytes()),checks=json.loads(ran.stdout)['checks'] if not expected else 1))
     stable=all(digest(path.read_bytes())==hashes[str(path.relative_to(ROOT))] for path in inputs)
-    report=dict(status='passed',sourceCommit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),actualAndroidExecution=False,actualGeckoExecution=False,actualPublicWebsite=False,sourceUnchangedDuringChecks=stable,sourceFiles=hashes,methodSha256={key:digest(value.encode()) for key,value in snippets.items()},jsonJarSha256=digest(a.json_jar.read_bytes()),javaVersion=subprocess.check_output([str(a.java_home/'bin/java'),'-version'],stderr=subprocess.STDOUT,text=True),cases=cases,checks=sum(case['checks'] for case in cases),scope='Verbatim production captureTransition/commitGate/finish/releaseCapture/recordResult plus actual fixture owner/collector methods, JVM main/view/observer/identity/route boundaries declared in Boundaries.java. Non-chat controlled capture document avoids Gecko/JS branch. Controlled old-completion then later-internal capture and single-hunk leak mutations; no device or APK acceptance.')
+    report=dict(status='passed',sourceCommit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),actualAndroidExecution=False,actualGeckoExecution=False,actualPublicWebsite=False,sourceUnchangedDuringChecks=stable,sourceFiles=hashes,methodSha256={key:digest(value.encode()) for key,value in snippets.items()},jsonJarSha256=digest(a.json_jar.read_bytes()),javaVersion=subprocess.check_output([str(a.java_home/'bin/java'),'-version'],stderr=subprocess.STDOUT,text=True),cases=cases,checks=sum(case['checks'] for case in cases),scope='Current Chromium capture, commit, ownership, finish and recordResult methods with local lease registry. Legacy fixture callback collector, host-side lease ownership proofs and negative release/retirement mutants replace retired Gecko touch and capture assertions. No Android execution.')
     assert stable
     (out/'results.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
     print(json.dumps(dict(status='passed',cases=len(cases),checks=report['checks'],sourceUnchangedDuringChecks=stable)))

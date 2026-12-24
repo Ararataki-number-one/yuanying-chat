@@ -4,7 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
-import android.webkit.*;
+import com.cefrium.*;
 import java.util.*;
 import java.util.function.Consumer;
 import org.json.*;
@@ -16,20 +16,24 @@ public final class ChooserCases {
   static Uri uri(String path){return Uri.parse("content://documents/"+path);}
   static Intent data(Uri value){return new Intent("result").setData(value);}
   static Intent clip(Uri... values){return new Intent("result").setClipData(new ClipData(values));}
-  static WebChromeClient.FileChooserParams params(int mode,String... types){return new WebChromeClient.FileChooserParams(){public int getMode(){return mode;}public String[] getAcceptTypes(){return types;}};}
-  static final class Callback implements ValueCallback<Uri[]> {
-    final List<Uri[]> values=new ArrayList<>();Consumer<Uri[]> action;
-    public void onReceiveValue(Uri[] value){values.add(value);if(action!=null)action.accept(value);}
+  static CefriumFileChooserParams params(int mode,String... types){
+    CefriumFileChooserParams.Mode[] modes=CefriumFileChooserParams.Mode.values();
+    return new CefriumFileChooserParams(mode>=0&&mode<modes.length?modes[mode]:null,types);
+  }
+  static final class Callback implements CefriumFileChooserCallback {
+    final List<String[]> values=new ArrayList<>();Consumer<String[]> action;
+    public void select(String[] value){values.add(value);if(action!=null)action.accept(value);}
+    public void cancel(){select(null);}
     boolean cancelled(){return values.size()==1&&values.get(0)==null;}
-    boolean selected(Uri... wanted){return values.size()==1&&Arrays.equals(values.get(0),wanted);}
+    boolean selected(Uri... wanted){return values.size()==1&&Arrays.equals(values.get(0),Arrays.stream(wanted).map(Uri::toString).toArray(String[]::new));}
   }
   static final class Fixture implements AutoCloseable {
     final Activity activity=new Activity();final List<String> messages=new ArrayList<>();
-    final BrowserFiles files=new BrowserFiles(activity,messages::add);final WebView web=new WebView("https://example.test/files");
+    final BrowserFiles files=new BrowserFiles(activity,messages::add);final CefriumBrowser web=new CefriumBrowser("https://example.test/files");
     Fixture(){provider("documents",2000);}
     void provider(String authority,int uid){ProviderInfo provider=new ProviderInfo();provider.applicationInfo.uid=uid;activity.packages.providers.put(authority,provider);}
     Uri grant(String name){Uri value=uri(name);activity.grants.add(value);return value;}
-    int choose(Callback callback,boolean multiple){check("Chooser accepts a supported website request",files.choose(web,callback,params(multiple?1:0)));return activity.requests.get(activity.requests.size()-1);}
+    int choose(Callback callback,boolean multiple){check("Chooser accepts a supported website request",files.choose(web,params(multiple?1:0),callback));return activity.requests.get(activity.requests.size()-1);}
     public void close(){files.destroy();activity.clean();}
   }
   static void staleAndMultiple(){
@@ -51,15 +55,15 @@ public final class ChooserCases {
     int old;
     try(Fixture f=new Fixture()){
       Callback selected=new Callback();old=f.choose(selected,false);
-      f.files.cancelFor(new WebView(f.web.url));check("Equal URLs do not confuse distinct WebView owners",selected.values.isEmpty());
+      f.files.cancelFor(new CefriumBrowser(f.web.url));check("Equal URLs do not confuse distinct CefriumBrowser owners",selected.values.isEmpty());
       String unchanged=f.web.url;f.files.cancelFor(f.web);
       check("A same-URL navigation cancellation settles its exact owner",selected.cancelled()&&unchanged.equals(f.web.url));
       f.files.result(old,Activity.RESULT_OK,data(f.grant("late")));check("A result after navigation cancellation remains ignored",selected.values.size()==1);
       Callback changed=new Callback();int request=f.choose(changed,false);f.web.url="https://example.test/other";f.files.result(request,Activity.RESULT_OK,data(f.grant("changed")));
       check("A changed URL rejects result delivery even without an earlier cancellation",changed.cancelled());
       Callback disposed=new Callback();f.choose(disposed,false);f.files.destroy();f.files.destroy();
-      check("Repeated destroy settles a pending callback exactly once",disposed.cancelled()&&f.files.worker.isShutdown());
-      int launches=f.activity.requests.size();Callback after=new Callback();f.files.choose(f.web,after,params(0));
+      check("Repeated destroy settles a pending callback exactly once",disposed.cancelled()&&f.files.publishing.isShutdown()&&f.files.metadata.isShutdown());
+      int launches=f.activity.requests.size();Callback after=new Callback();f.files.choose(f.web,params(0),after);
       check("A destroyed helper rejects new chooser requests without launching",after.cancelled()&&f.activity.requests.size()==launches);
     }
     try(Fixture fresh=new Fixture()){
@@ -70,36 +74,36 @@ public final class ChooserCases {
     try(Fixture f=new Fixture()){
       Callback a=new Callback(),b=new Callback(),c=new Callback();f.choose(a,false);
       a.action=value->{if(value==null)f.choose(c,true);};
-      int launches=f.activity.requests.size();f.files.choose(f.web,b,params(0));
+      int launches=f.activity.requests.size();f.files.choose(f.web,params(0),b);
       check("Reentrant choose settles both superseded callbacks once",a.cancelled()&&b.cancelled()&&c.values.isEmpty());
       check("Outer choose cannot overwrite or launch beyond a callback's newer picker",f.files.pending!=null&&f.files.pending.callback==c&&f.activity.requests.size()==launches+1);
       Uri selected=f.grant("reentered");f.files.result(f.files.pending.request,Activity.RESULT_OK,data(selected));check("The reentrant surviving picker still delivers its own file",c.selected(selected));
     }
     try(Fixture f=new Fixture()){
-      Callback a=new Callback(),b=new Callback();f.choose(a,false);a.action=value->f.files.destroy();int launches=f.activity.requests.size();f.files.choose(f.web,b,params(0));
+      Callback a=new Callback(),b=new Callback();f.choose(a,false);a.action=value->f.files.destroy();int launches=f.activity.requests.size();f.files.choose(f.web,params(0),b);
       check("Destroy inside an old callback prevents the outer picker from launching",a.cancelled()&&b.cancelled()&&f.files.destroyed&&f.activity.requests.size()==launches);
     }
     try(Fixture f=new Fixture()){
       Callback a=new Callback(),b=new Callback();f.choose(a,false);a.action=value->{throw new IllegalStateException("callback disposed");};f.activity.finishFailure=new IllegalStateException("activity vanished");f.choose(b,false);
       check("A throwing old callback or finishActivity does not strand the next picker",a.cancelled()&&f.files.pending.callback==b);
-      b.action=value->{throw new IllegalStateException("webview disposed");};f.files.cancel();check("Throwing callbacks still remain settled exactly once",b.cancelled()&&f.files.pending==null);
+      b.action=value->{throw new IllegalStateException("browser disposed");};f.files.cancel();check("Throwing callbacks still remain settled exactly once",b.cancelled()&&f.files.pending==null);
     }
     try(Fixture f=new Fixture()){
-      Callback old=new Callback(),newer=new Callback();f.activity.launchFailure=new ActivityNotFoundException();f.activity.onLaunch=()->f.choose(newer,false);f.files.choose(f.web,old,params(0));
+      Callback old=new Callback(),newer=new Callback();f.activity.launchFailure=new ActivityNotFoundException();f.activity.onLaunch=()->f.choose(newer,false);f.files.choose(f.web,params(0),old);
       check("Launch failure cleanup never cancels a newer reentrant picker",old.cancelled()&&newer.values.isEmpty()&&f.files.pending.callback==newer);
     }
   }
   static void invalidAndLaunch(){
     try(Fixture f=new Fixture()){
       int initial=f.activity.requests.size();
-      for(int mode:new int[]{2,3,99}){Callback callback=new Callback();f.files.choose(f.web,callback,params(mode));check("Unsupported chooser mode settles without launch: "+mode,callback.cancelled());}
+      for(int mode:new int[]{2,3,99}){Callback callback=new Callback();f.files.choose(f.web,params(mode),callback);check("Unsupported chooser mode settles without launch: "+mode,callback.cancelled());}
       check("Unsupported modes never launch an external picker",f.activity.requests.size()==initial);
-      for(String url:new String[]{"about:blank","file:///private","data:text/plain,a","https://user:pass@example.test/", "https://example.test/a b"}){f.web.url=url;Callback callback=new Callback();f.files.choose(f.web,callback,params(0));check("Unsupported chooser owner address is rejected: "+url,callback.cancelled());}
-      f.web.url="https://example.test/files";Callback missing=new Callback();f.files.choose(null,missing,params(0));check("Missing WebView is settled without launching",missing.cancelled());
-      Callback noParams=new Callback();f.files.choose(f.web,noParams,null);check("Missing chooser params are settled",noParams.cancelled());
-      check("A null callback is not claimed by the helper",!f.files.choose(f.web,null,params(0)));
+      for(String url:new String[]{"about:blank","file:///private","data:text/plain,a","https://user:pass@example.test/", "https://example.test/a b"}){f.web.url=url;Callback callback=new Callback();f.files.choose(f.web,params(0),callback);check("Unsupported chooser owner address is rejected: "+url,callback.cancelled());}
+      f.web.url="https://example.test/files";Callback missing=new Callback();f.files.choose(null,params(0),missing);check("Missing CefriumBrowser is settled without launching",missing.cancelled());
+      Callback noParams=new Callback();f.files.choose(f.web,null,noParams);check("Missing chooser params are settled",noParams.cancelled());
+      check("A null callback is not claimed by the helper",!f.files.choose(f.web,params(0),null));
       for(RuntimeException failure:new RuntimeException[]{new ActivityNotFoundException(),new SecurityException("denied"),new IllegalStateException("framework failure")}){
-        Callback callback=new Callback();f.activity.launchFailure=failure;f.files.choose(f.web,callback,params(0));check("Picker launch failure settles once: "+failure.getClass().getSimpleName(),callback.cancelled()&&f.files.pending==null);
+        Callback callback=new Callback();f.activity.launchFailure=failure;f.files.choose(f.web,params(0),callback);check("Picker launch failure settles once: "+failure.getClass().getSimpleName(),callback.cancelled()&&f.files.pending==null);
       }
     }
   }
@@ -139,22 +143,35 @@ public final class ChooserCases {
       f.files.result(request,Activity.RESULT_OK,data(selected));check("A repeated malformed result cannot revive its retired callback: "+point,callback.values.size()==1);
     }
   }
+  static Intent pickerIntent(int mode,String... types){
+    try(Fixture f=new Fixture()){
+      Callback callback=new Callback();
+      f.files.choose(f.web,params(mode,types),callback);
+      return f.activity.intents.get(0);
+    }
+  }
   static void mimeAndFlags(){
-    Intent intent=BrowserFiles.chooserIntent(params(1,".PDF, image/png","application/pdf",null,"bad/value;param",""));
+    Intent intent=pickerIntent(1,".PDF, image/png","application/pdf",null,"bad/value;param","");
     check("Chooser uses the system open-document flow with openable category",Intent.ACTION_OPEN_DOCUMENT.equals(intent.action)&&intent.categories.contains(Intent.CATEGORY_OPENABLE));
     check("Chooser requests read access without write or persistent grants",intent.flags==Intent.FLAG_GRANT_READ_URI_PERMISSION);
     check("Mixed accepted MIME types are deduplicated and retained",Arrays.equals((String[])intent.extras.get(Intent.EXTRA_MIME_TYPES),new String[]{"application/pdf","image/png"})&&"*/*".equals(intent.type));
     check("Multiple-selection intent matches the website mode",Boolean.TRUE.equals(intent.extras.get(Intent.EXTRA_ALLOW_MULTIPLE)));
-    Intent single=BrowserFiles.chooserIntent(params(0,".txt"));check("A single supported extension maps to its MIME filter","text/plain".equals(single.type)&&Boolean.FALSE.equals(single.extras.get(Intent.EXTRA_ALLOW_MULTIPLE)));
-    check("Unknown or malformed MIME filters safely fall back to all files","*/*".equals(BrowserFiles.chooserIntent(params(0,".unknown","wrong","text/plain;foo")).type));
-    check("Explicit wildcard MIME filters remain supported","*/*".equals(BrowserFiles.chooserIntent(params(0,"*/*")).type));
-    String[] many=new String[40];for(int i=0;i<many.length;i++)many[i]="application/type"+i;Intent capped=BrowserFiles.chooserIntent(params(0,many));check("Accepted MIME alternatives remain bounded",((String[])capped.extras.get(Intent.EXTRA_MIME_TYPES)).length==32);
-    check("Oversized individual MIME groups are ignored","*/*".equals(BrowserFiles.chooserIntent(params(0,"a".repeat(4097))).type));
+    Intent single=pickerIntent(0,".txt");check("A single supported extension maps to its MIME filter","text/plain".equals(single.type)&&Boolean.FALSE.equals(single.extras.get(Intent.EXTRA_ALLOW_MULTIPLE)));
+    check("Unknown or malformed MIME filters safely fall back to all files","*/*".equals(pickerIntent(0,".unknown","wrong","text/plain;foo").type));
+    check("Explicit wildcard MIME filters remain supported","*/*".equals(pickerIntent(0,"*/*").type));
+    String[] many=new String[40];for(int i=0;i<many.length;i++)many[i]="application/type"+i;Intent capped=pickerIntent(0,many);check("Accepted MIME alternatives remain bounded",((String[])capped.extras.get(Intent.EXTRA_MIME_TYPES)).length==32);
+    check("Oversized individual MIME groups are ignored","*/*".equals(pickerIntent(0,"a".repeat(4097)).type));
   }
-  static void exhaustion(){
+  static void wraparound(){
     int before=BrowserFiles.NEXT_REQUEST.get();try(Fixture f=new Fixture()){
       BrowserFiles.NEXT_REQUEST.set(BrowserFiles.LAST_REQUEST);Callback last=new Callback();int request=f.choose(last,false);check("The last reserved request code can still launch",request==BrowserFiles.LAST_REQUEST);
-      Callback exhausted=new Callback();int launches=f.activity.requests.size();f.files.choose(f.web,exhausted,params(0));check("Request-code exhaustion cancels both old and new requests without reuse",last.cancelled()&&exhausted.cancelled()&&f.activity.requests.size()==launches&&f.files.pending==null);
+      Callback wrapped=new Callback();int next=f.choose(wrapped,false);
+      check("The counter wraps inside the reserved range and cancels the superseded request",last.cancelled()&&next==BrowserFiles.FIRST_REQUEST);
+      Uri chosen=f.grant("after-wrap");
+      f.files.result(request,Activity.RESULT_OK,data(chosen));
+      check("A retired final-range result cannot settle the wrapped request",wrapped.values.isEmpty());
+      f.files.result(next,Activity.RESULT_OK,data(chosen));
+      check("The first wrapped request delivers its own file once",wrapped.selected(chosen));
     }finally{BrowserFiles.NEXT_REQUEST.set(before);}
   }
   static void storeSlots()throws Exception {
@@ -363,43 +380,28 @@ public final class ChooserCases {
       }
     }
   }
-  static void externalHandoff(){
+  // The native Cefrium download path now resolves HTTP(S) and same-origin blob addresses
+  // within the browser. The former external-download handoff is no longer a production API.
+  static void nativeDownloadAddresses(){
+    String page="https://example.test/files",target="https://example.test/file.pdf?token=destination";
+    check("An allowed HTTPS download keeps its exact target",target.equals(BrowserFiles.downloadAddress(page,target)));
+    check("Same-origin blobs are attributed to their verified page",page.equals(BrowserFiles.downloadAddress(page,"blob:https://example.test/id")));
+    check("Explicit default ports preserve the same origin",page.equals(BrowserFiles.downloadAddress(page,"blob:https://example.test:443/id")));
+    for(String url:new String[]{"intent://example.test/file","blob:https://other.test/file","blob:https://example.test:9443/id",
+        "blob:http://example.test/id","data:text/plain,secret","file:///private/file","content://documents/private",
+        "https://user:password@example.test/file","https://127.0.0.1/file"})
+      check("Unsafe or foreign download target is rejected: "+url,BrowserFiles.downloadAddress(page,url)==null);
     try(Fixture f=new Fixture()){
-      String url="https://example.test/file.pdf?token=destination";f.files.handoff(f.web,url,"temporary export");
-      check("External handoff requires confirmation before launching",f.activity.started.isEmpty()&&f.files.externalDialog!=null);
-      check("Handoff explains independent external login and network settings",f.files.externalDialog.message.contains("自己的登录状态和网络设置")&&f.files.externalDialog.message.contains("不会转交 Cookie"));
-      f.files.externalDialog.confirm();Intent chooser=f.activity.started.get(0);
-      check("Handoff launches an Android chooser rather than an implicit default browser",Intent.ACTION_CHOOSER.equals(chooser.action));
-      Object excluded=chooser.extras.get(Intent.EXTRA_EXCLUDE_COMPONENTS);ComponentName[] components=excluded instanceof ComponentName[]?(ComponentName[])excluded:new ComponentName[0];
-      check("External chooser excludes the exported app browser to prevent default-app loops",components.length==1&&components[0].packageName.equals(f.activity.getPackageName())&&components[0].className.equals(BrowserActivity.class.getName()));
-      Object nested=chooser.extras.get(Intent.EXTRA_INTENT);check("External chooser retains one explicit nested VIEW target",nested instanceof Intent&&Intent.ACTION_VIEW.equals(((Intent)nested).action));Intent target=(Intent)nested;
-      check("Nested external target retains only the requested HTTP URL and BROWSABLE category",target.data!=null&&target.data.toString().equals(url)&&target.categories.size()==1&&target.categories.contains(Intent.CATEGORY_BROWSABLE));
-      check("No headers, Cookie, agent, MIME, grants or picker extras are forwarded",target.extras.isEmpty()&&target.type==null&&target.flags==0&&target.clip==null);
-      check("Handoff success requests external selection without claiming a saved file",f.messages.get(f.messages.size()-1).equals("请选择外部浏览器继续"));
-    }
-    try(Fixture f=new Fixture()){
-      f.files.handoff(f.web,"https://example.test/file","export");AlertDialog stale=f.files.externalDialog;f.web.url="https://example.test/another";stale.confirm();
-      check("A changed source page prevents an old confirmation from launching",f.activity.startAttempts==0&&f.messages.get(f.messages.size()-1).contains("未移交"));
-    }
-    try(Fixture f=new Fixture()){
-      f.files.handoff(f.web,"https://example.test/file","export");AlertDialog stale=f.files.externalDialog;f.files.destroy();stale.confirm();
-      check("A destroyed helper cannot launch a queued external confirmation",f.activity.startAttempts==0&&stale.dismissed>0);
-    }
-    try(Fixture f=new Fixture()){
-      f.files.handoff(f.web,"https://example.test/file","export");f.files.externalDialog.cancel();check("Canceling external handoff starts no activity",f.activity.startAttempts==0);
-      AlertDialog old=f.files.externalDialog;f.files.handoff(f.web,"https://example.test/second","export");check("A new handoff dismisses its old dialog",old.dismissed>0&&f.files.externalDialog!=old);
-    }
-    for(RuntimeException failure:new RuntimeException[]{new ActivityNotFoundException(),new SecurityException("denied")})try(Fixture f=new Fixture()){
-      f.activity.viewLaunchFailure=failure;f.files.handoff(f.web,"https://example.test/file","export");f.files.externalDialog.confirm();
-      check("External launch failure never records a successful handoff: "+failure.getClass().getSimpleName(),f.activity.started.isEmpty()&&f.activity.startAttempts==1&&!f.messages.contains("请选择外部浏览器继续"));
-      check("External launch failure reports its actionable reason: "+failure.getClass().getSimpleName(),f.messages.get(f.messages.size()-1).contains(failure instanceof SecurityException?"未允许":"没有可用"));
-    }
-    for(String url:new String[]{"intent://example.test/file","blob:https://example.test/file","data:text/plain,secret","file:///private/file","content://documents/private","https://user:password@example.test/file","https://127.0.0.1/file"})try(Fixture f=new Fixture()){
-      f.files.handoff(f.web,url,"export");check("Unsafe external URL creates no actionable dialog: "+url,f.files.externalDialog==null&&f.activity.startAttempts==0);
+      Callback pending=new Callback();int code=f.choose(pending,false);
+      f.web.closed=true;
+      f.files.result(code,Activity.RESULT_OK,data(f.grant("retired")));
+      check("A closed browser cannot receive a file",pending.cancelled());
+      check("A document request cannot launch an external browser",f.activity.startAttempts==0&&f.activity.intents.size()==1
+          &&Intent.ACTION_OPEN_DOCUMENT.equals(f.activity.intents.get(0).action));
     }
   }
   public static void main(String[] args)throws Exception {
-    staleAndMultiple();lifecycle();reentry();invalidAndLaunch();selections();grants();malformedResults();mimeAndFlags();exhaustion();storeSlots();globalSaveSuccess();globalSaveRollback();interruptedSaveRecovery();externalHandoff();
+    staleAndMultiple();lifecycle();reentry();invalidAndLaunch();selections();grants();malformedResults();mimeAndFlags();wraparound();storeSlots();globalSaveSuccess();globalSaveRollback();interruptedSaveRecovery();nativeDownloadAddresses();
     System.out.println(new JSONObject().put("status","passed").put("passed",checks.size()).put("checks",new JSONArray(checks)).toString());
   }
 }

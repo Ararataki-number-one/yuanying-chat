@@ -219,6 +219,8 @@ final class EnvironmentSwitcherUi {
     search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){render.run();}public void afterTextChanged(Editable value){}});
     render.run();panel.show();ReferenceUi.staggerReveal(list,18,120);
   }
+  // The environment-workspace host suite exercises opening legacy API 26 catalogs.
+  @SuppressWarnings("ObsoleteSdkInt")
   static boolean open(Activity activity,JSONObject expected,String action,boolean overview){
     if(activity.isFinishing()||activity.isDestroyed()||!EnvironmentWorkspacePolicy.eligible(expected))return false;
     int slot=expected.optInt("slot",-1);if(slot<0||slot>=Profiles.MAX||slot>0&&Build.VERSION.SDK_INT<28)return false;

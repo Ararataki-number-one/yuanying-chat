@@ -28,12 +28,10 @@ public class AppUpdateActivity extends ThemedActivity {
   void action(String name){installMessage="";Bundle extras=new Bundle();if(AppUpdates.validSlot(originSlot))extras.putInt("originSlot",originSlot);AppUpdates.call(this,name,extras);rendered="";refresh();}
 
   private void openPage(){
-    if(Build.VERSION.SDK_INT>=30){
-      getWindow().setDecorFitsSystemWindows(false);
-      getWindow().setStatusBarColor(Color.TRANSPARENT);
-      getWindow().setNavigationBarColor(Color.TRANSPARENT);
-      getWindow().setNavigationBarContrastEnforced(false);
-    }
+    getWindow().setDecorFitsSystemWindows(false);
+    getWindow().setStatusBarColor(Color.TRANSPARENT);
+    getWindow().setNavigationBarColor(Color.TRANSPARENT);
+    getWindow().setNavigationBarContrastEnforced(false);
     LinearLayout root=DesignUi.screen(this);
     root.setClipChildren(false);root.setClipToPadding(false);
     root.setBackgroundColor(ReferenceUi.canvasBg());
@@ -52,17 +50,15 @@ public class AppUpdateActivity extends ThemedActivity {
     viewport.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
     ReferenceUi.attachScrollTopEdge(viewport,scroll);
     root.addView(viewport,new LinearLayout.LayoutParams(-1,0,1));
-    if(Build.VERSION.SDK_INT>=30){
-      root.setFitsSystemWindows(false);
-      root.setOnApplyWindowInsetsListener((v,ins)->{
-        android.graphics.Insets safe=ins.getInsets(
-            WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-        v.setPadding(safe.left,safe.top,safe.right,0);
-        box.setPadding(padH,padT,padH,baseB+safe.bottom);
-        return ins;
-      });
-      root.requestApplyInsets();
-    }
+    root.setFitsSystemWindows(false);
+    root.setOnApplyWindowInsetsListener((v,ins)->{
+      android.graphics.Insets safe=ins.getInsets(
+          WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+      v.setPadding(safe.left,safe.top,safe.right,0);
+      box.setPadding(padH,padT,padH,baseB+safe.bottom);
+      return ins;
+    });
+    root.requestApplyInsets();
     setContentView(root);
   }
 
@@ -121,7 +117,7 @@ public class AppUpdateActivity extends ThemedActivity {
     TextView h=new TextView(this);h.setText(title);h.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12f);
     h.setTypeface(ReferenceUi.TYPE_SEMIBOLD);h.setLetterSpacing(0.045f);h.setTextColor(tone(0xff4e535e,0xff949ba8));ReferenceUi.crisp(h);
     h.setPadding(DesignUi.dp(this,16),DesignUi.dp(this,parent.getChildCount()==0?6:20),DesignUi.dp(this,16),DesignUi.dp(this,6));
-    if(Build.VERSION.SDK_INT>=28)h.setAccessibilityHeading(true);
+    h.setAccessibilityHeading(true);
     parent.addView(h,new LinearLayout.LayoutParams(-1,-2));
   }
 

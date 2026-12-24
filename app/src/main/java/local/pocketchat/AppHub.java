@@ -20,6 +20,7 @@ final class AppHub {
   private final boolean feedbackFallbackLineSpacing;
   private int markedPage=-1;private boolean markedDark,marked;
   private final WeakHashMap<ScrollView,ScrollPadding> scrollPadding=new WeakHashMap<>();
+  private final PocketHubBridge bridge;
   final Button[] workspaceTabs=new Button[5];
   final NetworkWorkspaceUi networkWorkspace;
   final SettingsWorkspaceUi settingsWorkspace;
@@ -36,15 +37,14 @@ final class AppHub {
     footer=DesignUi.column(a);
     footer.setClipChildren(false);footer.setClipToPadding(false);
     workspace.addView(footer,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
-    // Browser controls keep a measured bottom slot. Native management pages
-    // retain their own five-item navigation without reparenting the browser.
+    // Browser controls keep their own measured bottom slot.
     root.addView(workspace,new LinearLayout.LayoutParams(-1,-2));
     feedbackBar=DesignUi.row(a);feedbackBar.setPadding(a.dp(14),a.dp(4),a.dp(14),a.dp(4));feedbackBar.setVisibility(View.GONE);
     // Footer-based pages overlay content; the notice's empty area must not
     // activate an obscured row beneath it. The close button keeps its action.
     feedbackBar.setClickable(true);feedbackBar.setFocusable(false);
     feedbackText=DesignUi.text(a,"",13,DesignUi.TEXT);feedbackText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    feedbackFallbackLineSpacing=android.os.Build.VERSION.SDK_INT>=28&&feedbackText.isFallbackLineSpacing();
+    feedbackFallbackLineSpacing=feedbackText.isFallbackLineSpacing();
     feedbackBar.addView(feedbackText,new LinearLayout.LayoutParams(0,-2,1));
     Button close=DesignUi.button(a,"×",false,()->feedbackBar.setVisibility(View.GONE));close.setTextSize(20);close.setContentDescription("关闭提示");
     LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(a.dp(48),a.dp(48));cp.leftMargin=a.dp(8);feedbackBar.addView(close,cp);
@@ -52,7 +52,9 @@ final class AppHub {
     divider=new View(a);footer.addView(divider,new LinearLayout.LayoutParams(-1,0));
     bar=DesignUi.column(a);bar.setClipChildren(false);bar.setClipToPadding(false);
     workspaceBar=ReferenceUi.workspaceNav(a,CHAT,this::select,workspaceTabs);workspaceBar.setVisibility(View.GONE);
-    bar.addView(workspaceBar,new LinearLayout.LayoutParams(-1,-2));
+    // Keep the old button targets for the native integration harness only.
+    bridge=new PocketHubBridge(this);
+    panel.onSourceChanged=bridge::invalidateSource;
     bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     footer.addView(bar,new LinearLayout.LayoutParams(-1,-2));panel.bindControls(bar);
     footer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(b-t!=ob-ot)updateNativeInsets();});
@@ -133,7 +135,7 @@ final class AppHub {
     boolean dark=AppAppearance.dark();
     if(marked&&markedPage==page&&markedDark==dark)return;
     marked=true;markedPage=page;markedDark=dark;
-    workspaceBar.setVisibility(page==CHAT?View.GONE:View.VISIBLE);
+    bridge.show(page);
     // Keep the native scroll edge consistent outside and inside the clear lens.
     // GlassBackdrop draws only this background, never the footer's controls.
     bar.setBackground(page==CHAT?null:EnvironmentWorkspaceStyle.scrollEdge(a));
@@ -204,7 +206,7 @@ final class AppHub {
     feedbackBar.setContentDescription(inline?(page==SETTINGS?"应用提示":"网络连接提示"):null);
     feedbackBar.setPadding(a.dp(14),a.dp(inline?10:4),a.dp(inline?10:14),a.dp(inline?10:4));
     feedbackText.setIncludeFontPadding(inline);
-    if(android.os.Build.VERSION.SDK_INT>=28)feedbackText.setFallbackLineSpacing(inline||feedbackFallbackLineSpacing);
+    feedbackText.setFallbackLineSpacing(inline||feedbackFallbackLineSpacing);
     feedbackText.setTextColor(inline?DesignUi.TEXT:feedbackError?DesignUi.RED:DesignUi.TEXT);
     if(inline)feedbackBar.setBackground(DesignUi.surface(a,DesignUi.CARD,20,
         feedbackError?(DesignUi.RED&0x00ffffff)|0x22000000:DesignUi.LINE));

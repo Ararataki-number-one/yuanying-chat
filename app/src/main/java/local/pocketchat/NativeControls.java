@@ -3,7 +3,6 @@ package local.pocketchat;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.view.*;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
@@ -64,7 +63,7 @@ final class NativeControls {
       spinner.setPadding(Ui.dp(c,10),Ui.dp(c,4),Ui.dp(c,10),Ui.dp(c,4));
       android.graphics.drawable.LayerDrawable background=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{DesignUi.surface(c,DesignUi.FIELD,12,DesignUi.LINE),new Ui.Icon("chevron",DesignUi.MUTED)});
       background.setLayerSize(1,Ui.dp(c,16),Ui.dp(c,16));background.setLayerGravity(1,Gravity.END|Gravity.CENTER_VERTICAL);background.setLayerInset(1,0,0,Ui.dp(c,12),0);spinner.setBackground(background);
-      if(Build.VERSION.SDK_INT>=29)spinner.setPopupBackgroundDrawable(DesignUi.surface(c,DesignUi.CARD,14,DesignUi.LINE));
+      spinner.setPopupBackgroundDrawable(DesignUi.surface(c,DesignUi.CARD,14,DesignUi.LINE));
     }else if(view instanceof ScrollView||view instanceof HorizontalScrollView){
       view.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
       view.setVerticalScrollBarEnabled(false);view.setHorizontalScrollBarEnabled(false);

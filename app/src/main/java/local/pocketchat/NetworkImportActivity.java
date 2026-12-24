@@ -10,7 +10,7 @@ public final class NetworkImportActivity extends ThemedActivity {
   private SubscriptionTask operation;
   @Override public void onCreate(Bundle state){
     super.onCreate(state);
-    if(android.os.Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+    getWindow().setDecorFitsSystemWindows(false);
     DesignUi.chrome(this);
     LinearLayout root=DesignUi.column(this);
     root.setBackgroundColor(ReferenceUi.canvasBg());

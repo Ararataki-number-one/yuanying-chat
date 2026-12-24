@@ -118,7 +118,7 @@ final class DiagnosticReport {
     long versionCode=0;
     try{
       PackageInfo pi=app.getPackageManager().getPackageInfo(app.getPackageName(),0);
-      versionCode=Build.VERSION.SDK_INT>=28?pi.getLongVersionCode():pi.versionCode;
+      versionCode=pi.getLongVersionCode();
     }catch(Exception ignored){}
     String abis=Build.SUPPORTED_ABIS==null||Build.SUPPORTED_ABIS.length==0?"unknown":Arrays.toString(Build.SUPPORTED_ABIS);
     out.append("\n[应用与内核]\n");
