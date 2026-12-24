@@ -45,7 +45,7 @@ internal class EnvironmentDashboardCompose(
                     Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
                         Box(Modifier.fillMaxWidth().background(colors.groupedBackground)) {
                             GlasmioSheetTopToolbar("环境概览", actions = {
-                                GlasmioSheetToolbarButton(onClick = back::run) { SfIcon("xmark", "关闭") }
+                                PocketSheetCloseButton("关闭", back::run)
                             })
                         }
                         Spacer(
@@ -60,7 +60,6 @@ internal class EnvironmentDashboardCompose(
                                 Brush.verticalGradient(listOf(Color.Transparent, colors.groupedBackground))
                             )
                         )
-                        Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
                         Box(
                             Modifier
                                 .fillMaxWidth()
@@ -131,7 +130,7 @@ internal class EnvironmentDashboardCompose(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 112.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 124.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             GlasmioCard(Modifier.fillMaxWidth()) {
@@ -183,7 +182,11 @@ internal class EnvironmentDashboardCompose(
                         GlasmioButton(inspect::run, Modifier.weight(1f), emphasis = GlassEmphasis.Prominent) {
                             Text("核验线路")
                         }
-                        GlasmioButton(queryIp::run, Modifier.weight(1f)) {
+                        GlasmioButton(
+                            queryIp::run,
+                            Modifier.weight(1f),
+                            navigationSurfaceColor = if (colors.isDark) Color(0xFF323236) else null,
+                        ) {
                             Text("查询 IP")
                         }
                     }

@@ -132,7 +132,7 @@ internal object BrowserTabsComposeSheet {
                             val title = tab.title.orEmpty().ifBlank { domain.ifBlank { "新建标签页" } }
                             val showDomain = domain.isNotBlank() && !title.equals(domain, ignoreCase = true)
                             fun toggle() { picked = if (checked) picked - tab else picked + tab }
-                            val cardBorderColor = if (active || checked) accent.copy(alpha = 0.85f)
+                            val cardBorderColor = if (active || checked) accent.copy(alpha = if (AppAppearance.warm()) 0.65f else 0.85f)
                             else colors.separator.copy(alpha = 0.6f)
                             val cardBorderWidth = if (active || checked) 1.5.dp else 0.5.dp
                             Column(

@@ -402,7 +402,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         BackHandler(active, ::close)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val labels = if (s.english) listOf("All", "Active", "Saved", "Failed") else listOf("全部", "进行中", "已完成", "失败")
-            GlasmioSegmentedControl(labels.mapIndexed { i, label -> i to label }, filter, {
+            PocketSegmentedControl(labels.mapIndexed { i, label -> i to label }, filter, {
                 filter = it
                 navigate()
             }, Modifier.fillMaxWidth())

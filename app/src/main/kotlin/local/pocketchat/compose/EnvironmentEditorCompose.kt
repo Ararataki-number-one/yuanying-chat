@@ -116,7 +116,7 @@ internal class EnvironmentEditorCompose(
                                 },
                             )
                             Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-                                GlasmioSegmentedControl(
+                                PocketSegmentedControl(
                                     listOf(0 to "基础与网络", 1 to "设备指纹", 2 to "预置 Cookie"),
                                     tab,
                                     { tab = it },
@@ -209,7 +209,7 @@ internal class EnvironmentEditorCompose(
                     }
                     Toggle("设为默认环境", makeDefault) { makeDefault = it }
                 }
-                GlasmioGroupedTableFooter("只复制网络配置，指纹与登录数据独立。选择「自己配置」会在创建后打开网络线路。")
+                PocketGroupedFooter("只复制网络配置，指纹与登录数据独立。选择「自己配置」会在创建后打开网络线路。")
             }
             Column {
                 GlasmioPreferenceGroupTitle("默认主页")

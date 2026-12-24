@@ -165,7 +165,7 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                 item("historyFooter") {
                     if (loading) GlasmioProgressIndicator(size = 20.dp, color = LocalGlassColors.current.accent)
                     else Column {
-                        if (entries.isEmpty()) GlasmioGroupedTableFooter(s("暂无历史版本", "No history available."))
+                        if (entries.isEmpty()) PocketGroupedFooter(s("暂无历史版本", "No history available."))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             GlasmioButton(onClick = { host.loadHistory(true) }) { Text(s("刷新记录", "Refresh history")) }
                             if (limit < 100 && (entries.size > limit || !history.getBoolean("eof") && !history.getBoolean("capped"))) {
@@ -348,7 +348,7 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                     menuWidth = 196.dp,
                 )
             }
-            GlasmioGroupedTableFooter(
+            PocketGroupedFooter(
                 if (status.receiving || status.resume) s("续传使用原环境的线路。取消下载后可更换。", "Resuming keeps the original route. Cancel the download to change it.")
                 else s("更新使用所选环境的内置线路或手机网络。", "Updates use this space’s built-in route or the phone’s connection.")
             )
@@ -401,7 +401,7 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                     }
                 )
             }
-            GlasmioGroupedTableFooter(
+            PocketGroupedFooter(
                 if (status.canChange) s("每天自动检查一次。安装更新前仍需确认。", "Automatic checks run daily. Installation still requires confirmation.")
                 else s("请先完成或取消当前操作，再切换更新通道。", "Finish or cancel the current operation before switching channels.")
             )

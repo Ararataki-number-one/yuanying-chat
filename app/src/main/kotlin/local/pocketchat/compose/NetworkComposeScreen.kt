@@ -166,7 +166,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             onRefresh = { refresh(when (tab) { 1 -> entries; 2 -> exits; else -> emptyList() }) },
         ) {
             item("scopes") {
-                GlasmioSegmentedControl(
+                PocketSegmentedControl(
                     listOf(0 to s("环境线路", "Routes"), 1 to s("入口订阅", "Entries"), 2 to s("固定出口", "Exits")),
                     tab, { ui.select(it); list.requestScrollToItem(0) }, Modifier.fillMaxWidth()
                 )
@@ -215,8 +215,11 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                 if (tab == 2) items(manual, key = { "exit:" + it.optString("id") }) { Exit(it, swipes) }
             }
         }
-        GlasmioMenu(expanded = adding, onExpandedChange = { adding = it }, itemCount = 4,
-            menuAnchorState = add, expandFromAnchor = Alignment.End, anchor = {}) { backdrop, close ->
+        GlasmioMenu(
+            expanded = adding, onExpandedChange = { adding = it }, itemCount = 4,
+            menuAnchorState = add, keepAnchorVisible = true, forceBelowAnchor = true,
+            morphFromAnchor = false, menuWidth = 220.dp, expandFromAnchor = Alignment.End, anchor = {},
+        ) { backdrop, close ->
             GlasmioMenuItem(s("导入订阅链接", "Add subscription"), { close(); sheets.subscriptionForm(NetworkCatalog.ENTRY) },
                 systemName = "link", backdrop = backdrop)
             GlasmioMenuItem(s("扫码导入", "Scan QR code"), { close(); import(true) }, systemName = "qrcode", backdrop = backdrop)
@@ -224,8 +227,11 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             GlasmioMenuItem(s("导入分享配置", "Import configuration"), { close(); import() },
                 systemName = "square.and.arrow.down", backdrop = backdrop)
         }
-        GlasmioMenu(expanded = options, onExpandedChange = { options = it }, itemCount = if (tab == 0) 4 else 3,
-            menuAnchorState = more, expandFromAnchor = Alignment.End, anchor = {}) { backdrop, close ->
+        GlasmioMenu(
+            expanded = options, onExpandedChange = { options = it }, itemCount = if (tab == 0) 4 else 3,
+            menuAnchorState = more, keepAnchorVisible = true, forceBelowAnchor = true,
+            morphFromAnchor = false, menuWidth = 220.dp, expandFromAnchor = Alignment.End, anchor = {},
+        ) { backdrop, close ->
             GlasmioMenuItem(s("刷新全部订阅", "Refresh all"), { close(); refresh(entries + exits) },
                 enabled = !refreshing, systemName = "arrow.clockwise", backdrop = backdrop)
             GlasmioMenuItem(s("分享或导出网络配置", "Share or export"), { close(); sheets.chooseWindow(true) },

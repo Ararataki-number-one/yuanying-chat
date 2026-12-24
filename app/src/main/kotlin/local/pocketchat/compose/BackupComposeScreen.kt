@@ -85,7 +85,7 @@ internal class BackupComposeScreen(private val host: EnvironmentConfigBackupActi
                             detail = ".pocketcfg", systemName = "document", onClick = host::chooseSource
                         )
                     }
-                    GlasmioGroupedTableFooter(
+                    PocketGroupedFooter(
                         s("请妥善保管备份密码，遗失后无法解密。", "Keep your backup password safe. It cannot be recovered.")
                     )
                 }

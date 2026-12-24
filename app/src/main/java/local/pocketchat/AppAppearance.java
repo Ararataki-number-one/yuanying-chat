@@ -132,7 +132,13 @@ final class AppAppearance {
     int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
     View decor=w.getDecorView();decor.setSystemUiVisibility(dark?decor.getSystemUiVisibility()&~flags:decor.getSystemUiVisibility()|flags);
     w.setNavigationBarContrastEnforced(false);w.setStatusBarContrastEnforced(false);decor.setForceDarkAllowed(false);
-    if(w.getInsetsController()!=null)w.getInsetsController().setSystemBarsAppearance(dark?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+    Runnable applyBars=()->{
+      androidx.core.view.WindowInsetsControllerCompat ctrl=androidx.core.view.WindowCompat.getInsetsController(w,decor);
+      ctrl.setAppearanceLightStatusBars(!dark);
+      ctrl.setAppearanceLightNavigationBars(!dark);
+    };
+    applyBars.run();
+    decor.post(applyBars);
     w.setBackgroundDrawable(new ColorDrawable(DesignUi.BG));
   }
   static void watch(Dialog d){dialogs.add(d);}

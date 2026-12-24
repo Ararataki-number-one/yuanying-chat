@@ -86,7 +86,7 @@ internal object FingerprintComposeSheet {
                     if (retest != null) GlasmioButton({ close(); retest.run() }) { Text("重新检测") }
                 }
                 if (report.exitMismatch && align != null) NetworkSubmit("对齐出口并重新加载") { close(); align.run() }
-                GlasmioSegmentedControl(listOf(0 to "全部", 1 to "异常项", 2 to "历史对比"), filter, { filter = it }, Modifier.fillMaxWidth())
+                PocketSegmentedControl(listOf(0 to "全部", 1 to "异常项", 2 to "历史对比"), filter, { filter = it }, Modifier.fillMaxWidth())
                 val rows = report.items.filter { filter != 1 || it.verdict != Live.PASS }
                 if (rows.isEmpty()) NetworkNote("没有异常项")
                 if (filter == 2 && history.isEmpty()) NetworkNote("当前会话尚无其他检测结果")

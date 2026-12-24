@@ -142,7 +142,7 @@ internal object AppLockComposeSheet {
                     )
                 }
                 GlasmioPreferenceGroupTitle(s("离开应用后自动锁定", "Lock after leaving the app"))
-                GlasmioSegmentedControl(
+                PocketSegmentedControl(
                     items = listOf(
                         AppLockPolicy.TIMEOUT_IMMEDIATE to s("立即", "Immediately"),
                         AppLockPolicy.TIMEOUT_30S to s("30 秒", "30 sec"),
@@ -154,7 +154,7 @@ internal object AppLockComposeSheet {
                         refresh?.run()
                     }, modifier = Modifier.fillMaxWidth()
                 )
-                GlasmioGroupedTableFooter(
+                PocketGroupedFooter(
                     if (locked) s("计时从应用进入后台时开始。", "The timer starts when the app enters the background.")
                     else s("开启应用锁后，所选时间才会生效。", "This timeout takes effect once app lock is on.")
                 )

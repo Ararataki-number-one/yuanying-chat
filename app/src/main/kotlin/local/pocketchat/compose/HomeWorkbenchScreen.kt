@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ComposeView
@@ -355,8 +356,10 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     }
                     title()
                     subtitle()
-                    Box(Modifier.heightIn(min = 32.dp), contentAlignment = Alignment.CenterStart) {
-                        if (live != null && !selecting) StatusPill(row, live)
+                    if (live != null && !selecting) {
+                        Box(Modifier.padding(top = 4.dp), contentAlignment = Alignment.CenterStart) {
+                            StatusPill(row, live)
+                        }
                     }
                 }
             } else {
@@ -440,16 +443,11 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val device = if (model.desktop) t("电脑版", "Desktop") else t("手机版", "Mobile")
         val score = if (model.score >= 0) " · ${model.score} / 100" else ""
         val route = if (model.verified) t("内置网络 · 已核验", "Built-in network · Verified") else network(row, t)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-                .padding(bottom = 16.dp),
-        ) {
-            GlasmioCard(Modifier.fillMaxWidth()) {
-                Column {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val scroll = rememberScrollState()
+        GlasmioCard(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Emblem(row.optInt("slot"))
                             Column(Modifier.weight(1f)) {
@@ -467,7 +465,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                             size = GlasmioButtonSize.Large, modifier = Modifier.fillMaxWidth(),
                         ) { Text(t("打开浏览器", "Open browser")) }
                     }
-                    GlasmioListRow(t("网络配置", "Network"), systemName = "network",
+                    GlasmioListRow(t("网络配置", "Network"), systemName = "network", showTopSeparator = false,
                         onClick = { host.openExpected(row, "network", false) })
                     GlasmioListRow(t("编辑环境", "Edit environment"), systemName = "slider.horizontal.3",
                         onClick = { host.openExpected(row, "edit", false) })
@@ -476,6 +474,20 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     GlasmioListRow(t("速记与分组", "Notes & group"), systemName = "text.pad.header",
                         onClick = { host.metadata(row) })
                     GlasmioListRow(exportTitle(t), systemName = "arrow.up.document", onClick = { model.exportBundle(row) })
+                }
+                if (scroll.canScrollForward) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(24.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    1.0f to colors.elevatedBackground,
+                                )
+                            )
+                    )
                 }
             }
         }

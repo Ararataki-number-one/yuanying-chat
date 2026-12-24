@@ -295,7 +295,7 @@ internal object BrowserLibraryComposeSheets {
             val ok = candidate.isNotEmpty() && FingerprintEnvironmentPolicy.isValidLocaleMode(candidate)
             NetworkSheetBody {
                 NetworkNote(summary)
-                GlasmioSegmentedControl(listOf(false to "常用", true to "全部语言"), all, { all = it }, Modifier.fillMaxWidth())
+                PocketSegmentedControl(listOf(false to "常用", true to "全部语言"), all, { all = it }, Modifier.fillMaxWidth())
                 PocketSheetGroupedList {
                     val options = if (all) FingerprintEnvironmentPolicy.LANGUAGE_PRESETS.map { it.code to it.label }
                         else modes.map { it[0] to it[1] }

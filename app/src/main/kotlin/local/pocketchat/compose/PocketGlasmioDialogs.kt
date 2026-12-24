@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
@@ -161,11 +162,32 @@ internal object PocketGlasmioDialogs {
                 add(LocalSheetScrollProgress provides { topBlur = it })
                 if (warm) add(LocalGlassColors provides palette)
             }.toTypedArray()
+            val sheetCanvas = when {
+                warm -> palette.groupedBackground
+                palette.isDark -> Color(0xFF1C1C1E)
+                else -> Color(0xFFF5F5F4)
+            }
             CompositionLocalProvider(*providers) {
                 val containerModifier = if (fitContent) Modifier.fillMaxWidth().imePadding()
                 else Modifier.fillMaxWidth().weight(1f).imePadding()
                 Box(containerModifier, contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = 680.dp).fillMaxWidth()) { content(close) }
+                    if (!fitContent) {
+                        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(navBottom + 24.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to Color.Transparent,
+                                        0.52f to sheetCanvas.copy(alpha = 0.86f),
+                                        1.0f to sheetCanvas,
+                                    )
+                                )
+                        )
+                    }
                 }
             }
         }

@@ -355,7 +355,7 @@ public class BrowserActivity extends ThemedActivity {
     noticeSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
     noticeSpinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     noticeSpinner.setVisibility(View.GONE);
-    LinearLayout.LayoutParams spLp=new LinearLayout.LayoutParams(dp(14),dp(14));
+    LinearLayout.LayoutParams spLp=new LinearLayout.LayoutParams(dp(18),dp(18));
     spLp.setMarginEnd(dp(8));
     noticePill.addView(noticeSpinner,spLp);
     notice=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在校验独立 Chromium 环境…",12,ReferenceUi.inkPrimary(),true));

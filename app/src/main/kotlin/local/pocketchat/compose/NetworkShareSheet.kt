@@ -63,7 +63,7 @@ internal class NetworkShareSheet(private val activity: Activity, private val tit
         scope = {
             if (!entryOnly) {
                 GlasmioPreferenceGroupTitle("分享范围")
-                GlasmioSegmentedControl(
+                PocketSegmentedControl(
                     items = listOf("entry" to "入口订阅", "exit" to "固定出口", "route" to "整条线路"),
                     selected = kind, onSelected = { kind = it }, modifier = Modifier.fillMaxWidth()
                 )

@@ -290,6 +290,8 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 itemCount = 9,
                 backdrop = rememberCanvasBackdrop(colors.groupedBackground),
                 keepAnchorVisible = true,
+                morphFromAnchor = false,
+                menuWidth = 216.dp,
                 expandFromAnchor = Alignment.End,
                 viewportBounds = menuViewport,
                 separatorCount = 2,

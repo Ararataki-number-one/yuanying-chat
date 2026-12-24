@@ -57,7 +57,7 @@ internal object BrowserSettingsComposeSheet {
                     )
                 }
                 GlasmioPreferenceGroupTitle(s("默认主页", "Homepage"))
-                GlasmioSegmentedControl(
+                PocketSegmentedControl(
                     items = listOf(false to s("内置主页", "Presets"), true to s("自定义网址", "Custom URL")),
                     selected = manual, onSelected = {
                         if (!saving) {
@@ -80,7 +80,7 @@ internal object BrowserSettingsComposeSheet {
                                 menuWidth = 188.dp,
                             )
                         }
-                        GlasmioGroupedTableFooter(home)
+                        PocketGroupedFooter(home)
                     }
                 } else {
                     PocketSheetGroupedList {

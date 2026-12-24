@@ -170,7 +170,11 @@ final class NetworkWorkspaceUi {
   static String externalName(JSONObject config){Object proxy=config.opt("proxy");return Boolean.TRUE.equals(proxy)||proxy instanceof String&&!((String)proxy).isEmpty()?"应用专用代理":"手机网络 / VPN";}
   static JSONObject metadata(JSONObject item){JSONObject value=item==null?null:item.optJSONObject("uiMetadata");return value==null?new JSONObject():value;}
   static String version(long value){return value>0?"v"+value:"待确认";}
-  static String metadataSummary(JSONObject item){JSONObject meta=metadata(item);if(!meta.optBoolean("available"))return "配置版本暂时无法读取";return "已保存 "+version(meta.optLong("desiredRevision"))+" · 网页配置已确认 "+version(meta.optLong("appliedRevision"));}
+  static String metadataSummary(JSONObject item){
+    JSONObject meta=metadata(item);
+    if(!meta.optBoolean("available"))return "配置状态暂时无法读取";
+    return meta.optLong("appliedRevision")>0?"已保存配置 · 网页已生效":"配置已保存 · 等待应用到网页";
+  }
   static String pendingCandidateId(JSONObject pending,JSONObject marker){return marker==null?pending.length()==0?"":"legacy:"+NativeNetwork.hash(pending.toString()):marker.optString("id");}
   static String pendingSummary(JSONObject item){JSONObject config=item.optJSONObject("pendingConfig");if(!metadata(item).optBoolean("pendingReady",true))return "保存状态待恢复";if(config==null)return "配置待确认";if("external".equals(item.optString("pendingAction")))return externalName(config);if(NetworkRoutePolicy.isEntryOnlyExit(config.optString("exitSource")))return entryModeLabel(config.optString("entryMode"))+" · "+displayEntry(config)+"（仅入口）";return entryModeLabel(config.optString("entryMode"))+" · "+displayEntry(config)+" → "+displayExit(config);}
   static String exitCountry(JSONObject config){
@@ -220,7 +224,7 @@ final class NetworkWorkspaceUi {
     boolean completed;
     EditorSession(NetworkDraft draft,Runnable refresh){this.draft=draft;this.refresh=refresh;}
   }
-  static String editingContext(JSONObject item,boolean pending){return (pending?"正在编辑待应用配置":"正在编辑当前已保存配置")+"\n"+metadataSummary(item)+(!pending&&item.optBoolean("pendingNetwork")?"\n另有待应用配置，保存后将替换它。":"");}
+  static String editingContext(JSONObject item,boolean pending){return (pending?"正在编辑待应用配置":"正在编辑当前配置")+" · "+metadataSummary(item)+(!pending&&item.optBoolean("pendingNetwork")?"\n另有待应用配置，保存后将替换它。":"");}
   static EnvironmentSpec.Identity identity(WindowNetworkState expected){return new EnvironmentSpec.Identity(expected.slot,(int)expected.environmentGeneration,expected.environmentId);}
   static JSONObject operationResult(WindowNetworkState expected,JSONObject snapshot){JSONObject result=snapshot==null?null:snapshot.optJSONObject("operationResult");return result!=null&&!expected.environmentId.isEmpty()&&expected.environmentId.equals(result.optString("environmentId"))&&expected.environmentGeneration==result.optLong("generation",-1)?result:null;}
   static String operationText(JSONObject result,String message){

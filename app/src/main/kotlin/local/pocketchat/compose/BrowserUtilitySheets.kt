@@ -175,6 +175,7 @@ internal object BrowserUtilitySheets {
                             trackConfiguration = trackConfig,
                             minimumTrackTintColor = colors.accent,
                             maximumTrackTintColor = if (warm) Color(0xFFDFD5C5) else Color.Unspecified,
+                            thumbTintColor = if (warm) Color(0xFFFFFDF6) else Color.Unspecified,
                         )
                         val tickValues = remember { listOf(75, 100, 125, 150, 175, 200) }
                         Layout(

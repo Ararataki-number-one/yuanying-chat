@@ -61,7 +61,7 @@ internal object FeedbackComposeSheet {
         PocketGlasmioDialogs.sheet(a, s("问题与建议", "Feedback"), draft::save) { close ->
             var error by remember { mutableStateOf("") }
             SettingsSheetBody {
-                GlasmioSegmentedControl(
+                PocketSegmentedControl(
                     listOf(false to s("问题反馈", "Problem"), true to s("功能建议", "Suggestion")),
                     draft.suggestion, { draft.suggestion = it }, Modifier.fillMaxWidth()
                 )

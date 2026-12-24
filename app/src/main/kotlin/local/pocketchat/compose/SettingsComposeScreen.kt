@@ -109,7 +109,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     SemanticStatusPill(version, StatusTone.NEUTRAL, onClick = about)
                     SfIcon("chevron.right", null, size = 12.dp, tint = colors.tertiaryContent)
                 }
-                GlasmioSegmentedControl(
+                PocketSegmentedControl(
                     items = listOf(
                         AppearanceColors.SYSTEM to s("自动", "Auto"),
                         AppearanceColors.LIGHT to s("浅色", "Light"),

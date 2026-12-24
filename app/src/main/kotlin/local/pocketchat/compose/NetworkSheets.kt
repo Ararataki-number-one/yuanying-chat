@@ -288,7 +288,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
         var retry by mutableStateOf<String?>(null)
 
         fun show() {
-            PocketGlasmioDialogs.sheet(a, "网络设置 · " + window.name, Runnable { showing = false }) { close ->
+            PocketGlasmioDialogs.sheet(a, "网络设置 · " + window.name, Runnable { showing = false }, fitContent = true) { close ->
                 NetworkWindowSheet(close)
             }
             // Prepare legacy cached metadata serially, with the original address and revision guards.
@@ -314,7 +314,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
             NetworkSheetBody {
                 if (!finished) {
                     NetworkNote(NetworkWorkspaceUi.editingContext(item, queued == if (mode == 0) "external" else "apply"))
-                    GlasmioSegmentedControl(listOf(0 to s("直连", "Device"), 1 to s("仅入口", "Entry"),
+                    PocketSegmentedControl(listOf(0 to s("直连", "Device"), 1 to s("仅入口", "Entry"),
                         2 to s("入口 + 出口", "Two hops")), mode, {
                         if (editable) { mode = it; message = "" }
                     }, Modifier.fillMaxWidth())
@@ -362,8 +362,11 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
                     else -> NetworkSubmit(if (retry != null) "重试" else if (saving) "正在保存…" else "保存并应用",
                         busy = saving || preparing) { submit() }
                 }
-                if (!finished) GlasmioButton(onClick = { details(item) }, enabled = editable,
-                    modifier = Modifier.fillMaxWidth()) { Text("线路详情与诊断") }
+                if (!finished) GlasmioButton(
+                    onClick = { details(item) }, enabled = editable,
+                    navigationSurfaceColor = if (LocalGlassColors.current.isDark) androidx.compose.ui.graphics.Color(0xFF323236) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("线路详情与诊断") }
             }
         }
 

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -172,35 +173,70 @@ internal fun PocketDock(
     }
 }
 
+private fun sidebarIconName(key: Int, active: Boolean): String = when (key) {
+    AppHub.CHAT -> if (active) "safari.fill" else "safari"
+    AppHub.ENVIRONMENTS -> "square.3.layers.3d"
+    AppHub.DOWNLOADS -> if (active) "arrow.down.circle.fill" else "arrow.down.circle"
+    AppHub.NETWORK -> "dot.radiowaves.left.and.right"
+    AppHub.SETTINGS -> if (active) "gear" else "gearshape"
+    else -> "sparkles"
+}
+
 @Composable
 private fun Sidebar(
     state: GlasmioAdaptiveNavigationState, page: Int,
     search: PocketSearchState, select: (Int) -> Unit, items: List<GlasmioTabItem<Int>>,
 ) {
     val t = workspaceStrings()
+    val colors = LocalGlassColors.current
     var query by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(true) }
     val hide = t("收起侧边栏", "Hide sidebar")
     var field by remember { mutableStateOf<Rect?>(null) }
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 10.dp)) {
-        GlasmioSidebarToolbar(
-            leading = { Text("PocketChat", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
-            trailing = {
-                GlasmioIconButton(onClick = { state.sidebarExpanded = false },
-                    modifier = Modifier.semantics { contentDescription = hide }) { GlasmioSidebarToggleIcon() }
-            },
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 10.dp)) {
+            GlasmioSidebarToolbar(
+                leading = { Text("PocketChat", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
+                trailing = {
+                    GlasmioIconButton(onClick = { state.sidebarExpanded = false },
+                        modifier = Modifier.semantics { contentDescription = hide }) { GlasmioSidebarToggleIcon() }
+                },
+            )
+            Box(Modifier.onGloballyPositioned { field = it.boundsInWindow() }) {
+                GlasmioSidebarSearchField(query, { query = it }, onSearch = {
+                    state.sidebarExpanded = false
+                    search.open(query, field)
+                    query = ""
+                }, placeholder = t("搜索记忆与命令", "Search memory & commands"))
+            }
+            GlasmioSidebarSectionHeader(t("工作区", "Workspace"), expanded, { expanded = it })
+            if (expanded) (items + extensions(t)).filter { it.label.contains(query, true) }.forEach { tab ->
+                val active = page == tab.key
+                val rowColors = if (active) colors.copy(content = colors.accent) else colors
+                CompositionLocalProvider(LocalGlassColors provides rowColors) {
+                    GlasmioSidebarRow(
+                        title = tab.label,
+                        selected = active,
+                        onClick = { select(tab.key) },
+                        leading = {
+                            SfIcon(
+                                sidebarIconName(tab.key, active),
+                                null,
+                                size = 18.dp,
+                                tint = if (active) colors.accent else colors.secondaryContent,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(0.5.dp)
+                .background(colors.separator)
         )
-        Box(Modifier.onGloballyPositioned { field = it.boundsInWindow() }) {
-            GlasmioSidebarSearchField(query, { query = it }, onSearch = {
-                state.sidebarExpanded = false
-                search.open(query, field)
-                query = ""
-            }, placeholder = t("搜索记忆与命令", "Search memory & commands"))
-        }
-        GlasmioSidebarSectionHeader(t("工作区", "Workspace"), expanded, { expanded = it })
-        if (expanded) (items + extensions(t)).filter { it.label.contains(query, true) }.forEach { tab ->
-            GlasmioSidebarRow(tab.label, tab.symbol, page == tab.key, onClick = { select(tab.key) })
-        }
     }
 }
 
@@ -297,8 +333,15 @@ internal fun PocketGlasmioScaffold(
                     }) else null,
                 ) { header ->
                     CompositionLocalProvider(LocalBlurBackdrop provides modal) {
-                        val body = PaddingValues(start = 16.dp, end = 16.dp,
-                            top = header.calculateTopPadding(),
+                        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                        val targetTop = if (wide && adaptive.sidebarExpanded) statusTop + 20.dp else header.calculateTopPadding()
+                        val animatedTop by animateDpAsState(targetValue = targetTop, label = "wide sidebar top")
+                        val startPad by animateDpAsState(
+                            targetValue = if (wide && adaptive.sidebarExpanded) 24.dp else 16.dp,
+                            label = "wide sidebar start",
+                        )
+                        val body = PaddingValues(start = startPad, end = 16.dp,
+                            top = animatedTop,
                             bottom = clearance + 48.dp)
                         Box(Modifier.fillMaxSize()) {
                             // PageBody installs GlasmioOverscrollHost and binds GlasmioVerticalScrollBar.
@@ -328,7 +371,7 @@ internal fun PocketGlasmioScaffold(
                                         }
                                         if (wide && inspector != null) {
                                             Box(Modifier.fillMaxWidth(.29f).widthIn(max = 360.dp).fillMaxHeight()
-                                                .padding(top = padding.calculateTopPadding(), end = 16.dp)) {
+                                                .padding(top = animatedTop, end = 16.dp, bottom = clearance + 16.dp)) {
                                                 inspector()
                                             }
                                         }

@@ -177,7 +177,7 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
         ) {
             item("scopeHeader") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlasmioSegmentedControl(labels.mapIndexed { i, label -> i to label }, scope,
+                    PocketSegmentedControl(labels.mapIndexed { i, label -> i to label }, scope,
                         { scope = it }, Modifier.fillMaxWidth())
                     if (scope == 0) {
                         val count = if (results.isNullOrEmpty()) {
@@ -188,7 +188,7 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
                             "${results.size} results · ${matches.size} commands")
                         Text(count, style = GlasmioTheme.textStyles.footnote.copy(fontFeatureSettings = "tnum"),
                             color = LocalGlassColors.current.secondaryContent,
-                            modifier = Modifier.padding(horizontal = 16.dp))
+                            modifier = Modifier.padding(horizontal = 20.dp))
                     }
                 }
             }
@@ -197,7 +197,7 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
                     GlasmioPreferenceGroupTitle(t("快捷命令", "Commands"))
                     PocketSheetGroupedList {
                         matches.forEachIndexed { index, action ->
-                            GlasmioListRow(action.label, subtitle = action.detail, systemName = "command",
+                            GlasmioListRow(action.label, subtitle = action.detail, systemName = commandSymbol(action.id),
                                 showTopSeparator = index > 0, onClick = { execute(action) })
                         }
                     }
@@ -228,6 +228,25 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
             }
         }
     }
+}
+
+private fun commandSymbol(id: String): String = when (id) {
+    "switch" -> "arrow.left.arrow.right"
+    "tabs" -> "square.on.square"
+    "vault" -> "lock.shield"
+    "cookies" -> "cylinder.split.1x2"
+    "network" -> "network"
+    "dns" -> "shield.checkered"
+    "fingerprint" -> "touchid"
+    "chat" -> "safari"
+    "edit" -> "slider.horizontal.3"
+    "environments" -> "square.stack.3d.up"
+    "downloads" -> "arrow.down.circle"
+    "settings" -> "gearshape"
+    "backup" -> "externaldrive"
+    "updates" -> "arrow.clockwise"
+    "feedback" -> "exclamationmark.bubble"
+    else -> "command"
 }
 
 private fun englishCommand(item: ActionSearchPolicy.Item): ActionSearchPolicy.Item {

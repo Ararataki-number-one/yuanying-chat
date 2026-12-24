@@ -77,7 +77,7 @@ private fun OpaqueDisabledSlider(
             size = Size(size.width, trackH),
             cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
         )
-        val dotY = 28.dp.toPx()
+        val dotY = 28.5.dp.toPx()
         val dotR = 1.5.dp.toPx()
         val last = (tickCount - 1).coerceAtLeast(1)
         for (i in 0 until tickCount) {
@@ -85,7 +85,7 @@ private fun OpaqueDisabledSlider(
         }
         val fraction = selectedIndex.coerceIn(0, last).toFloat() / last
         val cx = inset + span * fraction
-        val topLeft = Offset(cx - thumbW / 2f, trackY - thumbH / 2f)
+        val topLeft = Offset(cx - thumbW / 2f, trackY - thumbH / 2f + 0.75.dp.toPx())
         val radius = CornerRadius(thumbH / 2f, thumbH / 2f)
         drawRoundRect(color = thumbFill, topLeft = topLeft, size = Size(thumbW, thumbH), cornerRadius = radius)
         drawRoundRect(
@@ -110,17 +110,17 @@ private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
     val title = s("玻璃扩散度", "Glass diffusion")
     val opaqueLabel = s("实色模式已接管", "Opaque active")
     val disabledTitle = when {
-        warm -> colors.secondaryContent
+        warm -> Color(0xFF705F50)
         dark -> Color(0xFF98989F)
         else -> Color(0xFF6E6E73)
     }
     val disabledSubtitle = when {
-        warm -> colors.tertiaryContent
+        warm -> Color(0xFF948271)
         dark -> Color(0xFF7A7A82)
         else -> Color(0xFF8E8E93)
     }
     val disabledTick = when {
-        warm -> colors.tertiaryContent.copy(alpha = 0.72f)
+        warm -> Color(0xFFB3A597)
         dark -> Color(0xFF626268)
         else -> Color(0xFFAEAEB2)
     }
@@ -132,7 +132,7 @@ private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f), style = IosTypography.body,
                         color = if (reduce) disabledTitle else colors.content)
-                    if (reduce) SemanticStatusPill(opaqueLabel, StatusTone.NEUTRAL)
+                    if (reduce) SemanticStatusPill(opaqueLabel, StatusTone.NEUTRAL, muted = true)
                 }
                 Text(s("调节悬浮底栏与液态胶囊的磨砂漫反射程度",
                     "Adjust frosted diffusion on floating bars and glass capsules"),
@@ -154,6 +154,7 @@ private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
                     trackConfiguration = remember { GlasmioSliderTrackConfiguration(numberOfTicks = 3, allowsTickValuesOnly = true) },
                     minimumTrackTintColor = colors.accent,
                     maximumTrackTintColor = if (warm) Color(0xFFDFD5C5) else Color.Unspecified,
+                    thumbTintColor = if (warm) Color(0xFFFFFDF6) else Color.Unspecified,
                 )
             }
             Layout(modifier = Modifier.fillMaxWidth(), content = {

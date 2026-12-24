@@ -125,7 +125,7 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                 }
                 item("spaces") {
                     if (items == null) Primary(s("选择环境", "Choose a space"), action = host::chooseEnvironment)
-                    else if (items.length() == 0) GlasmioGroupedTableFooter(
+                    else if (items.length() == 0) PocketGroupedFooter(
                         s("请先创建环境，再从网络库选择这些节点。", "Create a space before assigning nodes."))
                     else GlasmioGroupedList {
                         for (i in 0 until items.length()) {
@@ -151,7 +151,7 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                         GlasmioGroupedList {
                             GlasmioListRow(name, subtitle = detail, systemName = "globe", showTopSeparator = false, showDisclosure = false)
                         }
-                        GlasmioGroupedTableFooter(if (bundle != null && bundle.subscriptionUrl.isNotEmpty())
+                        PocketGroupedFooter(if (bundle != null && bundle.subscriptionUrl.isNotEmpty())
                             s("确认保存后将下载订阅并保留原地址，方便后续刷新。", "Saving downloads the subscription and retains its URL for refresh.")
                             else s("仅保存到网络库。应用到环境前可再次检查线路。", "Review the route before applying it to a space."))
                     }
@@ -211,11 +211,11 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                         }
                         Spacer(Modifier.height(14.dp))
                         GlasmioPreferenceGroupTitle(s("本地节点用途", "Local nodes"))
-                        GlasmioSegmentedControl(
+                        PocketSegmentedControl(
                             items = listOf(NetworkCatalog.ENTRY to s("入口", "Entry"), NetworkCatalog.EXIT to s("固定出口", "Fixed exit")),
                             selected = target, onSelected = { target = it }, modifier = Modifier.fillMaxWidth()
                         )
-                        GlasmioGroupedTableFooter(s("用途仅适用于本地节点。链接按入口订阅读取，分享配置保留原线路。固定出口仅可选用 SOCKS5。",
+                        PocketGroupedFooter(s("用途仅适用于本地节点。链接按入口订阅读取，分享配置保留原线路。固定出口仅可选用 SOCKS5。",
                             "Only local nodes use this choice. URLs import as entry subscriptions. Shared routes retain their roles. Fixed exits require SOCKS5."))
                     }
                 }

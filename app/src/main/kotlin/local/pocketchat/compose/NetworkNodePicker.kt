@@ -224,7 +224,7 @@ internal class NetworkNodePicker(
         }, ::detail, ::share) {
             if (source.optBoolean("stale")) NetworkNote("地址已修改，显示上次成功读取的节点。", true)
             if (draft != null) {
-                GlasmioSegmentedControl(listOf("latency" to "自动优选", "manual" to "手动指定", "random" to "随机"),
+                PocketSegmentedControl(listOf("latency" to "自动优选", "manual" to "手动指定", "random" to "随机"),
                     mode, { if (!busy) { mode = it; if (pooled && selected !in pool) selected = "" } }, Modifier.fillMaxWidth())
                 if (pooled) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

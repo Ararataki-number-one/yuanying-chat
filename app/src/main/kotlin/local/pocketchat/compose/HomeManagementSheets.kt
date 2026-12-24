@@ -175,7 +175,7 @@ internal object HomeManagementSheets {
                     if (group.isNotBlank()) GlasmioButton(onClick = { group = "" }) { Text(s("清空分组", "Ungroup")) }
                     groups.forEach { value -> GlasmioButton(onClick = { group = value }) { Text(value) } }
                 }
-                GlasmioGroupedTableFooter(s("备注和配置草稿保持不变。", "Notes and configuration drafts stay unchanged."))
+                PocketGroupedFooter(s("备注和配置草稿保持不变。", "Notes and configuration drafts stay unchanged."))
                 Save(s("保存分组", "Save group")) { close(); apply.accept(group) }
             }
         }
@@ -188,7 +188,7 @@ internal object HomeManagementSheets {
             var name by remember { mutableStateOf(initial.limited(24 - suffix.length) + suffix) }
             GlasmioSheetScrollColumn(spacing = 12.dp) {
                 Input(s("新环境名称", "New space name"), name, 24, s("请输入 1–24 字名称", "1–24 characters")) { name = it }
-                GlasmioGroupedTableFooter(s(
+                PocketGroupedFooter(s(
                     "复制网络线路、DoH、拦截白名单、书签、主页、缩放与指纹策略。副本会生成独立保护种子，不含登录 Cookie、密码本与浏览历史。",
                     "Copies routes, DoH, allowlist, bookmarks, home page, zoom and fingerprint settings. The copy gets a new seed and excludes cookies, passwords and history."
                 ))

@@ -1,10 +1,12 @@
 package local.pocketchat
 
+import android.app.Activity
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -24,8 +26,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
@@ -44,8 +50,10 @@ import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
+import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip
 import kotlin.math.roundToInt
@@ -107,7 +115,9 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     val warmStroke = Color(0x286A482D)
     val separator = Color(0x306A482D)
     val warmOutline = Color(0x4D6A482D)
-    val warmTertiary = Color(0xFF948271)
+    val warmSecondary = Color(0xFF5D4D3F)
+    val warmTertiary = Color(0xFF6E5D4E)
+    val darkTertiary = Color(0xFF98989F)
     val scheme = remember(warm, dark) {
         if (warm) glasmioColorScheme(false, accent).copy(
             error = destructive,
@@ -122,7 +132,7 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
             outline = warmOutline,
             outlineVariant = separator,
             onSurface = Color(0xFF30251C),
-            onSurfaceVariant = Color(0xFF705F50),
+            onSurfaceVariant = warmSecondary,
         ) else glasmioColorScheme(dark, accent).copy(error = destructive)
     }
     val glass = remember(warm, dark) {
@@ -134,9 +144,23 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
             subtleStroke = warmStroke,
             separator = separator,
             content = scheme.onSurface,
-            secondaryContent = scheme.onSurfaceVariant,
+            secondaryContent = warmSecondary,
             tertiaryContent = warmTertiary,
-        ) else defaultGlassColors(dark, accent).copy(destructive = destructive)
+        ) else if (dark) defaultGlassColors(true, accent).copy(
+            destructive = destructive,
+            tertiaryContent = darkTertiary,
+        ) else defaultGlassColors(false, accent).copy(destructive = destructive)
+    }
+    val view = LocalView.current
+    val hostWindow = (view.context as? Activity)?.window
+    SideEffect {
+        if (hostWindow != null) {
+            WindowCompat.getInsetsController(hostWindow, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+            hostWindow.isNavigationBarContrastEnforced = false
+        }
     }
     val appearance = GlassAppearance(
         glassDiffusion = AppAppearance.glassDiffusion(),
@@ -156,6 +180,7 @@ internal fun SemanticStatusPill(
     tone: StatusTone,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    muted: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     PocketThemeState.revision
@@ -164,9 +189,9 @@ internal fun SemanticStatusPill(
     val warm = AppAppearance.warm()
     val (bg, fg, dot) = when (tone) {
         StatusTone.POSITIVE -> Triple(
-            if (dark) Color(0x2634D38B) else if (warm) Color(0x1E157A4B) else Color(0x1614965A),
-            if (dark) Color(0xFF34D38B) else Color(0xFF0F7344),
-            if (dark) Color(0xFF34D38B) else Color(0xFF14965A),
+            if (dark) Color(0x2634D38B) else if (warm) Color(0x223E7A4B) else Color(0x1614965A),
+            if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF286639) else Color(0xFF0F7344),
+            if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF2E7D44) else Color(0xFF14965A),
         )
         StatusTone.WARNING -> Triple(
             if (dark) Color(0x26FF9F0A) else Color(0x18D97706),
@@ -174,8 +199,8 @@ internal fun SemanticStatusPill(
             if (dark) Color(0xFFFF9F0A) else Color(0xFFD97706),
         )
         StatusTone.NEUTRAL -> Triple(
-            if (warm) Color(0xFFE6DCCB) else if (dark) Color(0xFF3A3A3C) else Color(0x14000000),
-            if (dark) Color(0xFFE5E5EA) else colors.secondaryContent,
+            if (warm) Color(0xFFE6DCCB) else if (dark) Color(if (muted) 0xFF323236 else 0xFF3A3A3C) else Color(0x14000000),
+            if (dark) Color(if (muted) 0xFF9E9EA6 else 0xFFE5E5EA) else colors.secondaryContent,
             null,
         )
     }
@@ -226,6 +251,112 @@ internal fun PocketSheetGroupedList(
     } else {
         GlasmioGroupedList(modifier = modifier, content = content)
     }
+}
+
+/**
+ * Native GlasmioSegmentedControl in Light/Dark, and warm parchment + warm ivory (#FFFDF6)
+ * sliding indicator in Warm Sand so cold #FFFFFF capsules never leak onto parchment surfaces.
+ */
+@Composable
+internal fun <T> PocketSegmentedControl(
+    items: List<Pair<T, String>>,
+    selected: T,
+    onSelected: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PocketThemeState.revision
+    if (!AppAppearance.warm()) {
+        GlasmioSegmentedControl(items = items, selected = selected, onSelected = onSelected, modifier = modifier)
+        return
+    }
+    if (items.isEmpty()) return
+    val colors = LocalGlassColors.current
+    val haptics = LocalHapticFeedback.current
+    val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val innerPad = 3.dp
+    val trackHeight = 38.dp
+    BoxWithConstraints(
+        modifier = modifier
+            .height(trackHeight)
+            .clip(CircleShape)
+            .background(Color(0xFFE6DCCB)),
+    ) {
+        val segmentWidth = ((maxWidth - innerPad * 2) / items.size).coerceAtLeast(1.dp)
+        val indicatorOffset by animateDpAsState(
+            targetValue = innerPad + segmentWidth * selectedIndex,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 480f),
+            label = "warm segment thumb",
+        )
+        Box(
+            Modifier
+                .offset { IntOffset(indicatorOffset.roundToPx(), innerPad.roundToPx()) }
+                .size(width = segmentWidth, height = trackHeight - innerPad * 2)
+                .shadow(
+                    elevation = 1.5.dp,
+                    shape = CircleShape,
+                    ambientColor = Color(0x1F6A482D),
+                    spotColor = Color(0x266A482D),
+                )
+                .clip(CircleShape)
+                .background(Color(0xFFFFFDF6))
+                .border(0.5.dp, Color(0x1A6A482D), CircleShape)
+        )
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(innerPad),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEach { (value, label) ->
+                val active = value == selected
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .semantics {
+                            role = Role.Tab
+                            this.selected = active
+                        }
+                        .clickable {
+                            if (!active) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onSelected(value)
+                            }
+                        }
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = IosTypography.subheadline.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (active) colors.content else colors.secondaryContent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Native GlasmioGroupedTableFooter in Light/Dark, and warm secondaryContent ink in Warm Sand. */
+@Composable
+internal fun PocketGroupedFooter(text: String, modifier: Modifier = Modifier) {
+    PocketThemeState.revision
+    if (!AppAppearance.warm()) {
+        GlasmioGroupedTableFooter(text, modifier)
+        return
+    }
+    Text(
+        text,
+        style = IosTypography.footnote,
+        color = LocalGlassColors.current.secondaryContent,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+    )
 }
 
 /** Card container for modal sheets that preserves Warm Sand parchment fill inside GlasmioBottomSheet. */
