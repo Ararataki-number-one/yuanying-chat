@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 3.0.0（163）
+## 最新正式版 4.0.0（165）
 
-旗舰 3.0.0 全面焕新：采用 Jetpack Compose + Miuix + AndroidLiquidGlass 实时折射色散液态玻璃 + Capsule G² 超椭圆圆角，支持 SymHost 三款热切换主题与平板三栏工作台；内置 Rust Core 2.0（pocket-core 0.2.0，8 模块 23/23 Direct JNI）实现本机 SQLite FTS5 中英文全局记忆搜索、严格同源密码本填充、RFC 6265 Cookie 引擎、路由排序与零泄漏脱敏；Release Lint 0 错误 0 警告、四包 16 KB 对齐及全量回归全通过。
+面向 Android 12+ 全面基于 Glasmio 0.1.7 液态玻璃引擎重构全应用界面：全新五键底栏（浏览器｜环境｜下载｜网络｜设置）+ 右侧独立扩展圆球，回归原版顺手的浏览器布局与双行国旗/出口 IP/延迟遥测，统一重构环境工作台、下载、网络、更新、设置、工具面板与标签墙（浅色 / 曜石深色 / 暖砂三外观，Release Lint 0/0 与 16KB 对齐全通过）。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 3.0.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v3.0.0-chromium/PocketChat-3.0.0-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v3.0.0-chromium)
-- [3.0.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v3.0.0-chromium)
+- [下载 4.0.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.0.0-chromium/PocketChat-4.0.0-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.0.0-chromium)
+- [4.0.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.0.0-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
