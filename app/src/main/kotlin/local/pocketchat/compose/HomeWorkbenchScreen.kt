@@ -362,7 +362,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
         GlasmioMenu(
             expanded = expanded, onExpandedChange = { expanded = it }, itemCount = 7,
             anchor = { open ->
-                GlasmioIconButton(open) {
+                GlasmioIconButton(open, modifier = Modifier.size(36.dp)) {
                     SfIcon("ellipsis", t("管理 ", "Manage ") + row.optString("name"))
                 }
             },

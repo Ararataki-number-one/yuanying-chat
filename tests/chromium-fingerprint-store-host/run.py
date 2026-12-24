@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Execute full Chromium fingerprint storage with real files and separate JVMs."""
+import os
 import argparse
 import hashlib
 import json
@@ -26,7 +27,7 @@ def main():
         selected=str(args.java_home/'bin'/name) if args.java_home else shutil.which(name)
         if not selected:parser.error('Provide --java-home containing '+name)
         return selected
-    sources=[PRODUCTION/name for name in ['ChromiumFingerprintStore.java','EnvironmentSpec.java','J.java']]
+    sources=[PRODUCTION/name for name in ['ChromiumFingerprintStore.java','DeviceProfileCatalog.java','FingerprintEnvironmentPolicy.java','ChromiumFingerprintSpec.java','EnvironmentSpec.java','J.java']]
     inputs=sources+[HERE/'ChromiumFingerprintStoreHost.java',Path(__file__).resolve()]
     hashes={str(path.relative_to(ROOT)):digest(path) for path in inputs}
     commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
@@ -37,7 +38,7 @@ def main():
         compiled=subprocess.run([tool('javac'),'-encoding','UTF-8','-source','8','-target','8','-cp',str(args.json_jar.resolve()),'-d',str(classes),*[str(path) for path in sources],str(HERE/'ChromiumFingerprintStoreHost.java'),str(context)],capture_output=True,text=True)
         if compiled.returncode:raise RuntimeError(compiled.stderr)
         for phase in ['main','restart-seed','restart-check']:
-            executed=subprocess.run([tool('java'),'-cp',str(classes)+':'+str(args.json_jar.resolve()),'local.pocketchat.ChromiumFingerprintStoreHost',phase,str(work/'state')],capture_output=True,text=True,timeout=30)
+            executed=subprocess.run([tool('java'),'-cp',str(classes)+os.pathsep+str(args.json_jar.resolve()),'local.pocketchat.ChromiumFingerprintStoreHost',phase,str(work/'state')],capture_output=True,text=True,timeout=30)
             if executed.returncode:raise RuntimeError(phase+' failed:\n'+executed.stderr)
             results.append(json.loads(executed.stdout))
     unchanged=all(path.is_file() and digest(path)==hashes[str(path.relative_to(ROOT))] for path in inputs)

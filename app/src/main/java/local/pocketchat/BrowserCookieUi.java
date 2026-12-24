@@ -4,18 +4,8 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.Intent;
 import android.os.Build;
 import android.os.PersistableBundle;
-import android.text.Editable;
-import android.text.InputType;
-import android.text.TextWatcher;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import com.cefrium.CefriumBrowser;
 import com.cefrium.CefriumCookie;
 import com.cefrium.CefriumCookieManager;
@@ -25,7 +15,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -44,122 +33,7 @@ final class BrowserCookieUi {
     final String currentUrl = BrowserActivity.safeUrl(view);
     final String currentHost = BrowserTrackerBlocker.extractHost(currentUrl);
 
-    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "Cookie 导入与导出")
-        .subtitle(envName + " · 独立 CefriumProfile 隔离存储")
-        .asSheet();
-    LinearLayout body = dialog.body;
-
-    LinearLayout summaryCard = ReferenceUi.modalGroup(a);
-    LinearLayout stripHost = DesignUi.column(a);
-    summaryCard.addView(stripHost, new LinearLayout.LayoutParams(-1, -2));
-    body.addView(summaryCard, new LinearLayout.LayoutParams(-1, -2));
-
-    TextView envHint = ReferenceUi.workspaceText(a,
-        "兼容 Chrome Cookie-Editor / AdsPower JSON 与 Netscape 格式",
-        ReferenceUi.SECONDARY_SIZE, ReferenceUi.secondaryInk(), false);
-    envHint.setPadding(a.dp(4), a.dp(8), a.dp(4), a.dp(2));
-    body.addView(envHint, new LinearLayout.LayoutParams(-1, -2));
-
-    LinearLayout actionsHost = DesignUi.column(a);
-    body.addView(actionsHost, new LinearLayout.LayoutParams(-1, -2));
-
-    final List<BrowserCookieCodec.Entry>[] loadedRef = new List[]{Collections.emptyList()};
-    final Runnable[] renderRef = {null};
-    Runnable render = () -> {
-      List<BrowserCookieCodec.Entry> all = loadedRef[0];
-      List<BrowserCookieCodec.Entry> siteOnly = currentHost.isEmpty()
-          ? Collections.emptyList()
-          : BrowserCookieCodec.filterBySite(all, currentUrl);
-      Set<String> domains = BrowserCookieCodec.distinctDomains(all);
-
-      stripHost.removeAllViews();
-      LinearLayout strip = ReferenceUi.specStrip(a, new String[][]{
-          {"本环境 Cookie", all.size() + " 条"},
-          {"当前站点", siteOnly.size() + " 条"},
-          {"涉及域名", domains.size() + " 个"}
-      });
-      LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(-1, -2);
-      stp.setMargins(a.dp(12), a.dp(12), a.dp(12), a.dp(12));
-      stripHost.addView(strip, stp);
-
-      actionsHost.removeAllViews();
-      ReferenceUi.modalSection(actionsHost, "导出此环境会话 Cookie");
-      LinearLayout exportGroup = ReferenceUi.modalGroup(a);
-      ReferenceUi.modalRowAction(exportGroup, "clipboard",
-          "复制本环境全部 Cookie（JSON · " + all.size() + " 条）", false, () -> {
-            if (all.isEmpty()) { a.message("当前环境暂无可导出的 Cookie"); return; }
-            copyText(a, "PocketChat Cookies JSON", BrowserCookieCodec.toJson(all));
-            a.showGestureHud("已复制 " + all.size() + " 条 Cookie（JSON）");
-          });
-      if (!currentHost.isEmpty()) {
-        ReferenceUi.modalRowAction(exportGroup, "globe",
-            "仅复制当前站点 " + currentHost + "（JSON · " + siteOnly.size() + " 条）", false, () -> {
-              if (siteOnly.isEmpty()) { a.message("当前站点暂无 Cookie"); return; }
-              copyText(a, currentHost + " Cookies", BrowserCookieCodec.toJson(siteOnly));
-              a.showGestureHud("已复制 " + currentHost + " · " + siteOnly.size() + " 条");
-            });
-      }
-      ReferenceUi.modalRowAction(exportGroup, "file",
-          "复制 Netscape 格式（.txt · " + all.size() + " 条）", false, () -> {
-            if (all.isEmpty()) { a.message("当前环境暂无可导出的 Cookie"); return; }
-            copyText(a, "PocketChat Netscape Cookies", BrowserCookieCodec.toNetscape(all));
-            a.showGestureHud("已复制 Netscape 格式（" + all.size() + " 条）");
-          });
-      ReferenceUi.modalRowAction(exportGroup, "share",
-          "通过系统分享导出 JSON 文本", false, () -> {
-            if (all.isEmpty()) { a.message("当前环境暂无可导出的 Cookie"); return; }
-            try {
-              Intent share = new Intent(Intent.ACTION_SEND)
-                  .setType("text/plain")
-                  .putExtra(Intent.EXTRA_SUBJECT, envName + "-cookies.json")
-                  .putExtra(Intent.EXTRA_TEXT, BrowserCookieCodec.toJson(all));
-              a.startActivity(Intent.createChooser(share, "导出 Cookie（JSON）"));
-            } catch (RuntimeException ignored) {
-              a.message("暂无可用的系统分享应用");
-            }
-          });
-      actionsHost.addView(exportGroup, new LinearLayout.LayoutParams(-1, -2));
-
-      ReferenceUi.modalSection(actionsHost, "导入到当前环境");
-      LinearLayout importGroup = ReferenceUi.modalGroup(a);
-      ReferenceUi.modalRowAction(importGroup, "download",
-          "粘贴或导入 Cookie（JSON / Netscape）…", false, () -> {
-            dialog.dismiss();
-            showImportModal(a, envName);
-          });
-      actionsHost.addView(importGroup, new LinearLayout.LayoutParams(-1, -2));
-
-      LinearLayout clearCard = ReferenceUi.modalActionCard(a);
-      ReferenceUi.modalRowAction(clearCard, "trash", "清空此环境全部 Cookie", true, () -> {
-        dialog.dismiss();
-        confirmClearAll(a, envName);
-      });
-      LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-      clp.topMargin = a.dp(10);
-      actionsHost.addView(clearCard, clp);
-
-      dialog.resize();
-      ReferenceUi.animateContentReveal(stripHost, 0);
-      ReferenceUi.staggerReveal(actionsHost, 24, 120);
-    };
-    renderRef[0] = render;
-
-    // Initial loading state
-    LinearLayout loadingStrip = ReferenceUi.specStrip(a, new String[][]{
-        {"本环境 Cookie", "读取中…"}, {"当前站点", "…"}, {"涉及域名", "…"}
-    });
-    LinearLayout.LayoutParams lstp = new LinearLayout.LayoutParams(-1, -2);
-    lstp.setMargins(a.dp(12), a.dp(12), a.dp(12), a.dp(12));
-    stripHost.addView(loadingStrip, lstp);
-
-    ReferenceUi.modalFooterNote(body, "安全提示：导出的 Cookie 包含账号登录态与 HttpOnly 凭据，请仅在可信设备间传输，切勿公开分享。");
-    dialog.show();
-
-    fetchAllCookies(a, view, entries -> {
-      if (a.destroyed || !dialog.isShowing()) return;
-      loadedRef[0] = entries;
-      renderRef[0].run();
-    });
+    BrowserCookieComposeSheet.show(a, envName, currentUrl, currentHost);
   }
 
   private static String mapSameSite(CefriumCookie.SameSite ss) {
@@ -221,73 +95,8 @@ final class BrowserCookieUi {
     }
   }
 
-  private static void showImportModal(BrowserActivity a, String envName) {
-    if (a.destroyed || a.isFinishing()) return;
-    ReferenceUi.Modal d = new ReferenceUi.Modal(a, "导入 Cookie · " + envName).asSheet();
-    LinearLayout body = d.body;
-
-    d.note("支持直接粘贴 Chrome Cookie-Editor、EditThisCookie、AdsPower 导出的 JSON，或 Netscape .txt 格式；自动写入当前独立环境（支持 HttpOnly 与跨域名）。");
-
-    LinearLayout card = ReferenceUi.modalGroup(a);
-    card.setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12));
-    EditText input = new EditText(a);
-    input.setHint("粘贴 JSON 数组 [{\"name\":...}] 或 Netscape Cookie 文本");
-    input.setTextSize(12.5f);
-    ReferenceUi.mono(input);
-    input.setTextColor(ReferenceUi.inkPrimary());
-    input.setHintTextColor(ReferenceUi.secondaryInk());
-    input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-    input.setMinLines(5);
-    input.setMaxLines(9);
-    input.setGravity(Gravity.TOP | Gravity.START);
-    input.setBackground(new ReferenceUi.FieldWell(a));
-    input.setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10));
-    card.addView(input, new LinearLayout.LayoutParams(-1, -2));
-
-    LinearLayout toolsRow = DesignUi.row(a);
-    toolsRow.setGravity(Gravity.CENTER_VERTICAL);
-    toolsRow.setPadding(a.dp(2), a.dp(10), a.dp(2), 0);
-    TextView statusText = ReferenceUi.workspaceText(a, a.getString(R.string.cookie_import_waiting), ReferenceUi.SECONDARY_SIZE, ReferenceUi.secondaryInk(), false);
-    toolsRow.addView(statusText, new LinearLayout.LayoutParams(0, -2, 1));
-    Button pasteBtn = ReferenceUi.link(a, "从剪贴板粘贴", () -> {
-      ReferenceUi.hapticTick(input);
-      String clip = readClipboard(a);
-      if (clip.isEmpty()) {
-        a.message("剪贴板为空");
-        return;
-      }
-      input.setText(clip);
-      input.setSelection(clip.length());
-    });
-    toolsRow.addView(pasteBtn, new LinearLayout.LayoutParams(-2, -2));
-    card.addView(toolsRow, new LinearLayout.LayoutParams(-1, -2));
-    body.addView(card, new LinearLayout.LayoutParams(-1, -2));
-
-    final List<BrowserCookieCodec.Entry>[] parsedRef = new List[]{Collections.emptyList()};
-    Runnable updateStatus = () -> {
-      String text = input.getText() == null ? "" : input.getText().toString();
-      List<BrowserCookieCodec.Entry> list = BrowserCookieCodec.parseImport(text);
-      parsedRef[0] = list;
-      if (text.trim().isEmpty()) {
-        statusText.setText(R.string.cookie_import_waiting);
-        statusText.setTextColor(ReferenceUi.secondaryInk());
-      } else if (list.isEmpty()) {
-        statusText.setText(R.string.cookie_import_invalid);
-        statusText.setTextColor(DesignUi.RED);
-      } else {
-        Set<String> doms = BrowserCookieCodec.distinctDomains(list);
-        statusText.setText(a.getString(R.string.cookie_import_summary, list.size(), doms.size()));
-        statusText.setTextColor(ReferenceUi.greenInk());
-      }
-    };
-    input.addTextChangedListener(new TextWatcher() {
-      @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-      @Override public void onTextChanged(CharSequence s, int start, int before, int count) { updateStatus.run(); }
-      @Override public void afterTextChanged(Editable s) {}
-    });
-
-    d.buttons("取消", d::dismiss, "导入并刷新网页", () -> {
-      List<BrowserCookieCodec.Entry> entries = BrowserCookieCodec.mergeImport(parsedRef[0]);
+  static void applyImport(BrowserActivity a, List<BrowserCookieCodec.Entry> parsed, Runnable dismiss) {
+      List<BrowserCookieCodec.Entry> entries = BrowserCookieCodec.mergeImport(parsed);
       if (entries.isEmpty()) {
         a.message("请先粘贴有效的 Cookie JSON 或 Netscape 内容");
         return;
@@ -300,7 +109,7 @@ final class BrowserCookieUi {
       CefriumProfile profile = a.runtime != null ? a.runtime.profile() : null;
       CefriumCookieManager cm = profile != null ? profile.getCookieManager() : null;
       int total = entries.size();
-      d.dismiss();
+      dismiss.run();
       if (cm != null) {
         AtomicInteger remaining = new AtomicInteger(total);
         AtomicInteger succeeded = new AtomicInteger(0);
@@ -344,8 +153,6 @@ final class BrowserCookieUi {
       } catch (RuntimeException ignored) {
         a.message("Cookie 导入失败");
       }
-    });
-    d.show();
   }
 
   private static void finishImport(BrowserActivity a, CefriumBrowser view, int count) {
@@ -357,15 +164,7 @@ final class BrowserCookieUi {
     a.showGestureHud("已导入 " + count + " 条 Cookie 并刷新");
   }
 
-  private static void confirmClearAll(BrowserActivity a, String envName) {
-    ReferenceUi.Modal confirm = new ReferenceUi.Modal(a, "清空此环境全部 Cookie？").hideClose();
-    confirm.body.addView(ReferenceUi.modalImpactPair(a,
-        "将退出「" + envName + "」内全部网站登录态",
-        "此环境保存的所有网站 Cookie 与登录会话将被立即清除。",
-        "其他隔离环境不受影响",
-        "指纹配置、代理线路、书签收藏与已下载文件均安全保留。"), new LinearLayout.LayoutParams(-1, -2));
-    confirm.buttons("取消", confirm::dismiss, "清空 Cookie", () -> {
-      confirm.dismiss();
+  static void clearAll(BrowserActivity a) {
       CefriumProfile profile = a.runtime != null ? a.runtime.profile() : null;
       if (profile == null) {
         a.message("当前环境内核未就绪");
@@ -385,8 +184,7 @@ final class BrowserCookieUi {
       } catch (RuntimeException ignored) {
         a.message("清空 Cookie 失败");
       }
-    });
-    confirm.show();
+
   }
 
   private static final Map<Integer, List<Runnable>> STAGED_IMPORT_WAITERS = new HashMap<>();
@@ -522,7 +320,7 @@ final class BrowserCookieUi {
     }, "pcenv-cookie-restore").start();
   }
 
-  private static void copyText(Context c, String label, String text) {
+  static void copyText(Context c, String label, String text) {
     try {
       ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
       if (cm != null) {
@@ -537,7 +335,7 @@ final class BrowserCookieUi {
     } catch (RuntimeException ignored) {}
   }
 
-  private static String readClipboard(Context c) {
+  static String readClipboard(Context c) {
     try {
       ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
       if (cm == null || !cm.hasPrimaryClip()) return "";

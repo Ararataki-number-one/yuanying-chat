@@ -52,21 +52,26 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     PocketThemeState.revision
     val dark = AppAppearance.dark()
     val warm = AppAppearance.warm()
-    val accent = Color(0xFF8C4918)
+    val accent = when {
+        warm -> Color(0xFF8C4918)
+        dark -> Color(0xFF0A84FF)
+        else -> Color(0xFF007AFF)
+    }
+    val destructive = if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
     val canvas = Color(0xFFF4EFE6)
     val card = Color(0xFFFBF8F2)
     val separator = Color(0x306A482D)
     val scheme = remember(warm, dark) {
-        if (warm) glasmioColorScheme(false, accent).copy(
+        if (warm) glasmioColorScheme(false, accent).copy(error = destructive,
             background = canvas, surface = card, surfaceContainer = card, outlineVariant = separator,
             onSurface = Color(0xFF30251C), onSurfaceVariant = Color(0xFF705F50),
-        ) else glasmioColorScheme(dark)
+        ) else glasmioColorScheme(dark, accent).copy(error = destructive)
     }
     val glass = remember(warm, dark) {
-        if (warm) defaultGlassColors(false, accent).copy(
+        if (warm) defaultGlassColors(false, accent).copy(destructive = destructive,
             groupedBackground = canvas, elevatedBackground = card, separator = separator,
             content = scheme.onSurface, secondaryContent = scheme.onSurfaceVariant,
-        ) else defaultGlassColors(dark)
+        ) else defaultGlassColors(dark, accent).copy(destructive = destructive)
     }
     GlasmioIconProvider {
         GlasmioTheme(isDark = dark, colorScheme = scheme, colors = glass, content = content)

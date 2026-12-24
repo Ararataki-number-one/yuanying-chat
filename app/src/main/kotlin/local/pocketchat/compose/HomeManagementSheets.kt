@@ -27,7 +27,7 @@ import org.json.JSONObject
 
 /** Keep cancellation available while the worker checks the download library. */
 internal class HomeMaintenanceAlert(
-    private val owner: WindowHomeActivity, private val name: String, private val deleting: Boolean
+    private val owner: android.app.Activity, private val name: String, private val deleting: Boolean
 ) {
     class Confirm { var enabled by mutableStateOf(true) }
     val confirm = Confirm()

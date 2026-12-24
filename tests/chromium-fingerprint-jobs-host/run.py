@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run whole Chromium fingerprint jobs, store and spec against explicit I/O queues."""
+import os
 import argparse
 import hashlib
 import json
@@ -32,7 +33,7 @@ def main():
 
     sources = [PRODUCTION / name for name in [
         'ChromiumFingerprintJobs.java', 'ChromiumFingerprintStore.java',
-        'ChromiumFingerprintSpec.java', 'EnvironmentSpec.java', 'J.java']]
+        'ChromiumFingerprintSpec.java', 'DeviceProfileCatalog.java','FingerprintEnvironmentPolicy.java','EnvironmentSpec.java', 'J.java']]
     adapter = ROOT / 'tests/chromium-fingerprint-store-host/ChromiumFingerprintStoreHost.java'
     host = HERE / 'ChromiumFingerprintJobsHost.java'
     inputs = sources + [adapter, host, Path(__file__).resolve()]
@@ -60,7 +61,7 @@ def main():
                 raise RuntimeError('Compilation failed:\n' + result.stderr)
 
         def execute(state):
-            return subprocess.run([tool('java'), '-cp', str(classes) + ':' + str(args.json_jar.resolve()),
+            return subprocess.run([tool('java'), '-cp', str(classes) + os.pathsep + str(args.json_jar.resolve()),
                                    'local.pocketchat.ChromiumFingerprintJobsHost', str(state)],
                                   capture_output=True, text=True, timeout=60)
 

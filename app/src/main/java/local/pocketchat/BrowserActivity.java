@@ -21,6 +21,7 @@ public class BrowserActivity extends ThemedActivity {
   EnvironmentSpec.Identity openedEnvironment;
   final ArrayList<Tab> tabs=new ArrayList<>();
   LinearLayout root,findBar,topBar;FrameLayout content;LinearLayout startStage;TextView startStageReason;EditText findText;TextView environmentName,notice,findCount,gestureHud;View networkLine;Button address,home,windows,tools,menu;
+  final BrowserChromeCompose chrome=new BrowserChromeCompose(this);
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
   BrowserInspector inspector;
   BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand,networkDivider;boolean keyboardVisible,fullscreenMode,routeReady;
@@ -30,7 +31,7 @@ public class BrowserActivity extends ThemedActivity {
   private Runnable hideNoticeTask;
   private android.animation.ObjectAnimator progressAnimator;
   LinearLayout congestionBar;TextView congestionText;Button congestionSwitchBtn;
-  private ReferenceUi.Modal zoomDialog;BrowserViewportController viewport;
+  private Runnable zoomDialog;BrowserViewportController viewport;
   String lastFindQuery="";boolean findAutoFocused;
   ProgressBar progress;ChromiumRuntime runtime;BrowserFiles files;BrowserLibrary library;BrowserPermissions permissions;
   final Handler fingerprintMain=new Handler(Looper.getMainLooper());
@@ -112,6 +113,7 @@ public class BrowserActivity extends ThemedActivity {
   static boolean open(Activity host,String url,Intent request){return launch(host,url,request,null);}
   /** Environment re-entry resumes its existing tabs; only a cold start chooses home. */
   static boolean resume(Activity host){return open(host,null);}
+  static boolean openCookies(Activity host,Intent request){return launch(host,null,request,"cookies");}
   static boolean openNetworkDiagnostics(Activity host,Intent request){return launch(host,null,request,NETWORK_CHECK);}
   static boolean openFingerprintDiagnostics(Activity host,Intent request){return launch(host,null,request,FINGERPRINT_CHECK);}
 
@@ -245,6 +247,7 @@ public class BrowserActivity extends ThemedActivity {
     String diagnostics=intent.getStringExtra(OPEN_DIAGNOSTICS);
     intent.removeExtra(OPEN_DIAGNOSTICS);
     if(NETWORK_CHECK.equals(diagnostics)&&networkUi!=null)networkUi.show(true);
+    else if("cookies".equals(diagnostics))showCookieSheet();
     else if(FINGERPRINT_CHECK.equals(diagnostics))showFingerprintSettings();
   }
 
@@ -283,10 +286,8 @@ public class BrowserActivity extends ThemedActivity {
     environmentTouch=new BrowserToolbarUi.EnvironmentButton(this,environmentName,this::openEnvironmentsHome,()->EnvironmentSwitcherUi.show(this));
     environmentTouch.setContentDescription("当前环境："+environmentName.getText()+"，点按回到环境页，长按切换环境");
     environmentTouch.setTooltipText(environmentName.getText()+" · 点按回环境页 · 长按切换");
-    topBar.addView(environmentTouch,new LinearLayout.LayoutParams(-2,-2));
     networkUi=new ChromiumNetworkUi(this);networkLine=networkUi.row;
-    LinearLayout.LayoutParams netLp=new LinearLayout.LayoutParams(0,dp(40),1);netLp.setMarginStart(dp(8));
-    topBar.addView(networkLine,netLp);
+    topBar.addView(chrome.header(),new LinearLayout.LayoutParams(-1,-1));
     topHeader.addView(topBar,new LinearLayout.LayoutParams(-1,dp(46)));
     networkDivider=new View(this);networkDivider.setBackgroundColor(ReferenceUi.dividerColor());networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     topHeader.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(this,0.55f)))));
@@ -318,11 +319,9 @@ public class BrowserActivity extends ThemedActivity {
     root.addView(congestionBar,new LinearLayout.LayoutParams(-1,-2));
     findBar=DesignUi.row(this);findBar.setGravity(Gravity.CENTER_VERTICAL);findBar.setPadding(dp(10),dp(6),dp(6),dp(6));findBar.setBackgroundColor(ReferenceUi.frostBg());findText=new EditText(this);findText.setSingleLine(true);findText.setTextSize(14.5f);findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));findText.setIncludeFontPadding(true);findText.setFallbackLineSpacing(true);findText.setMinimumHeight(dp(42));findText.setPadding(dp(12),dp(8),dp(12),dp(8));findText.setHint("在网页中查找");findText.setContentDescription("页内查找文字");findText.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     findText.setOnEditorActionListener((view,action,event)->{if(action==EditorInfo.IME_ACTION_SEARCH||action==EditorInfo.IME_ACTION_DONE||event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){String q=findText.getText().toString();if(web()!=null&&!web().isClosed()&&!q.isEmpty()){findAutoFocused=true;web().find(q,true,false,true);}return true;}return false;});
-    findBar.addView(findText,new LinearLayout.LayoutParams(0,-2,1));
-    findCount=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(this,"",12,ReferenceUi.secondaryInk(),true)));findCount.setPadding(dp(8),0,dp(4),0);findBar.addView(findCount);
-    findBar.addView(BrowserToolbarUi.action(this,"back","上一个匹配",()->{String q=findText.getText().toString();if(web()!=null&&!web().isClosed()&&!q.isEmpty()){findAutoFocused=true;web().find(q,false,false,true);}}),new LinearLayout.LayoutParams(dp(44),dp(44)));
-    findBar.addView(BrowserToolbarUi.action(this,"chevron-right","下一个匹配",()->{String q=findText.getText().toString();if(web()!=null&&!web().isClosed()&&!q.isEmpty()){findAutoFocused=true;web().find(q,true,false,true);}}),new LinearLayout.LayoutParams(dp(44),dp(44)));
-    findBar.addView(BrowserToolbarUi.action(this,"close","关闭页内查找",this::closeFind),new LinearLayout.LayoutParams(dp(44),dp(44)));findBar.setVisibility(View.GONE);root.addView(findBar);
+    findCount=ReferenceUi.text(this,"",12,ReferenceUi.secondaryInk(),false);
+    findBar.addView(chrome.find(),new LinearLayout.LayoutParams(-1,-2));
+    findBar.setVisibility(View.GONE);root.addView(findBar);
     findText.addTextChangedListener(new TextWatcher(){
       public void beforeTextChanged(CharSequence s,int a,int c,int n){}
       public void onTextChanged(CharSequence s,int a,int b,int c){
@@ -343,7 +342,7 @@ public class BrowserActivity extends ThemedActivity {
     startStage=buildStartStage();
     stage.addView(startStage,new FrameLayout.LayoutParams(-1,-1));
     progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);ReferenceUi.styleProgressBar(progress,ReferenceUi.brandAccent());progress.setVisibility(View.GONE);
-    stage.addView(progress,new FrameLayout.LayoutParams(-1,Math.max(dp(2),Math.round(ReferenceUi.dpF(this,2.5f))),Gravity.TOP));
+    progress.setProgressTintList(android.content.res.ColorStateList.valueOf(AppAppearance.dark()?0xff0a84ff:0xff007aff));
     notice=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在准备独立 Chromium 引擎与网络…",12,ReferenceUi.inkPrimary(),true));
     notice.setTypeface(ReferenceUi.TYPE_MEDIUM);
     notice.setMaxLines(2);notice.setEllipsize(TextUtils.TruncateAt.END);
@@ -399,6 +398,7 @@ public class BrowserActivity extends ThemedActivity {
     menu=BrowserToolbarUi.action(this,"more","浏览器菜单",this::menu);
     browserBar=new BrowserToolbarUi.NavigationBar(this,address,home,windows,tools,menu);
     browserBar.attachBarSwipeGestures(()->switchTabBy(-1,true),()->switchTabBy(1,true));
+    browserBar.addView(progress,new FrameLayout.LayoutParams(-1,dp(2),Gravity.TOP));
     root.addView(browserBar,new LinearLayout.LayoutParams(-1,-2));
     applyResponsiveChrome();
     setContentView(root);ReferenceUi.insets(this,root,viewport::onKeyboardVisibilityChanged,new ReferenceUi.ImeAnimationListener(){
@@ -550,6 +550,7 @@ public class BrowserActivity extends ThemedActivity {
       if(address!=null){BrowserToolbarUi.address(address);address.setPadding(dp(12),dp(8),dp(14),dp(8));GlassMotion.reset(address);}
       lastAddressScheme=-1;
       showCurrentAddress(true);
+      chrome.syncAppearance();
       if(windows!=null)windows.invalidate();
       if(inspector!=null)inspector.refresh();
       if(networkUi!=null)networkUi.update();
@@ -559,7 +560,7 @@ public class BrowserActivity extends ThemedActivity {
       if(findBar!=null)findBar.setBackgroundColor(ReferenceUi.frostBg());
       if(findText!=null){findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));}
       if(findCount!=null)findCount.setTextColor(ReferenceUi.secondaryInk());
-      if(progress!=null)ReferenceUi.styleProgressBar(progress,ReferenceUi.brandAccent());
+      if(progress!=null)progress.setProgressTintList(android.content.res.ColorStateList.valueOf(AppAppearance.dark()?0xff0a84ff:0xff007aff));
       if(notice!=null){
         notice.setTextColor(ReferenceUi.inkPrimary());
         notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf2171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
@@ -801,6 +802,11 @@ public class BrowserActivity extends ThemedActivity {
         }
       }
     }catch(RuntimeException ignored){}
+  }
+
+  @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+    chrome.observe(event);
+    return super.dispatchTouchEvent(event);
   }
 
   void applyResponsiveChrome(){
@@ -1067,6 +1073,7 @@ public class BrowserActivity extends ThemedActivity {
     CefriumBrowser current=web();
     boolean back=current!=null&&!current.isClosed()&&(selected.canGoBack||current.canGoBack());
     boolean fwd=current!=null&&!current.isClosed()&&(selected.canGoForward||current.canGoForward());
+    chrome.sync(back,fwd);
     if(toolsPanel!=null)toolsPanel.navigationState(back,fwd,selected.loading);
   }
 
@@ -1101,7 +1108,7 @@ public class BrowserActivity extends ThemedActivity {
   void exportPagePdf(){if(actionsUi!=null)actionsUi.exportPagePdf();}
 
   void showZoomSheet(){
-    final ReferenceUi.Modal[] created={null};
+    final Runnable[] created={null};
     created[0]=BrowserSheetsUi.showZoomSheet(this,zoomDialog,()->{if(zoomDialog==created[0])zoomDialog=null;});
     zoomDialog=created[0];
   }
@@ -1319,7 +1326,7 @@ public class BrowserActivity extends ThemedActivity {
   private void navigateBack(){
     if(fullscreenMode){exitFullscreenMode();return;}
     if(actionsUi!=null&&actionsUi.isAddressDialogShowing()){dismissAddressDialog();return;}
-    if(zoomDialog!=null&&zoomDialog.isShowing()){zoomDialog.dismiss();return;}
+    if(zoomDialog!=null){zoomDialog.run();return;}
     if(findBar!=null&&findBar.getVisibility()==View.VISIBLE){closeFind();return;}
     if(inspector!=null&&inspector.visible()){inspector.setOpen(false);return;}
     if(web()!=null&&!web().isClosed()&&web().canGoBack()){history(-1);return;}
@@ -1332,7 +1339,7 @@ public class BrowserActivity extends ThemedActivity {
         case KeyEvent.KEYCODE_L:focusAddress();return true;
         case KeyEvent.KEYCODE_T:newTab(BrowserPreferences.home(this));focusAddress();return true;
         case KeyEvent.KEYCODE_W:if(selected!=null)closeTab(selected);return true;
-        case KeyEvent.KEYCODE_F:ReferenceUi.animateSlideVisibility(findBar,true,-8f);findText.requestFocus();return true;
+        case KeyEvent.KEYCODE_F:chrome.showFind();return true;
         case KeyEvent.KEYCODE_R:reloadOrStop();return true;
       }
     }
@@ -1349,7 +1356,7 @@ public class BrowserActivity extends ThemedActivity {
     if(startStage!=null)startStage.animate().cancel();
     if(untrackSession!=null){untrackSession.run();untrackSession=null;}
     dismissAddressDialog();
-    if(zoomDialog!=null){try{zoomDialog.dismiss();}catch(RuntimeException ignored){}zoomDialog=null;}
+    if(zoomDialog!=null){try{zoomDialog.run();}catch(RuntimeException ignored){}zoomDialog=null;}
     if(toolsPanel!=null){try{toolsPanel.panel.dismiss();}catch(RuntimeException ignored){}toolsPanel=null;}
     if(networkUi!=null)networkUi.close();
     exitFullscreenMode();

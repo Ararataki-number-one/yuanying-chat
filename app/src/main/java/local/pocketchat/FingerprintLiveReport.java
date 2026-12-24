@@ -134,6 +134,7 @@ final class FingerprintLiveReport {
   }
 
   static final class Report {
+    final java.util.Map<String,String> expectedValues;
     final int score;
     final int passCount;
     final int warnCount;
@@ -154,6 +155,14 @@ final class FingerprintLiveReport {
     Report(int score, int passCount, int warnCount, int failCount, boolean exitMismatch,
         String headline, String exitSummary, String pageUrl, List<Item> items,
         String viewportDiag, String hitTestDiag) {
+      this(score,passCount,warnCount,failCount,exitMismatch,headline,exitSummary,pageUrl,items,
+          viewportDiag,hitTestDiag,Collections.emptyMap());
+    }
+
+    private Report(int score, int passCount, int warnCount, int failCount, boolean exitMismatch,
+        String headline, String exitSummary, String pageUrl, List<Item> items,
+        String viewportDiag, String hitTestDiag, java.util.Map<String,String> expectedValues) {
+      this.expectedValues = Collections.unmodifiableMap(expectedValues);
       this.score = score;
       this.passCount = passCount;
       this.warnCount = warnCount;
@@ -735,7 +744,26 @@ final class FingerprintLiveReport {
     }
 
     return new Report(score, pass, warn, fail, exitMismatch, headline, exitLine, safe(s.pageUrl), items,
-        safe(s.viewportDiag), safe(s.hitTestDiag));
+        safe(s.viewportDiag), safe(s.hitTestDiag), presentationValues(e));
+  }
+
+  // Preserve the resolved inputs used for this sample, even if the profile changes later.
+  private static java.util.Map<String,String> presentationValues(Expected e) {
+    java.util.Map<String,String> values = new java.util.LinkedHashMap<>();
+    values.put("ua", (e.desktop ? "桌面 " : "移动 ") + safe(e.expectedPlatform));
+    values.put("uach", safe(e.expectedPlatform) + " " + safe(e.expectedModel));
+    values.put("screen", e.expectedScreenWidth + " × " + e.expectedScreenHeight);
+    values.put("cores", e.expectedCores > 0 ? Integer.toString(e.expectedCores) : "跟随系统");
+    values.put("memory", e.expectedDeviceMemory > 0 ? e.expectedDeviceMemory + " GB" : "跟随系统");
+    values.put("webgl", e.webglMode + " " + safe(e.expectedWebglRenderer));
+    values.put("guards", "Canvas " + e.canvasEnabled + " · Audio " + e.audioEnabled + " · ClientRects " + e.clientRectsEnabled);
+    values.put("webrtc", e.webrtcMode);
+    values.put("worker", "Worker 与页面画像一致");
+    values.put("timezone", e.expectedTimezone);
+    values.put("language", e.expectedLocaleList);
+    values.put("intl", e.expectedLocale);
+    values.put("geolocation", e.geolocationMode);
+    return values;
   }
 
   private static void checkGuard(String name, boolean enabled, String state, List<String> ok, List<String> bad) {

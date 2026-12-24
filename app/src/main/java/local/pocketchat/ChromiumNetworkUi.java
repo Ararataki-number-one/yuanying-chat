@@ -344,6 +344,10 @@ final class ChromiumNetworkUi {
     needsFastTick="连接中".equals(status)||"测速中".equals(latencyShort)
         ||sheetOpen||checking||measuringManual||rescanningManual;
     String fullSummary=(nodeLabel.isEmpty()?"":nodeLabel+" · ")+status+(latencyShort.isEmpty()?"":" · "+latencyShort);
+    boolean direct=route!=null&&!route.hasInternal()&&route.vpn==null&&TextUtils.isEmpty(route.proxyAddress);
+    String compactNode=direct?"直连":exitCountryForDetail.isEmpty()?nodeLabel:exitCountryForDetail;
+    activity.chrome.network(!admitted?("未连接".equals(status)?"断网":status):compactNode
+        +(latencyShort.isEmpty()?"":" · "+latencyShort),admitted&&!degraded);
     String description="当前环境网络："+fullSummary;
     if(!TextUtils.equals(row.getContentDescription(),description))row.setContentDescription(description);
   }

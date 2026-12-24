@@ -6,7 +6,6 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.text.TextUtils;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Gravity;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
@@ -248,24 +247,20 @@ final class BrowserToolbarUi {
     });
   }
 
-  /**
-   * Five genuine browser controls, with the address receiving all spare width.
-   * Long URLs and larger text use the address editor instead of forcing a second
-   * toolbar row. Only an exceptionally narrow window stacks the address, so no
-   * action loses its 48 dp target. Measuring never replaces or reparents views.
-   */
+  /** Keep native gesture dispatch and the controller handles outside the Compose strip. */
   @android.annotation.SuppressLint("ViewConstructor") // The host supplies the five already-bound controls.
-  static final class NavigationBar extends ViewGroup {
+  static final class NavigationBar extends FrameLayout {
     final TextView address;final Button[] actions;boolean stacked;
     private Runnable onSwipePrev,onSwipeNext;
     private float downX,downY;
     private boolean interceptingSwipe,swipeFired;
     private final int touchSlop;
-    private int extraSidePad;
+    private final View strip;
     NavigationBar(Context context,TextView address,Button home,Button windows,Button tools,Button menu){
       super(context);this.address=address;actions=new Button[]{home,windows,tools,menu};
       touchSlop=android.view.ViewConfiguration.get(context).getScaledTouchSlop();
-      addView(home);addView(windows);addView(address);addView(tools);addView(menu);
+      strip=((BrowserActivity)context).chrome.footer();
+      addView(strip,new FrameLayout.LayoutParams(-1,dp(48)));
       setPadding(dp(6),dp(3),dp(6),dp(4));setClipChildren(false);setClipToPadding(false);
       setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
@@ -273,8 +268,8 @@ final class BrowserToolbarUi {
       this.onSwipePrev=prevTab;this.onSwipeNext=nextTab;
     }
     private void settleAddress(){
-      if(Math.abs(address.getTranslationX())>0.5f||Math.abs(address.getScaleX()-1f)>0.002f){
-        address.animate().translationX(0f).scaleX(1f).scaleY(1f)
+      if(Math.abs(strip.getTranslationX())>0.5f||Math.abs(strip.getScaleX()-1f)>0.002f){
+        strip.animate().translationX(0f).scaleX(1f).scaleY(1f)
             .setDuration(235).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
       }
     }
@@ -290,7 +285,7 @@ final class BrowserToolbarUi {
           float minDrag=Math.max(touchSlop*1.35f,dp(14));
           if(Math.abs(dx)>=minDrag&&Math.abs(dx)>Math.abs(dy)*1.5f){
             interceptingSwipe=true;
-            address.animate().cancel();
+            strip.animate().cancel();
             return true;
           }
           return false;
@@ -308,12 +303,12 @@ final class BrowserToolbarUi {
       switch(ev.getActionMasked()){
         case android.view.MotionEvent.ACTION_MOVE:
           if(swipeFired)return true;
-          address.animate().cancel();
+          strip.animate().cancel();
           float dx=ev.getRawX()-downX;
           float damped=(float)(Math.signum(dx)*maxDrag*(1.0-Math.exp(-Math.abs(dx)/dp(50))));
           float sc=1f-0.018f*Math.min(1f,Math.abs(dx)/threshold);
-          address.setTranslationX(damped);
-          address.setScaleX(sc);address.setScaleY(sc);
+          strip.setTranslationX(damped);
+          strip.setScaleX(sc);strip.setScaleY(sc);
           if(Math.abs(dx)>=threshold){
             swipeFired=true;
             settleAddress();
@@ -330,35 +325,5 @@ final class BrowserToolbarUi {
       return true;
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
-    @Override protected void onMeasure(int widthSpec,int heightSpec){
-      int action=dp(48),gap=dp(4),minimum=dp(88);
-      int width=resolveSize(getPaddingLeft()+getPaddingRight()+4*action+2*gap+minimum,widthSpec);
-      extraSidePad=width>=dp(600)?dp(10):0;
-      int available=Math.max(0,width-getPaddingLeft()-getPaddingRight()-extraSidePad*2);
-      stacked=available<4*action+2*gap+minimum;
-      int addressWidth=stacked?available:available-4*action-2*gap;
-      address.measure(MeasureSpec.makeMeasureSpec(addressWidth,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(0,MeasureSpec.UNSPECIFIED));
-      int actionSpec=MeasureSpec.makeMeasureSpec(action,MeasureSpec.EXACTLY);
-      for(Button button:actions)button.measure(actionSpec,actionSpec);
-      int content=stacked?address.getMeasuredHeight()+gap+action:Math.max(address.getMeasuredHeight(),action);
-      setMeasuredDimension(width,resolveSize(getPaddingTop()+content+getPaddingBottom(),heightSpec));
-    }
-    @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
-      int start=getPaddingLeft()+extraSidePad,end=right-left-getPaddingRight()-extraSidePad,y=getPaddingTop();
-      int action=actions[0].getMeasuredWidth(),gap=dp(4),addressHeight=address.getMeasuredHeight();
-      int content=stacked?addressHeight:Math.max(addressHeight,action);
-      int addressTop=y+(content-addressHeight)/2;
-      int addressLeft=stacked?start:start+2*action+gap;
-      place(address,addressLeft,addressTop,stacked?end:end-2*action-gap,addressTop+addressHeight,right-left);
-      int actionTop=stacked?y+addressHeight+gap:y+(content-action)/2;
-      for(int i=0;i<actions.length;i++){
-        int x=stacked?start+(end-start-action)*i/3:i<2?start+i*action:end-(4-i)*action;
-        place(actions[i],x,actionTop,x+action,actionTop+action,right-left);
-      }
-    }
-    private void place(View view,int left,int top,int right,int bottom,int width){
-      if(getLayoutDirection()==View.LAYOUT_DIRECTION_RTL)view.layout(width-right,top,width-left,bottom);
-      else view.layout(left,top,right,bottom);
-    }
   }
 }

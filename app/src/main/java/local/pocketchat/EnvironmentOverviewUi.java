@@ -19,12 +19,12 @@ final class EnvironmentOverviewUi {
   static final String DIRECT="openBrowserDirect";
   private static final String LIST_SOURCE="environment-list-chat", SEEN="environment-overview-display";
   private static final String IP_LOOKUP_URL="https://ip123.in/zh/";
-  private enum Destination { BROWSER, NETWORK, IP_LOOKUP, FINGERPRINT }
+  private enum Destination { BROWSER, NETWORK, IP_LOOKUP, COOKIE, FINGERPRINT }
   private final MainActivity a;
   private final Set<String> consumed=new LinkedHashSet<>();
   private Dialog dialog;
   private EnvironmentOverviewState state;
-  private EnvironmentOverviewDashboard dashboard;
+  private EnvironmentDashboardCompose dashboard;
   private volatile boolean externalChecking;
   private volatile NetworkRegion.GeoInfo externalGeo;
   private volatile String externalError="";
@@ -92,13 +92,12 @@ final class EnvironmentOverviewUi {
     if(!a.getSharedPreferences(SEEN,0).edit().putString("consumed",TextUtils.join("\n",consumed)).commit())return false;
     close();
     state=new EnvironmentOverviewState(nonce,identity.environmentId,identity.slot,identity.generation);
-    Dialog shown=new ThemedDialog(a,AppAppearance.theme());
+    Dialog shown=new androidx.activity.ComponentDialog(a,AppAppearance.theme());
     dialog=shown;
     shown.requestWindowFeature(Window.FEATURE_NO_TITLE);
-    dashboard=new EnvironmentOverviewDashboard(a,identity.slot,this::checkRoute,this::queryIp,
-      this::inspectIdentity,this::details,this::continueBrowsing,shown::dismiss);
-    ReferenceUi.insets(a,dashboard);
-    shown.setContentView(dashboard);
+    dashboard=new EnvironmentDashboardCompose(a,identity,this::checkRoute,this::queryIp,
+      this::inspectIdentity,this::details,this::continueBrowsing,()->openDashboardDestination(Destination.COOKIE),shown::dismiss);
+    shown.setContentView(dashboard.view());
     shown.setOnDismissListener(unused->{if(dialog==shown)close();});
     shown.show();
     Window window=shown.getWindow();
@@ -215,6 +214,7 @@ final class EnvironmentOverviewUi {
     if(!fresh(opening,identity))return;
     boolean opened;
     switch(destination){
+      case COOKIE: opened=BrowserActivity.openCookies(a,opening);break;
       case NETWORK: opened=BrowserActivity.openNetworkDiagnostics(a,opening);break;
       case IP_LOOKUP: opened=BrowserActivity.open(a,IP_LOOKUP_URL,opening);break;
       case FINGERPRINT: opened=BrowserActivity.openFingerprintDiagnostics(a,opening);break;
@@ -226,7 +226,7 @@ final class EnvironmentOverviewUi {
 
   private void details(){
     EnvironmentSpec.Identity identity=visibleIdentity();
-    if(identity!=null)ReferenceUi.message(a,"环境信息与来源",EnvironmentOverviewInfo.text(EnvironmentOverviewInfo.read(a,identity)));
+    if(identity!=null)PocketGlasmioDialogs.info(a,"环境信息与来源",EnvironmentOverviewInfo.text(EnvironmentOverviewInfo.read(a,identity)));
   }
 
   private final Runnable tick=new Runnable(){

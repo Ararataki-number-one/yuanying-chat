@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Production intent publication/reconciliation with explicit JVM fault doubles."""
+import os
 import argparse, hashlib, json, pathlib, re, shutil, subprocess
 p = argparse.ArgumentParser()
 p.add_argument('--json-jar', required=True, type=pathlib.Path)
@@ -23,7 +24,7 @@ production = [root / 'app/src/main/java/local/pocketchat' / name for name in nam
 fixtures = sorted(pathlib.Path(__file__).parent.rglob('*.java'))
 # Execute the actual production validator instead of a permissive proxy double.
 # Only the Android URI parser has a JVM adapter; device checks use Android itself.
-main_source = root / 'app/src/main/java/local/pocketchat/MainActivity.java'
+main_source = root / 'app/src/main/java/local/pocketchat/ChromiumRuntime.java'
 main_text = main_source.read_text()
 opening = re.search(r'static boolean validProxy\(String value\)\s*\{', main_text)
 if opening is None:
@@ -39,14 +40,14 @@ if depth:
 validator = main_text[opening.start():end]
 generated = work / 'generated/local/pocketchat/MainActivity.java'
 generated.parent.mkdir(parents=True, exist_ok=True)
-generated.write_text('package local.pocketchat;\nimport android.net.Uri;\nimport java.util.Arrays;\nfinal class MainActivity {' + validator + '}\n')
-shared = [root / 'tests/network-source-host/local/pocketchat/Profiles.java']
+generated.write_text('package local.pocketchat;\nimport java.net.URI;\nimport java.net.URISyntaxException;\nfinal class MainActivity {' + validator + '}\n')
+shared = [root / 'app/src/main/java/local/pocketchat/NetworkRoutePolicy.java', root / 'tests/network-source-host/local/pocketchat/Profiles.java']
 shared.append(root / 'tests/sealed-file-host/android/util/AtomicFile.java')
 subprocess.run([javac, '-J-XX:ActiveProcessorCount=2', '-encoding', 'UTF-8',
                 '-cp', str(a.json_jar.resolve()), '-d', str(classes),
                 *map(str, production + shared + fixtures + [generated])], check=True)
 result = subprocess.run([java, '-XX:ActiveProcessorCount=2', '-cp',
-                         f'{classes}:{a.json_jar.resolve()}',
+                         f'{classes}{os.pathsep}{a.json_jar.resolve()}',
                          'local.pocketchat.EnvironmentIntentHostTest'],
                         stdout=subprocess.PIPE, text=True, check=True, timeout=120)
 receipt = json.loads(result.stdout)
