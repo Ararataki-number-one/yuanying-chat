@@ -202,7 +202,7 @@ internal class EnvironmentEditorCompose(
 }
 
 @Composable private fun Toggle(label: String, checked: Boolean, update: (Boolean) -> Unit) {
-    GlasmioSwitchPreference(title = { Text(label) }, checked = checked, onCheckedChange = update, switchContentDescription = label)
+    PocketSwitchPreference(title = { Text(label) }, checked = checked, onCheckedChange = update, switchContentDescription = label)
 }
 
 @Composable internal fun FingerprintFields(a: Activity, state: Form.State, allowRandomize: Boolean = true) {

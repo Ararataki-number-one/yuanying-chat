@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
@@ -76,19 +77,36 @@ internal object BrowserLibraryComposeSheets {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (colors.isDark) 0.42f else 0.18f))
-                        .clickable(interactionSource = null, indication = null, onClick = close)
-                        .safeDrawingPadding()
-                        .imePadding()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    contentAlignment = Alignment.TopCenter,
+                        .background(Color.Black.copy(alpha = if (colors.isDark) 0.62f else 0.36f))
+                        .clickable(interactionSource = null, indication = null, onClick = close),
                 ) {
-                    GlasmioCard(
+                    Spacer(
                         Modifier
-                            .widthIn(max = 620.dp)
+                            .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .clickable(interactionSource = null, indication = null, onClick = {}),
+                            .height(108.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to colors.groupedBackground.copy(alpha = if (colors.isDark) 0.96f else 0.94f),
+                                    0.58f to colors.groupedBackground.copy(alpha = if (colors.isDark) 0.78f else 0.72f),
+                                    1.0f to Color.Transparent,
+                                )
+                            )
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .safeDrawingPadding()
+                            .imePadding()
+                            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+                        contentAlignment = Alignment.TopCenter,
                     ) {
+                        GlasmioCard(
+                            Modifier
+                                .widthIn(max = 620.dp)
+                                .fillMaxWidth()
+                                .clickable(interactionSource = null, indication = null, onClick = {}),
+                        ) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -184,12 +202,21 @@ internal object BrowserLibraryComposeSheets {
                             if (matched.isNotEmpty()) {
                                 GlasmioGroupedList {
                                     matched.forEachIndexed { idx, row ->
-                                        GlasmioListRow(row.optString("title"), subtitle = row.optString("url"),
-                                            showTopSeparator = idx > 0, onClick = { submit(row.optString("url")) })
+                                        val url = row.optString("url")
+                                        val rawTitle = row.optString("title").trim()
+                                        val host = BrowserHomePresets.hostLabel(url)
+                                        val sameAsUrl = rawTitle.isEmpty() ||
+                                            rawTitle.equals(url, ignoreCase = true) ||
+                                            rawTitle.removeSuffix("/").equals(url.removeSuffix("/"), ignoreCase = true)
+                                        val displayTitle = if (sameAsUrl) host.ifBlank { url } else rawTitle
+                                        val displaySub = if (displayTitle.equals(url, ignoreCase = true)) null else url
+                                        GlasmioListRow(displayTitle, subtitle = displaySub,
+                                            showTopSeparator = idx > 0, onClick = { submit(url) })
                                     }
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

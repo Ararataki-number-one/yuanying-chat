@@ -1,23 +1,35 @@
 package local.pocketchat
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.capsule.ContinuousRoundedRectangle
@@ -26,6 +38,8 @@ import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
+import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
+import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import kotlin.math.roundToInt
 
 /** AppAppearance resolves system night mode in each process before invalidating Compose. */
@@ -76,8 +90,8 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     val canvas = Color(0xFFF4EFE6)
     val card = Color(0xFFFBF8F2)
     val warmLow = Color(0xFFF7F2EA)
-    val warmContainer = Color(0xFFEAE2D5)
-    val warmProminent = Color(0xFFDFD5C5)
+    val warmContainer = Color(0xFFE6DCCB)
+    val warmProminent = Color(0xFFDCD0BC)
     val warmStroke = Color(0x286A482D)
     val separator = Color(0x306A482D)
     val warmOutline = Color(0x4D6A482D)
@@ -143,7 +157,7 @@ internal fun SemanticStatusPill(
             if (dark) Color(0xFFFF9F0A) else Color(0xFFD97706),
         )
         StatusTone.NEUTRAL -> Triple(
-            if (warm) Color(0xFFEAE2D5) else if (dark) Color(0xFF2C2C2E) else Color(0x14000000),
+            if (warm) Color(0xFFE6DCCB) else if (dark) Color(0xFF2C2C2E) else Color(0x14000000),
             colors.secondaryContent,
             null,
         )
@@ -168,6 +182,104 @@ internal fun SemanticStatusPill(
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * Native Glasmio switch in Light/Dark, plus an authentic iOS 27 Warm Sand pill switch
+ * so unchecked tracks never leak cold blue-grey (#C5C5C7) on Warm Sand parchment.
+ */
+@Composable
+internal fun PocketSwitchPreference(
+    title: @Composable () -> Unit,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    icon: (@Composable () -> Unit)? = null,
+    isEnabled: Boolean = true,
+    showTopSeparator: Boolean = true,
+    switchContentDescription: String? = null,
+) {
+    PocketThemeState.revision
+    if (!AppAppearance.warm()) {
+        GlasmioSwitchPreference(
+            title = title,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            description = description,
+            icon = icon,
+            isEnabled = isEnabled,
+            showTopSeparator = showTopSeparator,
+            switchContentDescription = switchContentDescription,
+        )
+        return
+    }
+    val haptics = LocalHapticFeedback.current
+    fun toggle(next: Boolean) {
+        if (!isEnabled) return
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onCheckedChange(next)
+    }
+    GlasmioPreferenceEntry(
+        title = title,
+        description = description,
+        icon = icon,
+        modifier = modifier,
+        showTopSeparator = showTopSeparator,
+        isEnabled = isEnabled,
+        onClick = { toggle(!checked) },
+        trailingContent = {
+            WarmSandSwitch(
+                checked = checked,
+                enabled = isEnabled,
+                contentDesc = switchContentDescription,
+                onCheckedChange = ::toggle,
+            )
+        },
+    )
+}
+
+@Composable
+private fun WarmSandSwitch(
+    checked: Boolean,
+    enabled: Boolean,
+    contentDesc: String?,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) Color(0xFF2F9E5B) else Color(0xFFD6CCB9),
+        label = "warm switch track",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 23.dp else 3.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f),
+        label = "warm switch thumb",
+    )
+    Box(
+        modifier = Modifier
+            .size(width = 62.dp, height = 28.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .clip(CircleShape)
+            .background(trackColor)
+            .semantics { if (!contentDesc.isNullOrBlank()) contentDescription = contentDesc }
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            ),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .offset { IntOffset(thumbOffset.roundToPx(), 0) }
+                .size(width = 36.dp, height = 22.dp)
+                .shadow(elevation = 2.dp, shape = CircleShape, clip = false)
+                .clip(CircleShape)
+                .background(Color(0xFFFFFDF9))
         )
     }
 }

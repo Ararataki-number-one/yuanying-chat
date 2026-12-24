@@ -152,6 +152,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                             onExpandedChange = { languageMenuOpen = it },
                             itemCount = 3,
                             expandFromAnchor = Alignment.End,
+                            menuWidth = 176.dp,
                             anchor = { open ->
                                 Row(
                                     Modifier.clickable(onClick = open).padding(vertical = 4.dp),
@@ -183,7 +184,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                 Entry("lock.shield", s("应用锁与隐私防窥", "App lock and privacy"), lock) {
                     AppLockManager.showSettingsSheet(host, ::refresh)
                 }
-                GlasmioSwitchPreference(
+                PocketSwitchPreference(
                     title = { Text(blockTitle) },
                     icon = { SettingIcon("shield.lefthalf.filled") },
                     description = s("新会话生效 · 保留各环境单独设置", "Applies to new sessions · Per-space overrides kept"),
@@ -229,7 +230,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     "externaldrive.badge.icloud", s("环境备份与跨端迁移", "Backup and transfer"),
                     s("PCENV.v2 跨端互传 · Android 加密备份", "PCENV.v2 transfer · Encrypted Android backup")
                 ) { host.startActivity(Intent(host, EnvironmentConfigBackupActivity::class.java)) }
-                GlasmioSwitchPreference(
+                PocketSwitchPreference(
                     title = { Text(reminderTitle) },
                     icon = { SettingIcon("arrow.down.circle") },
                     switchContentDescription = reminderTitle,

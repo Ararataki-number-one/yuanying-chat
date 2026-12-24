@@ -377,7 +377,7 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
 
     @Composable
     private fun Preference(key: String, label: String, value: Boolean) {
-        GlasmioSwitchPreference(
+        PocketSwitchPreference(
             title = { Text(label) }, switchContentDescription = label, checked = value,
             onCheckedChange = { host.setPreference(key, it) }
         )

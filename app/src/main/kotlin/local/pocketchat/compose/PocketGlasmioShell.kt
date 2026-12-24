@@ -227,38 +227,56 @@ internal fun PocketGlasmioScaffold(
                     }) else null,
                 ) { header ->
                     CompositionLocalProvider(LocalBlurBackdrop provides modal) {
-                        val compactTop = if (!wide && actions.isEmpty() && back == null) 18.dp else 0.dp
                         val body = PaddingValues(start = 16.dp, end = 16.dp,
-                            top = (header.calculateTopPadding() - compactTop).coerceAtLeast(16.dp),
+                            top = header.calculateTopPadding(),
                             bottom = clearance + 28.dp)
                         Box(Modifier.fillMaxSize()) {
                             // PageBody installs GlasmioOverscrollHost and binds GlasmioVerticalScrollBar.
                             GlasmioPageBody(contentPadding = body, scrollBarState = listState,
                                 topBarBlurProgress = { edge.value }) { padding ->
-                                Row(Modifier.fillMaxSize().nestedScroll(navigation.nestedScrollConnection)) {
-                                    Box(Modifier.weight(1f)) {
-                                        val list: @Composable () -> Unit = {
-                                            LazyColumn(
-                                                state = listState, flingBehavior = rememberGlasmioFlingBehavior(),
-                                                modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
-                                                contentPadding = glasmioHorizontalContentPadding(padding),
-                                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                            ) {
-                                                item(key = "pageTitle") { LargeTitle(title, subtitle, collapse) }
-                                                content(wide)
+                                Box(Modifier.fillMaxSize()) {
+                                    Row(Modifier.fillMaxSize().nestedScroll(navigation.nestedScrollConnection)) {
+                                        Box(Modifier.weight(1f)) {
+                                            val list: @Composable () -> Unit = {
+                                                LazyColumn(
+                                                    state = listState, flingBehavior = rememberGlasmioFlingBehavior(),
+                                                    modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
+                                                    contentPadding = glasmioHorizontalContentPadding(padding),
+                                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    item(key = "pageTitle") { LargeTitle(title, subtitle, collapse) }
+                                                    content(wide)
+                                                }
+                                            }
+                                            if (onRefresh != null) GlasmioPullToRefreshBox(
+                                                isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize(),
+                                                indicatorPadding = PaddingValues(top = padding.calculateTopPadding()),
+                                            ) { list() }
+                                            else list()
+                                        }
+                                        if (wide && inspector != null) {
+                                            Box(Modifier.fillMaxWidth(.29f).widthIn(max = 360.dp).fillMaxHeight()
+                                                .padding(top = padding.calculateTopPadding(), end = 16.dp, bottom = clearance + 16.dp)) {
+                                                inspector()
                                             }
                                         }
-                                        if (onRefresh != null) GlasmioPullToRefreshBox(
-                                            isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize(),
-                                            indicatorPadding = PaddingValues(top = padding.calculateTopPadding()),
-                                        ) { list() }
-                                        else list()
                                     }
-                                    if (wide && inspector != null) {
-                                        Box(Modifier.fillMaxWidth(.29f).widthIn(max = 360.dp).fillMaxHeight()
-                                            .padding(top = padding.calculateTopPadding(), end = 16.dp, bottom = clearance + 16.dp)) {
-                                            inspector()
-                                        }
+                                    if (!wide) {
+                                        val canvas = LocalGlassColors.current.groupedBackground
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .height(clearance + 44.dp)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        0.0f to Color.Transparent,
+                                                        0.35f to canvas.copy(alpha = 0.85f),
+                                                        0.72f to canvas,
+                                                        1.0f to canvas,
+                                                    )
+                                                )
+                                        )
                                     }
                                 }
                             }
@@ -267,23 +285,6 @@ internal fun PocketGlasmioScaffold(
                     }
                 }
                 if (!wide) {
-                    val canvas = LocalGlassColors.current.groupedBackground
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .height(clearance + 40.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.45f to canvas.copy(alpha = 0.78f),
-                                    1f to canvas.copy(alpha = 0.96f),
-                                )
-                            )
-                            .graphicsLayer {
-                                alpha = 1f - transition.progressState.value.coerceIn(0f, 1f)
-                            }
-                    )
                     PocketDock(page, bottom, navigation, navigate,
                         Modifier.align(Alignment.BottomCenter).graphicsLayer {
                             val progress = transition.progressState.value.coerceIn(0f, 1f)

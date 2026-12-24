@@ -11,7 +11,6 @@ import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
 
-import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import com.cefrium.CefriumBrowser
 import com.cefrium.CefriumJsDialogType
 
@@ -105,9 +104,9 @@ internal object BrowserUtilitySheets {
             NetworkSheetBody {
                 NetworkNote("当前页拦截 ${a.selected?.blockedCount?.get() ?: 0} 次 · ${BrowserTrackerBlocker.ruleCount()} 个规则域名")
                 GlasmioGroupedList {
-                    GlasmioSwitchPreference(title = { Text("轻量广告与追踪拦截") }, checked = enabled,
+                    PocketSwitchPreference(title = { Text("轻量广告与追踪拦截") }, checked = enabled,
                         onCheckedChange = { enabled = it }, switchContentDescription = "广告拦截")
-                    if (host.isNotBlank()) GlasmioSwitchPreference(title = { Text("放行 $host") },
+                    if (host.isNotBlank()) PocketSwitchPreference(title = { Text("放行 $host") },
                         checked = BrowserTrackerBlocker.isWhitelisted(host, allowed), switchContentDescription = "放行当前网站",
                         onCheckedChange = { check ->
                             allowed = if (check) allowed + host else allowed.filterNot { host == it || host.endsWith(".$it") }.toSet()

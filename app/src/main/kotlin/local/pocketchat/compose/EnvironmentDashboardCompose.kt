@@ -7,6 +7,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -38,14 +40,33 @@ internal class EnvironmentDashboardCompose(
         setContent {
             PocketGlasmioTheme {
                 val colors = LocalGlassColors.current
-                Column(Modifier.fillMaxSize().background(colors.groupedBackground).safeDrawingPadding()) {
-                    GlasmioSheetTopToolbar("环境概览", actions = {
-                        GlasmioSheetToolbarButton(onClick = back::run) { SfIcon("xmark", "关闭") }
-                    })
-                    Box(Modifier.weight(1f)) { snapshot?.let { Content(it) } }
-                    Column(Modifier.fillMaxWidth().background(colors.groupedBackground)) {
-                        Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator.copy(alpha = 0.7f)))
-                        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)) {
+                Box(Modifier.fillMaxSize().background(colors.groupedBackground).safeDrawingPadding()) {
+                    snapshot?.let { Content(it) }
+                    Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth().background(colors.groupedBackground)) {
+                            GlasmioSheetTopToolbar("环境概览", actions = {
+                                GlasmioSheetToolbarButton(onClick = back::run) { SfIcon("xmark", "关闭") }
+                            })
+                        }
+                        Spacer(
+                            Modifier.fillMaxWidth().height(24.dp).background(
+                                Brush.verticalGradient(listOf(colors.groupedBackground, Color.Transparent))
+                            )
+                        )
+                    }
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        Spacer(
+                            Modifier.fillMaxWidth().height(28.dp).background(
+                                Brush.verticalGradient(listOf(Color.Transparent, colors.groupedBackground))
+                            )
+                        )
+                        Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(colors.groupedBackground)
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)
+                        ) {
                             NetworkSubmit("继续浏览", action = enter::run)
                         }
                     }
@@ -106,7 +127,13 @@ internal class EnvironmentDashboardCompose(
         val fpSubtitle = listOf(v.language, v.zone)
             .filter { it.isNotBlank() && it != "尚未观测" }.joinToString(" · ")
         val checkSubtitle = remember(v.browser, v.agent) { compactSelfCheckSubtitle(v.browser, v.agent) }
-        GlasmioSheetScrollColumn(spacing = 14.dp, extraBottom = 32.dp) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             GlasmioCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     BrowserEmblem(slot)

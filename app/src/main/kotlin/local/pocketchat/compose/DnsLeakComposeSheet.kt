@@ -84,7 +84,7 @@ internal object DnsLeakComposeSheet {
                     }
                 }
                 GlasmioGroupedList {
-                    GlasmioSwitchPreference(title = { Text("强制代理远端解析") }, checked = remote,
+                    PocketSwitchPreference(title = { Text("强制代理远端解析") }, checked = remote,
                         onCheckedChange = { remote = it; report = null }, switchContentDescription = "远端解析", isEnabled = !testing && !saving)
                     listOf(Policy.MODE_AUTO, Policy.MODE_CLOUDFLARE, Policy.MODE_GOOGLE, Policy.MODE_QUAD9, Policy.MODE_CUSTOM).forEach { id ->
                         GlasmioListRow(Policy.modeLabel(id), systemName = if (mode == id) "checkmark" else "circle",

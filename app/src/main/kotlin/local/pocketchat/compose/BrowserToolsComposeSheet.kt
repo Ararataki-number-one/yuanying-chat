@@ -131,6 +131,8 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
 
     @Composable private fun Navigation(close: () -> Unit) {
         val colors = LocalGlassColors.current
+        val dark = colors.isDark
+        val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             @Composable fun button(icon: String, label: String, enabled: Boolean = true, action: () -> Unit) {
                 val shape = CircleShape
@@ -140,7 +142,7 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
                         .height(42.dp)
                         .clip(shape)
                         .background(colors.elevatedBackground)
-                        .border(0.5.dp, colors.separator.copy(alpha = 0.7f), shape)
+                        .border(0.5.dp, hairline, shape)
                         .alpha(if (enabled) 1f else .38f)
                         .clickable(enabled = enabled) { close(); action() },
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -160,42 +162,45 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
         val colors = LocalGlassColors.current
         val dark = colors.isDark
         val tileShape = ContinuousRoundedRectangle(17.dp)
+        val idleBorder = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items.chunked(4).forEach { group ->
                 Row(Modifier.fillMaxWidth().height(88.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     group.forEach { tool ->
                         val cardBg = if (tool.active) {
-                            if (dark) colors.elevatedBackground else colors.accent.copy(alpha = 0.08f)
+                            if (dark) Color(0xFF1A283A) else colors.accent.copy(alpha = 0.08f)
                         } else colors.elevatedBackground
                         val cardBorder = if (tool.active) {
-                            colors.accent.copy(alpha = if (dark) 0.45f else 0.30f)
-                        } else colors.separator.copy(alpha = 0.65f)
+                            colors.accent.copy(alpha = if (dark) 0.42f else 0.28f)
+                        } else idleBorder
                         val wellBg = if (tool.active) colors.accent
                         else if (dark) Color(0xFF2C2C2E) else colors.groupedBackground
                         val iconTint = if (tool.active) Color.White else colors.content
                         val labelColor = colors.content
-                        val statusColor = if (tool.active) colors.accent else colors.secondaryContent
+                        val statusColor = if (tool.active) {
+                            if (dark) Color(0xFF409CFF) else colors.accent
+                        } else colors.secondaryContent
                         Column(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(tileShape)
                                 .background(cardBg)
-                                .border(if (tool.active) 0.85.dp else 0.5.dp, cardBorder, tileShape)
+                                .border(if (tool.active) 0.75.dp else 0.5.dp, cardBorder, tileShape)
                                 .clickable { close(); tool.run() }
-                                .padding(top = 11.dp, start = 4.dp, end = 4.dp, bottom = 7.dp),
+                                .padding(top = 9.dp, start = 4.dp, end = 4.dp, bottom = 9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Top,
                         ) {
                             Box(
-                                Modifier.size(34.dp).background(wellBg, CircleShape),
+                                Modifier.size(32.dp).background(wellBg, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                SfIcon(tool.icon, null, size = 18.dp, tint = iconTint)
+                                SfIcon(tool.icon, null, size = 17.dp, tint = iconTint)
                             }
                             Text(
                                 tool.label,
-                                Modifier.padding(top = 6.dp),
+                                Modifier.padding(top = 5.dp),
                                 fontSize = 11.5.sp,
                                 lineHeight = 14.sp,
                                 fontWeight = if (tool.active) FontWeight.SemiBold else FontWeight.Medium,

@@ -404,7 +404,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
 
     @Composable
     private fun Toggle(title: String, value: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-        GlasmioSwitchPreference(title = { Text(title) }, checked = value, onCheckedChange = { if (enabled) change(it) },
+        PocketSwitchPreference(title = { Text(title) }, checked = value, onCheckedChange = { if (enabled) change(it) },
             switchContentDescription = title)
     }
 

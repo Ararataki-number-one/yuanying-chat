@@ -113,7 +113,7 @@ internal object AppLockComposeSheet {
                 }
                 Spacer(Modifier.height(18.dp))
                 GlasmioGroupedList {
-                    GlasmioSwitchPreference(
+                    PocketSwitchPreference(
                         title = { Text(lockLabel) }, switchContentDescription = lockLabel,
                         description = s("每次启动或离开超时后验证身份。", "Require authentication on launch and after the timeout."),
                         checked = locked, isEnabled = !authenticating, showTopSeparator = false,
@@ -131,7 +131,7 @@ internal object AppLockComposeSheet {
                             }
                         }
                     )
-                    GlasmioSwitchPreference(
+                    PocketSwitchPreference(
                         title = { Text(privacyLabel) }, switchContentDescription = privacyLabel,
                         checked = privacyEnabled, onCheckedChange = {
                             AppSettings.put(owner, AppLockManager.KEY_PRIVACY_BLUR, it.toString())

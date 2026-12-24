@@ -31,6 +31,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -214,7 +218,17 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         val x by animateFloatAsState(pull.x, spring(stiffness = 1600f), label = "tab swipe")
         val y by animateFloatAsState(pull.y, spring(stiffness = 1600f), label = "tab wall")
         val colors = LocalGlassColors.current
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).pointerInput(Unit) {
+        val density = LocalDensity.current
+        var barTop by remember { mutableFloatStateOf(0f) }
+        var barRight by remember { mutableFloatStateOf(0f) }
+        val menuViewport = if (barTop > 120f && barRight > 0f) {
+            Rect(0f, 0f, barRight, (barTop - with(density) { 10.dp.toPx() }).coerceAtLeast(120f))
+        } else null
+        Row(Modifier.fillMaxWidth().onGloballyPositioned { coords ->
+            val b = coords.boundsInWindow()
+            barTop = b.top
+            barRight = b.right
+        }.padding(horizontal = 12.dp, vertical = 4.dp).pointerInput(Unit) {
             var distance = Offset.Zero
             var fired = false
             var address = false
@@ -274,7 +288,9 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 onExpandedChange = { menuOpen = it },
                 itemCount = 9,
                 backdrop = rememberCanvasBackdrop(colors.groupedBackground),
+                keepAnchorVisible = true,
                 expandFromAnchor = Alignment.End,
+                viewportBounds = menuViewport,
                 separatorCount = 2,
                 anchor = { open ->
                     GlasmioIconButton(open, Modifier.size(42.dp)) { SfIcon("ellipsis", "浏览器菜单") }

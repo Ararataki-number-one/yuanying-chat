@@ -56,7 +56,7 @@ internal fun SettingsNotice(message: String, error: Boolean = false) {
 
 @Composable
 internal fun SettingsToggle(label: String, value: Boolean, detail: String, change: (Boolean) -> Unit) {
-    GlasmioSwitchPreference(
+    PocketSwitchPreference(
         title = { Text(label) }, checked = value, description = detail,
         switchContentDescription = label, onCheckedChange = change
     )
