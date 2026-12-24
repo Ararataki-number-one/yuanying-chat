@@ -18,7 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.*
@@ -58,6 +60,65 @@ internal fun PocketSheetGroupedList(
 }
 
 @Composable
+private fun OpaqueDisabledSlider(
+    selectedIndex: Int,
+    tickCount: Int,
+    title: String,
+    stateLabel: String,
+) {
+    val colors = LocalGlassColors.current
+    val warm = AppAppearance.warm()
+    val dark = colors.isDark
+    val (trackColor, thumbFill, thumbStroke) = when {
+        warm -> Triple(Color(0xFFDFD5C5), Color(0xFFEAE0D0), Color(0xFFBCA98E))
+        dark -> Triple(Color(0xFF48484A), Color(0xFF5A5A5E), Color(0xFF8E8E93))
+        else -> Triple(Color(0xFFD1D1D6), Color(0xFFEBEBF0), Color(0xFFC0C0C6))
+    }
+    val dotColor = if (dark) Color(0xFF636366) else if (warm) Color(0xFFC4B6A1) else Color(0xFFC7C7CC)
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .semantics {
+                contentDescription = title
+                stateDescription = stateLabel
+                disabled()
+            }
+    ) {
+        val thumbW = 37.dp.toPx()
+        val thumbH = 23.dp.toPx()
+        val inset = 18.5.dp.toPx()
+        val span = (size.width - 2f * inset).coerceAtLeast(0f)
+        val trackH = 6.dp.toPx()
+        val trackY = 14.dp.toPx()
+        drawRoundRect(
+            color = trackColor,
+            topLeft = Offset(0f, trackY - trackH / 2f),
+            size = Size(size.width, trackH),
+            cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
+        )
+        val dotY = 33.dp.toPx()
+        val dotR = 2.dp.toPx()
+        val last = (tickCount - 1).coerceAtLeast(1)
+        for (i in 0 until tickCount) {
+            drawCircle(dotColor, radius = dotR, center = Offset(inset + span * i / last, dotY))
+        }
+        val fraction = selectedIndex.coerceIn(0, last).toFloat() / last
+        val cx = inset + span * fraction
+        val topLeft = Offset(cx - thumbW / 2f, trackY - thumbH / 2f)
+        val radius = CornerRadius(thumbH / 2f, thumbH / 2f)
+        drawRoundRect(color = thumbFill, topLeft = topLeft, size = Size(thumbW, thumbH), cornerRadius = radius)
+        drawRoundRect(
+            color = thumbStroke,
+            topLeft = topLeft,
+            size = Size(thumbW, thumbH),
+            cornerRadius = radius,
+            style = Stroke(1.dp.toPx()),
+        )
+    }
+}
+
+@Composable
 private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
     PocketThemeState.revision
     val colors = LocalGlassColors.current
@@ -65,35 +126,39 @@ private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
     val selected = (AppAppearance.glassDiffusion() * 2).roundToInt()
     val reduce = AppAppearance.reduceTransparency()
     val title = s("玻璃扩散度", "Glass diffusion")
+    val opaqueLabel = s("实色模式已接管", "Opaque active")
     GlasmioPreferenceGroupTitle(s("液态玻璃质感", "Liquid Glass"))
     PocketSheetGroupedList {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = IosTypography.body,
-                    color = if (reduce) colors.secondaryContent else colors.content)
-                if (reduce) SemanticStatusPill(s("实色模式已接管", "Opaque active"), StatusTone.NEUTRAL)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), style = IosTypography.body,
+                        color = if (reduce) colors.secondaryContent else colors.content)
+                    if (reduce) SemanticStatusPill(opaqueLabel, StatusTone.NEUTRAL)
+                }
+                Text(s("调节悬浮底栏与液态胶囊的磨砂漫反射程度",
+                    "Adjust frosted diffusion on floating bars and glass capsules"),
+                    style = IosTypography.subheadline,
+                    color = if (reduce) colors.tertiaryContent else colors.secondaryContent)
             }
-            Text(s("调节悬浮底栏与液态胶囊的磨砂漫反射程度",
-                "Adjust frosted diffusion on floating bars and glass capsules"),
-                style = IosTypography.footnote,
-                color = if (reduce) colors.tertiaryContent else colors.secondaryContent)
-            GlasmioSlider(
-                value = selected / 2f,
-                onValueChange = { AppAppearance.setGlassDiffusion(a, (it * 2).roundToInt() / 2f) },
-                modifier = Modifier.fillMaxWidth().semantics {
-                    contentDescription = title
-                    stateDescription = if (reduce) s("实色模式已接管", "Opaque active") else levels[selected]
-                },
-                valueRange = 0f..1f,
-                enabled = !reduce,
-                backdrop = rememberCanvasBackdrop(colors.groupedBackground),
-                trackConfiguration = remember { GlasmioSliderTrackConfiguration(numberOfTicks = 3, allowsTickValuesOnly = true) },
-                minimumTrackTintColor = if (reduce) colors.tertiaryContent else colors.accent,
-                maximumTrackTintColor = if (AppAppearance.warm()) Color(0xFFDFD5C5) else Color.Unspecified,
-                thumbTintColor = if (reduce && !colors.isDark) {
-                    if (AppAppearance.warm()) Color(0xFFD9CBB7) else Color(0xFFD1D1D6)
-                } else Color.Unspecified,
-            )
+            if (reduce) {
+                OpaqueDisabledSlider(selected, levels.size, title, opaqueLabel)
+            } else {
+                GlasmioSlider(
+                    value = selected / 2f,
+                    onValueChange = { AppAppearance.setGlassDiffusion(a, (it * 2).roundToInt() / 2f) },
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        contentDescription = title
+                        stateDescription = levels[selected]
+                    },
+                    valueRange = 0f..1f,
+                    backdrop = rememberCanvasBackdrop(colors.groupedBackground),
+                    trackConfiguration = remember { GlasmioSliderTrackConfiguration(numberOfTicks = 3, allowsTickValuesOnly = true) },
+                    minimumTrackTintColor = colors.accent,
+                    maximumTrackTintColor = if (AppAppearance.warm()) Color(0xFFDFD5C5) else Color.Unspecified,
+                )
+            }
             Layout(modifier = Modifier.fillMaxWidth(), content = {
                 levels.forEachIndexed { index, label ->
                     Text(label, style = GlasmioTheme.textStyles.caption2,

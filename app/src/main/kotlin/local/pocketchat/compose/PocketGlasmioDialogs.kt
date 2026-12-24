@@ -5,15 +5,24 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -106,14 +115,36 @@ internal object PocketGlasmioDialogs {
     ): Runnable = present(activity, onDismiss) { shown, close ->
         val s = workspaceStrings()
         var topBlur by remember { mutableFloatStateOf(0f) }
-        val topBar: @Composable () -> Unit = {
-            GlasmioSheetTopToolbar(title, actions = {
-                GlasmioSheetToolbarButton(onClick = close) { SfIcon("xmark", s("关闭", "Close")) }
-            })
-        }
         PocketThemeState.revision
         val warm = AppAppearance.warm()
+        val reduce = AppAppearance.reduceTransparency()
         val palette = LocalGlassColors.current
+        val closeLabel = s("关闭", "Close")
+        val topBar: @Composable () -> Unit = {
+            GlasmioSheetTopToolbar(title, actions = {
+                if (reduce) {
+                    val (fill, stroke) = when {
+                        warm -> Color(0xFFFFFDF9) to Color(0x386A482D)
+                        palette.isDark -> Color(0xFF343438) to Color(0x52FFFFFF)
+                        else -> Color.White to Color(0x28000000)
+                    }
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(fill, CircleShape)
+                            .border(0.75.dp, stroke, CircleShape)
+                            .clickable(onClick = close)
+                            .semantics { contentDescription = closeLabel; role = Role.Button },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SfIcon("xmark", null, size = 18.dp, tint = palette.content)
+                    }
+                } else {
+                    GlasmioSheetToolbarButton(onClick = close) { SfIcon("xmark", closeLabel) }
+                }
+            })
+        }
         val body: @Composable ColumnScope.() -> Unit = {
             // Do not pad the outer host with LocalGlasmioSheetContentPadding; let scrollable
             // children consume it internally so rows slide beneath the progressive-blur header.
