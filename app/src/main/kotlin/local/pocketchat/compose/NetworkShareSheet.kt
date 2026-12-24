@@ -3,6 +3,7 @@ package local.pocketchat
 import android.app.Activity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -113,8 +114,19 @@ internal class NetworkShareSheet(private val activity: Activity, private val tit
                 }
             }
             val colors = LocalGlassColors.current
+            val sheetPadding = LocalGlasmioSheetContentPadding.current
+            val listState = rememberLazyListState()
+            val edge = rememberSheetLazyBlurProgress(listState)
+            val reportBlur = LocalSheetScrollProgress.current
+            LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
             LazyColumn(
-                Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp),
+                Modifier.fillMaxWidth(),
+                state = listState,
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp,
+                    top = sheetPadding.calculateTopPadding() + 8.dp,
+                    bottom = sheetPadding.calculateBottomPadding() + 24.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (loading.isNotEmpty()) item {

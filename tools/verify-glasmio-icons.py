@@ -15,14 +15,15 @@ ASSETS = 'assets/glasmio/sfcompose/'
 # Checked against SfSymbol.<clinit> in the 0.1.7 icons AAR. An unreviewed enum fails closed.
 ENUM = {
     'Safari': 'safari', 'SafariFilled': 'safari.fill', 'Sparkles': 'sparkles',
-    'SquareStack': 'square.stack', 'SquareStackFilled': 'square.stack.fill',
+    'SquareStack': 'square.stack', 'SquareStackFilled': 'square.stack.fill', 'Layers': 'square.3.layers.3d',
     'RadioWaves': 'dot.radiowaves.left.and.right', 'Download': 'arrow.down.circle',
-    'DownloadFilled': 'arrow.down.circle.fill', 'Search': 'magnifyingglass', 'Gearshape': 'gearshape',
+    'DownloadFilled': 'arrow.down.circle.fill', 'Search': 'magnifyingglass',
+    'Gearshape': 'gearshape', 'Settings': 'gear',
 }
 # Single-word string choices passed through local functions (the rest contain a dot).
 CHOICES = {'bookmark', 'clock', 'externaldrive', 'safari', 'globe', 'sparkles', 'checkmark', 'document', 'circle',
            'link', 'folder', 'qrcode', 'trash', 'plus', 'network', 'ellipsis', 'command', 'xmark', 'desktopcomputer', 'touchid',
-           'house', 'magnifyingglass', 'shield', 'gearshape'}
+           'house', 'magnifyingglass', 'shield', 'gearshape', 'translate', 'key', 'star', 'checklist', 'cpu'}
 
 
 def required():

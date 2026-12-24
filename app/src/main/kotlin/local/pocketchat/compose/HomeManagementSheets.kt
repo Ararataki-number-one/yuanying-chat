@@ -79,7 +79,7 @@ internal object HomeManagementSheets {
                 if (EnvironmentWorkspacePolicy.sameIdentity(row, catalog.item(slot))) action()
                 else a.showProblem(s("环境已变化，请刷新后重新选择", "Space changed. Refresh and select it again."))
             }
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            GlasmioSheetScrollColumn(spacing = 0.dp) {
                 val meta = listOfNotNull(
                     s("环境 ${slot + 1}", "Space ${slot + 1}"), row.optString("group").ifBlank { null },
                     if (primary) s("默认启动", "Default") else null
@@ -167,8 +167,7 @@ internal object HomeManagementSheets {
         val s = WorkspaceStrings(AppLanguage.english(a))
         PocketGlasmioDialogs.sheet(a, s("批量分组", "Group spaces")) { close ->
             var group by remember { mutableStateOf(initial) }
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlasmioSheetScrollColumn(spacing = 12.dp) {
                 Text(s("已选 $count 个环境", "$count selected") +
                     if (hidden > 0) s("（含筛选外 $hidden 个）", " · $hidden outside the filter") else "")
                 Input(s("目标分组", "Group"), group, 12, s("最多 12 字，留空为未分组", "Up to 12 characters. Leave empty to ungroup.")) { group = it }
@@ -187,8 +186,7 @@ internal object HomeManagementSheets {
         val suffix = s(" 副本", " copy")
         PocketGlasmioDialogs.sheet(a, s("复制环境配置", "Copy space settings")) { close ->
             var name by remember { mutableStateOf(initial.limited(24 - suffix.length) + suffix) }
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlasmioSheetScrollColumn(spacing = 12.dp) {
                 Input(s("新环境名称", "New space name"), name, 24, s("请输入 1–24 字名称", "1–24 characters")) { name = it }
                 GlasmioGroupedTableFooter(s(
                     "复制网络线路、DoH、拦截白名单、书签、主页、缩放与指纹策略。副本会生成独立保护种子，不含登录 Cookie、密码本与浏览历史。",
@@ -214,15 +212,17 @@ internal object HomeManagementSheets {
                 else discard = true
             }
             val title = s("分组与备注", "Group and notes") + " · " + row.optString("name")
-            GlasmioBottomSheet(visible = visible, title = title, onDismissRequest = ::cancel, topBar = {
+            var topBlur by remember { mutableFloatStateOf(0f) }
+            GlasmioBottomSheet(visible = visible, title = title, onDismissRequest = ::cancel,
+                topBarBlurProgress = topBlur, topBar = {
                 GlasmioSheetTopToolbar(title, actions = {
                     GlasmioSheetToolbarButton(onClick = ::cancel) { SfIcon("xmark", s("关闭", "Close")) }
                 })
             }) {
-                Box(Modifier.fillMaxWidth().weight(1f).imePadding().padding(LocalGlasmioSheetContentPadding.current),
-                    contentAlignment = Alignment.TopCenter) {
-                    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CompositionLocalProvider(LocalSheetScrollProgress provides { topBlur = it }) {
+                    Box(Modifier.fillMaxWidth().weight(1f).imePadding(),
+                        contentAlignment = Alignment.TopCenter) {
+                        GlasmioSheetScrollColumn(Modifier.widthIn(max = 680.dp), spacing = 12.dp) {
                         Input(s("分组", "Group"), group, 12, s("留空为未分组", "Leave blank to ungroup")) { group = it }
                         val label = s("备注", "Notes")
                         GlasmioGroupedList {
@@ -244,6 +244,7 @@ internal object HomeManagementSheets {
                             if (!failed) close()
                         }
                     }
+                }
                 }
             }
             GlasmioAlertDialog(

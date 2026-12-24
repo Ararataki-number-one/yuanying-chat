@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
 
@@ -53,6 +54,10 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     private var count by mutableIntStateOf(1)
     private var webDark by mutableStateOf(false)
     private var findFocus by mutableIntStateOf(0)
+    private var menuOpen by mutableStateOf(false)
+
+    fun openMenu() { menuOpen = true }
+    fun dismissMenu() { menuOpen = false }
 
     private var compact by mutableStateOf(false)
     private var tablet by mutableStateOf(false)
@@ -142,7 +147,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     @Composable
     fun Telemetry(modifier: Modifier = Modifier, alignment: Alignment.Horizontal = Alignment.End) {
         val colors = LocalGlassColors.current
-        Column(modifier, horizontalAlignment = alignment, verticalArrangement = Arrangement.Center) {
+        Column(modifier, horizontalAlignment = alignment, verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)) {
             Text(nodeLabel, style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum"), color = colors.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -166,9 +171,9 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 GlassSurface(Modifier.widthIn(min = 88.dp, max = 168.dp).fillMaxHeight().clip(CircleShape)
                     .combinedClickable(onClick = a::openEnvironmentsHome, onLongClick = { EnvironmentSwitcherUi.show(a) },
                         onClickLabel = "回到环境页", onLongClickLabel = "切换环境"), shape = CircleShape) {
-                    Row(Modifier.fillMaxHeight().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BrowserEmblem(Profiles.slot(a), 24)
-                        Text(name, Modifier.padding(start = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    Row(Modifier.fillMaxHeight().padding(start = 7.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BrowserEmblem(Profiles.slot(a), 24, circular = true)
+                        Text(name, Modifier.padding(start = 7.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -208,7 +213,8 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         var pull by remember { mutableStateOf(Offset.Zero) }
         val x by animateFloatAsState(pull.x, spring(stiffness = 1600f), label = "tab swipe")
         val y by animateFloatAsState(pull.y, spring(stiffness = 1600f), label = "tab wall")
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).pointerInput(Unit) {
+        val colors = LocalGlassColors.current
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).pointerInput(Unit) {
             var distance = Offset.Zero
             var fired = false
             var address = false
@@ -238,7 +244,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                     if (upward) a.showTabs() else a.switchTabBy(if (dx < 0) 1 else -1, true)
                 }
             }
-        }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        }, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             GlassSurface(Modifier.size(42.dp).clip(CircleShape).combinedClickable(
                 onClick = { a.go(BrowserPreferences.home(a)) },
                 onLongClick = { BrowserSheetsUi.showHomeQuickSheet(a) }, onLongClickLabel = "主页与快捷入口"),
@@ -246,21 +252,59 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SfIcon("house", "主页") }
             }
             Windows()
-            GlassSurface(Modifier.weight(1f).height(44.dp).graphicsLayer { translationX = x; translationY = y },
+            GlassSurface(Modifier.weight(1f).height(42.dp).graphicsLayer { translationX = x; translationY = y },
                 shape = CircleShape) {
                 Row(Modifier.fillMaxSize().combinedClickable(onClick = a::openAddressDialog,
-                    onLongClick = { BrowserSheetsUi.showAddressLongPress(a) }).padding(start = 12.dp, end = 6.dp),
+                    onLongClick = { BrowserSheetsUi.showAddressLongPress(a) }).padding(start = 12.dp, end = 5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    SfIcon(if (secure) "lock.fill" else "globe", if (secure) "HTTPS" else "HTTP", size = 14.dp)
-                    Text(domain.ifBlank { "网址或搜索" }, Modifier.weight(1f).padding(horizontal = 5.dp),
-                        fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    GlasmioIconButton(a::reloadOrStop, Modifier.size(28.dp)) {
-                        SfIcon(if (loading) "xmark" else "arrow.clockwise", if (loading) "停止" else "刷新", size = 13.dp)
+                    SfIcon(if (secure) "lock.fill" else "globe", if (secure) "HTTPS" else "HTTP",
+                        size = 13.dp, tint = colors.secondaryContent)
+                    Text(domain.ifBlank { "网址或搜索" }, Modifier.weight(1f).padding(horizontal = 6.dp),
+                        fontSize = 13.5.sp, color = colors.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = a::reloadOrStop),
+                        contentAlignment = Alignment.Center) {
+                        SfIcon(if (loading) "xmark" else "arrow.clockwise", if (loading) "停止" else "刷新",
+                            size = 14.dp, tint = colors.secondaryContent)
                     }
                 }
             }
             GlasmioIconButton(a::toolsSheet, Modifier.size(42.dp)) { SfIcon("square.grid.2x2", "网页工具") }
-            GlasmioIconButton(a::menu, Modifier.size(42.dp)) { SfIcon("ellipsis", "浏览器菜单") }
+            GlasmioMenu(
+                expanded = menuOpen,
+                onExpandedChange = { menuOpen = it },
+                itemCount = 9,
+                backdrop = rememberCanvasBackdrop(colors.groupedBackground),
+                expandFromAnchor = Alignment.End,
+                separatorCount = 2,
+                anchor = { open ->
+                    GlasmioIconButton(open, Modifier.size(42.dp)) { SfIcon("ellipsis", "浏览器菜单") }
+                },
+            ) { backdrop, close ->
+                val slot = Profiles.slot(a)
+                GlasmioMenuItem("切换环境", { close(); EnvironmentSwitcherUi.show(a) },
+                    systemName = "arrow.left.arrow.right", backdrop = backdrop)
+                GlasmioMenuItem("环境概览", {
+                    close()
+                    EnvironmentSwitcherUi.open(a, ProfileCatalog.get(a).item(slot), "overview", true)
+                }, systemName = "square.text.square", backdrop = backdrop)
+                GlasmioMenuItem(if (PocketRustCore.isNativeActive()) "导出 PCENV.v2" else "导出 PCENV.v1",
+                    { close(); a.showBundleExport() },
+                    systemName = "arrow.up.document", backdrop = backdrop)
+                GlasmioMenuItem("桌面快捷方式", { close(); a.pinCurrentEnvironmentShortcut() },
+                    systemName = "plus.app", backdrop = backdrop)
+                GlasmioMenuItem("环境管理", { close(); a.showEnvironments() },
+                    systemName = "square.3.layers.3d", backdrop = backdrop)
+                GlasmioMenuSeparator()
+                GlasmioMenuItem("应用设置", { close(); a.openWorkspace("settings") },
+                    systemName = "gearshape", backdrop = backdrop)
+                GlasmioMenuItem("内核信息", { close(); a.engineInfo() },
+                    systemName = "cpu", backdrop = backdrop)
+                GlasmioMenuItem("设为默认浏览器", { close(); a.defaultBrowser() },
+                    systemName = "safari", backdrop = backdrop)
+                GlasmioMenuSeparator()
+                GlasmioMenuItem("关闭浏览器", { close(); a.confirmCloseBrowser() },
+                    destructive = true, systemName = "xmark.circle", backdrop = backdrop)
+            }
         }
     }
 
@@ -294,6 +338,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
 }
 
 @Composable
-internal fun BrowserEmblem(slot: Int, size: Int = 28) {
-    WorkspaceVectorGlyph(EnvironmentPresentation.glyph(slot), Color(EnvironmentWorkspaceStyle.emblemColor(slot)), Modifier.size(size.dp))
+internal fun BrowserEmblem(slot: Int, size: Int = 28, circular: Boolean = false) {
+    WorkspaceVectorGlyph(EnvironmentPresentation.glyph(slot), Color(EnvironmentWorkspaceStyle.emblemColor(slot)),
+        Modifier.size(size.dp), circular = circular)
 }

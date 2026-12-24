@@ -5,18 +5,70 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import kotlinx.coroutines.delay
-import io.github.neoruaa.glasmio.ui.*
-import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.ui.*
+import kotlinx.coroutines.delay
+
+/** Scrollable children report top-edge scroll progress [0f..1f] to activate native 10dp progressive blur. */
+internal val LocalSheetScrollProgress = staticCompositionLocalOf<((Float) -> Unit)?> { null }
+
+/** Computes 0f..1f progressive-blur edge progress from a sheet's LazyListState. */
+@Composable
+internal fun rememberSheetLazyBlurProgress(state: LazyListState): Float {
+    val density = LocalDensity.current
+    val edge by remember(state, density) {
+        derivedStateOf {
+            if (state.firstVisibleItemIndex > 0) 1f
+            else (state.firstVisibleItemScrollOffset / with(density) { 28.dp.toPx() }).coerceIn(0f, 1f)
+        }
+    }
+    return edge
+}
+
+/** Standard vertical scrolling body for Glasmio sheets so content scrolls cleanly under the blurred top bar. */
+@Composable
+internal fun GlasmioSheetScrollColumn(
+    modifier: Modifier = Modifier,
+    spacing: Dp = 14.dp,
+    extraBottom: Dp = 28.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scroll = rememberScrollState()
+    val sheetPadding = LocalGlasmioSheetContentPadding.current
+    val reportBlur = LocalSheetScrollProgress.current
+    val density = LocalDensity.current
+    val edge by remember(scroll, density) {
+        derivedStateOf { (scroll.value / with(density) { 28.dp.toPx() }).coerceIn(0f, 1f) }
+    }
+    LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(scroll)
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = sheetPadding.calculateTopPadding() + 8.dp,
+                bottom = sheetPadding.calculateBottomPadding() + extraBottom,
+            ),
+        verticalArrangement = Arrangement.spacedBy(spacing),
+        content = content,
+    )
+}
 
 /** Presents a Glasmio window from an Activity callback without replacing the current page.
  * The short-lived ComposeView inherits the Activity's lifecycle and saved state owners.
@@ -43,25 +95,62 @@ internal object PocketGlasmioDialogs {
     }
 
     fun sheet(
-        activity: Activity, title: String, onDismiss: Runnable? = null,
+        activity: Activity,
+        title: String,
+        onDismiss: Runnable? = null,
+        fitContent: Boolean = false,
+        medium: Boolean = false,
         content: @Composable (close: () -> Unit) -> Unit,
     ): Runnable = present(activity, onDismiss) { shown, close ->
         val s = workspaceStrings()
-        GlasmioBottomSheet(
-            visible = shown, title = title, onDismissRequest = close,
-            topBar = {
-                GlasmioSheetTopToolbar(title, actions = {
-                    GlasmioSheetToolbarButton(onClick = close) { SfIcon("xmark", s("关闭", "Close")) }
-                })
-            },
-        ) {
-            // The toolbar and navigation bar overlay the sheet's viewport.
-            Box(
-                Modifier.fillMaxWidth().weight(1f).imePadding().padding(LocalGlasmioSheetContentPadding.current),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Box(Modifier.widthIn(max = 680.dp).fillMaxWidth()) { content(close) }
+        var topBlur by remember { mutableFloatStateOf(0f) }
+        val topBar: @Composable () -> Unit = {
+            GlasmioSheetTopToolbar(title, actions = {
+                GlasmioSheetToolbarButton(onClick = close) { SfIcon("xmark", s("关闭", "Close")) }
+            })
+        }
+        val body: @Composable ColumnScope.() -> Unit = {
+            // Do not pad the outer host with LocalGlasmioSheetContentPadding; let scrollable
+            // children consume it internally so rows slide beneath the progressive-blur header.
+            CompositionLocalProvider(LocalSheetScrollProgress provides { topBlur = it }) {
+                val containerModifier = if (fitContent) Modifier.fillMaxWidth().imePadding()
+                else Modifier.fillMaxWidth().weight(1f).imePadding()
+                Box(containerModifier, contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = 680.dp).fillMaxWidth()) { content(close) }
+                }
             }
+        }
+        when {
+            fitContent -> GlasmioBottomSheet(
+                visible = shown,
+                fitContent = true,
+                title = title,
+                onDismissRequest = close,
+                topBarBlurProgress = topBlur,
+                topBar = topBar,
+                content = body,
+            )
+            medium -> GlasmioBottomSheet(
+                visible = shown,
+                skipPartiallyExpanded = false,
+                sheetState = rememberGlasmioSheetState(
+                    skipPartiallyExpanded = false,
+                    initialValue = GlasmioSheetValue.Medium,
+                ),
+                title = title,
+                onDismissRequest = close,
+                topBarBlurProgress = topBlur,
+                topBar = topBar,
+                content = body,
+            )
+            else -> GlasmioBottomSheet(
+                visible = shown,
+                title = title,
+                onDismissRequest = close,
+                topBarBlurProgress = topBlur,
+                topBar = topBar,
+                content = body,
+            )
         }
     }
 

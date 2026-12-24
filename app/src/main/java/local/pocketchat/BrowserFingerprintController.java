@@ -98,7 +98,7 @@ final class BrowserFingerprintController {
   }
 
   String pendingReason(){
-    return error.isEmpty()?"正在确认此环境的独立 Chromium 配置…":error;
+    return error.isEmpty()?"正在校验独立 Chromium 环境…":error;
   }
 
   void prepareSurface(BrowserActivity.Tab tab,CefriumBrowser view,boolean adoptedPopup)throws Exception{

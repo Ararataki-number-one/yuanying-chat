@@ -678,7 +678,7 @@ final class BrowserTabController {
 
   void showSelected(){
     if(a.selected==null||a.runtime==null||!a.runtime.allowed())return;
-    if(a.fp==null||!a.fp.readyForSurface()){a.message(a.fp==null?"正在确认此环境的独立 Chromium 配置…":a.fp.pendingReason());return;}
+    if(a.fp==null||!a.fp.readyForSurface()){a.message(a.fp==null?"正在校验独立 Chromium 环境…":a.fp.pendingReason());return;}
     if(!a.selected.fingerprintError.isEmpty()){a.message(a.selected.fingerprintError);return;}
     BrowserActivity.Tab tab=a.selected;
     tab.lastUsedMono=SystemClock.elapsedRealtime();

@@ -46,8 +46,7 @@ internal fun NetworkSubmit(title: String, busy: Boolean = false, enabled: Boolea
 
 @Composable
 internal fun NetworkSheetBody(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+    GlasmioSheetScrollColumn(spacing = 14.dp, content = content)
 }
 
 /** Modal calls use the same host for the network tab, import flow and profile-specific editor. */
@@ -66,14 +65,16 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
     private fun changed() = PocketGlasmioDialogs.info(a, "环境已变化", "请刷新后重新打开网络设置。")
 
     fun filters() {
-        sheet("筛选环境") { close ->
-            GlasmioGroupedList {
-                listOf("全部环境", "已连接", "待连接 / 未配置").forEachIndexed { index, label ->
-                    Choice(label, "", ui.filter == index) {
-                        ui.focus = -1
-                        ui.filter = index
-                        ui.render()
-                        close()
+        PocketGlasmioDialogs.sheet(a, "筛选环境", fitContent = true) { close ->
+            NetworkSheetBody {
+                GlasmioGroupedList {
+                    listOf("全部环境", "已连接", "待连接 / 未配置").forEachIndexed { index, label ->
+                        Choice(label, "", ui.filter == index) {
+                            ui.focus = -1
+                            ui.filter = index
+                            ui.render()
+                            close()
+                        }
                     }
                 }
             }

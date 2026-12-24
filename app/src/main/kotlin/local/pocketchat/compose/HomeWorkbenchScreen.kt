@@ -322,7 +322,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
                     titleContent = title, subtitleContent = subtitle, modifier = modifier,
                     leading = { Emblem(slot) }, showTopSeparator = separator, showDisclosure = false,
                     trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (live != null && !selecting) StatusPill(row, live)
                             menu()
                         }
@@ -334,10 +334,15 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
 
     @Composable
     private fun StatusPill(row: JSONObject, label: String) {
-        GlasmioListValuePill(label, onClick = {
-            if (row.optString("problem").isNotBlank()) host.openExpected(row, "network", false)
-            else host.workbench.openBrowser(row)
-        })
+        val hasProblem = row.optString("problem").isNotBlank()
+        SemanticStatusPill(
+            label = label,
+            tone = if (hasProblem) StatusTone.WARNING else StatusTone.POSITIVE,
+            onClick = {
+                if (hasProblem) host.openExpected(row, "network", false)
+                else host.workbench.openBrowser(row)
+            },
+        )
     }
 
     private fun vault(row: JSONObject, t: WorkspaceStrings) {

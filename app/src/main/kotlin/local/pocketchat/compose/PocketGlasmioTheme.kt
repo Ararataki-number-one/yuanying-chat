@@ -2,16 +2,24 @@ package local.pocketchat
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
@@ -67,17 +75,41 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     val destructive = if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
     val canvas = Color(0xFFF4EFE6)
     val card = Color(0xFFFBF8F2)
+    val warmLow = Color(0xFFF7F2EA)
+    val warmContainer = Color(0xFFEAE2D5)
+    val warmProminent = Color(0xFFDFD5C5)
+    val warmStroke = Color(0x286A482D)
     val separator = Color(0x306A482D)
+    val warmOutline = Color(0x4D6A482D)
+    val warmTertiary = Color(0xFF948271)
     val scheme = remember(warm, dark) {
-        if (warm) glasmioColorScheme(false, accent).copy(error = destructive,
-            background = canvas, surface = card, surfaceContainer = card, outlineVariant = separator,
-            onSurface = Color(0xFF30251C), onSurfaceVariant = Color(0xFF705F50),
+        if (warm) glasmioColorScheme(false, accent).copy(
+            error = destructive,
+            background = canvas,
+            surface = card,
+            surfaceVariant = warmContainer,
+            surfaceContainerLowest = Color(0xFFFFFDF9),
+            surfaceContainerLow = warmLow,
+            surfaceContainer = card,
+            surfaceContainerHigh = warmContainer,
+            surfaceContainerHighest = warmProminent,
+            outline = warmOutline,
+            outlineVariant = separator,
+            onSurface = Color(0xFF30251C),
+            onSurfaceVariant = Color(0xFF705F50),
         ) else glasmioColorScheme(dark, accent).copy(error = destructive)
     }
     val glass = remember(warm, dark) {
-        if (warm) defaultGlassColors(false, accent).copy(destructive = destructive,
-            groupedBackground = canvas, elevatedBackground = card, separator = separator,
-            content = scheme.onSurface, secondaryContent = scheme.onSurfaceVariant,
+        if (warm) defaultGlassColors(false, accent).copy(
+            destructive = destructive,
+            groupedBackground = canvas,
+            elevatedBackground = card,
+            container = warmContainer,
+            subtleStroke = warmStroke,
+            separator = separator,
+            content = scheme.onSurface,
+            secondaryContent = scheme.onSurfaceVariant,
+            tertiaryContent = warmTertiary,
         ) else defaultGlassColors(dark, accent).copy(destructive = destructive)
     }
     GlasmioIconProvider {
@@ -85,11 +117,67 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     }
 }
 
+internal enum class StatusTone { POSITIVE, WARNING, NEUTRAL }
+
+/** High-contrast semantic status capsule used consistently across Home, Overview, and Network. */
+@Composable
+internal fun SemanticStatusPill(
+    label: String,
+    tone: StatusTone,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    PocketThemeState.revision
+    val colors = LocalGlassColors.current
+    val dark = colors.isDark
+    val warm = AppAppearance.warm()
+    val (bg, fg, dot) = when (tone) {
+        StatusTone.POSITIVE -> Triple(
+            if (dark) Color(0x2634D38B) else if (warm) Color(0x1E157A4B) else Color(0x1614965A),
+            if (dark) Color(0xFF34D38B) else Color(0xFF0F7344),
+            if (dark) Color(0xFF34D38B) else Color(0xFF14965A),
+        )
+        StatusTone.WARNING -> Triple(
+            if (dark) Color(0x26FF9F0A) else Color(0x18D97706),
+            if (dark) Color(0xFFFFB340) else Color(0xFFB45309),
+            if (dark) Color(0xFFFF9F0A) else Color(0xFFD97706),
+        )
+        StatusTone.NEUTRAL -> Triple(
+            if (warm) Color(0xFFEAE2D5) else if (dark) Color(0xFF2C2C2E) else Color(0x14000000),
+            colors.secondaryContent,
+            null,
+        )
+    }
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(bg)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (dot != null) Box(Modifier.size(6.dp).background(dot, CircleShape))
+        Text(
+            label,
+            color = fg,
+            style = IosTypography.footnote.copy(
+                fontSize = 12.sp,
+                fontWeight = if (tone == StatusTone.NEUTRAL) FontWeight.Medium else FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /** Reuse the exact cached paths drawn by native browser chrome, including the eight slot emblems. */
 @Composable
-internal fun WorkspaceVectorGlyph(name: String, color: Color, modifier: Modifier) {
+internal fun WorkspaceVectorGlyph(name: String, color: Color, modifier: Modifier, circular: Boolean = false) {
     val icon = remember(name, color) { Ui.Icon(name, color.toArgb()).apply { duotone = true } }
-    Canvas(modifier.background(color.copy(alpha = .12f), ContinuousRoundedRectangle(13.dp))) {
+    val shape = if (circular) CircleShape else ContinuousRoundedRectangle(13.dp)
+    Canvas(modifier.background(color.copy(alpha = .12f), shape)) {
         val inset = (size.minDimension * .15f).roundToInt()
         icon.setBounds(inset, inset, size.width.roundToInt() - inset, size.height.roundToInt() - inset)
         drawIntoCanvas { icon.draw(it.nativeCanvas) }

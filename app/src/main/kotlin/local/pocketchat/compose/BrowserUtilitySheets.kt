@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -20,7 +21,7 @@ internal object BrowserUtilitySheets {
         val current = BrowserPreferences.home(a)
         val custom = BrowserPreferences.customHomeSites(a)
         val page = BrowserHomePresets.normalizeUrlOrEmpty(a.selected?.url.orEmpty())
-        PocketGlasmioDialogs.sheet(a, "主页与快捷入口") { close ->
+        PocketGlasmioDialogs.sheet(a, "主页与快捷入口", medium = true) { close ->
             NetworkSheetBody {
                 NetworkNote("当前主页：" + BrowserHomePresets.summary(current, custom))
                 GlasmioGroupedList {
@@ -66,7 +67,7 @@ internal object BrowserUtilitySheets {
         }
         if (a.isDestroyed || a.isFinishing) { answer(false, ""); return }
         val title = if (prompt) "网页输入提示" else if (type == CefriumJsDialogType.ALERT) "网页提示" else "网页确认"
-        PocketGlasmioDialogs.sheet(a, title, Runnable { answer(false, "") }) { close ->
+        PocketGlasmioDialogs.sheet(a, title, Runnable { answer(false, "") }, fitContent = true) { close ->
             var input by remember { mutableStateOf(if (prompt) default.orEmpty() else "") }
             NetworkSheetBody {
                 Text(message.orEmpty())
@@ -78,7 +79,7 @@ internal object BrowserUtilitySheets {
     }
 
     @JvmStatic fun zoom(a: BrowserActivity, dismissed: Runnable): Runnable =
-        PocketGlasmioDialogs.sheet(a, "网页缩放", dismissed) { close ->
+        PocketGlasmioDialogs.sheet(a, "网页缩放", dismissed, fitContent = true) { close ->
             var percent by remember { mutableIntStateOf(a.zoomPercent()) }
             fun set(value: Float) { a.setPageZoom(value); percent = a.zoomPercent() }
             NetworkSheetBody {
@@ -98,7 +99,7 @@ internal object BrowserUtilitySheets {
 
     @JvmStatic fun blocker(a: BrowserActivity) {
         val host = BrowserTrackerBlocker.normalizeSiteHost(a.selected?.url.orEmpty())
-        PocketGlasmioDialogs.sheet(a, "广告与追踪拦截") { close ->
+        PocketGlasmioDialogs.sheet(a, "广告与追踪拦截", medium = true) { close ->
             var enabled by remember { mutableStateOf(a.adBlockEnabled) }
             var allowed by remember { mutableStateOf(a.adBlockWhitelist.toSet()) }
             NetworkSheetBody {
@@ -123,7 +124,7 @@ internal object BrowserUtilitySheets {
     }
 
     @JvmStatic fun orientation(a: BrowserActivity) {
-        PocketGlasmioDialogs.sheet(a, "屏幕方向") { close ->
+        PocketGlasmioDialogs.sheet(a, "屏幕方向", fitContent = true) { close ->
             NetworkSheetBody {
                 GlasmioGroupedList {
                     listOf(BrowserOrientationPolicy.MODE_AUTO, BrowserOrientationPolicy.MODE_LANDSCAPE,
@@ -138,7 +139,7 @@ internal object BrowserUtilitySheets {
     }
 
     @JvmStatic fun link(a: BrowserActivity, url: String, paste: Boolean) {
-        PocketGlasmioDialogs.sheet(a, if (paste) "地址栏快捷操作" else "链接") { close ->
+        PocketGlasmioDialogs.sheet(a, if (paste) "地址栏快捷操作" else "链接", fitContent = true) { close ->
             NetworkSheetBody {
                 NetworkNote(url, mono = true)
                 GlasmioGroupedList {

@@ -129,7 +129,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         val subtitle = when {
             readFailure.isNotEmpty() -> s("网络库读取失败", "Library unavailable")
             catalog == null -> s("正在读取网络信息", "Loading network settings")
-            else -> s("$configured 个已配置窗口 · ${entries.size} 个入口订阅 · $exitCount 个出口节点",
+            else -> s("$configured 个已配置环境 · ${entries.size} 个入口订阅 · $exitCount 个出口节点",
                 "$configured configured · ${entries.size} sources · $exitCount exits")
         }
         val list = rememberLazyListState()
@@ -161,7 +161,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         ) {
             item("scopes") {
                 GlasmioSegmentedControl(
-                    listOf(0 to s("窗口线路", "Routes"), 1 to s("入口订阅", "Entries"), 2 to s("固定出口", "Exits")),
+                    listOf(0 to s("环境线路", "Routes"), 1 to s("入口订阅", "Entries"), 2 to s("固定出口", "Exits")),
                     tab, { ui.select(it); list.requestScrollToItem(0) }, Modifier.fillMaxWidth()
                 )
             }
@@ -183,7 +183,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             }
             if (catalog != null && tab == 0) {
                 if (visible.isEmpty()) item("empty") {
-                    Empty(s("没有匹配的窗口", "No matching spaces"), s("请创建环境或更改筛选条件", "Create a space or change filters"),
+                    Empty(s("没有匹配的环境", "No matching spaces"), s("请创建环境或更改筛选条件", "Create a space or change filters"),
                         if (ui.filter != 0) s("清除筛选", "Reset filter") else s("查看环境", "Spaces")) {
                         if (ui.filter != 0) ui.select(0) else (activity as MainActivity).hub.select(AppHub.ENVIRONMENTS)
                     }
@@ -222,7 +222,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             GlasmioMenuItem(s("网络诊断与测试", "Diagnostics"), { close(); sheets.chooseWindow(false) },
                 systemName = "network", backdrop = backdrop)
             if (tab == 0) GlasmioMenuItem(s("筛选环境", "Filter spaces"), { close(); sheets.filters() },
-                systemName = "line.3.horizontal.decrease.circle", backdrop = backdrop)
+                systemName = "line.3.horizontal.decrease", backdrop = backdrop)
         }
     }
 
@@ -237,12 +237,18 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         val colors = LocalGlassColors.current
         val measure = { sheets.operate(window, "measure") }
         val edit: () -> Unit = { ui.edit(item) }
+        val hasIssue = window.latency.contains("未通过") || window.runtime.optString("issue").isNotEmpty()
         val latency = when {
             window.latency.contains("ms") -> window.latency.replace(" ms", "ms")
-            window.latency.contains("未通过") || window.runtime.optString("issue").isNotEmpty() -> s("需检查", "Review")
+            hasIssue -> s("需检查", "Review")
             window.connected && !window.internal && !window.runtime.optBoolean("proxy") &&
                 !window.runtime.optBoolean("requireExternalVpn", true) -> s("直连", "Direct")
             else -> window.state
+        }
+        val latencyTone = when {
+            hasIssue -> StatusTone.WARNING
+            window.latency.contains("ms") || window.connected -> StatusTone.POSITIVE
+            else -> StatusTone.NEUTRAL
         }
         val ip = if (window.ip.isBlank()) "" else (if (window.connected) "" else "上次 ") +
             networkFlag(NetworkCountryHint.code(window.region)) + window.ip
@@ -268,7 +274,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                         WorkspaceVectorGlyph(EnvironmentPresentation.glyph(window.slot),
                             Color(EnvironmentWorkspaceStyle.emblemColor(window.slot)), Modifier.size(40.dp))
                     },
-                    trailing = { GlasmioListValuePill(latency, onClick = { sheets.details(item) }) },
+                    trailing = { SemanticStatusPill(latency, latencyTone, onClick = { sheets.details(item) }) },
                     showDisclosure = false, showTopSeparator = false, onClick = edit,
                 )
             }

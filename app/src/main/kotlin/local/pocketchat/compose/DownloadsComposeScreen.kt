@@ -255,7 +255,7 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
             refreshing = refreshing, onRefresh = ::reload,
             actions = listOf(
                 headerIcon("folder", s("保存位置", "Folder")) { DesignDownloads.folder(host) },
-                headerIcon(if (collecting) "checkmark.circle.fill" else "checkmark.circle",
+                headerIcon(if (collecting) "checkmark.circle.fill" else "checklist",
                     if (collecting) s("完成", "Done") else s("多选", "Select")) {
                     if (collecting) clearSelection() else collecting = true
                 }
@@ -414,7 +414,11 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
             onClick = { expanded = true },
             modifier = Modifier.glasmioMenuAnchor(anchor, onOpenMenu = { expanded = true })
         ) {
-            SfIcon(if (restricted) "line.3.horizontal.decrease.circle.fill" else "line.3.horizontal.decrease.circle", title)
+            SfIcon(
+                "line.3.horizontal.decrease",
+                title,
+                tint = if (restricted) LocalGlassColors.current.accent else LocalGlassColors.current.content,
+            )
         }
         if (!expanded) return
         val kinds = if (s.english) listOf("All types", "Documents", "Images", "Media", "Archives", "Apps", "Other")

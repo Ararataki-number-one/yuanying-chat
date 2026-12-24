@@ -3,12 +3,18 @@ package local.pocketchat
 import android.app.Activity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -50,11 +56,12 @@ internal fun copyBrowserText(a: Activity, label: String, value: String) {
 internal fun JSONArray.objects() = (0 until length()).mapNotNull { optJSONObject(it) }
 
 internal object BrowserLibraryComposeSheets {
+    @OptIn(ExperimentalLayoutApi::class)
     @JvmStatic fun address(a: BrowserActivity, actions: BrowserActionsUi, dismissed: Runnable): Runnable {
         val current = a.selected?.url ?: BrowserPreferences.home(a)
         val rows = listOf("bookmarks", "history").flatMap { a.library.list(it).objects() }.distinctBy { it.optString("url") }
         return PocketGlasmioDialogs.present(a, dismissed) { shown, close ->
-            if (shown) Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            if (shown) Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
                 var input by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
                 var error by remember { mutableStateOf("") }
                 val focus = remember { FocusRequester() }
@@ -66,45 +73,120 @@ internal object BrowserLibraryComposeSheets {
                     } catch (e: IllegalArgumentException) { error = e.message ?: "网址无效" }
                 }
                 LaunchedEffect(Unit) { focus.requestFocus() }
-                Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp), contentAlignment = Alignment.TopCenter) {
-                    GlasmioCard(Modifier.widthIn(max = 620.dp).fillMaxWidth()) {
-                        NetworkSheetBody {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                BasicTextField(input, { input = it; error = "" },
-                                    Modifier.weight(1f).focusRequester(focus).background(colors.groupedBackground, CircleShape).padding(14.dp),
-                                    singleLine = true, textStyle = IosTypography.body.copy(color = colors.content),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                                    keyboardActions = KeyboardActions(onGo = { submit(input.text) }),
-                                    decorationBox = { field -> if (input.text.isEmpty()) NetworkNote("网址或搜索"); field() })
-                                GlasmioIconButton({ input = TextFieldValue("") }) { SfIcon("xmark", "清空") }
-                                GlasmioIconButton({ close(); actions.openQrScanner() }) { SfIcon("qrcode", "扫一扫") }
-                                GlasmioIconButton(close) { SfIcon("chevron.down", "收起") }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = if (colors.isDark) 0.42f else 0.18f))
+                        .clickable(interactionSource = null, indication = null, onClick = close)
+                        .safeDrawingPadding()
+                        .imePadding()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    GlasmioCard(
+                        Modifier
+                            .widthIn(max = 620.dp)
+                            .fillMaxWidth()
+                            .clickable(interactionSource = null, indication = null, onClick = {}),
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.groupedBackground)
+                                        .border(1.dp, colors.accent.copy(alpha = 0.45f), CircleShape)
+                                        .padding(start = 14.dp, end = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    BasicTextField(
+                                        value = input,
+                                        onValueChange = { input = it; error = "" },
+                                        modifier = Modifier.weight(1f).focusRequester(focus),
+                                        singleLine = true,
+                                        textStyle = IosTypography.body.copy(color = colors.content),
+                                        cursorBrush = SolidColor(colors.accent),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                                        keyboardActions = KeyboardActions(onGo = { submit(input.text) }),
+                                        decorationBox = { field ->
+                                            Box(contentAlignment = Alignment.CenterStart) {
+                                                if (input.text.isEmpty()) Text("网址或搜索", style = IosTypography.body, color = colors.secondaryContent)
+                                                field()
+                                            }
+                                        },
+                                    )
+                                    if (input.text.isNotEmpty()) {
+                                        Box(
+                                            Modifier.size(28.dp).clip(CircleShape).clickable { input = TextFieldValue("") },
+                                            contentAlignment = Alignment.Center,
+                                        ) { SfIcon("xmark.circle.fill", "清空", size = 16.dp, tint = colors.tertiaryContent) }
+                                    }
+                                }
+                                GlasmioIconButton({ close(); actions.openQrScanner() }, Modifier.size(40.dp)) {
+                                    SfIcon("qrcode", "扫一扫", size = 18.dp)
+                                }
+                                GlasmioIconButton(close, Modifier.size(40.dp)) {
+                                    SfIcon("chevron.down", "收起", size = 17.dp)
+                                }
                             }
-                            NetworkNote(error, problem = true)
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                GlasmioButton({ submit(input.text) }) { Text("前往") }
-                                GlasmioButton({ copyBrowserText(a, "网址", current) }) { Text("复制当前网址") }
+                            if (error.isNotBlank()) NetworkNote(error, problem = true)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GlasmioButton(
+                                    onClick = { submit(input.text) },
+                                    size = GlasmioButtonSize.Medium,
+                                    emphasis = if (input.text.isNotBlank()) GlassEmphasis.Prominent else GlassEmphasis.Regular,
+                                ) { Text("前往") }
+                                GlasmioButton({ copyBrowserText(a, "网址", current) }, size = GlasmioButtonSize.Medium) {
+                                    Text("复制当前网址")
+                                }
                                 GlasmioButton({
                                     val pasted = BrowserSheetsUi.clipboardText(a)
                                     if (pasted.isBlank()) error = "剪贴板为空" else submit(pasted)
-                                }) { Text("粘贴并前往") }
+                                }, size = GlasmioButtonSize.Medium) { Text("粘贴并前往") }
                             }
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                GlasmioButton({ submit("") }) { Text("主页") }
-                                if (BrowserAddressPolicy.allowed(current)) GlasmioButton({
-                                    if (BrowserPreferences.saveHome(a, current)) {
-                                        close()
-                                        a.onHomePreferenceChanged()
-                                    } else error = "无法保存主页"
-                                }) { Text("将当前页设为主页") }
-                                BrowserHomePresets.BUILT_IN.forEach { GlasmioButton({ submit(it.url) }) { Text(it.label) } }
-                                BrowserPreferences.customHomeSites(a).forEach { GlasmioButton({ submit(it.url) }) { Text(it.name) } }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("快捷站点", style = IosTypography.footnote, color = colors.secondaryContent,
+                                    modifier = Modifier.padding(horizontal = 4.dp))
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    GlasmioButton({ submit("") }, size = GlasmioButtonSize.Small) { Text("主页") }
+                                    if (BrowserAddressPolicy.allowed(current)) GlasmioButton({
+                                        if (BrowserPreferences.saveHome(a, current)) {
+                                            close()
+                                            a.onHomePreferenceChanged()
+                                        } else error = "无法保存主页"
+                                    }, size = GlasmioButtonSize.Small) { Text("设为默认主页") }
+                                    BrowserHomePresets.BUILT_IN.forEach {
+                                        GlasmioButton({ submit(it.url) }, size = GlasmioButtonSize.Small) { Text(it.label) }
+                                    }
+                                    BrowserPreferences.customHomeSites(a).forEach {
+                                        GlasmioButton({ submit(it.url) }, size = GlasmioButtonSize.Small) { Text(it.name) }
+                                    }
+                                }
                             }
                             val query = input.text.takeUnless { it == current }.orEmpty()
-                            GlasmioGroupedList {
-                                rows.filter { matches(it, query) }.take(8).forEach { row ->
-                                    GlasmioListRow(row.optString("title"), subtitle = row.optString("url"),
-                                        onClick = { submit(row.optString("url")) })
+                            val matched = rows.filter { matches(it, query) }.take(8)
+                            if (matched.isNotEmpty()) {
+                                GlasmioGroupedList {
+                                    matched.forEachIndexed { idx, row ->
+                                        GlasmioListRow(row.optString("title"), subtitle = row.optString("url"),
+                                            showTopSeparator = idx > 0, onClick = { submit(row.optString("url")) })
+                                    }
                                 }
                             }
                         }

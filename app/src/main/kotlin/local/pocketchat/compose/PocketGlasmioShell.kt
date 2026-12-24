@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -48,12 +50,12 @@ private fun tabs(page: Int): List<GlasmioTabItem<Int>> {
         listOf(
             GlasmioTabItem(AppHub.CHAT, t("浏览器", "Browser"),
                 if (page == AppHub.CHAT) SfSymbol.SafariFilled else SfSymbol.Safari),
-            GlasmioTabItem(AppHub.ENVIRONMENTS, t("环境", "Spaces"),
-                if (page == AppHub.ENVIRONMENTS) SfSymbol.SquareStackFilled else SfSymbol.SquareStack),
+            GlasmioTabItem(AppHub.ENVIRONMENTS, t("环境", "Spaces"), SfSymbol.Layers),
             GlasmioTabItem(AppHub.DOWNLOADS, t("下载", "Files"),
                 if (page == AppHub.DOWNLOADS) SfSymbol.DownloadFilled else SfSymbol.Download),
             GlasmioTabItem(AppHub.NETWORK, t("网络", "Network"), SfSymbol.RadioWaves),
-            GlasmioTabItem(AppHub.SETTINGS, t("设置", "Settings"), SfSymbol.Gearshape),
+            GlasmioTabItem(AppHub.SETTINGS, t("设置", "Settings"),
+                if (page == AppHub.SETTINGS) SfSymbol.Settings else SfSymbol.Gearshape),
         )
     }
 }
@@ -225,8 +227,10 @@ internal fun PocketGlasmioScaffold(
                     }) else null,
                 ) { header ->
                     CompositionLocalProvider(LocalBlurBackdrop provides modal) {
+                        val compactTop = if (!wide && actions.isEmpty() && back == null) 18.dp else 0.dp
                         val body = PaddingValues(start = 16.dp, end = 16.dp,
-                            top = header.calculateTopPadding(), bottom = clearance + 24.dp)
+                            top = (header.calculateTopPadding() - compactTop).coerceAtLeast(16.dp),
+                            bottom = clearance + 28.dp)
                         Box(Modifier.fillMaxSize()) {
                             // PageBody installs GlasmioOverscrollHost and binds GlasmioVerticalScrollBar.
                             GlasmioPageBody(contentPadding = body, scrollBarState = listState,
@@ -262,14 +266,33 @@ internal fun PocketGlasmioScaffold(
                         }
                     }
                 }
-                if (!wide) PocketDock(page, bottom, navigation, navigate,
-                    Modifier.align(Alignment.BottomCenter).graphicsLayer {
-                        val progress = transition.progressState.value.coerceIn(0f, 1f)
-                        alpha = 1f - progress
-                        scaleX = 1f - .08f * progress
-                        scaleY = scaleX
-                        transformOrigin = TransformOrigin(1f, 1f)
-                    })
+                if (!wide) {
+                    val canvas = LocalGlassColors.current.groupedBackground
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(clearance + 40.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.45f to canvas.copy(alpha = 0.78f),
+                                    1f to canvas.copy(alpha = 0.96f),
+                                )
+                            )
+                            .graphicsLayer {
+                                alpha = 1f - transition.progressState.value.coerceIn(0f, 1f)
+                            }
+                    )
+                    PocketDock(page, bottom, navigation, navigate,
+                        Modifier.align(Alignment.BottomCenter).graphicsLayer {
+                            val progress = transition.progressState.value.coerceIn(0f, 1f)
+                            alpha = 1f - progress
+                            scaleX = 1f - .08f * progress
+                            scaleY = scaleX
+                            transformOrigin = TransformOrigin(1f, 1f)
+                        })
+                }
             }
         }
     }

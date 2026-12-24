@@ -20,7 +20,7 @@ public class BrowserActivity extends ThemedActivity {
   private static final String NETWORK_CHECK="network", FINGERPRINT_CHECK="fingerprint";
   EnvironmentSpec.Identity openedEnvironment;
   final ArrayList<Tab> tabs=new ArrayList<>();
-  LinearLayout root,findBar,topBar;FrameLayout content;LinearLayout startStage;TextView startStageReason;EditText findText;TextView environmentName,notice,findCount,gestureHud;View networkLine;Button address,home,windows,tools,menu;
+  LinearLayout root,findBar,topBar,noticePill;FrameLayout content;LinearLayout startStage;TextView startStageReason;EditText findText;TextView environmentName,notice,findCount,gestureHud;ProgressBar noticeSpinner;View networkLine;Button address,home,windows,tools,menu;
   final BrowserChromeCompose chrome=new BrowserChromeCompose(this);
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
   BrowserInspector inspector;
@@ -288,8 +288,8 @@ public class BrowserActivity extends ThemedActivity {
     networkUi=new ChromiumNetworkUi(this);networkLine=networkUi.row;
     topBar.addView(chrome.header(),new LinearLayout.LayoutParams(-1,-1));
     topHeader.addView(topBar,new LinearLayout.LayoutParams(-1,dp(46)));
-    networkDivider=new View(this);networkDivider.setBackgroundColor(ReferenceUi.dividerColor());networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    topHeader.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(this,0.55f)))));
+    networkDivider=new View(this);networkDivider.setBackgroundColor(ReferenceUi.dividerColor());networkDivider.setAlpha(0.55f);networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    topHeader.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(this,0.5f)))));
     identityHeader=topHeader;networkBand=null;root.addView(topHeader,new LinearLayout.LayoutParams(-1,-2));
     congestionBar=DesignUi.row(this);
     congestionBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -341,19 +341,31 @@ public class BrowserActivity extends ThemedActivity {
     startStage=buildStartStage();
     stage.addView(startStage,new FrameLayout.LayoutParams(-1,-1));
     progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);ReferenceUi.styleProgressBar(progress,ReferenceUi.brandAccent());progress.setVisibility(View.GONE);
-    progress.setProgressTintList(android.content.res.ColorStateList.valueOf(AppAppearance.dark()?0xff0a84ff:0xff007aff));
-    notice=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在准备独立 Chromium 引擎与网络…",12,ReferenceUi.inkPrimary(),true));
+    progress.setProgressTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
+    stage.addView(progress,new FrameLayout.LayoutParams(-1,dp(2),Gravity.TOP));
+    noticePill=DesignUi.row(this);
+    noticePill.setGravity(Gravity.CENTER_VERTICAL);
+    noticePill.setPadding(dp(14),dp(8),dp(14),dp(8));
+    noticePill.setBackground(adaptivePillSurface(999));
+    noticePill.setElevation(dp(4));
+    noticePill.setVisibility(View.GONE);
+    ReferenceUi.attachPressScale(noticePill,0.975f);
+    noticeSpinner=new ProgressBar(this,null,android.R.attr.progressBarStyleSmall);
+    noticeSpinner.setIndeterminate(true);
+    noticeSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
+    noticeSpinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    noticeSpinner.setVisibility(View.GONE);
+    LinearLayout.LayoutParams spLp=new LinearLayout.LayoutParams(dp(14),dp(14));
+    spLp.setMarginEnd(dp(8));
+    noticePill.addView(noticeSpinner,spLp);
+    notice=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在校验独立 Chromium 环境…",12,ReferenceUi.inkPrimary(),true));
     notice.setTypeface(ReferenceUi.TYPE_MEDIUM);
     notice.setMaxLines(2);notice.setEllipsize(TextUtils.TruncateAt.END);
-    notice.setMaxWidth(dp(344));
+    notice.setMaxWidth(dp(310));
     notice.setGravity(Gravity.CENTER_VERTICAL);
     notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    notice.setPadding(dp(14),dp(8),dp(14),dp(8));
-    notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf2171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
-    notice.setElevation(dp(4));
-    notice.setVisibility(View.GONE);
-    ReferenceUi.attachPressScale(notice,0.975f);
-    notice.setOnClickListener(v->{
+    noticePill.addView(notice,new LinearLayout.LayoutParams(-2,-2));
+    noticePill.setOnClickListener(v->{
       ReferenceUi.hapticTick(v);
       String cur=notice.getText()==null?"":notice.getText().toString();
       if(isTransientNotice(cur)){message("");return;}
@@ -369,13 +381,13 @@ public class BrowserActivity extends ThemedActivity {
     });
     FrameLayout.LayoutParams noticeLp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
     noticeLp.topMargin=dp(10);noticeLp.leftMargin=dp(14);noticeLp.rightMargin=dp(14);
-    stage.addView(notice,noticeLp);
+    stage.addView(noticePill,noticeLp);
     gestureHud=ReferenceUi.crisp(ReferenceUi.workspaceText(this,"",13,ReferenceUi.inkPrimary(),true));
     gestureHud.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
     gestureHud.setSingleLine(true);gestureHud.setEllipsize(TextUtils.TruncateAt.END);
     gestureHud.setMaxWidth(dp(280));
     gestureHud.setPadding(dp(14),dp(8),dp(14),dp(8));
-    gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf0171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
+    gestureHud.setBackground(adaptivePillSurface(999));
     gestureHud.setElevation(dp(6));
     gestureHud.setClickable(false);gestureHud.setFocusable(false);
     gestureHud.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -396,7 +408,6 @@ public class BrowserActivity extends ThemedActivity {
     tools=BrowserToolbarUi.action(this,"grid","网页工具",this::toolsSheet);
     menu=BrowserToolbarUi.action(this,"more","浏览器菜单",this::menu);
     browserBar=new BrowserToolbarUi.NavigationBar(this);
-    browserBar.addView(progress,new FrameLayout.LayoutParams(-1,dp(2),Gravity.TOP));
     root.addView(browserBar,new LinearLayout.LayoutParams(-1,-2));
     applyResponsiveChrome();
     setContentView(root);ReferenceUi.insets(this,root,viewport::onKeyboardVisibilityChanged,new ReferenceUi.ImeAnimationListener(){
@@ -480,13 +491,23 @@ public class BrowserActivity extends ThemedActivity {
   void syncDesktopViewport(Tab tab,CefriumBrowser view,boolean documentCommitted){viewport.syncDesktopViewport(tab,view,documentCommitted);}
   void syncGoogleAuthCompat(Tab tab,CefriumBrowser view,String url){if(surfaceBinder!=null)surfaceBinder.syncGoogleAuthCompat(tab,view,url);}
 
+  private int themeAccentColor(){
+    return AppAppearance.warm()?0xff8c4918:(AppAppearance.dark()?0xff0a84ff:0xff007aff);
+  }
+
+  private ReferenceUi.AdaptiveSurface adaptivePillSurface(int radiusDp){
+    int lightBg=AppAppearance.warm()?0xf4fbf8f2:0xf2ffffff;
+    int lightStroke=AppAppearance.warm()?0x2a6a482d:0x1a0f172a;
+    return new ReferenceUi.AdaptiveSurface(this,radiusDp,lightBg,0xf2171a21,lightStroke,0x24ffffff,Math.max(1,dp(1)));
+  }
+
   void updateBrowserBar(){
     if(inspector!=null)inspector.layout();
     if(fullscreenMode){
       if(identityHeader!=null)identityHeader.setVisibility(View.GONE);
       if(networkBand!=null)networkBand.setVisibility(View.GONE);
       if(browserBar!=null)browserBar.setVisibility(View.GONE);
-      if(notice!=null)notice.setVisibility(View.GONE);
+      if(noticePill!=null)noticePill.setVisibility(View.GONE);
       if(startStage!=null)startStage.setVisibility(View.GONE);
       if(congestionBar!=null)congestionBar.setVisibility(View.GONE);
       if(findBar!=null)findBar.setVisibility(View.GONE);
@@ -495,7 +516,7 @@ public class BrowserActivity extends ThemedActivity {
     }
     if(identityHeader!=null)identityHeader.setVisibility(View.VISIBLE);
     if(networkBand!=null)networkBand.setVisibility(View.VISIBLE);
-    if(notice!=null&&notice.getText().length()>0&&notice.getVisibility()!=View.VISIBLE)ReferenceUi.animateSlideVisibility(notice,true,-8f);
+    if(noticePill!=null&&notice!=null&&notice.getText().length()>0&&noticePill.getVisibility()!=View.VISIBLE)ReferenceUi.animateSlideVisibility(noticePill,true,-8f);
     if(networkUi!=null)networkUi.renderCongestionBar();
     if(progress!=null){
       if(selected!=null&&selected.loading){
@@ -558,16 +579,15 @@ public class BrowserActivity extends ThemedActivity {
       if(findBar!=null)findBar.setBackgroundColor(ReferenceUi.frostBg());
       if(findText!=null){findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));}
       if(findCount!=null)findCount.setTextColor(ReferenceUi.secondaryInk());
-      if(progress!=null)progress.setProgressTintList(android.content.res.ColorStateList.valueOf(AppAppearance.dark()?0xff0a84ff:0xff007aff));
-      if(notice!=null){
-        notice.setTextColor(ReferenceUi.inkPrimary());
-        notice.setBackground(new ReferenceUi.AdaptiveSurface(this,14,0xf2ffffff,0xf2171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
-      }
+      if(progress!=null)progress.setProgressTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
+      if(noticeSpinner!=null)noticeSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
+      if(notice!=null)notice.setTextColor(ReferenceUi.inkPrimary());
+      if(noticePill!=null)noticePill.setBackground(adaptivePillSurface(999));
       if(startStageReason!=null)startStageReason.setTextColor(ReferenceUi.inkPrimary());
       if(startStage!=null){startStage.setBackgroundColor(ReferenceUi.canvasBg());startStage.invalidate();}
       if(gestureHud!=null){
         gestureHud.setTextColor(ReferenceUi.inkPrimary());
-        gestureHud.setBackground(new ReferenceUi.AdaptiveSurface(this,999,0xf0ffffff,0xf0171a21,0x1a0f172a,0x24ffffff,Math.max(1,dp(1))));
+        gestureHud.setBackground(adaptivePillSurface(999));
       }
     }
     for(Tab tab:new ArrayList<>(tabs)){
@@ -589,24 +609,27 @@ public class BrowserActivity extends ThemedActivity {
         ||text.startsWith("当前已是系统默认浏览器")||text.startsWith("拦截配置未发生变化");
   }
   void message(String text){
-    if(destroyed||notice==null)return;
+    if(destroyed||notice==null||noticePill==null)return;
     if(hideNoticeTask!=null){fingerprintMain.removeCallbacks(hideNoticeTask);hideNoticeTask=null;}
     String next=text==null?"":text;
     if(fullscreenMode||next.isEmpty()){
       notice.setText("");
-      ReferenceUi.animateSlideVisibility(notice,false,-8f);
+      if(noticeSpinner!=null)noticeSpinner.setVisibility(View.GONE);
+      ReferenceUi.animateSlideVisibility(noticePill,false,-8f);
       return;
     }
-    boolean same=next.contentEquals(notice.getText())&&notice.getVisibility()==View.VISIBLE;
+    boolean same=next.contentEquals(notice.getText())&&noticePill.getVisibility()==View.VISIBLE;
     notice.setText(next);
-    if(!same)ReferenceUi.animateSlideVisibility(notice,true,-8f);
+    if(noticeSpinner!=null)noticeSpinner.setVisibility(next.startsWith("正在")?View.VISIBLE:View.GONE);
+    if(!same)ReferenceUi.animateSlideVisibility(noticePill,true,-8f);
     if(isTransientNotice(next)){
       final String token=next;
       hideNoticeTask=()->{
         hideNoticeTask=null;
-        if(!destroyed&&notice!=null&&token.contentEquals(notice.getText())){
+        if(!destroyed&&notice!=null&&noticePill!=null&&token.contentEquals(notice.getText())){
           notice.setText("");
-          ReferenceUi.animateSlideVisibility(notice,false,-8f);
+          if(noticeSpinner!=null)noticeSpinner.setVisibility(View.GONE);
+          ReferenceUi.animateSlideVisibility(noticePill,false,-8f);
         }
       };
       fingerprintMain.postDelayed(hideNoticeTask,3400L);
@@ -1347,6 +1370,7 @@ public class BrowserActivity extends ThemedActivity {
     if(tabController!=null)tabController.cancelBackgroundTrim();
     if(progressAnimator!=null){progressAnimator.cancel();progressAnimator=null;}
     if(progress!=null)progress.animate().cancel();
+    if(noticePill!=null)noticePill.animate().cancel();
     if(notice!=null)notice.animate().cancel();
     if(gestureHud!=null)gestureHud.animate().cancel();
     if(startStage!=null)startStage.animate().cancel();

@@ -32,10 +32,7 @@ internal fun Activity.settingsStrings() = WorkspaceStrings(AppLanguage.english(t
 
 @Composable
 internal fun SettingsSheetBody(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp), content = content
-    )
+    GlasmioSheetScrollColumn(spacing = 12.dp, content = content)
 }
 
 @Composable

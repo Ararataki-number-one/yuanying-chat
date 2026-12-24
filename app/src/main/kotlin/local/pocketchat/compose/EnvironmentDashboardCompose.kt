@@ -1,5 +1,6 @@
 package local.pocketchat
 
+import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -8,15 +9,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
-
-import android.content.Intent
-import androidx.lifecycle.Lifecycle
 import org.json.JSONObject
 
 internal class EnvironmentDashboardCompose(
@@ -36,12 +37,18 @@ internal class EnvironmentDashboardCompose(
     fun view() = ComposeView(a).apply {
         setContent {
             PocketGlasmioTheme {
-                Column(Modifier.fillMaxSize().background(LocalGlassColors.current.groupedBackground).safeDrawingPadding()) {
+                val colors = LocalGlassColors.current
+                Column(Modifier.fillMaxSize().background(colors.groupedBackground).safeDrawingPadding()) {
                     GlasmioSheetTopToolbar("环境概览", actions = {
                         GlasmioSheetToolbarButton(onClick = back::run) { SfIcon("xmark", "关闭") }
                     })
                     Box(Modifier.weight(1f)) { snapshot?.let { Content(it) } }
-                    Box(Modifier.padding(14.dp)) { NetworkSubmit("继续浏览", action = enter::run) }
+                    Column(Modifier.fillMaxWidth().background(colors.groupedBackground)) {
+                        Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator.copy(alpha = 0.7f)))
+                        Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)) {
+                            NetworkSubmit("继续浏览", action = enter::run)
+                        }
+                    }
                 }
             }
         }
@@ -52,55 +59,131 @@ internal class EnvironmentDashboardCompose(
         run()
     }
 
+    private fun compactSelfCheckSubtitle(browser: String, agent: String): String {
+        val browserShort = browser
+            .replace(" · 独立 Chromium", "")
+            .replace(" (", " ")
+            .replace(")", "")
+            .trim()
+        if (agent.isBlank() || agent == "尚未观测") return browserShort.ifBlank { "待自检" }
+        val os = when {
+            agent.contains("Windows", ignoreCase = true) -> "Windows"
+            agent.contains("Macintosh", ignoreCase = true) || agent.contains("Mac OS", ignoreCase = true) -> "macOS"
+            agent.contains("Android", ignoreCase = true) -> "Android"
+            agent.contains("Linux", ignoreCase = true) -> "Linux"
+            else -> ""
+        }
+        val chrome = Regex("Chrome/(\\d+)").find(agent)?.groupValues?.getOrNull(1)?.let { "Chrome $it" }.orEmpty()
+        return listOf(browserShort, os, chrome).filter(String::isNotBlank).joinToString(" · ")
+            .ifBlank { browserShort.ifBlank { "已观测" } }
+    }
+
     @Composable private fun Content(v: EnvironmentOverviewInfo.Snapshot) {
+        val colors = LocalGlassColors.current
         val name = metadata.optString("name")
+        val subline = listOf(metadata.optString("group"), metadata.optString("notes"))
+            .filter(String::isNotBlank).joinToString(" · ")
         val active = remember(metadata) { EnvironmentPresentation.active(metadata, EnvironmentSwitcherUi.live(a)) }
-        NetworkSheetBody {
+        val hasIp = v.ip.isNotBlank()
+        val ipTone = when {
+            v.verified -> StatusTone.POSITIVE
+            v.checking -> StatusTone.WARNING
+            hasIp -> StatusTone.WARNING
+            else -> StatusTone.NEUTRAL
+        }
+        val ipStateLabel = when {
+            v.verified -> "已核验"
+            v.checking -> "检测中"
+            hasIp -> "上次核实"
+            else -> "未核验"
+        }
+        val flag = EnvironmentOverviewDashboard.flag(v.regionCode, v.region)
+        val regionSourceDedup = v.regionSource.takeUnless {
+            it.isNotBlank() && v.ipSource.contains(it, ignoreCase = true)
+        }.orEmpty()
+        val ipMeta = listOf(v.connection, v.ipTime, v.ipSource, regionSourceDedup)
+            .filter(String::isNotBlank).distinct().joinToString(" · ")
+        val fpSubtitle = listOf(v.language, v.zone)
+            .filter { it.isNotBlank() && it != "尚未观测" }.joinToString(" · ")
+        val checkSubtitle = remember(v.browser, v.agent) { compactSelfCheckSubtitle(v.browser, v.agent) }
+        GlasmioSheetScrollColumn(spacing = 14.dp, extraBottom = 32.dp) {
             GlasmioCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     BrowserEmblem(slot)
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(name, style = IosTypography.headline)
-                        NetworkNote(listOf(metadata.optString("group"), metadata.optString("notes")).filter(String::isNotBlank).joinToString(" · "))
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(name, style = IosTypography.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (subline.isNotBlank()) NetworkNote(subline)
                     }
-                    GlasmioListValuePill(if (active) "运行中" else "待启动", onClick = enter::run)
+                    SemanticStatusPill(
+                        label = if (active) "运行中" else "待启动",
+                        tone = if (active) StatusTone.POSITIVE else StatusTone.NEUTRAL,
+                        onClick = enter::run,
+                    )
                 }
             }
             GlasmioCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    NetworkNote(if (v.verified) "出口 IP · 已核验" else if (v.checking) "出口 IP · 正在检测" else "出口 IP · 未核验")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(v.ipValue, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 19.sp)
-                        if (v.ip.isNotBlank()) GlasmioIconButton({ copyBrowserText(a, "出口 IP", v.ip) }) { SfIcon("doc.on.doc", "复制出口 IP") }
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(v.ipLabel.ifBlank { "出口 IP" }, style = IosTypography.footnote,
+                            fontWeight = FontWeight.Medium, color = colors.secondaryContent)
+                        SemanticStatusPill(ipStateLabel, ipTone)
                     }
-                    Text(EnvironmentOverviewDashboard.flag(v.regionCode, v.region) + " " + v.region.ifBlank { "地区未取得" })
-                    NetworkNote(listOf(v.connection, v.ipTime, v.ipSource, v.regionSource).filter(String::isNotBlank).distinct().joinToString(" · "))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GlasmioButton(inspect::run) { Text("核验线路") }
-                        GlasmioButton(queryIp::run) { Text("查询 IP") }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (hasIp) {
+                            Text(v.ip, Modifier.weight(1f), fontFamily = FontFamily.Monospace,
+                                fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = colors.content,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            GlasmioIconButton({ copyBrowserText(a, "出口 IP", v.ip) }) {
+                                SfIcon("doc.on.doc", "复制出口 IP")
+                            }
+                        } else {
+                            Text(if (v.checking) "正在核验出口…" else "轻点下方核验线路获取",
+                                style = IosTypography.subheadline, color = colors.secondaryContent)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (flag == "◎") {
+                            SfIcon("mappin.and.ellipse", null, size = 14.dp, tint = colors.secondaryContent)
+                        } else {
+                            Text(flag, fontSize = 15.sp)
+                        }
+                        Text(v.region.ifBlank { "地区未取得" }, style = IosTypography.subheadline,
+                            color = if (v.region.isBlank()) colors.secondaryContent else colors.content)
+                    }
+                    if (ipMeta.isNotBlank()) NetworkNote(ipMeta)
+                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GlasmioButton(inspect::run, Modifier.weight(1f), emphasis = GlassEmphasis.Prominent) {
+                            Text("核验线路")
+                        }
+                        GlasmioButton(queryIp::run, Modifier.weight(1f)) {
+                            Text("查询 IP")
+                        }
                     }
                 }
             }
             GlasmioGroupedList {
-                GlasmioListRow("网络线路", subtitle = DesignNetworkUi.mode(a), systemName = "network", onClick = {
-                    guarded { back.run(); a.hub.networkFor(slot); a.hub.networkWorkspace.openEditor(slot, false) }
-                })
-                GlasmioListRow("编辑指纹", subtitle = v.language + " · " + v.zone, systemName = "touchid", onClick = {
+                GlasmioListRow("网络线路", subtitle = DesignNetworkUi.mode(a), systemName = "network",
+                    showTopSeparator = false, onClick = {
+                        guarded { back.run(); a.hub.networkFor(slot); a.hub.networkWorkspace.openEditor(slot, false) }
+                    })
+                GlasmioListRow("编辑指纹", subtitle = fpSubtitle.ifBlank { null }, systemName = "touchid", onClick = {
                     guarded { back.run(); EnvironmentEditorUi.editTab(a, EnvironmentEditorUi.BROWSER) }
                 })
-                GlasmioListRow("实时自检", subtitle = v.browser + " · " + v.agent, systemName = "checkmark.shield", onClick = inspectIdentity::run)
+                GlasmioListRow("实时自检", subtitle = checkSubtitle, systemName = "checkmark.shield", onClick = inspectIdentity::run)
                 GlasmioListRow("密码本 / 2FA", systemName = "key.fill", onClick = { guarded { EnvironmentVaultUi.showForEnvironment(a, slot) } })
-                GlasmioListRow("Cookie", systemName = "externaldrive", onClick = cookies::run)
+                GlasmioListRow("Cookie", systemName = "cylinder.split.1x2", onClick = cookies::run)
                 GlasmioListRow("下载与存储", subtitle = DefaultDownloads.description(a), systemName = "folder", onClick = { guarded { EnvironmentEditorUi.storage(a) } })
                 GlasmioListRow(if (PocketRustCore.isNativeActive()) "导出 PCENV.v2" else "导出 PCENV.v1", systemName = "arrow.up.document",
                     onClick = { guarded { a.startActivity(EnvironmentConfigBackupActivity.exportIntent(a, identity, false)) } })
                 GlasmioListRow("环境信息与来源", subtitle = BrowserPreferences.homeLabel(a), systemName = "info.circle", onClick = details::run)
             }
             GlasmioGroupedList {
-                for (deleting in listOf(false, true)) {
+                listOf(false, true).forEachIndexed { index, deleting ->
                     GlasmioListRow(titleContent = {
-                        Text(if (deleting) "删除环境" else "重置登录数据", color = LocalGlassColors.current.destructive)
-                    }, onClick = { guarded { maintenance(name, deleting) } })
+                        Text(if (deleting) "删除环境" else "重置登录数据", color = colors.destructive)
+                    }, showTopSeparator = index > 0, showDisclosure = false,
+                        onClick = { guarded { maintenance(name, deleting) } })
                 }
             }
         }

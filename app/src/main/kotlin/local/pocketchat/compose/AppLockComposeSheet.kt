@@ -101,7 +101,7 @@ internal object AppLockComposeSheet {
             SideEffect {
                 if (privacyEnabled) sheet?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            GlasmioSheetScrollColumn(spacing = 0.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     SfIcon("lock.shield.fill", null, size = 44.dp, tint = colors.accent)
                     Column {

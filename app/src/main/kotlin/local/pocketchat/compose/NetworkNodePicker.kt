@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -50,8 +51,21 @@ internal fun NetworkNodeList(
             }
         } else result
     }
-    LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val sheetPadding = LocalGlasmioSheetContentPadding.current
+    val listState = rememberLazyListState()
+    val edge = rememberSheetLazyBlurProgress(listState)
+    val reportBlur = LocalSheetScrollProgress.current
+    LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
+    LazyColumn(
+        Modifier.fillMaxWidth(),
+        state = listState,
+        contentPadding = PaddingValues(
+            start = 16.dp, end = 16.dp,
+            top = sheetPadding.calculateTopPadding() + 8.dp,
+            bottom = 12.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         item {
             GlasmioSearchBar(query = query, onQueryChange = { query = it }, active = active,
                 onActiveChange = { active = it }, onClose = ::clear, onSearch = { clear() },
@@ -127,11 +141,13 @@ internal class NetworkNodePicker(
 
     fun show() {
         dismiss = PocketGlasmioDialogs.sheet(a, source.optString("name"), Runnable { opened = false }) { close ->
+            val sheetPadding = LocalGlasmioSheetContentPadding.current
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     if (exit) ExitNodePickerSheet() else EntryPickerSheet()
                 }
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = sheetPadding.calculateBottomPadding() + 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     NetworkNote(status)
                     if (draft != null) NetworkSubmit("确认选择", busy) { confirm() }
                     else GlasmioButton(onClick = { close(); ui.sheets.sourceDetails(source) }, modifier = Modifier.fillMaxWidth()) {
