@@ -81,6 +81,36 @@ internal fun GlasmioSheetScrollColumn(
     )
 }
 
+/** High-contrast close button for modal sheets when reduceTransparency is enabled, or native glass otherwise. */
+@Composable
+internal fun PocketSheetCloseButton(label: String, onClick: () -> Unit) {
+    PocketThemeState.revision
+    val warm = AppAppearance.warm()
+    val reduce = AppAppearance.reduceTransparency()
+    val palette = LocalGlassColors.current
+    if (reduce) {
+        val (fill, stroke) = when {
+            warm -> Color(0xFFFFFDF9) to Color(0x386A482D)
+            palette.isDark -> Color(0xFF343438) to Color(0x52FFFFFF)
+            else -> Color.White to Color(0x28000000)
+        }
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(fill, CircleShape)
+                .border(0.75.dp, stroke, CircleShape)
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = label; role = Role.Button },
+            contentAlignment = Alignment.Center,
+        ) {
+            SfIcon("xmark", null, size = 18.dp, tint = palette.content)
+        }
+    } else {
+        GlasmioSheetToolbarButton(onClick = onClick) { SfIcon("xmark", label) }
+    }
+}
+
 /** Presents a Glasmio window from an Activity callback without replacing the current page.
  * The short-lived ComposeView inherits the Activity's lifecycle and saved state owners.
  */
@@ -117,33 +147,10 @@ internal object PocketGlasmioDialogs {
         var topBlur by remember { mutableFloatStateOf(0f) }
         PocketThemeState.revision
         val warm = AppAppearance.warm()
-        val reduce = AppAppearance.reduceTransparency()
         val palette = LocalGlassColors.current
         val closeLabel = s("关闭", "Close")
         val topBar: @Composable () -> Unit = {
-            GlasmioSheetTopToolbar(title, actions = {
-                if (reduce) {
-                    val (fill, stroke) = when {
-                        warm -> Color(0xFFFFFDF9) to Color(0x386A482D)
-                        palette.isDark -> Color(0xFF343438) to Color(0x52FFFFFF)
-                        else -> Color.White to Color(0x28000000)
-                    }
-                    Box(
-                        Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(fill, CircleShape)
-                            .border(0.75.dp, stroke, CircleShape)
-                            .clickable(onClick = close)
-                            .semantics { contentDescription = closeLabel; role = Role.Button },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SfIcon("xmark", null, size = 18.dp, tint = palette.content)
-                    }
-                } else {
-                    GlasmioSheetToolbarButton(onClick = close) { SfIcon("xmark", closeLabel) }
-                }
-            })
+            GlasmioSheetTopToolbar(title, actions = { PocketSheetCloseButton(closeLabel, close) })
         }
         val body: @Composable ColumnScope.() -> Unit = {
             // Do not pad the outer host with LocalGlasmioSheetContentPadding; let scrollable

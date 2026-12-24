@@ -40,7 +40,7 @@ internal object BrowserUtilitySheets {
             val colors = LocalGlassColors.current
             GlasmioSheetScrollColumn(spacing = 12.dp, extraBottom = 20.dp) {
                 NetworkNote("当前主页：" + BrowserHomePresets.summary(current, custom))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     BrowserHomePresets.BUILT_IN.forEachIndexed { index, site ->
                         val active = site == BrowserHomePresets.match(page) || site.url == current
                         GlasmioListRow(
@@ -58,7 +58,7 @@ internal object BrowserUtilitySheets {
                 }
                 if (custom.isNotEmpty()) {
                     NetworkNote("已收藏自定义主页")
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         custom.forEachIndexed { index, site ->
                             val active = site.url == current
                             GlasmioListRow(
@@ -75,7 +75,7 @@ internal object BrowserUtilitySheets {
                         }
                     }
                 }
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     val canSet = page.isNotBlank() && page != current
                     if (canSet) GlasmioListRow("将当前网页设为默认主页", subtitle = BrowserHomePresets.label(page, custom),
                         systemName = "star.fill", showTopSeparator = false, onClick = {
@@ -126,7 +126,7 @@ internal object BrowserUtilitySheets {
                 GlasmioSliderTrackConfiguration(numberOfTicks = 6, allowsTickValuesOnly = false)
             }
             GlasmioSheetScrollColumn(spacing = 14.dp, extraBottom = 20.dp) {
-                GlasmioCard(Modifier.fillMaxWidth()) {
+                PocketSheetCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         Row(
                             Modifier.fillMaxWidth(),
@@ -248,7 +248,7 @@ internal object BrowserUtilitySheets {
             var allowed by remember { mutableStateOf(a.adBlockWhitelist.toSet()) }
             NetworkSheetBody {
                 NetworkNote("当前页拦截 ${a.selected?.blockedCount?.get() ?: 0} 次 · ${BrowserTrackerBlocker.ruleCount()} 个规则域名")
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     PocketSwitchPreference(title = { Text("轻量广告与追踪拦截") }, checked = enabled,
                         onCheckedChange = { enabled = it }, showTopSeparator = false, switchContentDescription = "广告拦截")
                     if (host.isNotBlank()) PocketSwitchPreference(title = { Text("放行 $host") },
@@ -257,7 +257,7 @@ internal object BrowserUtilitySheets {
                             allowed = if (check) allowed + host else allowed.filterNot { host == it || host.endsWith(".$it") }.toSet()
                         })
                 }
-                if (allowed.isNotEmpty()) GlasmioGroupedList {
+                if (allowed.isNotEmpty()) PocketSheetGroupedList {
                     allowed.forEachIndexed { idx, entry ->
                         GlasmioListRow(entry, subtitle = "点按移出白名单", showTopSeparator = idx > 0,
                             onClick = { allowed = allowed - entry })
@@ -272,7 +272,7 @@ internal object BrowserUtilitySheets {
         PocketGlasmioDialogs.sheet(a, "屏幕方向", fitContent = true) { close ->
             val colors = LocalGlassColors.current
             GlasmioSheetScrollColumn(spacing = 12.dp, extraBottom = 20.dp) {
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     listOf(
                         BrowserOrientationPolicy.MODE_AUTO to "跟随系统或设备方向自动旋转",
                         BrowserOrientationPolicy.MODE_LANDSCAPE to "适合宽屏桌面网页与视频播放",
@@ -298,7 +298,7 @@ internal object BrowserUtilitySheets {
     @JvmStatic fun link(a: BrowserActivity, url: String, paste: Boolean) {
         PocketGlasmioDialogs.sheet(a, if (paste) "地址栏快捷操作" else "链接", fitContent = true) { close ->
             GlasmioSheetScrollColumn(spacing = 12.dp, extraBottom = 20.dp) {
-                GlasmioCard(Modifier.fillMaxWidth()) {
+                PocketSheetCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             BrowserHomePresets.hostLabel(url).ifBlank { "网址" },
@@ -309,7 +309,7 @@ internal object BrowserUtilitySheets {
                         NetworkNote(url, mono = true)
                     }
                 }
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(
                         if (paste) "粘贴并前往" else "在当前标签页打开",
                         systemName = if (paste) "doc.on.clipboard" else "safari",
@@ -352,7 +352,7 @@ internal object BrowserUtilitySheets {
                 } else {
                     NetworkNote(result.safetyHint)
                     androidx.compose.foundation.text.selection.SelectionContainer { Text(result.rawText) }
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         GlasmioListRow("继续扫一扫", systemName = "qrcode", showTopSeparator = false, onClick = { close(); a.openQrScanner() })
                         GlasmioListRow("复制文本", systemName = "doc.on.doc", onClick = { copyBrowserText(a, "扫码文本", result.rawText); close() })
                         GlasmioListRow("搜索此内容", systemName = "magnifyingglass", onClick = { close(); a.go(QrScanPolicy.searchUrl(result.rawText)) })

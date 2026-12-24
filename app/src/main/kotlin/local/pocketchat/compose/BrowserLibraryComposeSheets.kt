@@ -235,7 +235,7 @@ internal object BrowserLibraryComposeSheets {
                 BrowserSearch(query, "搜索标题或网址") { query = it }
                 val results = rows.filter { matches(it, query) }
                 if (results.isEmpty()) GlasmioContentUnavailableView(GlasmioContentUnavailableConfiguration.search("暂无记录", "没有匹配的网页"))
-                else GlasmioGroupedList {
+                else PocketSheetGroupedList {
                     results.forEach { row ->
                         val url = row.optString("url")
                         key(url) {
@@ -269,7 +269,7 @@ internal object BrowserLibraryComposeSheets {
                 BrowserSearch(query, "搜索名称、分组、备注或编号") { query = it }
                 val filtered = rows.filter { EnvironmentWorkspacePolicy.matches(it, query) }
                 NetworkNote(a.getString(if (query.isBlank()) R.string.environments_recent else R.string.environments_found, filtered.size))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     filtered.forEach { row ->
                         val slot = row.optInt("slot")
                         val current = slot == Profiles.slot(a)
@@ -296,7 +296,7 @@ internal object BrowserLibraryComposeSheets {
             NetworkSheetBody {
                 NetworkNote(summary)
                 GlasmioSegmentedControl(listOf(false to "常用", true to "全部语言"), all, { all = it }, Modifier.fillMaxWidth())
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     val options = if (all) FingerprintEnvironmentPolicy.LANGUAGE_PRESETS.map { it.code to it.label }
                         else modes.map { it[0] to it[1] }
                     options.forEach { (id, label) ->

@@ -69,7 +69,7 @@ internal class NetworkShareSheet(private val activity: Activity, private val tit
                 )
             }
             GlasmioPreferenceGroupTitle("配置快照")
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 for (i in 0 until versions.length()) {
                     val source = versions.getJSONObject(i)
                     val available = !source.optBoolean("unavailable")
@@ -140,7 +140,7 @@ internal class NetworkShareSheet(private val activity: Activity, private val tit
                         style = IosTypography.subheadline, color = colors.destructive)
                 }
                 if (notes.isNotEmpty()) item {
-                    GlasmioCard(Modifier.fillMaxWidth()) {
+                    PocketSheetCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             notes.forEach { Text(it, style = IosTypography.subheadline) }
                         }
@@ -148,17 +148,17 @@ internal class NetworkShareSheet(private val activity: Activity, private val tit
                 }
                 scope?.let { render -> item { Column { render() } } }
                 if (address.isNotEmpty()) item {
-                    GlasmioCard(Modifier.fillMaxWidth()) {
+                    PocketSheetCard(Modifier.fillMaxWidth()) {
                         Text(address, Modifier.padding(16.dp), style = IosTypography.footnote.copy(
                             fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"))
                     }
                 }
                 if (actions.size <= 8 && actions.isNotEmpty()) item {
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         actions.forEachIndexed { index, action -> ActionRow(action, index > 0) }
                     }
                 } else itemsIndexed(actions) { _, action ->
-                    GlasmioGroupedList { ActionRow(action, false) }
+                    PocketSheetGroupedList { ActionRow(action, false) }
                 }
                 submit?.let { button ->
                     item {

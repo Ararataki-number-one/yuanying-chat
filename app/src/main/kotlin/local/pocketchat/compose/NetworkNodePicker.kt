@@ -89,7 +89,7 @@ internal fun NetworkNodeList(
         items(matches, key = { it }) { name ->
             val sample = samples.optJSONObject(name)
             val badge = protocol?.invoke(name) ?: EntryLatencyPolicy.badgeText(sample?.optInt("samples") ?: 0, sample?.optInt("delay", -1) ?: -1)
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 GlasmioListRow(NetworkWorkspaceUi.nodeName(name), subtitle = detail(name).ifBlank { null },
                     showTopSeparator = false, showDisclosure = false, enabled = enabled,
                     leading = {
@@ -102,7 +102,7 @@ internal fun NetworkNodeList(
                     },
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            GlasmioListValuePill(badge, onClick = { if (enabled) select(name) })
+                            SemanticStatusPill(badge, StatusTone.NEUTRAL, enabled = enabled, onClick = { select(name) })
                             if (share != null) GlasmioIconButton({ share(name) }) {
                                 SfIcon("square.and.arrow.up", "分享节点")
                             }

@@ -104,13 +104,14 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val subtitle = if (selecting) t("已选 ${selectedCount} 个", "$selectedCount selected") else
             t("${model.total} / ${Profiles.MAX} 个环境 · ${model.activeCount} 个运行中",
                 "${model.total} / ${Profiles.MAX} spaces · ${model.activeCount} running")
+        val wide = wideWorkbench()
         val actions = if (selecting) {
             val done = t("完成", "Done")
             listOf(GlasmioHeaderAction("done", done, done, { host.setSelecting(false) }) {
                 Text(done, style = IosTypography.headline, maxLines = 1)
             })
         } else buildList {
-            add(headerIcon("magnifyingglass", t("搜索", "Search")) { PocketSearchLauncher.show(host) })
+            if (!wide) add(headerIcon("magnifyingglass", t("搜索", "Search")) { PocketSearchLauncher.show(host) })
             if (!preparing) add(headerIcon("plus", t("新建环境", "Create environment")) { host.createWindow() })
         }
 
@@ -439,7 +440,13 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val device = if (model.desktop) t("电脑版", "Desktop") else t("手机版", "Mobile")
         val score = if (model.score >= 0) " · ${model.score} / 100" else ""
         val route = if (model.verified) t("内置网络 · 已核验", "Built-in network · Verified") else network(row, t)
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                .padding(bottom = 16.dp),
+        ) {
             GlasmioCard(Modifier.fillMaxWidth()) {
                 Column {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

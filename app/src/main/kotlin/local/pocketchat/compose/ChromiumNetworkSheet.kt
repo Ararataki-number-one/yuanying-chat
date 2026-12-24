@@ -25,20 +25,20 @@ internal class ChromiumNetworkSheet(private val ui: ChromiumNetworkUi) {
             ui.dismissed(this)
         }) { close ->
             NetworkSheetBody {
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     Column(Modifier.padding(16.dp)) {
                         NetworkNote(details, mono = true)
                         NetworkNote(verification)
                     }
                 }
                 if (route?.hasInternal() == true) {
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         GlasmioListRow("切换入口节点", systemName = "network", showTopSeparator = false, onClick = ::switcher)
                         GlasmioListRow("测速并切换至最快入口", onClick = { ui.rescanEntriesNow(true) })
                         GlasmioListRow("批量测速入口", onClick = { ui.rescanEntriesNow(false) })
                     }
                 }
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow("立即测速", showTopSeparator = false, onClick = ui::measureNow)
                     GlasmioListRow("核对当前线路", onClick = ui::checkRoute)
                 }

@@ -1,5 +1,6 @@
 package local.pocketchat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,7 +19,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
 import io.github.neoruaa.glasmio.ui.*
 import java.util.function.BiPredicate
@@ -85,7 +85,7 @@ internal object HomeManagementSheets {
                     if (primary) s("默认启动", "Default") else null
                 ).joinToString(" · ")
                 GlasmioPreferenceGroupTitle(meta)
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(s("网络配置", "Network"), systemName = "network", showTopSeparator = false,
                         onClick = { perform { a.openExpected(row, "network", false) } })
                     GlasmioListRow(s("编辑环境", "Edit space"), systemName = "slider.horizontal.3",
@@ -104,7 +104,7 @@ internal object HomeManagementSheets {
                         onClick = { perform { a.openExpected(row, "overview", true) } })
                 }
                 GlasmioPreferenceGroupTitle(s("迁移与快捷方式", "Transfer and shortcuts"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(s("打包迁移", "Export space"), systemName = "arrow.up.document", detail = ".pcenv",
                         showTopSeparator = false, onClick = { perform { a.workbench.exportBundle(row) } })
                     GlasmioListRow(s("复制环境配置", "Copy space settings"), systemName = "square.stack.3d.up",
@@ -118,7 +118,7 @@ internal object HomeManagementSheets {
                     })
                 }
                 GlasmioPreferenceGroupTitle(s("维护", "Maintenance"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(s("重置登录数据", "Reset sign-in"), titleColor = colors.destructive,
                         showTopSeparator = false, onClick = { perform(reset::run) })
                     GlasmioListRow(s("删除环境", "Delete space"), titleColor = colors.destructive,
@@ -146,7 +146,7 @@ internal object HomeManagementSheets {
 
     @Composable
     private fun Input(label: String, value: String, limit: Int, hint: String, update: (String) -> Unit) {
-        GlasmioGroupedList {
+        PocketSheetGroupedList {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(label, style = IosTypography.headline)
                 GlasmioTextField(value, { update(it.limited(limit)) }, placeholder = hint,
@@ -213,19 +213,33 @@ internal object HomeManagementSheets {
             }
             val title = s("分组与备注", "Group and notes") + " · " + row.optString("name")
             var topBlur by remember { mutableFloatStateOf(0f) }
-            GlasmioBottomSheet(visible = visible, title = title, onDismissRequest = ::cancel,
-                topBarBlurProgress = topBlur, topBar = {
-                GlasmioSheetTopToolbar(title, actions = {
-                    GlasmioSheetToolbarButton(onClick = ::cancel) { SfIcon("xmark", s("关闭", "Close")) }
-                })
-            }) {
-                CompositionLocalProvider(LocalSheetScrollProgress provides { topBlur = it }) {
+            PocketThemeState.revision
+            val warm = AppAppearance.warm()
+            val sheetBackground: (@Composable BoxScope.() -> Unit)? = if (warm) {
+                val bg = colors.groupedBackground
+                { Box(Modifier.matchParentSize().background(bg)) }
+            } else null
+            GlasmioBottomSheet(
+                visible = visible, title = title, onDismissRequest = ::cancel,
+                topBarBlurProgress = topBlur,
+                contentBackground = sheetBackground,
+                topBar = {
+                    GlasmioSheetTopToolbar(title, actions = {
+                        PocketSheetCloseButton(s("关闭", "Close"), ::cancel)
+                    })
+                },
+            ) {
+                val providers = buildList {
+                    add(LocalSheetScrollProgress provides { topBlur = it })
+                    if (warm) add(LocalGlassColors provides colors)
+                }.toTypedArray()
+                CompositionLocalProvider(*providers) {
                     Box(Modifier.fillMaxWidth().weight(1f).imePadding(),
                         contentAlignment = Alignment.TopCenter) {
                         GlasmioSheetScrollColumn(Modifier.widthIn(max = 680.dp), spacing = 12.dp) {
                         Input(s("分组", "Group"), group, 12, s("留空为未分组", "Leave blank to ungroup")) { group = it }
                         val label = s("备注", "Notes")
-                        GlasmioGroupedList {
+                        PocketSheetGroupedList {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("$label · ${notes.text.length} / 120", style = IosTypography.headline)
                                 BasicTextField(

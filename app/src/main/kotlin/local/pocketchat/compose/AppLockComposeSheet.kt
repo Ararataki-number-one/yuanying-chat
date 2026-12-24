@@ -112,7 +112,7 @@ internal object AppLockComposeSheet {
                     }
                 }
                 Spacer(Modifier.height(18.dp))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     PocketSwitchPreference(
                         title = { Text(lockLabel) }, switchContentDescription = lockLabel,
                         description = s("每次启动或离开超时后验证身份。", "Require authentication on launch and after the timeout."),

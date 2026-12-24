@@ -42,9 +42,12 @@ import io.github.neoruaa.glasmio.icons.GlasmioIconProvider
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.preference.GlasmioPreferenceEntry
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
+import io.github.neoruaa.glasmio.ui.GlasmioCard
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioMenu
 import io.github.neoruaa.glasmio.ui.GlasmioMenuItem
 import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
+import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip
 import kotlin.math.roundToInt
 
 /** AppAppearance resolves system night mode in each process before invalidating Compose. */
@@ -152,6 +155,7 @@ internal fun SemanticStatusPill(
     label: String,
     tone: StatusTone,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
     PocketThemeState.revision
@@ -177,9 +181,10 @@ internal fun SemanticStatusPill(
     }
     Row(
         modifier = modifier
+            .alpha(if (enabled) 1f else 0.5f)
             .clip(CircleShape)
             .background(bg)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -196,6 +201,52 @@ internal fun SemanticStatusPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Grouped list container for modal sheets. GlasmioSheetSurface overrides internal sheet-material
+ * card fill to pure white, so Warm Sand renders a warm parchment grouped container directly while
+ * Light/Dark delegate to native GlasmioGroupedList.
+ */
+@Composable
+internal fun PocketSheetGroupedList(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    PocketThemeState.revision
+    if (AppAppearance.warm()) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .glasmioGroupedListClip()
+                .background(LocalGlassColors.current.elevatedBackground),
+            content = content,
+        )
+    } else {
+        GlasmioGroupedList(modifier = modifier, content = content)
+    }
+}
+
+/** Card container for modal sheets that preserves Warm Sand parchment fill inside GlasmioBottomSheet. */
+@Composable
+internal fun PocketSheetCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    PocketThemeState.revision
+    if (AppAppearance.warm()) {
+        val shape = ContinuousRoundedRectangle(22.dp)
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(LocalGlassColors.current.elevatedBackground)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            content = content,
+        )
+    } else {
+        GlasmioCard(modifier = modifier, onClick = onClick, content = content)
     }
 }
 

@@ -77,8 +77,9 @@ internal object BrowserTabsComposeSheet {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        GlasmioListValuePill(
+                        SemanticStatusPill(
                             "${tabs.size} / ${BrowserActivity.MAX_TABS}",
+                            StatusTone.NEUTRAL,
                             enabled = canCreate && !batch,
                             onClick = ::create,
                         )

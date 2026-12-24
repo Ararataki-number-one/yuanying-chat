@@ -11,7 +11,6 @@ import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.ui.*
 
-import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
 import java.net.HttpURLConnection
 import java.util.concurrent.atomic.AtomicBoolean
@@ -37,7 +36,7 @@ internal object DnsLeakComposeSheet {
             var error by remember { mutableStateOf("") }
             val valid = mode != Policy.MODE_CUSTOM || Policy.isValidCustomDohUrl(custom)
             NetworkSheetBody {
-                GlasmioCard(Modifier.fillMaxWidth()) {
+                PocketSheetCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(when {
                             !route.ready -> "线路未就绪"
@@ -74,7 +73,7 @@ internal object DnsLeakComposeSheet {
                     }
                 }
                 report?.let { result ->
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         result.resolvers.forEach { r ->
                             Column(Modifier.padding(12.dp)) {
                                 NetworkNote(r.ip, mono = true)
@@ -83,7 +82,7 @@ internal object DnsLeakComposeSheet {
                         }
                     }
                 }
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     PocketSwitchPreference(title = { Text("强制代理远端解析") }, checked = remote,
                         onCheckedChange = { remote = it; report = null }, switchContentDescription = "远端解析", isEnabled = !testing && !saving)
                     listOf(Policy.MODE_AUTO, Policy.MODE_CLOUDFLARE, Policy.MODE_GOOGLE, Policy.MODE_QUAD9, Policy.MODE_CUSTOM).forEach { id ->

@@ -334,7 +334,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     },
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            GlasmioListValuePill(if (role == NetworkCatalog.EXIT && !type.isNullOrBlank()) type else "$count 节点", onClick = { sheets.sourceDetails(source) })
+                            SemanticStatusPill(if (role == NetworkCatalog.EXIT && !type.isNullOrBlank()) type else "$count 节点", StatusTone.NEUTRAL, onClick = { sheets.sourceDetails(source) })
                             if (loading[id] == true) GlasmioProgressIndicator(Modifier.padding(12.dp))
                             else if (!local) GlasmioIconButton(refreshOne) { SfIcon("arrow.clockwise", "更新订阅") }
                         }
@@ -367,7 +367,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             ) {
                 GlasmioListRow(titleContent = { Name(networkFlag(NetworkCountryHint.code(exit.optString("region"))) + exit.optString("name")) },
                     subtitleContent = { Caption(exit.optString("host") + ":" + exit.optInt("port"), true) },
-                    trailing = { GlasmioListValuePill(probes[id] ?: "SOCKS5", onClick = test) },
+                    trailing = { SemanticStatusPill(probes[id] ?: "SOCKS5", StatusTone.NEUTRAL, onClick = test) },
                     showTopSeparator = false, showDisclosure = false, onClick = { sheets.exitDetails(exit, test) })
             }
         }

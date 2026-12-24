@@ -67,7 +67,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
     fun filters() {
         PocketGlasmioDialogs.sheet(a, "筛选环境", fitContent = true) { close ->
             GlasmioSheetScrollColumn(spacing = 12.dp, extraBottom = 20.dp) {
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     listOf("全部环境", "已连接", "待连接 / 未配置").forEachIndexed { index, label ->
                         Choice(label, "", ui.filter == index, showTopSeparator = index > 0) {
                             ui.focus = -1
@@ -98,7 +98,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
     fun chooseWindow(share: Boolean) {
         sheet(if (share) "分享或导出网络配置" else "网络诊断与测试") { close ->
             if (rows.isEmpty()) NetworkNote("暂无可用窗口，请先创建环境。")
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 rows.forEachIndexed { index, item ->
                     val window = ui.state(item)
                     GlasmioListRow(window.name, subtitle = networkRoute(window, item), showTopSeparator = index > 0,
@@ -117,7 +117,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
         if (!current(window)) return changed()
         val running = NetworkWorkspaceUi.runningConfiguration(window)
         sheet("线路详情 · " + window.name) { close ->
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 GlasmioListRow(window.state, subtitle = ui.windowSubline(window), showTopSeparator = false)
                 GlasmioListRow("出口 IP", subtitle = window.ip.ifBlank { "未核验" } + " · " + window.region.ifBlank { "地区未标注" })
                 GlasmioListRow(if (window.internal) "完整线路延迟" else "连接响应", subtitle = window.latency)
@@ -132,7 +132,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
             }
             NetworkNote(window.runtime.optString("issue"), true)
             if (item.optBoolean("pendingNetwork")) {
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow("待应用设置", subtitle = NetworkWorkspaceUi.pendingSummary(item), showTopSeparator = false)
                     GlasmioListRow("取消待应用设置", titleColor = GlasmioTheme.colors.destructive, onClick = {
                         PocketGlasmioDialogs.alert(a, "取消待应用设置？", "当前运行线路将保持不变。", "取消待应用设置", true) {
@@ -142,7 +142,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
                     })
                 }
             }
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 GlasmioListRow("立即测速", systemName = "network", showTopSeparator = false, onClick = { operate(window, "measure") })
                 if (window.internal) {
                     GlasmioListRow("批量测速入口", onClick = { operate(window, "rescan") })
@@ -153,7 +153,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
                 GlasmioListRow("耗时诊断", onClick = { diagnostics(window) })
                 GlasmioListRow("重新连接", onClick = { operate(window, "reconnect") })
             }
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 GlasmioListRow("分享整条线路", systemName = "square.and.arrow.up", showTopSeparator = false,
                     onClick = { NetworkShareUi.route(a, window) })
                 GlasmioListRow("打开会话", systemName = "safari", onClick = {
@@ -319,7 +319,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
                         if (editable) { mode = it; message = "" }
                     }, Modifier.fillMaxWidth())
                     if (mode == 0) {
-                        GlasmioGroupedList {
+                        PocketSheetGroupedList {
                             Toggle("使用应用专用代理", proxy, editable) { proxy = it }
                             if (proxy) {
                                 Field("代理地址", address, "http:// 或 socks://", editable) { address = it }
@@ -332,7 +332,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
                         val selected = catalog.subscription(exit, draft.exitSubscriptionId)
                         val manual = catalog.exit(draft.exitId)
                         val update = { revision++; message = "" }
-                        GlasmioGroupedList {
+                        PocketSheetGroupedList {
                             GlasmioListRow("入口订阅", subtitle = source?.optString("name") ?: "选择订阅",
                                 systemName = "link", showTopSeparator = false, enabled = editable,
                                 onClick = { sourcePicker(draft, update) })
@@ -435,7 +435,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
 
     fun addExit(next: () -> Unit = {}) {
         sheet("添加固定出口") { close ->
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 GlasmioListRow("手动添加 SOCKS5", systemName = "plus", showTopSeparator = false,
                     onClick = { close(); exitForm(null, next) })
                 GlasmioListRow("添加出口订阅", subtitle = "从订阅中选择 SOCKS5 出口", systemName = "link",
@@ -477,7 +477,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
 
     private fun sourcePicker(draft: NetworkDraft, changed: () -> Unit) {
         sheet("选择入口订阅") { close ->
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 catalog.subscriptions(entry).networkRows().forEach { row ->
                     val id = row.optString("id")
                     Choice(row.optString("name"), ui.catalogUi.sourceSummary(row, entry), id == draft.subscriptionId) {
@@ -505,7 +505,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
             val manual = catalog.exits().networkRows()
             if (sources.isNotEmpty()) {
                 GlasmioPreferenceGroupTitle("出口订阅")
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     sources.forEach { source ->
                         Choice(source.optString("name"), ui.catalogUi.sourceSummary(source, exit),
                             source.optString("id") == draft.exitSubscriptionId) {
@@ -517,7 +517,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
             }
             if (manual.isNotEmpty()) {
                 GlasmioPreferenceGroupTitle("手动出口")
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     manual.forEach { e ->
                         val id = e.optString("id")
                         Choice(e.optString("name"), "SOCKS5 · " + e.optString("host") + ":" + e.optInt("port"), id == draft.exitId) {
@@ -549,7 +549,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
         sheet(source.optString("name")) { close ->
             NetworkNote(ui.catalogUi.sourceSummary(source, role) + " · " + ui.sourceUses(role, id) + " 个窗口引用")
             NetworkNote(source.optString("lastError"), problem = true)
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 GlasmioListRow("查看节点", showTopSeparator = false, onClick = { close(); browse(source) })
                 if (!NetworkCatalog.local(source)) {
                     GlasmioListRow("更新订阅", onClick = { close(); readPool(source, true) {} })
@@ -582,7 +582,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
         sheet(row.optString("name")) { close ->
             NetworkNote("SOCKS5 · " + row.optString("host") + ":" + row.optInt("port"), mono = true)
             NetworkNote(row.optString("region").ifBlank { "地区未标注" } + " · " + row.optString("verifiedIp").ifBlank { "IP 待核验" })
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 GlasmioListRow("完整线路测速", showTopSeparator = false, onClick = test)
                 GlasmioListRow("核验出口", onClick = {
                     val window = rows.map(ui::state).firstOrNull {
@@ -643,7 +643,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
             var name by remember { mutableStateOf(row?.optString("name").orEmpty()) }
             var url by remember { mutableStateOf(row?.optString("url").orEmpty()) }
             NetworkSheetBody {
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     Field("订阅名称", name, "留空将自动命名", !state.busy) { name = it }
                     Field("订阅地址", url, "https://", !state.busy, KeyboardType.Uri) { url = it }
                 }
@@ -681,12 +681,12 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
                 }
             }
             NetworkSheetBody {
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     Field("出口名称", fields.getValue("name"), "工作出口", !state.busy) { fields["name"] = it }
                     Field("地区", fields.getValue("region"), "选填", !state.busy) { fields["region"] = it }
                 }
                 GlasmioPreferenceGroupTitle("SOCKS5")
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     Field("服务器", fields.getValue("host"), "域名或 IP", !state.busy, KeyboardType.Uri) { fields["host"] = it }
                     Field("端口", fields.getValue("port"), "1–65535", !state.busy, KeyboardType.Number) { fields["port"] = it }
                     Field("用户名", fields.getValue("user"), "选填", !state.busy) { fields["user"] = it }

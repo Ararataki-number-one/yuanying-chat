@@ -96,7 +96,7 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
             if (a.toolsPanel?.panel === this) a.toolsPanel = null
         }) { close ->
             GlasmioSheetScrollColumn(spacing = 14.dp, extraBottom = 32.dp) {
-                GlasmioCard(Modifier.fillMaxWidth().clickable { close(); EnvironmentSwitcherUi.show(a) }) {
+                PocketSheetCard(Modifier.fillMaxWidth(), onClick = { close(); EnvironmentSwitcherUi.show(a) }) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         BrowserEmblem(slot)
                         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
@@ -117,7 +117,7 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
                 }
                 Column {
                     GlasmioPreferenceGroupTitle("当前网页")
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         pageActions.forEachIndexed { index, tool ->
                             GlasmioListRow(tool.label, systemName = tool.icon, detail = tool.status,
                                 showTopSeparator = index > 0, onClick = { close(); tool.run() })

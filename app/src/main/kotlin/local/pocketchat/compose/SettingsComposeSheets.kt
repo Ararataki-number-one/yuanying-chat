@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
@@ -41,25 +40,6 @@ private fun glassLevels(s: WorkspaceStrings) =
 internal fun glassLevel(s: WorkspaceStrings) = glassLevels(s)[(AppAppearance.glassDiffusion() * 2).roundToInt()]
 
 @Composable
-internal fun PocketSheetGroupedList(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    PocketThemeState.revision
-    if (AppAppearance.warm()) {
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .glasmioGroupedListClip()
-                .background(LocalGlassColors.current.elevatedBackground),
-            content = content,
-        )
-    } else {
-        GlasmioGroupedList(modifier = modifier, content = content)
-    }
-}
-
-@Composable
 private fun OpaqueDisabledSlider(
     selectedIndex: Int,
     tickCount: Int,
@@ -90,15 +70,15 @@ private fun OpaqueDisabledSlider(
         val inset = 18.5.dp.toPx()
         val span = (size.width - 2f * inset).coerceAtLeast(0f)
         val trackH = 6.dp.toPx()
-        val trackY = 14.dp.toPx()
+        val trackY = size.height / 2f
         drawRoundRect(
             color = trackColor,
             topLeft = Offset(0f, trackY - trackH / 2f),
             size = Size(size.width, trackH),
             cornerRadius = CornerRadius(trackH / 2f, trackH / 2f),
         )
-        val dotY = 33.dp.toPx()
-        val dotR = 2.dp.toPx()
+        val dotY = 28.dp.toPx()
+        val dotR = 1.5.dp.toPx()
         val last = (tickCount - 1).coerceAtLeast(1)
         for (i in 0 until tickCount) {
             drawCircle(dotColor, radius = dotR, center = Offset(inset + span * i / last, dotY))
@@ -122,11 +102,28 @@ private fun OpaqueDisabledSlider(
 private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
     PocketThemeState.revision
     val colors = LocalGlassColors.current
+    val warm = AppAppearance.warm()
+    val dark = colors.isDark
     val levels = glassLevels(s)
     val selected = (AppAppearance.glassDiffusion() * 2).roundToInt()
     val reduce = AppAppearance.reduceTransparency()
     val title = s("玻璃扩散度", "Glass diffusion")
     val opaqueLabel = s("实色模式已接管", "Opaque active")
+    val disabledTitle = when {
+        warm -> colors.secondaryContent
+        dark -> Color(0xFF98989F)
+        else -> Color(0xFF6E6E73)
+    }
+    val disabledSubtitle = when {
+        warm -> colors.tertiaryContent
+        dark -> Color(0xFF7A7A82)
+        else -> Color(0xFF8E8E93)
+    }
+    val disabledTick = when {
+        warm -> colors.tertiaryContent.copy(alpha = 0.72f)
+        dark -> Color(0xFF626268)
+        else -> Color(0xFFAEAEB2)
+    }
     GlasmioPreferenceGroupTitle(s("液态玻璃质感", "Liquid Glass"))
     PocketSheetGroupedList {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
@@ -134,13 +131,13 @@ private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f), style = IosTypography.body,
-                        color = if (reduce) colors.secondaryContent else colors.content)
+                        color = if (reduce) disabledTitle else colors.content)
                     if (reduce) SemanticStatusPill(opaqueLabel, StatusTone.NEUTRAL)
                 }
                 Text(s("调节悬浮底栏与液态胶囊的磨砂漫反射程度",
                     "Adjust frosted diffusion on floating bars and glass capsules"),
                     style = IosTypography.subheadline,
-                    color = if (reduce) colors.tertiaryContent else colors.secondaryContent)
+                    color = if (reduce) disabledSubtitle else colors.secondaryContent)
             }
             if (reduce) {
                 OpaqueDisabledSlider(selected, levels.size, title, opaqueLabel)
@@ -156,14 +153,14 @@ private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
                     backdrop = rememberCanvasBackdrop(colors.groupedBackground),
                     trackConfiguration = remember { GlasmioSliderTrackConfiguration(numberOfTicks = 3, allowsTickValuesOnly = true) },
                     minimumTrackTintColor = colors.accent,
-                    maximumTrackTintColor = if (AppAppearance.warm()) Color(0xFFDFD5C5) else Color.Unspecified,
+                    maximumTrackTintColor = if (warm) Color(0xFFDFD5C5) else Color.Unspecified,
                 )
             }
             Layout(modifier = Modifier.fillMaxWidth(), content = {
                 levels.forEachIndexed { index, label ->
                     Text(label, style = GlasmioTheme.textStyles.caption2,
                         fontWeight = if (!reduce && index == selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (reduce) colors.tertiaryContent.copy(alpha = 0.7f)
+                        color = if (reduce) disabledTick
                             else if (index == selected) colors.accent else colors.secondaryContent)
                 }
             }) { measurables, constraints ->
@@ -232,7 +229,7 @@ internal object SettingsComposeSheets {
         PocketGlasmioDialogs.sheet(a, s("关于与使用帮助", "About and help")) {
             SettingsSheetBody {
                 val colors = LocalGlassColors.current
-                GlasmioCard(Modifier.fillMaxWidth()) {
+                PocketSheetCard(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -484,7 +481,7 @@ internal object SettingsComposeSheets {
                                 Text(if (copied) s("已复制", "Copied") else s("复制", "Copy"))
                             }
                         }
-                        GlasmioCard(Modifier.fillMaxWidth()) {
+                        PocketSheetCard(Modifier.fillMaxWidth()) {
                             SelectionContainer {
                                 Text(body, Modifier.padding(16.dp),
                                     style = IosTypography.footnote.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"))

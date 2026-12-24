@@ -34,7 +34,7 @@ internal object BrowserCookieComposeSheet {
             NetworkSheetBody {
                 NetworkNote("$env · " + if (loaded == null) "读取中…" else "${all.size} 条 Cookie · ${groups.size} 个域名")
                 NetworkNote("导出内容含登录态和 HttpOnly 凭据，仅在可信设备间传输。")
-                if (all.isNotEmpty()) GlasmioGroupedList {
+                if (all.isNotEmpty()) PocketSheetGroupedList {
                     GlasmioListRow("复制全部 JSON", onClick = { copy(BrowserCookieCodec.toJson(all)) })
                     if (site.isNotEmpty()) GlasmioListRow("复制当前站点 · $host", onClick = { copy(BrowserCookieCodec.toJson(site)) })
                     GlasmioListRow("复制 Netscape 格式", onClick = { copy(BrowserCookieCodec.toNetscape(all)) })
@@ -45,7 +45,7 @@ internal object BrowserCookieComposeSheet {
                         catch (_: RuntimeException) { a.message("无法分享，请尝试复制") }
                     })
                 }
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     SecretField("导入 JSON / Netscape", raw, multiline = true) { raw = it }
                     GlasmioListRow("从剪贴板粘贴", onClick = { raw = BrowserCookieUi.readClipboard(a) })
                 }
@@ -56,11 +56,11 @@ internal object BrowserCookieComposeSheet {
                 }, raw.isNotBlank() && parsed.isEmpty())
                 NetworkSubmit("导入并刷新网页", enabled = parsed.isNotEmpty()) { BrowserCookieUi.applyImport(a, parsed, close) }
                 BrowserSearch(query, "筛选域名") { query = it }
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     groups.filterKeys { it.contains(query, true) }.forEach { (domain, entries) ->
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(domain, Modifier.weight(1f))
-                            GlasmioListValuePill("${entries.size} 条", onClick = { copy(BrowserCookieCodec.toJson(entries)) })
+                            SemanticStatusPill("${entries.size} 条", StatusTone.NEUTRAL, onClick = { copy(BrowserCookieCodec.toJson(entries)) })
                         }
                     }
                 }

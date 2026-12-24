@@ -40,7 +40,7 @@ internal object BrowserSettingsComposeSheet {
                 error = ""
             }
             SettingsSheetBody {
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(
                         titleContent = { Text(remember { Profiles.display(a, identity.slot) }, style = IosTypography.headline) },
                         subtitleContent = {
@@ -68,7 +68,7 @@ internal object BrowserSettingsComposeSheet {
                 )
                 if (!manual) {
                     Column {
-                        GlasmioGroupedList {
+                        PocketSheetGroupedList {
                             PocketMenuPickerRow(
                                 title = s("主页预设", "Preset"),
                                 icon = { SfIcon("safari", null, size = 22.dp, tint = LocalGlassColors.current.accent) },
@@ -83,7 +83,7 @@ internal object BrowserSettingsComposeSheet {
                         GlasmioGroupedTableFooter(home)
                     }
                 } else {
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         GlasmioTextField(
                             value = home, onValueChange = { choose(it.take(8192)) },
                             modifier = Modifier.fillMaxWidth().padding(12.dp).semantics {
@@ -103,7 +103,7 @@ internal object BrowserSettingsComposeSheet {
                     }
                     if (favorites.isNotEmpty()) {
                         GlasmioPreferenceGroupTitle(s("常用主页", "Saved shortcuts"))
-                        GlasmioGroupedList {
+                        PocketSheetGroupedList {
                             favorites.forEachIndexed { index, site ->
                                 val checked = normalized == site.url
                                 GlasmioListRow(
@@ -134,7 +134,7 @@ internal object BrowserSettingsComposeSheet {
                     }
                 }
                 GlasmioPreferenceGroupTitle(s("启动时", "On startup"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     SettingsToggle(s("恢复上次标签页", "Restore tabs"), restore,
                         s("仅应用于此环境", "Only for this space")) { if (!saving) restore = it }
                 }
@@ -181,7 +181,7 @@ internal object BrowserSettingsComposeSheet {
             var error by remember { mutableStateOf("") }
             SettingsSheetBody {
                 GlasmioPreferenceGroupTitle(BrowserHomePresets.hostLabel(url))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioTextField(
                         value = name, onValueChange = { name = it.take(BrowserHomePresets.MAX_CUSTOM_NAME_LEN) },
                         placeholder = s("快捷名称", "Name"), modifier = Modifier.fillMaxWidth().padding(12.dp)

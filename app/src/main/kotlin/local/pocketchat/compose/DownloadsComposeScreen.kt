@@ -346,22 +346,43 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
 
     @Composable
     private fun SelectionReview(s: WorkspaceStrings, visible: Boolean, close: () -> Unit) {
-        GlasmioBottomSheet(visible = visible, onDismissRequest = close, title = s("已选文件", "Selected files")) {
-            val padding = LocalGlasmioSheetContentPadding.current
-            GlasmioSheetCardList(
-                Modifier.fillMaxWidth().weight(1f),
-                state = rememberLazyListState(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
-                    bottom = padding.calculateBottomPadding() + 16.dp)
-            ) {
-                items(selected.toList(), key = { it }) { key ->
-                    collection.selected[key]?.let { row ->
-                        GlasmioGroupedList {
-                            GlasmioListRow(
-                                DownloadMetadataValues.name(row), systemName = "minus.circle",
-                                onClick = { toggle(row); if (selected.isEmpty()) close() },
-                                showDisclosure = false, showTopSeparator = false
-                            )
+        PocketThemeState.revision
+        val warm = AppAppearance.warm()
+        val palette = LocalGlassColors.current
+        val sheetTitle = s("已选文件", "Selected files")
+        val sheetBackground: (@Composable BoxScope.() -> Unit)? = if (warm) {
+            val bg = palette.groupedBackground
+            { Box(Modifier.matchParentSize().background(bg)) }
+        } else null
+        GlasmioBottomSheet(
+            visible = visible,
+            onDismissRequest = close,
+            title = sheetTitle,
+            contentBackground = sheetBackground,
+            topBar = {
+                GlasmioSheetTopToolbar(sheetTitle, actions = {
+                    PocketSheetCloseButton(s("关闭", "Close"), close)
+                })
+            },
+        ) {
+            val providers = if (warm) arrayOf(LocalGlassColors provides palette) else emptyArray()
+            CompositionLocalProvider(*providers) {
+                val padding = LocalGlasmioSheetContentPadding.current
+                GlasmioSheetCardList(
+                    Modifier.fillMaxWidth().weight(1f),
+                    state = rememberLazyListState(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
+                        bottom = padding.calculateBottomPadding() + 16.dp)
+                ) {
+                    items(selected.toList(), key = { it }) { key ->
+                        collection.selected[key]?.let { row ->
+                            PocketSheetGroupedList {
+                                GlasmioListRow(
+                                    DownloadMetadataValues.name(row), systemName = "minus.circle",
+                                    onClick = { toggle(row); if (selected.isEmpty()) close() },
+                                    showDisclosure = false, showTopSeparator = false
+                                )
+                            }
                         }
                     }
                 }
@@ -394,7 +415,9 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                     },
                     active = active, onActiveChange = { active = it }, onClose = ::close, onSearch = { close() },
                     placeholder = s("搜索文件或环境", "Search files or environments"),
-                    closeContentDescription = s("关闭搜索", "Close search"), modifier = Modifier.weight(1f)
+                    closeContentDescription = s("关闭搜索", "Close search"),
+                    controlHeight = 44.dp,
+                    modifier = Modifier.weight(1f)
                 )
                 Filters(s, result) {
                     text = TextFieldValue()
@@ -414,6 +437,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         val restricted = query.restricted() || query.sort != 0 || filter != 0
         GlasmioIconButton(
             onClick = { expanded = true },
+            size = 44.dp,
             modifier = Modifier.glasmioMenuAnchor(anchor, onOpenMenu = { expanded = true })
         ) {
             SfIcon(

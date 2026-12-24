@@ -69,7 +69,7 @@ internal object FeedbackComposeSheet {
                 SettingsNotice(s("版本号将附在反馈中。请勿填写密码、订阅链接或其他私密信息。",
                     "Your app version is included. Omit passwords, subscription links and other private information."))
                 GlasmioPreferenceGroupTitle(s("随附信息", "Include with feedback"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     SettingsToggle(s("设备与系统", "Device and OS"), draft.device, draft.deviceName) { draft.device = it }
                     SettingsToggle(s("脱敏诊断摘要", "Redacted diagnostics"), draft.diagnostics, draft.summary) { draft.diagnostics = it }
                 }
@@ -85,7 +85,7 @@ internal object FeedbackComposeSheet {
                 GlasmioButton(onClick = close, modifier = Modifier.fillMaxWidth()) {
                     Text(s("保存草稿", "Save draft"))
                 }
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(s("查看反馈与处理进度", "View issues on GitHub"), systemName = "exclamationmark.bubble",
                         showTopSeparator = false, onClick = {
                             draft.save()
@@ -114,7 +114,7 @@ internal object FeedbackComposeSheet {
         val colors = LocalGlassColors.current
         val subject = s("标题", "Title")
         val details = s("详细说明", "Description")
-        GlasmioGroupedList {
+        PocketSheetGroupedList {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FieldHeading(subject, draft.title.length, FeedbackReport.TITLE_LIMIT)
                 GlasmioTextField(
@@ -173,7 +173,7 @@ internal object FeedbackComposeSheet {
             var error by remember { mutableStateOf("") }
             var copied by remember { mutableStateOf(false) }
             SettingsSheetBody {
-                GlasmioCard(Modifier.fillMaxWidth()) {
+                PocketSheetCard(Modifier.fillMaxWidth()) {
                     SelectionContainer {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(report.issueTitle(), style = IosTypography.headline)

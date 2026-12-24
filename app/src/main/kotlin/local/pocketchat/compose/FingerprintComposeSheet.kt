@@ -40,7 +40,7 @@ internal object FingerprintComposeSheet {
                     it.issues.forEach { issue -> NetworkNote(issue.title + " · " + issue.detail, issue.severity == "warn") }
                 }
                 NetworkSubmit("检测当前网页", observing) { close(); callback.observe() }
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     if (hasReport) GlasmioListRow("查看上次实时检测报告", onClick = { close(); callback.viewLastReport() })
                     GlasmioListRow("对齐出口地区", onClick = {
                         val aligned = current.spec().put("timezoneMode", "auto").put("localeMode", "auto").put("hardwareMode", "auto")
@@ -66,9 +66,9 @@ internal object FingerprintComposeSheet {
         PocketGlasmioDialogs.sheet(a, "指纹实时检测") { close ->
             var filter by remember { mutableIntStateOf(0) }
             NetworkSheetBody {
-                GlasmioCard(Modifier.fillMaxWidth()) {
+                PocketSheetCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GlasmioListValuePill("${report.passCount} / ${report.items.size} 项通过", onClick = { filter = 1 })
+                        SemanticStatusPill("${report.passCount} / ${report.items.size} 项通过", StatusTone.NEUTRAL, onClick = { filter = 1 })
                         Text("${report.score}/100 · ${report.headline}", style = IosTypography.headline)
                         NetworkNote(caption)
                         NetworkNote(report.exitSummary)
@@ -90,7 +90,7 @@ internal object FingerprintComposeSheet {
                 val rows = report.items.filter { filter != 1 || it.verdict != Live.PASS }
                 if (rows.isEmpty()) NetworkNote("没有异常项")
                 if (filter == 2 && history.isEmpty()) NetworkNote("当前会话尚无其他检测结果")
-                else GlasmioGroupedList {
+                else PocketSheetGroupedList {
                     rows.forEach { item ->
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(item.label + " · " + item.badgeText, style = IosTypography.headline)

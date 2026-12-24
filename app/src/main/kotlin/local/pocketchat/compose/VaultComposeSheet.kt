@@ -170,7 +170,7 @@ internal object VaultComposeSheet {
                         )
                     }
                     items(entries, key = { it.id }) { e ->
-                        GlasmioGroupedList {
+                        PocketSheetGroupedList {
                             GlasmioListRow(
                                 e.displayTitle(),
                                 subtitle = listOf(e.domain, e.username).filter(String::isNotBlank).joinToString(" · "),
@@ -297,7 +297,7 @@ internal object VaultComposeSheet {
             NetworkSheetBody {
                 Column {
                     GlasmioPreferenceGroupTitle("基本信息")
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         SecretField("名称", values[0], monospace = false, placeholder = "例如 ChatGPT 主账号") { values[0] = it }
                         SecretField("网站域名", values[1], monospace = false, placeholder = "例如 example.com", keyboardType = KeyboardType.Uri) { values[1] = it }
                         SecretField("账号 / 邮箱", values[2], monospace = false, placeholder = "name@example.com", keyboardType = KeyboardType.Email) { values[2] = it }
@@ -306,7 +306,7 @@ internal object VaultComposeSheet {
                 }
                 Column {
                     GlasmioPreferenceGroupTitle("安全凭据与 2FA")
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         SecretField("密码", values[3], masked = !reveal, placeholder = "输入登录密码") { values[3] = it }
                         SecretField("2FA 密钥或 otpauth URI", values[4], masked = !reveal, placeholder = "Base32 密钥或 otpauth://") { values[4] = it }
                         GlasmioListRow(

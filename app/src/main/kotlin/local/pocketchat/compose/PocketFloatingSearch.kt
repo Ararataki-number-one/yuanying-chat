@@ -195,7 +195,7 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
             if (matches.isNotEmpty()) item("commands") {
                 Column {
                     GlasmioPreferenceGroupTitle(t("快捷命令", "Commands"))
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         matches.forEachIndexed { index, action ->
                             GlasmioListRow(action.label, subtitle = action.detail, systemName = "command",
                                 showTopSeparator = index > 0, onClick = { execute(action) })
@@ -212,7 +212,7 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
             } else if (results.isNotEmpty()) item("memoryResults") {
                 Column {
                     GlasmioPreferenceGroupTitle(t("记忆与记录", "Memory & records"))
-                    GlasmioGroupedList {
+                    PocketSheetGroupedList {
                         results.forEachIndexed { index, hit ->
                             val symbol = when (hit.kind) {
                                 "bookmark" -> "bookmark"
