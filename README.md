@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.1.1（169）
+## 最新正式版 4.2.0（170）
 
-全应用暖砂弹层与状态胶囊统一；。平板与横屏顶部栏原生化；。外观与下载细节打磨
+冷启动与切页全面提速；。滚动与列表丝滑防卡顿；。静置零轮询与宽屏侧栏润色
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 4.1.1 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.1.1-chromium/PocketChat-4.1.1-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.1.1-chromium)
-- [4.1.1 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.1.1-chromium)
+- [下载 4.2.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.2.0-chromium/PocketChat-4.2.0-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.2.0-chromium)
+- [4.2.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.2.0-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
