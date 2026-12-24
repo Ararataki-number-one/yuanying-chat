@@ -32,6 +32,25 @@ import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.*
 import org.json.JSONObject
 
+@Immutable
+private data class SpaceRowUi(
+    val key: String,
+    val slot: Int,
+    val name: String,
+    val favorite: Boolean,
+    val metadata: String,
+    val liveLabel: String?,
+    val hasProblem: Boolean,
+    val checked: Boolean,
+)
+
+@Immutable
+private data class MaintenanceTaskUi(
+    val key: String,
+    val deleting: Boolean,
+    val name: String,
+)
+
 /** All actions retain the catalog identity captured by the displayed snapshot. */
 internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial: Int) {
     var tab by mutableIntStateOf(initial)
@@ -77,9 +96,9 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         }
         BackHandler(tab != AppHub.ENVIRONMENTS) { host.selectTab(AppHub.ENVIRONMENTS) }
         val spec = when (tab) {
-            AppHub.DOWNLOADS -> host.downloads.page(downloads)
-            AppHub.NETWORK -> host.networkUi.screen.page(network)
-            AppHub.SETTINGS -> host.settings.page(settings)
+            AppHub.DOWNLOADS -> host.ensureDownloads().page(downloads)
+            AppHub.NETWORK -> host.ensureNetworkUi().screen.page(network)
+            AppHub.SETTINGS -> host.ensureSettings().page(settings)
             AppHub.EXTENSIONS -> PocketPage(host, tab, workspaceStrings()("扩展", "Extensions"), listState = extensions) {}
             else -> environments(spaces)
         }
@@ -93,10 +112,8 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val model = host.workbench
         val selecting = host.selecting
         val inspected = model.inspected
-        val filters = host.filters.toList()
+        val filters = remember(revision) { host.filters.toList() }
         val filter = host.activeFilter
-        val rows = host.shown.toList()
-        val tasks = host.maintenance.toList()
         val notice = host.notice
         val noticeError = host.noticeError
         val preparing = host.preparing
@@ -106,6 +123,46 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             t("${model.total} / ${Profiles.MAX} 个环境 · ${model.activeCount} 个运行中",
                 "${model.total} / ${Profiles.MAX} spaces · ${model.activeCount} running")
         val wide = wideWorkbench()
+        val (spaceRows, rowByKey) = remember(revision, t, selecting, wide) {
+            val now = System.currentTimeMillis()
+            val defaultSlot = host.snapshot?.defaultSlot ?: -1
+            val rawRows = host.shown.toList()
+            val byKey = HashMap<String, JSONObject>(rawRows.size)
+            val uiList = rawRows.map { row ->
+                val rowKey = EnvironmentPresentation.key(row)
+                byKey[rowKey] = row
+                val slot = row.optInt("slot")
+                val problem = row.optString("problem").isNotBlank()
+                val checked = if (selecting) slot in host.selectedIds else wide && row === model.inspected
+                val meta = listOfNotNull(
+                    if (defaultSlot == slot) t("默认", "Default") else null,
+                    row.optString("group").ifBlank { null },
+                    network(row, t),
+                    recentUse(row, t, now),
+                ).joinToString(" · ")
+                SpaceRowUi(
+                    key = rowKey,
+                    slot = slot,
+                    name = row.optString("name"),
+                    favorite = row.optBoolean("favorite"),
+                    metadata = meta,
+                    liveLabel = status(row, t),
+                    hasProblem = problem,
+                    checked = checked,
+                )
+            }
+            uiList to byKey
+        }
+        val (taskRows, taskByKey) = remember(revision) {
+            val rawTasks = host.maintenance.toList()
+            val byKey = HashMap<String, JSONObject>(rawTasks.size)
+            val uiList = rawTasks.map { row ->
+                val taskKey = EnvironmentPresentation.key(row)
+                byKey[taskKey] = row
+                MaintenanceTaskUi(taskKey, row.optBoolean("deleting"), row.optString("name"))
+            }
+            uiList to byKey
+        }
         val actions = if (selecting) {
             val done = t("完成", "Done")
             listOf(GlasmioHeaderAction("done", done, done, { host.setSelecting(false) }) {
@@ -127,44 +184,44 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             listState = list,
             inspector = if (!selecting && inspected != null) ({ Inspector(inspected, t) }) else null,
         ) { tablet ->
-            if (selecting) item("selection") { SelectionTools(t) }
-            if (preparing) item("preparing") {
+            if (selecting) item("selection", contentType = "selection") { SelectionTools(t) }
+            if (preparing) item("preparing", contentType = "preparing") {
                 Text(t("正在准备新环境…", "Preparing environment…"), style = IosTypography.subheadline)
             }
-            if (notice.isNotBlank()) item("notice") {
+            if (notice.isNotBlank()) item("notice", contentType = "notice") {
                 val colors = LocalGlassColors.current
                 Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = if (noticeError) colors.destructive else colors.secondaryContent, style = IosTypography.subheadline)
             }
-            if (filters.isNotEmpty()) item("filters") { Filters(t, filters, filter) }
-            items(tasks, key = { "task" + EnvironmentPresentation.key(it) }) { row ->
-                val action = if (row.optBoolean("deleting")) t("继续清理", "Resume deletion")
+            if (filters.isNotEmpty()) item("filters", contentType = "filters") { Filters(t, filters, filter) }
+            items(taskRows, key = { "task" + it.key }, contentType = { "task" }) { task ->
+                val action = if (task.deleting) t("继续清理", "Resume deletion")
                     else t("继续重置", "Resume reset")
                 GlasmioGroupedList {
-                    GlasmioListRow(action, subtitle = row.optString("name"), showTopSeparator = false,
-                        onClick = { host.renderMaintenance(row) })
+                    GlasmioListRow(action, subtitle = task.name, showTopSeparator = false,
+                        onClick = { taskByKey[task.key]?.let(host::renderMaintenance) })
                 }
             }
-            if (rows.isEmpty() && tasks.isEmpty() && host.snapshot != null && !preparing) {
-                item("empty") { EmptySpaces(t) }
+            if (spaceRows.isEmpty() && taskRows.isEmpty() && host.snapshot != null && !preparing) {
+                item("empty", contentType = "empty") { EmptySpaces(t) }
             } else if (tablet) {
-                items(rows.chunked(2), key = { "pair" + EnvironmentPresentation.key(it.first()) }) { pair ->
+                items(spaceRows.chunked(2), key = { "pair" + it.first().key }, contentType = { "tabletPair" }) { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pair.forEach { row ->
-                            key(EnvironmentPresentation.key(row)) {
+                        pair.forEach { uiRow ->
+                            key(uiRow.key) {
                                 GlasmioCard(Modifier.weight(1f)) {
-                                    Space(row, true, false, selecting, swipes, t)
+                                    Space(uiRow, rowByKey, true, false, selecting, swipes, t)
                                 }
                             }
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-            } else if (rows.isNotEmpty()) item("environments") {
+            } else if (spaceRows.isNotEmpty()) item("environments", contentType = "environments") {
                 // At most Profiles.MAX rows. One group keeps the inset hairlines and swipe corners continuous.
                 GlasmioGroupedList {
-                    rows.forEachIndexed { index, row ->
-                        key(EnvironmentPresentation.key(row)) { Space(row, false, index > 0, selecting, swipes, t) }
+                    spaceRows.forEachIndexed { index, uiRow ->
+                        key(uiRow.key) { Space(uiRow, rowByKey, false, index > 0, selecting, swipes, t) }
                     }
                 }
             }
@@ -246,9 +303,8 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         else -> mode
     }
 
-    private fun recentUse(row: JSONObject, t: WorkspaceStrings): String {
+    private fun recentUse(row: JSONObject, t: WorkspaceStrings, now: Long): String {
         val opened = row.optLong("opened")
-        val now = System.currentTimeMillis()
         if (!t.english) return WindowHomeActivity.recentUse(opened, now)
         val elapsed = (now - opened).coerceAtLeast(0)
         return when {
@@ -276,74 +332,65 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
 
     @Composable
     private fun Space(
-        row: JSONObject, tablet: Boolean, separator: Boolean, selecting: Boolean,
+        ui: SpaceRowUi, rowByKey: Map<String, JSONObject>, tablet: Boolean, separator: Boolean, selecting: Boolean,
         swipes: GlasmioSwipeActionsState, t: WorkspaceStrings,
     ) {
-        revision
-        val slot = row.optInt("slot")
         val colors = LocalGlassColors.current
-        val favorite = row.optBoolean("favorite")
-        val checked = if (selecting) slot in host.selectedIds else tablet && row === host.workbench.inspected
-        val live = status(row, t)
-        val name = row.optString("name")
-        val metadata = listOfNotNull(
-            if (host.snapshot.defaultSlot == slot) t("默认", "Default") else null,
-            row.optString("group").ifBlank { null },
-            network(row, t),
-            recentUse(row, t),
-        ).joinToString(" · ")
+        fun currentRow(): JSONObject? = rowByKey[ui.key]
         val title: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (favorite) {
+                if (ui.favorite) {
                     SfIcon("star.fill", t("已收藏", "Favorite"), size = 13.dp, tint = colors.accent)
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(name, style = IosTypography.headline, color = colors.content, fontSize = 16.sp,
+                Text(ui.name, style = IosTypography.headline, color = colors.content, fontSize = 16.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         val subtitle: @Composable () -> Unit = {
-            Text(metadata, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
+            Text(ui.metadata, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
                 color = colors.secondaryContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val menu: @Composable () -> Unit = {
-            if (selecting) SfIcon(if (checked) "checkmark.circle.fill" else "circle",
-                null, tint = if (checked) colors.accent else colors.tertiaryContent)
-            else SpaceMenu(row, t)
+            if (selecting) SfIcon(if (ui.checked) "checkmark.circle.fill" else "circle",
+                null, tint = if (ui.checked) colors.accent else colors.tertiaryContent)
+            else SpaceMenu(ui.name, ::currentRow, t)
         }
         val modifier = Modifier.fillMaxWidth()
-            .then(if (checked) Modifier.background(colors.accent.copy(alpha = .10f)) else Modifier)
-            .semantics { selected = checked }
+            .then(if (ui.checked) Modifier.background(colors.accent.copy(alpha = .10f)) else Modifier)
+            .semantics { selected = ui.checked }
             .combinedClickable(
                 onClick = {
+                    val row = currentRow() ?: return@combinedClickable
                     when {
                         selecting -> host.toggleSelection(row)
                         tablet -> host.workbench.inspect(row)
                         else -> host.workbench.openBrowser(row)
                     }
                 },
-                onLongClick = { host.toggleSelection(row) },
+                onLongClick = { currentRow()?.let(host::toggleSelection) },
                 onLongClickLabel = t("多选", "Select"),
             )
         GlasmioListSwipeActions(
             state = swipes, enabled = !selecting,
             leadingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
                 GlasmioContextualAction(
-                    title = if (favorite) t("取消收藏", "Unfavorite") else t("收藏", "Favorite"),
+                    title = if (ui.favorite) t("取消收藏", "Unfavorite") else t("收藏", "Favorite"),
                     systemName = "star.fill", backgroundColor = Color(0xFFFF9500),
                 ) {
+                    val row = currentRow() ?: return@GlasmioContextualAction
                     val identity = WindowHomeActivity.selectionIdentity(row)
                     if (identity != null) {
                         val catalog = ProfileCatalog.get(host)
-                        host.saveMenuChoice(catalog, identity) { catalog.favorite(slot, !favorite) }
+                        host.saveMenuChoice(catalog, identity) { catalog.favorite(ui.slot, !ui.favorite) }
                     }
                 },
             )),
             trailingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
                 GlasmioContextualAction(title = t("网络", "Network"), systemName = "network",
-                    backgroundColor = colors.accent) { host.openExpected(row, "network", false) },
+                    backgroundColor = colors.accent) { currentRow()?.let { host.openExpected(it, "network", false) } },
                 GlasmioContextualAction(title = t("编辑", "Edit"), systemName = "slider.horizontal.3") {
-                    host.openExpected(row, "edit", false)
+                    currentRow()?.let { host.openExpected(it, "edit", false) }
                 },
             ), performsFirstActionWithFullSwipe = false),
         ) {
@@ -351,24 +398,24 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                 Column(modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        Emblem(slot)
+                        Emblem(ui.slot)
                         menu()
                     }
                     title()
                     subtitle()
-                    if (live != null && !selecting) {
+                    if (ui.liveLabel != null && !selecting) {
                         Box(Modifier.padding(top = 4.dp), contentAlignment = Alignment.CenterStart) {
-                            StatusPill(row, live)
+                            StatusPill(ui.hasProblem, ui.liveLabel, ::currentRow)
                         }
                     }
                 }
             } else {
                 GlasmioListRow(
                     titleContent = title, subtitleContent = subtitle, modifier = modifier,
-                    leading = { Emblem(slot) }, showTopSeparator = separator, showDisclosure = false,
+                    leading = { Emblem(ui.slot) }, showTopSeparator = separator, showDisclosure = false,
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (live != null && !selecting) StatusPill(row, live)
+                            if (ui.liveLabel != null && !selecting) StatusPill(ui.hasProblem, ui.liveLabel, ::currentRow)
                             menu()
                         }
                     },
@@ -378,12 +425,12 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
     }
 
     @Composable
-    private fun StatusPill(row: JSONObject, label: String) {
-        val hasProblem = row.optString("problem").isNotBlank()
+    private fun StatusPill(hasProblem: Boolean, label: String, rowProvider: () -> JSONObject?) {
         SemanticStatusPill(
             label = label,
             tone = if (hasProblem) StatusTone.WARNING else StatusTone.POSITIVE,
             onClick = {
+                val row = rowProvider() ?: return@SemanticStatusPill
                 if (hasProblem) host.openExpected(row, "network", false)
                 else host.workbench.openBrowser(row)
             },
@@ -401,30 +448,30 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         t("导出 ", "Export ") + if (PocketRustCore.isNativeActive()) "PCENV.v2" else "PCENV.v1"
 
     @Composable
-    private fun SpaceMenu(row: JSONObject, t: WorkspaceStrings) {
+    private fun SpaceMenu(name: String, rowProvider: () -> JSONObject?, t: WorkspaceStrings) {
         var expanded by remember { mutableStateOf(false) }
         // GlasmioMenu hosts the native GlasmioContextMenu and owns the anchor morph.
         GlasmioMenu(
             expanded = expanded, onExpandedChange = { expanded = it }, itemCount = 7,
             anchor = { open ->
                 GlasmioIconButton(open, modifier = Modifier.size(36.dp)) {
-                    SfIcon("ellipsis", t("管理 ", "Manage ") + row.optString("name"))
+                    SfIcon("ellipsis", t("管理 ", "Manage ") + name)
                 }
             },
         ) { backdrop, close ->
-            GlasmioMenuItem(t("打开浏览器", "Open browser"), { close(); host.workbench.openBrowser(row) },
+            GlasmioMenuItem(t("打开浏览器", "Open browser"), { close(); rowProvider()?.let(host.workbench::openBrowser) },
                 systemName = "safari", backdrop = backdrop)
-            GlasmioMenuItem(t("网络配置", "Network"), { close(); host.openExpected(row, "network", false) },
+            GlasmioMenuItem(t("网络配置", "Network"), { close(); rowProvider()?.let { host.openExpected(it, "network", false) } },
                 systemName = "network", backdrop = backdrop)
-            GlasmioMenuItem(t("编辑环境", "Edit environment"), { close(); host.openExpected(row, "edit", false) },
+            GlasmioMenuItem(t("编辑环境", "Edit environment"), { close(); rowProvider()?.let { host.openExpected(it, "edit", false) } },
                 systemName = "slider.horizontal.3", backdrop = backdrop)
-            GlasmioMenuItem(t("密码本 / 2FA", "Passwords / 2FA"), { close(); vault(row, t) },
+            GlasmioMenuItem(t("密码本 / 2FA", "Passwords / 2FA"), { close(); rowProvider()?.let { vault(it, t) } },
                 systemName = "lock.shield", backdrop = backdrop)
-            GlasmioMenuItem(t("速记与分组", "Notes & group"), { close(); host.metadata(row) },
+            GlasmioMenuItem(t("速记与分组", "Notes & group"), { close(); rowProvider()?.let(host::metadata) },
                 systemName = "text.pad.header", backdrop = backdrop)
-            GlasmioMenuItem(exportTitle(t), { close(); host.workbench.exportBundle(row) },
+            GlasmioMenuItem(exportTitle(t), { close(); rowProvider()?.let(host.workbench::exportBundle) },
                 systemName = "arrow.up.document", backdrop = backdrop)
-            GlasmioMenuItem(t("更多管理…", "More actions…"), { close(); host.menu(row) },
+            GlasmioMenuItem(t("更多管理…", "More actions…"), { close(); rowProvider()?.let(host::menu) },
                 systemName = "ellipsis.circle", backdrop = backdrop)
         }
     }
@@ -476,17 +523,18 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     GlasmioListRow(exportTitle(t), systemName = "arrow.up.document", onClick = { model.exportBundle(row) })
                 }
                 if (scroll.canScrollForward) {
+                    val fadeBrush = remember(colors.elevatedBackground) {
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            1.0f to colors.elevatedBackground,
+                        )
+                    }
                     Box(
                         Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(24.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to Color.Transparent,
-                                    1.0f to colors.elevatedBackground,
-                                )
-                            )
+                            .background(fadeBrush)
                     )
                 }
             }

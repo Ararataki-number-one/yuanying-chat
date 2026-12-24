@@ -65,7 +65,8 @@ object PocketThemeState {
     @JvmStatic fun changed() { revision++ }
 }
 
-internal class WorkspaceStrings(val english: Boolean) {
+@Immutable
+internal data class WorkspaceStrings(val english: Boolean) {
     operator fun invoke(zh: String, en: String) = if (english) en else zh
 }
 
@@ -153,7 +154,7 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     }
     val view = LocalView.current
     val hostWindow = (view.context as? Activity)?.window
-    SideEffect {
+    LaunchedEffect(hostWindow, view, dark) {
         if (hostWindow != null) {
             WindowCompat.getInsetsController(hostWindow, view).apply {
                 isAppearanceLightStatusBars = !dark
@@ -162,10 +163,12 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
             hostWindow.isNavigationBarContrastEnforced = false
         }
     }
-    val appearance = GlassAppearance(
-        glassDiffusion = AppAppearance.glassDiffusion(),
-        reduceTransparency = AppAppearance.reduceTransparency(),
-    )
+    val appearance = remember(PocketThemeState.revision) {
+        GlassAppearance(
+            glassDiffusion = AppAppearance.glassDiffusion(),
+            reduceTransparency = AppAppearance.reduceTransparency(),
+        )
+    }
     GlasmioIconProvider {
         GlasmioTheme(isDark = dark, colorScheme = scheme, colors = glass, appearance = appearance, content = content)
     }

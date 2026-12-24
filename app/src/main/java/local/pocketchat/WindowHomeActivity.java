@@ -15,9 +15,13 @@ public class WindowHomeActivity extends ThemedActivity {
   private HomeWorkbenchScreen screen;
   private boolean resumed;
   private SavedFileActions fileActions;
+  private Bundle savedDownloadState;
   DownloadsComposeScreen downloads;
   NetworkWorkspaceUi networkUi;
   SettingsComposeScreen settings;
+  private String lastRenderedSnapshotKey="";
+  private long lastRecentMinuteBucket=-1L;
+  private static final ThreadLocal<Object[]> RECENT_FORMAT_CACHE=new ThreadLocal<>();
   final EnvironmentWorkbench workbench=new EnvironmentWorkbench(this);
   final List<JSONObject> shown=new ArrayList<>(),maintenance=new ArrayList<>();
   final List<String> filters=new ArrayList<>();
@@ -62,9 +66,7 @@ public class WindowHomeActivity extends ThemedActivity {
     super.onCreate(state);
     fileActions=SavedFileActions.restore(this,state);
     if(fileActions==null)fileActions=new SavedFileActions(this);
-    downloads=new DownloadsComposeScreen(this,fileActions,state);
-    networkUi=new NetworkWorkspaceUi(this,null);
-    settings=new SettingsComposeScreen(this);
+    if(state!=null)savedDownloadState=new Bundle(state);
     int initial=state==null?getIntent().getIntExtra(EXTRA_HUB_TAB,AppHub.ENVIRONMENTS)
         :state.getInt(EXTRA_HUB_TAB,AppHub.ENVIRONMENTS);
     screen=new HomeWorkbenchScreen(this,validTab(initial));
@@ -95,11 +97,32 @@ public class WindowHomeActivity extends ThemedActivity {
     }
     refresh();
   }
+  DownloadsComposeScreen ensureDownloads(){
+    if(downloads==null){
+      downloads=new DownloadsComposeScreen(this,fileActions,savedDownloadState);
+      savedDownloadState=null;
+    }
+    return downloads;
+  }
+  NetworkWorkspaceUi ensureNetworkUi(){
+    if(networkUi==null)networkUi=new NetworkWorkspaceUi(this,null);
+    return networkUi;
+  }
+  SettingsComposeScreen ensureSettings(){
+    if(settings==null)settings=new SettingsComposeScreen(this);
+    return settings;
+  }
   @Override protected void onSaveInstanceState(Bundle state){
     super.onSaveInstanceState(state);
     state.putInt(EXTRA_HUB_TAB,screen.getTab());
     fileActions.saveState(state);
-    downloads.save(state);
+    if(downloads!=null)downloads.save(state);
+    else if(savedDownloadState!=null){
+      state.putInt("filter",savedDownloadState.getInt("filter",0));
+      state.putString("downloadAnchor",savedDownloadState.getString("downloadAnchor",""));
+      state.putString("downloadCollection",savedDownloadState.getString("downloadCollection","[]"));
+      state.putBoolean("downloadCollecting",savedDownloadState.getBoolean("downloadCollecting",false));
+    }
     workbench.save(state);
     state.putBoolean("selecting",selecting);
     state.putIntArray("selectedIds",selectedIds.stream().mapToInt(Integer::intValue).toArray());
@@ -112,7 +135,7 @@ public class WindowHomeActivity extends ThemedActivity {
   private void focusFrom(Intent intent){
     if(screen.getTab()!=AppHub.NETWORK)return;
     int slot=intent.getIntExtra(EXTRA_NETWORK_SLOT,intent.getIntExtra("slot",-1));
-    if(slot>=0&&slot<Profiles.MAX)networkUi.focus(slot);
+    if(slot>=0&&slot<Profiles.MAX)ensureNetworkUi().focus(slot);
   }
   boolean networkVisible(){return resumed&&screen.getTab()==AppHub.NETWORK;}
   void selectTab(int target){
@@ -124,7 +147,7 @@ public class WindowHomeActivity extends ThemedActivity {
     }
     int next=validTab(target);
     if(next==screen.getTab())return;
-    if(screen.getTab()==AppHub.NETWORK)networkUi.afterRead=null;
+    if(screen.getTab()==AppHub.NETWORK&&networkUi!=null)networkUi.afterRead=null;
     screen.select(next);
     updateVisibility();
   }
@@ -138,9 +161,9 @@ public class WindowHomeActivity extends ThemedActivity {
       renderCached();
       handler.postDelayed(update,3000);
     }else screen.finishRefresh();
-    if(resumed&&tab==AppHub.DOWNLOADS)downloads.resume();else downloads.pause();
-    if(networkVisible())networkUi.reload();
-    if(resumed&&tab==AppHub.SETTINGS){settings.refresh();AppUpdates.schedule(this);}
+    if(resumed&&tab==AppHub.DOWNLOADS)ensureDownloads().resume();else if(downloads!=null)downloads.pause();
+    if(networkVisible())ensureNetworkUi().reload();
+    if(resumed&&tab==AppHub.SETTINGS){ensureSettings().refresh();AppUpdates.schedule(this);}
   }
   @Override protected void onResume(){
     super.onResume();resumed=true;updateVisibility();CefriumEngine.prewarmOnIdle(this);
@@ -150,13 +173,15 @@ public class WindowHomeActivity extends ThemedActivity {
   }
   @Override protected void onActivityResult(int request,int result,Intent data){
     super.onActivityResult(request,result,data);
-    if(request==SavedFileActions.EXPORT)fileActions.result(result,data);
+    if(request==SavedFileActions.EXPORT&&fileActions!=null)fileActions.result(result,data);
   }
   @Override protected void onDestroy(){
     workspaceVisible=false;
     handler.removeCallbacksAndMessages(null);
     snapshotQueue.close();snapshotWorker.shutdown();
-    downloads.close();fileActions.close();networkUi.close();
+    if(downloads!=null)downloads.close();
+    if(fileActions!=null)fileActions.close();
+    if(networkUi!=null)networkUi.close();
     super.onDestroy();
   }
   @Override protected void onNewIntent(Intent intent){
@@ -190,12 +215,39 @@ public class WindowHomeActivity extends ThemedActivity {
     if(elapsed<3600000)return elapsed/60000+" 分钟前";
     if(elapsed<86400000)return elapsed/3600000+" 小时前";
     if(elapsed<604800000)return elapsed/86400000+" 天前";
-    return new java.text.SimpleDateFormat("MM-dd HH:mm",Locale.getDefault()).format(new Date(opened));
+    Locale locale=Locale.getDefault();
+    Object[] cached=RECENT_FORMAT_CACHE.get();
+    java.text.SimpleDateFormat fmt;
+    if(cached!=null&&locale.equals(cached[0])){
+      fmt=(java.text.SimpleDateFormat)cached[1];
+    }else{
+      fmt=new java.text.SimpleDateFormat("MM-dd HH:mm",locale);
+      RECENT_FORMAT_CACHE.set(new Object[]{locale,fmt});
+    }
+    return fmt.format(new Date(opened));
   }
   static String networkStatus(JSONObject row,boolean active,boolean fresh){return EnvironmentPresentation.network(row,active,fresh);}
   void acceptSnapshot(EnvironmentHomeSnapshot value){
     if(!workspaceVisible||isDestroyed()||isFinishing())return;
-    if(snapshotReadIssue)showProblem("");snapshot=value;DesignUi.Stars.setting(value.stars);renderSnapshot(value);
+    boolean hadIssue=snapshotReadIssue;
+    if(hadIssue)showProblem("");
+    long now=System.currentTimeMillis();
+    boolean hasRecentRow=false;
+    for(int i=0;i<value.rows.length();i++){
+      JSONObject row=value.rows.optJSONObject(i);
+      if(row==null||!EnvironmentWorkspacePolicy.eligible(row))continue;
+      long opened=row.optLong("opened");
+      if(opened>0&&now-opened<86400000L){hasRecentRow=true;break;}
+    }
+    long minuteBucket=hasRecentRow?(now/60000L):-1L;
+    String fullKey=value.fingerprint+"|"+workbench.liveStateFingerprint(value,now);
+    boolean unchanged=!hadIssue&&snapshot!=null&&fullKey.equals(lastRenderedSnapshotKey)&&minuteBucket==lastRecentMinuteBucket;
+    snapshot=value;
+    DesignUi.Stars.setting(value.stars);
+    if(unchanged)return;
+    lastRenderedSnapshotKey=fullKey;
+    lastRecentMinuteBucket=minuteBucket;
+    renderSnapshot(value);
   }
   void refresh(){requestSnapshot();renderCached();if(workspaceVisible)refreshIndex();}
   void renderSnapshot(EnvironmentHomeSnapshot value){
@@ -223,7 +275,7 @@ public class WindowHomeActivity extends ThemedActivity {
         visibleIds.add(row.optInt("slot"));
       }
     }
-    cachedCustomHomes=BrowserPreferences.customHomeSites(this);
+    cachedCustomHomes=value.customHomes;
     workbench.render(all,shown,value,System.currentTimeMillis());
     invalidateScreen();
   }
@@ -242,8 +294,9 @@ public class WindowHomeActivity extends ThemedActivity {
         showProblem("环境已变化，请刷新后重新选择");return;
       }
       selectTab(AppHub.NETWORK);
-      networkUi.focus(id.slot);
-      if(!"networkPage".equals(action))networkUi.openEditor(id.slot,"proxy".equals(action),id);
+      NetworkWorkspaceUi ui=ensureNetworkUi();
+      ui.focus(id.slot);
+      if(!"networkPage".equals(action))ui.openEditor(id.slot,"proxy".equals(action),id);
       return;
     }
     if(!EnvironmentSwitcherUi.open(this,expected,action,overview))showProblem("环境已变化，请刷新后重新选择");

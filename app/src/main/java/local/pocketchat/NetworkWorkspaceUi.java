@@ -6,6 +6,7 @@ import org.json.*;import java.util.*;import java.util.concurrent.*;
 /** Lifecycle, identity-bound snapshots and operations shared by all network entry points. */
 final class NetworkWorkspaceUi {
   private static final ExecutorService libraryWorker=Executors.newSingleThreadExecutor();
+  private static final ThreadLocal<Object[]> UPDATED_FORMAT_CACHE=new ThreadLocal<>();
   final Activity a;
   final FrameLayout host;
   final Handler main=new Handler(Looper.getMainLooper());
@@ -149,7 +150,17 @@ final class NetworkWorkspaceUi {
     // Already posted subscription callbacks also own refresh-token cleanup.
     // Their lifecycle checks suppress all view updates after close.
   }
-  WindowNetworkState state(JSONObject item){JSONObject row=item.optJSONObject("row"),stored=item.optJSONObject("runtime"),runtime=stored==null?new JSONObject():J.parse(stored.toString());boolean live=item.optBoolean("live");JSONObject metadata=item.optJSONObject("uiMetadata");if(metadata!=null&&metadata.optBoolean("available")&&row.optString("environmentId").equals(metadata.optString("environmentId"))&&row.optLong("generation")==metadata.optLong("generation")){NetworkCatalog.put(runtime,"uiDesiredRevision",metadata.optLong("desiredRevision"));NetworkCatalog.put(runtime,"uiAppliedRevision",metadata.optLong("appliedRevision"));}NetworkCatalog.put(runtime,"uiLive",live);return new WindowNetworkState(a,row,item.optJSONObject("config"),runtime,live,System.currentTimeMillis());}
+  private static JSONObject copyShallow(JSONObject source){
+    JSONObject copy=new JSONObject();
+    if(source==null)return copy;
+    Iterator<String> keys=source.keys();
+    while(keys.hasNext()){
+      String key=keys.next();
+      try{copy.put(key,source.opt(key));}catch(JSONException ignored){}
+    }
+    return copy;
+  }
+  WindowNetworkState state(JSONObject item){JSONObject row=item.optJSONObject("row"),stored=item.optJSONObject("runtime"),runtime=copyShallow(stored);boolean live=item.optBoolean("live");JSONObject metadata=item.optJSONObject("uiMetadata");if(metadata!=null&&metadata.optBoolean("available")&&row.optString("environmentId").equals(metadata.optString("environmentId"))&&row.optLong("generation")==metadata.optLong("generation")){NetworkCatalog.put(runtime,"uiDesiredRevision",metadata.optLong("desiredRevision"));NetworkCatalog.put(runtime,"uiAppliedRevision",metadata.optLong("appliedRevision"));}NetworkCatalog.put(runtime,"uiLive",live);return new WindowNetworkState(a,row,item.optJSONObject("config"),runtime,live,System.currentTimeMillis());}
   /** Only replace empty placeholders; observations and pending work keep their full detail. */
   static boolean setupOnly(WindowNetworkState state,JSONObject item){
     JSONObject meta=metadata(item);
@@ -207,7 +218,23 @@ final class NetworkWorkspaceUi {
       if(role==null?(manualReference(config,id)||manualReference(pending,id)):(references(config,role,id)||references(pending,role,id)))n++;
     }return n;
   }
-  String updated(long at){if(at<=0)return "未记录";Calendar now=Calendar.getInstance(),date=Calendar.getInstance();date.setTimeInMillis(at);boolean today=now.get(Calendar.YEAR)==date.get(Calendar.YEAR)&&now.get(Calendar.DAY_OF_YEAR)==date.get(Calendar.DAY_OF_YEAR);return new java.text.SimpleDateFormat(today?"'今天' HH:mm":"MM-dd HH:mm",Locale.getDefault()).format(new Date(at));}
+  String updated(long at){
+    if(at<=0)return "未记录";
+    Calendar now=Calendar.getInstance(),date=Calendar.getInstance();date.setTimeInMillis(at);
+    boolean today=now.get(Calendar.YEAR)==date.get(Calendar.YEAR)&&now.get(Calendar.DAY_OF_YEAR)==date.get(Calendar.DAY_OF_YEAR);
+    Locale locale=Locale.getDefault();
+    Object[] cached=UPDATED_FORMAT_CACHE.get();
+    java.text.SimpleDateFormat todayFmt,otherFmt;
+    if(cached!=null&&locale.equals(cached[0])){
+      todayFmt=(java.text.SimpleDateFormat)cached[1];
+      otherFmt=(java.text.SimpleDateFormat)cached[2];
+    }else{
+      todayFmt=new java.text.SimpleDateFormat("'今天' HH:mm",locale);
+      otherFmt=new java.text.SimpleDateFormat("MM-dd HH:mm",locale);
+      UPDATED_FORMAT_CACHE.set(new Object[]{locale,todayFmt,otherFmt});
+    }
+    return (today?todayFmt:otherFmt).format(new Date(at));
+  }
   void openChat(int slot){if(a instanceof MainActivity&&slot==Profiles.slot(a)){((MainActivity)a).hub.select(AppHub.CHAT);return;}a.startActivity(EnvironmentOverviewUi.opening(a,slot));}
   boolean diagnosticWindowCurrent(WindowNetworkState window){
     for(int i=0;i<windows.length();i++){

@@ -30,19 +30,22 @@ final class CefriumEngine {
 
   private CefriumEngine() {}
 
-  /** Pre-warms Chromium 158 on an idle UI frame in the main process so opening a browser tab feels instant. */
+  /** Pre-warms Chromium 158 on an idle UI frame after cold start settles so opening a browser tab feels instant. */
   static void prewarmOnIdle(Context context) {
     if (context == null || Looper.myLooper() != Looper.getMainLooper()) return;
     if (prewarmScheduled || Cefrium.isInitialized()) return;
     final Context global = Profiles.global(context);
     if (!CefriumSetupProvider.isMainProcess(global)) return;
     prewarmScheduled = true;
-    Looper.myQueue().addIdleHandler(() -> {
-      try {
-        if (!Cefrium.isInitialized()) ensureInitialized(global);
-      } catch (Exception | LinkageError ignored) {}
-      return false;
-    });
+    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+      if (Cefrium.isInitialized()) return;
+      Looper.myQueue().addIdleHandler(() -> {
+        try {
+          if (!Cefrium.isInitialized()) ensureInitialized(global);
+        } catch (Exception | LinkageError ignored) {}
+        return false;
+      });
+    }, 1800L);
   }
 
   static String profileName(EnvironmentSpec.Identity identity) {

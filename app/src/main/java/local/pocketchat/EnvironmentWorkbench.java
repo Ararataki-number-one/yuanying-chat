@@ -53,6 +53,37 @@ final class EnvironmentWorkbench {
   void save(Bundle state){state.putString("inspectedEnvironment",selectedKey);}
   void restore(Bundle state){selectedKey=state.getString("inspectedEnvironment","");}
 
+  String liveStateFingerprint(EnvironmentHomeSnapshot snapshot,long now){
+    if(snapshot==null||snapshot.rows==null)return "";
+    StringBuilder sb=null;
+    for(int i=0;i<snapshot.rows.length();i++){
+      JSONObject row=snapshot.rows.optJSONObject(i);
+      if(row==null||!EnvironmentWorkspacePolicy.eligible(row))continue;
+      BrowserActivity browser=owner(row);
+      boolean running=browser!=null||EnvironmentWorkspacePolicy.running(row,snapshot.running,now);
+      if(!running&&browser==null)continue;
+      if(sb==null)sb=new StringBuilder(64);
+      sb.append(row.optInt("slot")).append(':');
+      if(browser!=null){
+        boolean checked=verifiedRoute(browser);
+        boolean ready=browser.selected!=null&&browser.selected.fingerprintReady
+            &&browser.fp!=null&&browser.fp.stateReady&&browser.fp.spec!=null
+            &&browser.fp.state!=null&&browser.selected.fingerprintPolicy==browser.fp.state;
+        sb.append(checked?'1':'0').append(ready?'1':'0');
+        if(ready){
+          sb.append(browser.fp.spec.desktop()?'1':'0')
+              .append(browser.fp.spec.protectedMode()?'1':'0')
+              .append(browser.currentInspectorScore());
+        }
+        if(checked&&browser.networkUi!=null)sb.append('#').append(browser.networkUi.currentExitIp());
+      }else{
+        sb.append('p');
+      }
+      sb.append(';');
+    }
+    return sb==null?"":sb.toString();
+  }
+
   void render(List<JSONObject> all,List<JSONObject> shown,EnvironmentHomeSnapshot snapshot,long now){
     inspected=null;
     recent=null;

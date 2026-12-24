@@ -196,7 +196,7 @@ private fun Sidebar(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 10.dp)) {
             GlasmioSidebarToolbar(
-                leading = { Text("PocketChat", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
+                leading = { Text(t("元婴期院士", "PocketChat"), style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
                 trailing = {
                     GlasmioIconButton(onClick = { state.sidebarExpanded = false },
                         modifier = Modifier.semantics { contentDescription = hide }) { GlasmioSidebarToggleIcon() }
@@ -207,7 +207,7 @@ private fun Sidebar(
                     state.sidebarExpanded = false
                     search.open(query, field)
                     query = ""
-                }, placeholder = t("搜索记忆与命令", "Search memory & commands"))
+                }, placeholder = t("搜索环境、记忆与命令", "Search spaces, memory & commands"))
             }
             GlasmioSidebarSectionHeader(t("工作区", "Workspace"), expanded, { expanded = it })
             if (expanded) (items + extensions(t)).filter { it.label.contains(query, true) }.forEach { tab ->
@@ -291,22 +291,26 @@ internal fun PocketGlasmioScaffold(
     val collapse = rememberGlasmioHeaderCollapseState(listState)
     val edge = rememberGlasmioHeaderScrollEdgeState(listState)
     val scroll = remember(collapse) { GlasmioHeaderScrollState(collapseProgress = { collapse.value }) }
-    val currentHeader = GlasmioHeaderSpec(
-        title = title, subtitle = subtitle,
-        leading = if (back == null) emptyList() else listOf(GlasmioHeaderGroup("back",
-            listOf(headerIcon("chevron.left", t("返回", "Back"), back)))),
-        trailing = if (actions.isEmpty()) emptyList() else listOf(GlasmioHeaderGroup("actions", actions)),
-        scrollState = scroll,
-    )
+    val currentHeader = remember(title, subtitle, back, actions, scroll, t) {
+        GlasmioHeaderSpec(
+            title = title, subtitle = subtitle,
+            leading = if (back == null) emptyList() else listOf(GlasmioHeaderGroup("back",
+                listOf(headerIcon("chevron.left", t("返回", "Back"), back)))),
+            trailing = if (actions.isEmpty()) emptyList() else listOf(GlasmioHeaderGroup("actions", actions)),
+            scrollState = scroll,
+        )
+    }
     // Glasmio asks for both endpoints during a transition, including the outgoing actions.
     val headers = remember { mutableMapOf<Any, GlasmioHeaderSpec>() }
     SideEffect { headers[page] = currentHeader }
-    val navigate: (Int) -> Unit = { target ->
-        if (target < 0) search.open(source = topSearchOrb)
-        else if (target == page && back != null) back()
-        else if (target == page) { listState.requestScrollToItem(0); navigation.expand() }
-        else if (select != null) select(target)
-        else WorkspaceNavigation.selectPage(host, page, target)
+    val navigate: (Int) -> Unit = remember(page, back, select, host, listState, navigation, search) {
+        { target ->
+            if (target < 0) search.open(source = topSearchOrb)
+            else if (target == page && back != null) back()
+            else if (target == page) { listState.requestScrollToItem(0); navigation.expand() }
+            else if (select != null) select(target)
+            else WorkspaceNavigation.selectPage(host, page, target)
+        }
     }
     GlasmioAdaptiveNavigationScaffold(
         state = adaptive, contentBackdrop = source, layout = layout, extendContentUnderSidebar = wide,
@@ -359,7 +363,7 @@ internal fun PocketGlasmioScaffold(
                                                         contentPadding = glasmioHorizontalContentPadding(padding),
                                                         verticalArrangement = Arrangement.spacedBy(GlasmioTheme.spacing.section),
                                                     ) {
-                                                        item(key = "pageTitle") { LargeTitle(title, subtitle, collapse) }
+                                                        item(key = "pageTitle", contentType = "pageTitle") { LargeTitle(title, subtitle, collapse) }
                                                         content(wide)
                                                     }
                                                 }
@@ -371,27 +375,28 @@ internal fun PocketGlasmioScaffold(
                                             }
                                         }
                                         if (wide && inspector != null) {
-                                            Box(Modifier.fillMaxWidth(.29f).widthIn(max = 360.dp).fillMaxHeight()
-                                                .padding(top = animatedTop, end = 16.dp, bottom = clearance + 16.dp)) {
+                                            Box(Modifier.fillMaxWidth(.29f).widthIn(min = 256.dp, max = 360.dp).fillMaxHeight()
+                                                .padding(top = header.calculateTopPadding(), end = 16.dp, bottom = clearance + 16.dp)) {
                                                 inspector()
                                             }
                                         }
                                     }
                                     if (!wide) {
                                         val canvas = LocalGlassColors.current.groupedBackground
+                                        val bottomScrim = remember(canvas) {
+                                            Brush.verticalGradient(
+                                                0.0f to Color.Transparent,
+                                                0.48f to canvas.copy(alpha = 0.58f),
+                                                0.82f to canvas.copy(alpha = 0.94f),
+                                                1.0f to canvas,
+                                            )
+                                        }
                                         Box(
                                             Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
                                                 .height(clearance + 12.dp)
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        0.0f to Color.Transparent,
-                                                        0.48f to canvas.copy(alpha = 0.58f),
-                                                        0.82f to canvas.copy(alpha = 0.94f),
-                                                        1.0f to canvas,
-                                                    )
-                                                )
+                                                .background(bottomScrim)
                                         )
                                     }
                                 }
@@ -417,10 +422,16 @@ internal fun PocketGlasmioScaffold(
 
 @Composable
 private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeading: Boolean, trailingCount: Int) {
-    val progress = collapse.value.coerceIn(0f, 1f)
-    if (progress <= 0.01f || title.isBlank()) return
+    if (title.isBlank()) return
     val colors = LocalGlassColors.current
     val canvas = colors.groupedBackground
+    val scrimBrush = remember(canvas) {
+        Brush.verticalGradient(
+            0.0f to canvas.copy(alpha = 0.82f),
+            0.72f to canvas.copy(alpha = 0.56f),
+            1.0f to Color.Transparent,
+        )
+    }
     val horizontalSafe = when {
         trailingCount >= 2 -> 112.dp
         hasLeading || trailingCount > 0 -> 64.dp
@@ -430,13 +441,11 @@ private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeadi
         Modifier
             .fillMaxWidth()
             .glasmioAdaptiveContent()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to canvas.copy(alpha = 0.82f * progress),
-                    0.72f to canvas.copy(alpha = 0.56f * progress),
-                    1.0f to Color.Transparent,
-                )
-            )
+            .graphicsLayer {
+                val progress = collapse.value.coerceIn(0f, 1f)
+                alpha = if (progress <= 0.01f) 0f else progress
+            }
+            .background(scrimBrush)
             .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar.only(WindowInsetsSides.Top)))
             .height(GlasmioToolbarDefaults.Height)
             .padding(horizontal = horizontalSafe),
@@ -446,7 +455,7 @@ private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeadi
             text = title,
             style = IosTypography.headline.copy(fontWeight = FontWeight.SemiBold),
             modifier = Modifier.fillMaxWidth().graphicsLayer {
-                alpha = progress
+                val progress = collapse.value.coerceIn(0f, 1f)
                 translationY = (1f - progress) * 6.dp.toPx()
             },
             color = colors.content,
