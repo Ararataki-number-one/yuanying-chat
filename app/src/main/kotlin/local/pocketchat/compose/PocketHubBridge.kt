@@ -35,7 +35,7 @@ internal class PocketHubBridge(private val hub: AppHub) {
         hub.bar.addView(dock, LinearLayout.LayoutParams(-1, -2))
         hub.workspace.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         dock.setContent {
-            if (page != AppHub.CHAT) PocketGlassPalette {
+            if (page == AppHub.DOWNLOADS) PocketGlassPalette {
                 // ReferenceUi.insets already applies the system bars to the native root.
                 val insets = WindowInsets(0)
                 val height = glasmioNavigationBarStyle().surfaceHeight + glasmioNavigationBarBottomMargin(insets)
@@ -50,7 +50,7 @@ internal class PocketHubBridge(private val hub: AppHub) {
             }
         }
         overlay.setContent {
-            if (page != AppHub.CHAT) PocketGlassPalette {
+            if (page == AppHub.DOWNLOADS) PocketGlassPalette {
                 // Keep the transition mounted before the tap. At rest there is no
                 // copied panel, input target or focusable element above native rows.
                 var animating by remember { mutableStateOf(false) }
@@ -70,12 +70,19 @@ internal class PocketHubBridge(private val hub: AppHub) {
         }
     }
 
+    private fun findScroll(view: View): android.widget.ScrollView? {
+        if (view is android.widget.ScrollView) return view
+        if (view is android.view.ViewGroup) {
+            for (index in 0 until view.childCount) findScroll(view.getChildAt(index))?.let { return it }
+        }
+        return null
+    }
+
     /** Report the native scroller's consumed distance without intercepting its touch events. */
     @Composable
     private fun nativeNavigation(target: Int): GlasmioNavigationScrollState {
         fun scroller() = when (target) {
-            AppHub.NETWORK -> hub.networkWorkspace.scroll
-            AppHub.SETTINGS -> hub.settingsWorkspace.scroll
+            AppHub.DOWNLOADS -> hub.downloadScreen?.let { findScroll(it) }
             else -> null
         }
         val scroll = remember(target) {
@@ -129,8 +136,8 @@ internal class PocketHubBridge(private val hub: AppHub) {
     fun show(target: Int) {
         if (target != page) search.dismiss()
         page = target
-        val visible = if (target == AppHub.CHAT) View.GONE else View.VISIBLE
+        val visible = if (target != AppHub.DOWNLOADS) View.GONE else View.VISIBLE
         dock.visibility = visible
-        overlay.visibility = if (target == AppHub.CHAT) View.GONE else if (search.active) View.VISIBLE else View.INVISIBLE
+        overlay.visibility = if (target != AppHub.DOWNLOADS) View.GONE else if (search.active) View.VISIBLE else View.INVISIBLE
     }
 }

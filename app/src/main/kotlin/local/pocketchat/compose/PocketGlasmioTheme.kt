@@ -38,10 +38,10 @@ internal fun workspaceStrings(): WorkspaceStrings {
 }
 
 @Composable
-internal fun PocketGlasmioTheme(content: @Composable () -> Unit) {
+internal fun PocketGlasmioTheme(overlay: Boolean = false, content: @Composable () -> Unit) {
     PocketGlassPalette {
         GlasmioBackdropHost(
-            sampledColor = LocalGlassColors.current.groupedBackground,
+            sampledColor = if (overlay) Color.Transparent else LocalGlassColors.current.groupedBackground,
             modifier = Modifier.fillMaxSize(),
         ) { content() }
     }

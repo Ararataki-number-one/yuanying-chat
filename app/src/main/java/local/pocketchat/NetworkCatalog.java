@@ -192,11 +192,35 @@ final class NetworkCatalog {
   }
   /** Immutable payloads precede one atomic library publication for both roles. */
   JSONObject importLocalSources(JSONObject entry,byte[] entryBytes,JSONObject exit,byte[] exitBytes)throws Exception{
+    return importSources(entry,entryBytes,exit,exitBytes,false);
+  }
+
+  /** A pasted provider has no update URL. Keep it sealed as a local source, separate
+   * from the strict single-node .pocketnet import contract. */
+  JSONObject importLocalProvider(String role,JSONObject item,byte[] bytes)throws Exception{
+    NetworkSubscriptionCatalogPolicy.role(role);
+    if(!"local".equals(item.optString("sourceType")))throw new IOException("无效的本地来源");
+    return ENTRY.equals(role)?importSources(item,bytes,null,null,true):importSources(null,null,item,bytes,true);
+  }
+
+  private JSONObject importSources(JSONObject entry,byte[] entryBytes,JSONObject exit,byte[] exitBytes,boolean provider)throws Exception{
     return write(latest->{JSONObject result=new JSONObject();
       JSONObject[] items={entry,exit};byte[][] payloads={entryBytes,exitBytes};String[] roles={ENTRY,EXIT};
       for(int n=0;n<2;n++)if(items[n]!=null){JSONObject item=items[n];byte[] bytes=payloads[n];String role=roles[n];
         if(n==0&&"subscription".equals(item.optString("sourceType"))){put(result,role,importSharedSubscription(latest,item,bytes));continue;}
-        if(bytes==null||bytes.length==0||bytes.length>1024*1024||item.optJSONArray("nodes")==null||item.optJSONArray("nodes").length()!=1||item.optJSONArray("nodeDetails")==null||item.optJSONArray("nodeDetails").length()!=1)throw new IOException("分享节点未完成解析");
+        JSONArray names=item.optJSONArray("nodes"),details=item.optJSONArray("nodeDetails");
+        if(bytes==null||bytes.length==0||bytes.length>(provider?16:1)*1024*1024||names==null||names.length()==0
+            ||!provider&&names.length()!=1||details==null||details.length()!=names.length())throw new IOException("分享节点未完成解析");
+        if(provider){
+          Set<String> seen=new HashSet<>();
+          String prefix=n==0?"Entry|":"Exit|";
+          for(int i=0;i<names.length();i++){
+            String name=names.optString(i);JSONObject node=details.optJSONObject(i);
+            if(!name.startsWith(prefix)||!seen.add(name)||node==null||!name.equals(node.optString("name"))
+                ||node.optInt("configFingerprintVersion")!=1||!node.optString("configFingerprint").matches("[0-9a-f]{64}"))
+              throw new IOException("本地节点身份无效");
+          }
+        }
         String hash=NativeNetwork.hash(new String(bytes,StandardCharsets.UTF_8));JSONArray rows=latest.optJSONArray(key(role));JSONObject found=null;
         for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(local(row)&&hash.equals(row.optString("sharePayloadHash"))){found=row;break;}}
         if(found==null){String id=UUID.randomUUID().toString(),url="pocketnet:"+id,cache=encodedSlot("source-pool-"+role+"-",id),shareCache=encodedSlot("source-pool-"+role+"-",id+"|share-v"+NetworkShareSnapshot.VERSION);NetworkShareSnapshot.Parts share=NetworkShareSnapshot.split(item.optJSONArray("nodeDetails"),bytes);long now=System.currentTimeMillis();store.put(cache,bytes);shareCache=saveShareIndex(shareCache,share);

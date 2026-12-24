@@ -154,7 +154,7 @@ public class WindowHomeActivity extends ThemedActivity {
     workbench.render(all,shown,value,System.currentTimeMillis());
     invalidateScreen();
   }
-  void resumeMaintenance(JSONObject row){
+  void renderMaintenance(JSONObject row){
     int id=row.optInt("slot");
     if(row.optBoolean("deleting")){
       try{startDelete(new EnvironmentSpec.Identity(id,row.optInt("generation"),row.getString("environmentId")));}
@@ -201,73 +201,14 @@ public class WindowHomeActivity extends ThemedActivity {
     refresh();
     if(changed<expected)showProblem(changed==0?"所选环境已变化，请刷新后重新选择":"部分环境已变化，已更新仍匹配的环境");
   }
-  ReferenceUi.Modal batchGroup(){return EnvironmentDialogsUi.showBatchGroup(this);}
+  void batchGroup(){EnvironmentDialogsUi.showBatchGroup(this);}
   void menu(JSONObject expected){
     int id=expected.optInt("slot");
     ProfileCatalog catalog=ProfileCatalog.get(this);
     JSONObject row=catalog.item(id);
     EnvironmentSpec.Identity shown=selectionIdentity(row);
     if(shown==null||!EnvironmentWorkspacePolicy.sameIdentity(expected,row)){refresh();return;}
-    boolean isFav=row.optBoolean("favorite");
-    boolean isDef=id==AppSettings.defaultSlot(this);
-    String group=row.optString("group");
-    String meta="环境 "+String.format(Locale.ROOT,"%02d",id+1)+(group.isEmpty()?"":" · "+group)+(isDef?" · 默认启动":"");
-    ReferenceUi.Modal panel=new ReferenceUi.Modal(this,row.optString("name")).subtitle(meta).asSheet();
-
-    // High-frequency 3-tile dock right at top for 1-tap access
-    LinearLayout quickDock=DesignUi.row(this);
-    quickDock.setClipChildren(false);quickDock.setClipToPadding(false);
-    int tileGap=dp(8);
-    LinearLayout netTile=ReferenceUi.quickActionTile(this,"globe","网络配置",false,()->{panel.dismiss();openExpected(row,"network",false);});
-    LinearLayout editTile=ReferenceUi.quickActionTile(this,"new","编辑环境",false,()->{panel.dismiss();openExpected(row,"edit",false);});
-    LinearLayout vaultTile=ReferenceUi.quickActionTile(this,"lock","密码本/2FA",false,()->{panel.dismiss();EnvironmentVaultUi.showForEnvironment(this,shown.slot);});
-    quickDock.addView(netTile,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout.LayoutParams editLp=new LinearLayout.LayoutParams(0,-2,1);editLp.setMarginStart(tileGap);
-    quickDock.addView(editTile,editLp);
-    LinearLayout.LayoutParams vaultLp=new LinearLayout.LayoutParams(0,-2,1);vaultLp.setMarginStart(tileGap);
-    quickDock.addView(vaultTile,vaultLp);
-    LinearLayout.LayoutParams dockLp=new LinearLayout.LayoutParams(-1,-2);dockLp.bottomMargin=dp(6);
-    panel.body.addView(quickDock,dockLp);
-
-    // Group 1: Environment Preferences
-    ReferenceUi.modalSection(panel.body,"常用设置");
-    LinearLayout manageGroup=ReferenceUi.modalGroup(this);
-    String currentHomeUrl=BrowserPreferences.home(Profiles.context(this,id));
-    BrowserHomePresets.Preset currentHomePreset=BrowserHomePresets.match(currentHomeUrl);
-    String currentHomeLabel=BrowserHomePresets.label(currentHomeUrl,cachedCustomHomes);
-    ReferenceUi.modalSelectorRow(manageGroup,currentHomePreset!=null?currentHomePreset.glyph:"home","默认主页",currentHomeLabel,false,()->{panel.dismiss();BrowserSettingsUi.showForEnvironment(this,shown,this::refresh);});
-    ReferenceUi.modalRowAction(manageGroup,"tag","分组与备注",false,()->{panel.dismiss();metadata(row);});
-    ReferenceUi.modalRowAction(manageGroup,"star",isFav?"取消收藏":"收藏环境",false,()->{panel.dismiss();saveMenuChoice(catalog,shown,()->catalog.favorite(shown.slot,!isFav));});
-    if(!isDef){
-      ReferenceUi.modalRowAction(manageGroup,"window","设为默认启动环境",false,()->{panel.dismiss();saveMenuChoice(catalog,shown,()->AppSettings.defaultSlot(this,shown.slot));});
-    }
-    ReferenceUi.modalRowAction(manageGroup,"info","环境详情",false,()->{panel.dismiss();openExpected(row,"overview",true);});
-    panel.body.addView(manageGroup,new LinearLayout.LayoutParams(-1,-2));
-
-    // Group 2: Migration & Shortcut
-    ReferenceUi.modalSection(panel.body,"迁移与快捷方式");
-    LinearLayout opsGroup=ReferenceUi.modalGroup(this);
-    ReferenceUi.modalRowAction(opsGroup,"backup","打包迁移 (.pcenv)",false,()->{
-      panel.dismiss();
-      startActivity(EnvironmentConfigBackupActivity.exportIntent(this,shown,false));
-    });
-    ReferenceUi.modalRowAction(opsGroup,"clipboard","复制环境配置",false,()->{panel.dismiss();copyEnvironment(row);});
-    ReferenceUi.modalRowAction(opsGroup,"shortcut","固定到手机桌面",false,()->{
-      panel.dismiss();
-      boolean ok=EnvironmentShortcutHelper.pinEnvironmentShortcut(this,shown.slot);
-      showNotice(ok?"已向系统桌面请求添加「"+row.optString("name")+"」快捷方式":"当前桌面暂不支持固定快捷方式",!ok);
-    });
-    panel.body.addView(opsGroup,new LinearLayout.LayoutParams(-1,-2));
-
-    // Group 3: Maintenance & Danger Zone (clearly isolated)
-    ReferenceUi.modalSection(panel.body,"维护与危险操作");
-    LinearLayout dangerGroup=ReferenceUi.modalGroup(this);
-    ReferenceUi.modalRowAction(dangerGroup,"refresh","重置登录数据",true,()->{panel.dismiss();resetEnvironment(row);});
-    ReferenceUi.modalRowAction(dangerGroup,"trash","删除环境",true,()->{panel.dismiss();deleteEnvironment(row);});
-    panel.body.addView(dangerGroup,new LinearLayout.LayoutParams(-1,-2));
-
-    panel.show();
-    ReferenceUi.staggerReveal(quickDock,24,80);
+    HomeManagementSheets.menu(this,row,shown,()->resetEnvironment(row),()->deleteEnvironment(row));
   }
   void saveMenuChoice(ProfileCatalog catalog,EnvironmentSpec.Identity shown,ProfileCatalog.IdentityAction<Boolean> change){
     try{
@@ -279,24 +220,14 @@ public class WindowHomeActivity extends ThemedActivity {
   void resetEnvironment(JSONObject row){
     EnvironmentSpec.Identity shown=selectionIdentity(row);
     if(shown==null){showProblem("环境已变化，请刷新列表");return;}
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"重置 "+row.optString("name")+" 的登录？").hideClose();
-    dialog.body.addView(ReferenceUi.modalImpactPair(this,
-        "将关闭此环境并清理以下数据","登录、Cookie、网页存储和本地草稿、聊天缓存。正在进行的回复、上传和下载任务会中断。",
-        "以下内容会安全保留","环境名称、模板、网络与使用偏好，以及已保存的下载文件；其他环境不受影响。完成后需重新登录对应网站账号。"),
-        new LinearLayout.LayoutParams(-1,-2));
-    dialog.buttons("取消",dialog::dismiss,"重置登录数据",()->{});
-    dialog.show();
+    HomeMaintenanceAlert dialog=new HomeMaintenanceAlert(this,row.optString("name"),false);
     confirmMaintenance(dialog,shown,false);
   }
 
-  void confirmMaintenance(ReferenceUi.Modal dialog,EnvironmentSpec.Identity shown,boolean deleting){
-    Button confirm=dialog.primary();
-    if(confirm==null)return;
-    confirm.setOnClickListener(view->{
-      ReferenceUi.hapticClick(view);
+  void confirmMaintenance(HomeMaintenanceAlert dialog,EnvironmentSpec.Identity shown,boolean deleting){
+    HomeMaintenanceAlert.Confirm confirm=dialog.getConfirm();
+    dialog.show(()->{
       confirm.setEnabled(false);
-      CharSequence title=confirm.getText();
-      confirm.setText("正在检查…");
       new Thread(()->{
         String failure="";
         try{
@@ -312,9 +243,10 @@ public class WindowHomeActivity extends ThemedActivity {
         String issue=failure;
         handler.post(()->{
           if(!dialog.isShowing()||isFinishing()||isDestroyed())return;
-          confirm.setText(title);
+
           confirm.setEnabled(true);
           if(!workspaceVisible)return;
+          if(AppLockManager.shieldVisible())return;
           dialog.dismiss();
           if(!issue.isEmpty()){showProblem(issue);return;}
           try{
@@ -333,13 +265,7 @@ public class WindowHomeActivity extends ThemedActivity {
   void deleteEnvironment(JSONObject row){
     EnvironmentSpec.Identity shown=selectionIdentity(row);
     if(shown==null){showProblem("环境已变化，请刷新列表");return;}
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"删除 "+row.optString("name")+"？").hideClose();
-    dialog.body.addView(ReferenceUi.modalImpactPair(this,
-        "将关闭并永久清理此环境","此环境的登录、草稿、聊天缓存和网络配置会被删除；正在进行的回复和文件操作会中断。",
-        "以下内容会安全保留","其他环境、订阅与固定出口，以及已保存到下载目录的文件不受影响。"),
-        new LinearLayout.LayoutParams(-1,-2));
-    dialog.buttons("取消",dialog::dismiss,"删除环境",()->{});
-    dialog.show();
+    HomeMaintenanceAlert dialog=new HomeMaintenanceAlert(this,row.optString("name"),true);
     confirmMaintenance(dialog,shown,true);
   }
   void metadata(JSONObject row){EnvironmentDialogsUi.showMetadata(this,row);}

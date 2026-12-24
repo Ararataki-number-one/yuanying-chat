@@ -225,8 +225,12 @@ final class EnvironmentSwitcherUi {
     if(activity.isFinishing()||activity.isDestroyed()||!EnvironmentWorkspacePolicy.eligible(expected))return false;
     int slot=expected.optInt("slot",-1);if(slot<0||slot>=Profiles.MAX||slot>0&&Build.VERSION.SDK_INT<28)return false;
     ProfileCatalog catalog=ProfileCatalog.get(activity);if(!EnvironmentWorkspacePolicy.sameIdentity(expected,catalog.item(slot)))return false;
+    // A toolbar/tab jump only focuses the window. Explicit row actions open the route editor.
+    boolean networkPage="networkPage".equals(action);
     // The receiving profile process reads its own engine binding.
-    Intent target=overview&&"chat".equals(action)?EnvironmentOverviewUi.opening(activity,slot):overview&&"overview".equals(action)?EnvironmentOverviewUi.detailsOpening(activity,slot):new Intent(activity,Profiles.activity(slot)).putExtra("openWindowAction",action).putExtra("returnToEnvironmentList","edit".equals(action)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+    Intent target=overview&&"chat".equals(action)?EnvironmentOverviewUi.opening(activity,slot):overview&&"overview".equals(action)?EnvironmentOverviewUi.detailsOpening(activity,slot):new Intent(activity,Profiles.activity(slot)).putExtra("openWindowAction",networkPage?"network":action)
+      .putExtra("openNetworkEditor","network".equals(action))
+      .putExtra("returnToEnvironmentList","edit".equals(action)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
     // The catalog row may have changed while preparing the overview intent.
     if(!EnvironmentWorkspacePolicy.sameIdentity(expected,catalog.item(slot)))return false;
     catalog.opened(slot);activity.startActivity(target);return true;

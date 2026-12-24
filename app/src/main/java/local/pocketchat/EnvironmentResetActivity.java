@@ -3,7 +3,7 @@ package local.pocketchat;
 import android.app.*;
 import android.content.*;
 import android.os.*;
-import android.widget.*;
+
 import java.io.*;
 import java.util.*;
 import org.json.*;
@@ -12,11 +12,25 @@ import org.json.*;
  * persisted reset retry enters this activity. The logical environment is kept. */
 public final class EnvironmentResetActivity extends ThemedActivity {
   static final String LEGACY_DOWNLOADS_BLOCKED="旧下载记录无法读取。此环境仍待维护。可返回列表使用其他环境，并在原保存位置查找已保存的文件。";
-  boolean working;int slot;TextView label;EnvironmentSpec.Identity confirmed;
-  @Override public void onCreate(Bundle state){super.onCreate(state);try{slot=getIntent().getIntExtra("slot",-1);confirmed=new EnvironmentSpec.Identity(slot,getIntent().getIntExtra("confirmedGeneration",-1),getIntent().getStringExtra("confirmedEnvironmentId"));}catch(Exception invalid){finish();return;}LinearLayout root=DesignUi.screen(this);root.setBackgroundColor(ReferenceUi.canvasBg());root.addView(ReferenceUi.horologyHeader(this,"重置登录数据","独立维护进程 · 清理本环境登录态与缓存",null,null),new LinearLayout.LayoutParams(-1,-2));LinearLayout body=DesignUi.column(this);body.setPadding(DesignUi.dp(this,16),DesignUi.dp(this,12),DesignUi.dp(this,16),DesignUi.dp(this,20));LinearLayout card=DesignUi.modalProgress(this,"正在清理此环境的登录与网页数据…","环境名称、网络线路与已保存下载文件均保持不变。");body.addView(card,new LinearLayout.LayoutParams(-1,-2));label=ReferenceUi.prose(ReferenceUi.workspaceText(this,"",ReferenceUi.SECONDARY_SIZE,ReferenceUi.redInk(),false));label.setPadding(DesignUi.dp(this,6),DesignUi.dp(this,12),DesignUi.dp(this,6),0);label.setVisibility(android.view.View.GONE);body.addView(label,new LinearLayout.LayoutParams(-1,-2));root.addView(body,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);run();}
+  boolean working;int slot;HomeMaintenanceScreen screen;EnvironmentSpec.Identity confirmed;
+  @Override public void onCreate(Bundle state){
+    super.onCreate(state);
+    try {
+      slot=getIntent().getIntExtra("slot",-1);
+      confirmed=new EnvironmentSpec.Identity(slot,getIntent().getIntExtra("confirmedGeneration",-1),
+          getIntent().getStringExtra("confirmedEnvironmentId"));
+    } catch(Exception invalid) {
+      finish();
+      return;
+    }
+    screen=new HomeMaintenanceScreen(this,false);
+    setContentView(screen.view());
+    run();
+  }
   void run(){
     if(working)return;
     working=true;
+    screen.begin();
     new Thread(()->{
       String failure="";
       boolean expired=false,unreadable=false;
@@ -31,11 +45,11 @@ public final class EnvironmentResetActivity extends ThemedActivity {
         working=false;
         if(isFinishing()||isDestroyed())return;
         if(done||error.isEmpty()){backToList();return;}
-        label.setText(error);label.setVisibility(android.view.View.VISIBLE);
-        ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"登录重置未完成").hideClose();
-        dialog.body.addView(ReferenceUi.modalWarning(this,"info","维护尚未完成",error),new LinearLayout.LayoutParams(-1,-2));
-        if(canRetry)dialog.buttons("返回列表",this::backToList,"重试",()->{dialog.dismiss();run();});
-        else dialog.buttons("",()->{},"返回列表",this::backToList);
+        HomeMaintenanceScreen.Issue dialog=screen.issue(error);
+        if(canRetry){
+          dialog.setNegativeButton("返回列表",this::backToList);
+          dialog.setPositiveButton("重试",this::run);
+        }else dialog.setPositiveButton("返回列表",this::backToList);
         dialog.show();
       });
     },"environment-login-reset").start();

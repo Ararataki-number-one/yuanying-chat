@@ -21,7 +21,7 @@ public class ThemedActivity extends ComponentActivity {
     // manifest default is overridden on tablets just like the primary slot.
     return BrowserOrientationPolicy.managementOrientation(config.smallestScreenWidthDp,getClass(),
         WindowHomeActivity.class,AppSettingsActivity.class,DownloadCenterActivity.class,
-        NetworkImportActivity.class,EnvironmentConfigBackupActivity.class,MainActivity.class);
+        NetworkImportActivity.class,EnvironmentConfigBackupActivity.class,AppUpdateActivity.class,MainActivity.class);
   }
   private void enforceOrientation(Configuration config){
     if(supportsAdaptiveOrientation())return;

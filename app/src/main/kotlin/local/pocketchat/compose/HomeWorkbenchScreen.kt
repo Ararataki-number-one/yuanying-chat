@@ -84,7 +84,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
             onRefresh = { refreshing = true; host.refresh() },
             select = { page ->
                 if (page == AppHub.NETWORK && inspected != null && (wide || host.lastWindow() < 0)) {
-                    host.openExpected(inspected, "network", false)
+                    host.openExpected(inspected, "networkPage", false)
                 } else WorkspaceNavigation.selectPage(host, AppHub.ENVIRONMENTS, page)
             },
             inspector = if (!selecting && inspected != null) ({ Inspector(inspected, t) }) else null,
@@ -104,7 +104,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
                     else t("继续重置", "Resume reset")
                 GlasmioGroupedList {
                     GlasmioListRow(action, subtitle = row.optString("name"), showTopSeparator = false,
-                        onClick = { host.resumeMaintenance(row) })
+                        onClick = { host.renderMaintenance(row) })
                 }
             }
             if (rows.isEmpty() && tasks.isEmpty() && host.snapshot != null && !preparing) {

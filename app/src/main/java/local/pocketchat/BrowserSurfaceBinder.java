@@ -198,7 +198,7 @@ final class BrowserSurfaceBinder {
     tab.lastViewportSignature="";
     tab.lastZoomHost="";
     try{
-      boolean dark=AppAppearance.dark();
+      boolean dark=AppAppearance.webDark();
       view.setDarkMode(dark);
       view.setBackgroundColor(ReferenceUi.canvasBg());
       tab.lastSyncedDarkMode=dark;

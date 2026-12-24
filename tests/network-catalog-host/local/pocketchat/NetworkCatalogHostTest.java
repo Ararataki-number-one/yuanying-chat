@@ -294,6 +294,26 @@ public final class NetworkCatalogHostTest {
     Process oldProcess=new ProcessBuilder(java,"-cp",cp,NetworkCatalogHostTest.class.getName(),"child-old-save",root.toString()).inheritIO().start();long barrier=System.nanoTime()+10_000_000_000L;while(!Files.exists(root.resolve("child-loaded"))){if(System.nanoTime()>barrier)throw new AssertionError("Child barrier timed out");Thread.sleep(5);}fresh(context).deleteSubscription("exit",xid);Files.writeString(root.resolve("child-save"),"save");check("Stale child save completed",oldProcess.waitFor()==0);
     check("Cross-process stale save cannot resurrect another process's deletion",fresh(context).subscription("exit",xid)==null);
     Context corrupt=new Context(Files.createTempDirectory("network-catalog-corrupt-").toFile(),0);SecretStore corruptStore=new SecretStore(corrupt);corruptStore.put("network-catalog",bytes("invalid JSON"));NetworkCatalog unreadable=fresh(corrupt);rejects("Unreadable catalogue fails closed instead of replacing saved data",()->unreadable.addSubscription("entry","Do not overwrite","https://fixture.invalid/new"));check("Unreadable saved catalogue bytes remain intact",new String(corruptStore.get("network-catalog"),StandardCharsets.UTF_8).equals("invalid JSON"));
+    check("HTTP subscription keeps its fetch path",!NetworkImportInput.provider("https://entry.invalid/sub?name=A%2FB"));
+    check("Shared .pocketnet config keeps its schema checks",!NetworkImportInput.provider("{\"format\":\"pocketchat-network\",\"entry\":{}}"));
+    check("Clash YAML stays local even with a probe URL",NetworkImportInput.provider("proxies:\n  - name: local\nurl: https://test.invalid/"));
+    check("Mihomo JSON provider",NetworkImportInput.provider("{\"proxies\":[]}"));
+    check("Raw proxy URI",NetworkImportInput.provider("vless://node@entry.invalid:443"));
+    check("HTTP proxy URI with credentials",NetworkImportInput.provider("http://u:p@entry.invalid:80"));
+    check("Multiline Base64 blob",NetworkImportInput.provider("dmxlc3M6Ly9ub2Rl\nQGVudHJ5LmludmFsaWQ6NDQz"));
+    Context providerContext=new Context(Files.createTempDirectory("network-local-provider-").toFile(),0);
+    NetworkCatalog localLibrary=fresh(providerContext);
+    JSONObject provider=J.obj("name","Local","sourceType","local","nodes",J.arr("Entry|One","Entry|Two"),
+        "nodeDetails",J.arr(J.obj("name","Entry|One","configFingerprintVersion",1,"configFingerprint","1".repeat(64)),
+                            J.obj("name","Entry|Two","configFingerprintVersion",1,"configFingerprint","2".repeat(64))));
+    byte[] payload=bytes("synthetic-provider");
+    rejects("Portable share is still single node",()->localLibrary.importLocalSources(provider,payload,null,null));
+    rejects("Provider cannot change roles",()->localLibrary.importLocalProvider("exit",provider,payload));
+    String localId=localLibrary.importLocalProvider("entry",provider,payload).getString("entry");
+    JSONObject localRow=fresh(providerContext).subscription(localId);
+    check("Local import retains every verified identity",NetworkCatalog.local(localRow)&&localRow.getJSONArray("nodeDetails").length()==2);
+    check("Repeated local paste reuses the source",localLibrary.importLocalProvider("entry",provider,payload).getString("entry").equals(localId));
+    rejects("A pasted provider has no remote refresh URL",()->localLibrary.beginRefresh("entry",localId));
     shareCandidates();
     sharedSubscriptions();
     storageCancellation();

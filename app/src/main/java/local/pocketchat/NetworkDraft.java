@@ -38,6 +38,19 @@ final class NetworkDraft {
   void manualExit(String id,NetworkCatalog catalog){manualExit(id);JSONObject row=catalog.exit(id);if(row!=null)manualEndpointIdentity=NetworkCatalog.exitId(J.obj("exitHost",row.optString("host"),"exitPort",row.optInt("port"),"exitUser",row.optString("user"),"exitPassword",row.optString("password")));}
   void chooseEntry(String name,NetworkCatalog catalog){JSONObject sub=catalog.subscription(NetworkCatalog.ENTRY,subscriptionId);entry=NetworkSourceSelection.names(sub).contains(name)?name:"";entryNodeKey=NetworkSourceSelection.fingerprint(sub,entry);trackedEntry=entry;}
   private void rebuildKeys(){entryPoolKeys.clear();for(String key:trackedPool.values())if(key!=null&&!key.isEmpty())entryPoolKeys.add(key);}
+  /** Batch edits bind the same immutable node identities as individual toggles in one pass. */
+  void replaceEntries(Collection<String> selection,NetworkCatalog catalog){
+    JSONObject source=catalog.subscription(NetworkCatalog.ENTRY,subscriptionId);
+    Set<String> available=new HashSet<>(NetworkSourceSelection.names(source));
+    Set<String> selected=new LinkedHashSet<>(selection);
+    pool.clear();trackedPool.clear();
+    for(String name:selected)if(available.contains(name)){
+      pool.add(name);trackedPool.put(name,NetworkSourceSelection.fingerprint(source,name));
+    }
+    rebuildKeys();
+    poolIdentities=poolIdentities||!pool.isEmpty()&&trackedPool.values().stream().noneMatch(String::isEmpty);
+    if(!pool.contains(entry)&&NetworkOptimizationPolicy.pooled(mode)){entry="";entryNodeKey="";trackedEntry="";}
+  }
   void allowEntry(String name,boolean allowed,NetworkCatalog catalog){JSONObject sub=catalog.subscription(NetworkCatalog.ENTRY,subscriptionId);String key=NetworkSourceSelection.fingerprint(sub,name);if(allowed&&NetworkSourceSelection.names(sub).contains(name)){pool.add(name);trackedPool.put(name,key);}else{pool.remove(name);trackedPool.remove(name);}rebuildKeys();poolIdentities=poolIdentities||!pool.isEmpty()&&trackedPool.values().stream().noneMatch(String::isEmpty);if(!pool.contains(entry)&&NetworkOptimizationPolicy.pooled(mode)){entry="";entryNodeKey="";trackedEntry="";}}
   /** Compatibility for older UI callers: only changed choices acquire a new identity. */
   private void captureEdits(JSONObject sub){

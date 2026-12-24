@@ -90,12 +90,27 @@ final class AppHub {
       a.handler.postDelayed(tick,2500);
     }
   }
+  boolean ownsInsets(){return page==NETWORK||page==SETTINGS;}
   private void workspaceMode(){
+    // Compose consumes the original bars/IME insets and owns both the dock and search.
+    // Retain the native inset dispatch for the browser and legacy file controller.
+    if(ownsInsets()){
+      root.setFitsSystemWindows(false);
+      root.setOnApplyWindowInsetsListener(null);
+      root.setWindowInsetsAnimationCallback(null);
+      root.setPadding(0,0,0,0);
+      AppAppearance.window(a.getWindow());
+    }else{
+      root.setFitsSystemWindows(true);
+      ReferenceUi.insets(a,root,keyboard->{if(!ownsInsets())bar.setVisibility(keyboard?View.GONE:View.VISIBLE);});
+    }
+    bar.setVisibility(ownsInsets()?View.GONE:View.VISIBLE);
+    root.requestApplyInsets();
     boolean nativePage=page!=CHAT;
     LinearLayout.LayoutParams layout=(LinearLayout.LayoutParams)workspace.getLayoutParams();
     int height=nativePage?0:ViewGroup.LayoutParams.WRAP_CONTENT;float weight=nativePage?1f:0f;
     if(layout.height!=height||layout.weight!=weight){layout.height=height;layout.weight=weight;workspace.setLayoutParams(layout);}
-    panel.setVisibility(nativePage?View.VISIBLE:View.GONE);panel.setGlassActive(nativePage);
+    panel.setVisibility(nativePage?View.VISIBLE:View.GONE);panel.setGlassActive(nativePage&&!ownsInsets());
   }
 
   private void updateNativeInsets(){
@@ -138,10 +153,10 @@ final class AppHub {
     bridge.show(page);
     // Keep the native scroll edge consistent outside and inside the clear lens.
     // GlassBackdrop draws only this background, never the footer's controls.
-    bar.setBackground(page==CHAT?null:EnvironmentWorkspaceStyle.scrollEdge(a));
-    panel.setScrollEdge(page==CHAT?null:bar);
+    bar.setBackground(ownsInsets()||page==CHAT?null:EnvironmentWorkspaceStyle.scrollEdge(a));
+    panel.setScrollEdge(ownsInsets()||page==CHAT?null:bar);
     // Faded rows must not be activated through the empty gaps in the dock.
-    bar.setClickable(page!=CHAT);bar.setFocusable(false);
+    bar.setClickable(!ownsInsets()&&page!=CHAT);bar.setFocusable(false);
     ReferenceUi.markWorkspaceNav(workspaceTabs,page);
   }
   void onAppearanceChanged(){
@@ -233,62 +248,4 @@ final class AppHub {
   void settings(){rendered="settings-workspace";settingsWorkspace.show();}
   void network(){show(NETWORK);}
   void networkFor(int slot){networkTab=0;networkWorkspace.focus(slot);select(NETWORK);}
-  void text(String title,String value){ReferenceUi.message(a,title,value);}
-  private void topicSheet(String title,String[][] sections){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,title).asSheet();
-    LinearLayout card=ReferenceUi.modalGroup(a);
-    for(String[] s:sections)ReferenceUi.modalTopicItem(card,s[0],s[1],s[2]);
-    d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    d.show();
-  }
-  void about(){
-    LinearLayout box=layout("关于元婴期院士","版本信息、功能说明与隐私边界",false);
-    LinearLayout hero=ReferenceUi.modalGroup(a);
-    hero.setPadding(a.dp(16),a.dp(16),a.dp(16),a.dp(14));
-    LinearLayout head=DesignUi.row(a);head.setGravity(Gravity.CENTER_VERTICAL);
-    ImageView mark=new ImageView(a);mark.setImageDrawable(new ReferenceUi.IconTileDrawable(a,"brand",44,false,true));
-    mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(a.dp(44),a.dp(44));mp.setMarginEnd(a.dp(13));
-    head.addView(mark,mp);
-    LinearLayout titles=DesignUi.column(a);
-    titles.addView(ReferenceUi.heroTitle(a,"元婴期院士"));
-    LinearLayout statusRow=DesignUi.row(a);statusRow.setGravity(Gravity.CENTER_VERTICAL);statusRow.setPadding(0,a.dp(5),0,0);
-    ImageView led=new ImageView(a);led.setImageDrawable(new ReferenceUi.HaloDotDrawable(a,ReferenceUi.greenInk()));
-    led.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(a.dp(10),a.dp(10));lp.setMarginEnd(a.dp(6));
-    statusRow.addView(led,lp);
-    TextView sub=ReferenceUi.crisp(ReferenceUi.workspaceText(a,"独立 Chromium "+CefriumEngine.chromiumVersion(),ReferenceUi.SECONDARY_SIZE,ReferenceUi.greenInk(),false));
-    sub.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    statusRow.addView(sub,new LinearLayout.LayoutParams(-2,-2));
-    TextView pledge=ReferenceUi.crisp(ReferenceUi.workspaceText(a," · 零广告零遥测",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
-    statusRow.addView(pledge,new LinearLayout.LayoutParams(0,-2,1));
-    titles.addView(statusRow,new LinearLayout.LayoutParams(-1,-2));
-    head.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
-    hero.addView(head,new LinearLayout.LayoutParams(-1,-2));
-    String abi=android.os.Build.SUPPORTED_ABIS!=null&&android.os.Build.SUPPORTED_ABIS.length>0?android.os.Build.SUPPORTED_ABIS[0]:"未知";
-    LinearLayout specs=ReferenceUi.specStrip(a,new String[][]{{"版本","v"+AppVersion.name(a)},{"设备架构",abi},{"隔离","多环境独立"}});
-    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);sp.topMargin=a.dp(13);
-    hero.addView(specs,sp);
-    box.addView(hero,new LinearLayout.LayoutParams(-1,-2));
-    ReferenceUi.modalSection(box,"帮助与说明");
-    LinearLayout docs=ReferenceUi.modalGroup(a);
-    ReferenceUi.modalRowAction(docs,"info","功能介绍",false,()->topicSheet("功能介绍",new String[][]{
-      {"window","多环境独立隔离","最多 8 个独立环境，支持分组、备注和收藏。"},
-      {"browser","官方网页与文件传输","官方 ChatGPT 网页、图片与文件上传、下载。"},
-      {"shield","固定出口与隐私自检","固定出口、隐私保护与环境自检。"}
-    }));
-    ReferenceUi.modalRowAction(docs,"book","使用帮助",false,()->topicSheet("使用帮助",new String[][]{
-      {"new","环境创建与编辑","在环境列表新建或编辑环境。编辑页分为基本信息、网络配置、浏览器与使用偏好。"},
-      {"globe","登录、网络与下载","各环境分别登录，网络页对应所属环境；应用设置管理默认入口与权限，下载页统一汇总全部文件。"},
-      {"shield","保护等级与边界","保护等级改变后会重新加载连接。草稿保存不会应用设置。尚未开放的能力列在功能支持范围。"}
-    }));
-    ReferenceUi.modalRowAction(docs,"file","第三方许可",false,()->topicSheet("第三方许可",new String[][]{
-      {"file","核心开源组件","内置 Mihomo（GPL-3.0）、Cefrium（LGPL-3.0，内嵌 Chromium "+CefriumEngine.chromiumVersion()+"）与 AndroidX 随软件保留各自许可。"}
-    }));
-    ReferenceUi.modalRowAction(docs,"shield","隐私说明",false,()->topicSheet("隐私说明",new String[][]{
-      {"shield","零广告零遥测","没有广告或遥测。网络配置与检查基线按环境加密保存。"},
-      {"globe","授权联网自检","联网自检每次需要授权，结果只覆盖对应路径。"}
-    }));
-    box.addView(docs,new LinearLayout.LayoutParams(-1,-2));
-  }
 }

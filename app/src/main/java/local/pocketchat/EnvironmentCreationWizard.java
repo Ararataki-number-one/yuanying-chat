@@ -34,7 +34,7 @@ final class EnvironmentCreationWizard {
   ScrollView scrollView;
   TextView stepCaption,stepError;
   EditText name,customHomeInput;
-  ReferenceUi.Modal exitPrompt;
+  boolean confirmingExit;
   int step,prevStep=-1,sourceType,sourceSlot;
   String title,group="",notes="",homeUrl=BrowserPreferences.DEFAULT_URL;
   boolean makeDefault,customHomeMode;
@@ -118,11 +118,9 @@ final class EnvironmentCreationWizard {
         ||sourceType!=0||makeDefault||customHomeMode||!BrowserPreferences.DEFAULT_URL.equals(homeUrl)
         ||!fpState.digest().equals(initialFpDigest);
     if(!dirty){dialog.dismiss();return;}
-    if(exitPrompt!=null&&exitPrompt.isShowing())return;
-    exitPrompt=new ReferenceUi.Modal(a,"放弃创建环境？").hideClose();
-    exitPrompt.body.addView(ReferenceUi.modalWarning(a,"info","未保存的环境配置将被放弃","退出后，本次填写的环境信息、网络来源与指纹设置不会保存。"),new LinearLayout.LayoutParams(-1,-2));
-    exitPrompt.buttons("继续填写",exitPrompt::dismiss,"放弃创建",()->{exitPrompt.dismiss();dialog.dismiss();});
-    exitPrompt.show();
+    if(confirmingExit)return;
+    confirmingExit=true;
+    HomeManagementSheets.confirmExit(a,()->confirmingExit=false,dialog::dismiss);
   }
 
   void render(){

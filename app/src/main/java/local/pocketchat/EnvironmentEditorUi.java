@@ -545,7 +545,7 @@ final class EnvironmentEditorUi {
     };
     Button netButton=softPrimary(a,"配置网络",()->{
       if(!saveDraftWithSecrets(a,identity,read.get(),fpState))return;
-      a.getIntent().removeExtra("returnToEnvironmentList");dialog.dismiss();a.status("编辑内容已保存为草稿");a.hub.select(AppHub.NETWORK);
+      a.getIntent().removeExtra("returnToEnvironmentList");dialog.dismiss();a.status("编辑内容已保存为草稿");a.hub.networkFor(identity.slot);a.hub.networkWorkspace.openEditor(identity.slot,false);
     });
     Ui.Icon netArrow=new Ui.Icon("chevron-right",appleBlue());
     int arrowSz=a.dp(15);

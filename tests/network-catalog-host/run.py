@@ -24,7 +24,7 @@ jar = args.json_jar.resolve()
 if not jar.is_file():
     parser.error('--json-jar must point to an org.json JAR')
 sources = [root / 'app/src/main/java/local/pocketchat' / name for name in (
-    'J.java', 'Sha256.java', 'NetworkRoutePolicy.java', 'NetworkCatalog.java', 'SealedFileIo.java',
+    'J.java', 'Sha256.java', 'NetworkRoutePolicy.java', 'NetworkCatalog.java', 'NetworkImportInput.java', 'SealedFileIo.java',
     'NetworkShareSnapshot.java', 'NetworkShareJson.java', 'NetworkSubscriptionCatalogPolicy.java')]
 sources.append(root / 'tests/sealed-file-host/android/util/AtomicFile.java')
 sources += sorted(pathlib.Path(__file__).parent.rglob('*.java'))

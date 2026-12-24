@@ -15,8 +15,8 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.preference.*
 import io.github.neoruaa.glasmio.ui.*
 
-/** Existing security sheets and environment actions keep their original owners. */
-internal class SettingsComposeScreen(private val host: AppSettingsActivity) {
+/** Both the standalone activity and an environment owner display the same settings workspace. */
+internal class SettingsComposeScreen(private val host: ThemedActivity) {
     private var revision by mutableIntStateOf(0)
     private var status by mutableStateOf("")
     private var rebuilding by mutableStateOf(false)
@@ -47,7 +47,8 @@ internal class SettingsComposeScreen(private val host: AppSettingsActivity) {
         val s = workspaceStrings()
         val version = remember { AppVersion.name(host) }
         var showNotes by remember { mutableStateOf(false) }
-        PocketGlasmioScaffold(host, AppHub.SETTINGS, s("设置", "Settings")) {
+        val hub = (host as? MainActivity)?.hub
+        PocketGlasmioScaffold(host, AppHub.SETTINGS, s("设置", "Settings"), select = hub?.let { it::select }) {
             item("identity") { Identity(s, version) }
             item("startup") { StartupPreferences(s) }
             item("services") { ServicePreferences(s) }
@@ -176,7 +177,9 @@ internal class SettingsComposeScreen(private val host: AppSettingsActivity) {
 
     @Composable
     private fun ServicePreferences(s: WorkspaceStrings) {
-        val identity = remember(revision) { host.workspaceIdentity() }
+        val identity = remember(revision) {
+            if (host is AppSettingsActivity) host.workspaceIdentity() else BrowserSettingsUi.workspaceIdentity(host)
+        }
         val browserDetail = remember(revision, s) {
             if (identity == null) s("暂时不可用", "Unavailable")
             else Profiles.display(host, identity.slot) + " · " + BrowserPreferences.homeLabel(Profiles.context(host, identity.slot))

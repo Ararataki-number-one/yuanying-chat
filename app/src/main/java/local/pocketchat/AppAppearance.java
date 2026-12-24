@@ -25,10 +25,15 @@ final class AppAppearance {
   static boolean dark(){return dark;}
   static boolean warm(){return currentPalette==AppearanceColors.SAND;}
   static int paletteId(){return currentPalette;}
-  static void showPicker(Activity a){
-    ReferenceUi.Modal sheet=new ReferenceUi.Modal(a,"切换外观").asSheet();
-    sheet.body.addView(new AppearancePicker(a,sheet::dismiss));
-    sheet.show();
+  static void showPicker(Activity a){AppearancePicker.show(a);}
+  private static final String WEB_SYNC="syncWebAppearance";
+  private static boolean syncWeb=true,webDark;
+  static boolean syncWeb(){return syncWeb;}
+  static boolean webDark(){return webDark;}
+  static void syncWeb(Context context,boolean enabled){
+    AppSettings.put(context,WEB_SYNC,String.valueOf(enabled));
+    refresh(context);
+    context.sendBroadcast(new Intent(context.getPackageName()+".APPEARANCE_CHANGED").setPackage(context.getPackageName()));
   }
   static void resizeSheets(Activity owner){
     for(Dialog d:new ArrayList<>(dialogs)){
@@ -66,7 +71,10 @@ final class AppAppearance {
     Configuration cfg=overrideConfig!=null?overrideConfig:context.getResources().getConfiguration();
     boolean system=(cfg.uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
     int next=AppearanceColors.palette(selected,system);
-    boolean changed=next!=currentPalette||!selected.equals(mode);
+    boolean sync=AppSettings.bool(context,WEB_SYNC,true);
+    boolean pagesDark=sync?next==AppearanceColors.NIGHT:system;
+    boolean changed=next!=currentPalette||!selected.equals(mode)||syncWeb!=sync||webDark!=pagesDark;
+    syncWeb=sync;webDark=pagesDark;
     mode=selected;currentPalette=next;dark=next==AppearanceColors.NIGHT;palette();
     if(!changed)return;
     PocketThemeState.changed();
@@ -92,7 +100,9 @@ final class AppAppearance {
     Window.Callback owner=w.getCallback();
     boolean edge=owner instanceof WindowHomeActivity||owner instanceof DownloadCenterActivity
         ||owner instanceof AppSettingsActivity||owner instanceof EnvironmentConfigBackupActivity
-        ||owner instanceof BrandLaunchActivity;
+        ||owner instanceof BrandLaunchActivity||owner instanceof NetworkImportActivity
+        ||owner instanceof AppUpdateActivity||owner instanceof EnvironmentResetActivity||owner instanceof EnvironmentDeleteActivity
+        ||owner instanceof MainActivity&&((MainActivity)owner).hub!=null&&((MainActivity)owner).hub.ownsInsets();
     if(edge)w.setDecorFitsSystemWindows(false);
     w.setStatusBarColor(edge?Color.TRANSPARENT:ReferenceUi.CHAT_BG);
     w.setNavigationBarColor(edge?Color.TRANSPARENT:DesignUi.CARD);
@@ -188,7 +198,6 @@ final class AppAppearance {
   }
   private static void apply(View v,boolean secondary){
     if(v instanceof com.cefrium.CefriumSurfaceContainer)return;
-    if(v instanceof AppearancePicker)((AppearancePicker)v).sync();
     NativeControls.prepare(v,secondary);
     drawable(v.getBackground());
     if(v instanceof TextView){

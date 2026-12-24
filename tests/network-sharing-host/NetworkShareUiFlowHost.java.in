@@ -9,40 +9,55 @@ public final class NetworkShareUiFlowHost {
  static void retry(Activity a,Prepared p,int side){retried=side;}
  static void node(Activity a,JSONObject source,String name){nodeCalls++;}
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);checks++;}
- static void reset(){NativeNetwork.pending.clear();NativeNetwork.requested.clear();ReferenceUi.latest=null;DesignUi.actions.clear();payload=null;delivered=null;retried=-1;nodeCalls=0;NetworkCatalog.failIndex=false;}
+ static void reset(){NativeNetwork.pending.clear();NativeNetwork.requested.clear();NetworkShareSheet.latest=null;NetworkShareSheet.actions.clear();payload=null;delivered=null;retried=-1;nodeCalls=0;NetworkCatalog.failIndex=false;}
  static JSONObject node(String name)throws Exception{return J.obj("name",name,"type","socks5","server","127.0.0.1","port",1080);}
  static Prepared pair()throws Exception{Prepared p=new Prepared("Route","route");p.nodes[0]=node("Entry");p.nodes[1]=node("Exit");return p;}
  static final String KEY="a".repeat(64),OTHER="b".repeat(64);
  static void answer(boolean ok,String key){NativeNetwork.pending.remove(0).done(ok,"SYNTHETIC_RAW_PASSWORD_URL_TOKEN",J.arr("Selected"),ok?J.arr(J.obj("configFingerprint",key,"configFingerprintVersion",1)):new JSONArray(),null);}
  public static void main(String[] args)throws Exception{
-  reset();Activity a=new Activity();Prepared p=pair();ReferenceUi.Modal wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,KEY);answer(true,KEY);check(payload!=null&&payload.kind.equals("route"),"Complete requested route payload");
-  reset();p=pair();wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(false,"");check(NativeNetwork.pending.size()==1,"Exit still checked after entry failure");answer(true,KEY);check(payload==null&&ReferenceUi.latest.title.equals("分享整条线路"),"Partial request keeps route title and has no payload");check(DesignUi.actions.containsKey("仅分享出口")&&DesignUi.actions.containsKey("重试入口"),"Partial route requires explicit narrow or same-side retry");check(!ReferenceUi.latest.notes.toString().contains("SYNTHETIC_RAW_PASSWORD_URL_TOKEN"),"Raw native secret never appears");DesignUi.actions.get("仅分享出口").run();check(payload!=null&&payload.kind.equals("exit")&&payload.entry==null,"Only explicit narrowing creates exit payload");
-  reset();p=pair();wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,KEY);answer(false,"");check(payload==null&&ReferenceUi.latest.title.equals("分享整条线路")&&DesignUi.actions.containsKey("仅分享入口")&&DesignUi.actions.containsKey("重试出口"),"Symmetric exit failure explicit route choice");
-  reset();p=pair();wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(false,"");answer(false,"");check(payload==null&&DesignUi.actions.containsKey("重试入口")&&DesignUi.actions.containsKey("重试出口"),"Both failures produce no portable payload");
-  reset();p=pair();p.verified[1]=true;wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,KEY);check(NativeNetwork.requested.equals(Arrays.asList("entry"))&&payload!=null,"Retry reuses already verified successful side");
-  reset();p=pair();wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,OTHER);answer(true,KEY);check(payload==null&&p.nodes[0]==null&&p.problems[0].code.equals("IDENTITY_MISMATCH"),"Fingerprint mismatch excluded with typed reason");
-  reset();p=pair();wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);a.destroyed=true;answer(true,KEY);check(payload==null&&NativeNetwork.pending.isEmpty(),"Destroyed Activity ignores late native callback");
-  reset();a=new Activity();p=pair();wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);wait.dismiss();answer(true,KEY);check(payload==null&&NativeNetwork.pending.isEmpty(),"Dismissed progress ignores late native callback");
-  reset();a=new Activity();p=pair();p.nodes[0]=null;p.problems[0]=problem("SUBSCRIPTION_CACHE","UNREADABLE",0);wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);check(NativeNetwork.requested.equals(Arrays.asList("exit")),"Read-stage entry failure still independently checks exit");answer(true,KEY);check(payload==null&&DesignUi.actions.containsKey("仅分享出口"),"Read-stage failure cannot silently narrow payload");DesignUi.actions.get("仅分享出口").run();check(payload!=null&&payload.entry==null&&payload.exit!=null,"Explicit read-stage narrowing contains verified exit only");
-  reset();a=new Activity();p=pair();p.nodes[1]=null;p.problems[1]=problem("SUBSCRIPTION_CACHE","UNREADABLE",1);wait=new ReferenceUi.Modal(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);check(NativeNetwork.requested.equals(Arrays.asList("entry")),"Read-stage subscribed exit failure still checks entry");answer(true,KEY);check(payload==null&&DesignUi.actions.containsKey("仅分享入口"),"Exit read-stage failure retains route before explicit narrow");
-  for(String availability:new String[]{"budget","unavailable"}){reset();JSONObject source=J.obj("role","entry","url","https://entry.invalid/sub?token=test","detail",J.obj("shareAvailability",availability));nodeMenu(new Activity(),source,"Entry|Selected");check(DesignUi.actions.size()==2,"Cache miss retains subscription and explicit selected-node share actions for "+availability);DesignUi.actions.get("仅分享此节点").run();check(nodeCalls==1,"Explicit single-node choice invokes selected-node fallback for "+availability);DesignUi.actions.get("分享入口订阅").run();check(sharedAddress.equals("https://entry.invalid/sub?token=test"),"Default subscription action carries only its address for "+availability);}
-  reset();nodeMenu(new Activity(),J.obj("role","entry","url","https://entry.invalid/sub?token=test","detail",J.obj("shareAvailability","unsupported-format")),"Entry|Selected");check(DesignUi.actions.size()==1&&DesignUi.actions.containsKey("分享入口订阅"),"Unsupported URI/Base64 node format still permits sharing the subscription URL");DesignUi.actions.get("分享入口订阅").run();check(sharedAddress.equals("https://entry.invalid/sub?token=test"),"Unsupported node format does not enter the node extraction path");
+  reset();Activity a=new Activity();Prepared p=pair();NetworkShareSheet wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,KEY);answer(true,KEY);check(payload!=null&&payload.kind.equals("route"),"Complete requested route payload");
+  reset();p=pair();wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(false,"");check(NativeNetwork.pending.size()==1,"Exit still checked after entry failure");answer(true,KEY);check(payload==null&&NetworkShareSheet.latest.title.equals("分享整条线路"),"Partial request keeps route title and has no payload");check(NetworkShareSheet.actions.containsKey("仅分享出口")&&NetworkShareSheet.actions.containsKey("重试入口"),"Partial route requires explicit narrow or same-side retry");check(!NetworkShareSheet.latest.notes.toString().contains("SYNTHETIC_RAW_PASSWORD_URL_TOKEN"),"Raw native secret never appears");NetworkShareSheet.actions.get("仅分享出口").run();check(payload!=null&&payload.kind.equals("exit")&&payload.entry==null,"Only explicit narrowing creates exit payload");
+  reset();p=pair();wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,KEY);answer(false,"");check(payload==null&&NetworkShareSheet.latest.title.equals("分享整条线路")&&NetworkShareSheet.actions.containsKey("仅分享入口")&&NetworkShareSheet.actions.containsKey("重试出口"),"Symmetric exit failure explicit route choice");
+  reset();p=pair();wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(false,"");answer(false,"");check(payload==null&&NetworkShareSheet.actions.containsKey("重试入口")&&NetworkShareSheet.actions.containsKey("重试出口"),"Both failures produce no portable payload");
+  reset();p=pair();p.verified[1]=true;wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,KEY);check(NativeNetwork.requested.equals(Arrays.asList("entry"))&&payload!=null,"Retry reuses already verified successful side");
+  reset();p=pair();wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);answer(true,OTHER);answer(true,KEY);check(payload==null&&p.nodes[0]==null&&p.problems[0].code.equals("IDENTITY_MISMATCH"),"Fingerprint mismatch excluded with typed reason");
+  reset();p=pair();wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);a.destroyed=true;answer(true,KEY);check(payload==null&&NativeNetwork.pending.isEmpty(),"Destroyed Activity ignores late native callback");
+  reset();a=new Activity();p=pair();wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);wait.dismiss();answer(true,KEY);check(payload==null&&NativeNetwork.pending.isEmpty(),"Dismissed progress ignores late native callback");
+  reset();a=new Activity();p=pair();p.nodes[0]=null;p.problems[0]=problem("SUBSCRIPTION_CACHE","UNREADABLE",0);wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);check(NativeNetwork.requested.equals(Arrays.asList("exit")),"Read-stage entry failure still independently checks exit");answer(true,KEY);check(payload==null&&NetworkShareSheet.actions.containsKey("仅分享出口"),"Read-stage failure cannot silently narrow payload");NetworkShareSheet.actions.get("仅分享出口").run();check(payload!=null&&payload.entry==null&&payload.exit!=null,"Explicit read-stage narrowing contains verified exit only");
+  reset();a=new Activity();p=pair();p.nodes[1]=null;p.problems[1]=problem("SUBSCRIPTION_CACHE","UNREADABLE",1);wait=new NetworkShareSheet(a,"wait");verifyPrepared(a,wait,p,0,KEY,KEY);check(NativeNetwork.requested.equals(Arrays.asList("entry")),"Read-stage subscribed exit failure still checks entry");answer(true,KEY);check(payload==null&&NetworkShareSheet.actions.containsKey("仅分享入口"),"Exit read-stage failure retains route before explicit narrow");
+  for(String availability:new String[]{"budget","unavailable"}){reset();JSONObject source=J.obj("role","entry","url","https://entry.invalid/sub?token=test","detail",J.obj("shareAvailability",availability));nodeMenu(new Activity(),source,"Entry|Selected");check(NetworkShareSheet.actions.size()==2,"Cache miss retains subscription and explicit selected-node share actions for "+availability);NetworkShareSheet.actions.get("仅分享此节点").run();check(nodeCalls==1,"Explicit single-node choice invokes selected-node fallback for "+availability);NetworkShareSheet.actions.get("分享入口订阅").run();check(sharedAddress.equals("https://entry.invalid/sub?token=test"),"Default subscription action carries only its address for "+availability);}
+  reset();nodeMenu(new Activity(),J.obj("role","entry","url","https://entry.invalid/sub?token=test","detail",J.obj("shareAvailability","unsupported-format")),"Entry|Selected");check(NetworkShareSheet.actions.size()==1&&NetworkShareSheet.actions.containsKey("分享入口订阅"),"Unsupported URI/Base64 node format still permits sharing the subscription URL");NetworkShareSheet.actions.get("分享入口订阅").run();check(sharedAddress.equals("https://entry.invalid/sub?token=test"),"Unsupported node format does not enter the node extraction path");
   reset();NetworkCatalog.failIndex=true;JSONObject fallback=selected(new NetworkCatalog(new Activity()),new JSONObject(),NetworkShareCodec.provider(node("Selected")),"Entry|Selected","entry",KEY);check(fallback.getString("name").equals("Selected"),"Optional index failure falls back to selected immutable source");
   System.out.println(J.obj("passed",checks,"actualAndroidExecution",false,"actualNativeExecution",false,"scope","Exact production Prepared/verifyPrepared/show partial-route methods with explicit Activity/native adapters").toString());
  }
 }
 class Activity extends android.content.Context {boolean destroyed;Activity(){super("ui");}boolean isDestroyed(){return destroyed;}}
-class LinearLayout {
- int count; int getChildCount(){return count;}
- void addView(Object view, LayoutParams params){count++;}
- static class LayoutParams {int topMargin; LayoutParams(int w,int h){}}
+// Compose rendering boundary. Keep production actions, cancellation and errors observable.
+class NetworkShareSheet {
+ static final List<Runnable> choices=new ArrayList<>();
+ static final Map<String,Runnable> actions=new LinkedHashMap<>();
+ static NetworkShareSheet latest;
+ static boolean cancelOnShow;
+ final List<String> notes=new ArrayList<>();
+ final String title;
+ String status="",failure="",url="";
+ boolean showing=true,enabled=true;
+ NetworkShareSheet(Activity a,String title){this.title=title;latest=this;}
+ void action(String label,Runnable run){
+   if(title.equals("选择本次分享的入口"))choices.add(run);
+   else actions.put(label,run);
+ }
+ void primary(String label,Runnable run){actions.put(label,run);}
+ void address(String value){url=value;}
+ void error(String text){failure=text;status="";enabled=true;}
+ void note(String text){notes.add(text);}
+ void progress(String text){status=text;show();}
+ void show(){if(cancelOnShow)showing=false;}
+ void dismiss(){showing=false;}
+ boolean isShowing(){return showing;}
+ boolean isEnabled(){return enabled;}
+ void setEnabled(boolean value){enabled=value;}
 }
-class ReferenceUi {
- static LinearLayout modalGroup(Activity a){return new LinearLayout();}
- static LinearLayout modalInfo(Activity a,String icon,String heading,String note){return new LinearLayout();}
- static void modalRowAction(LinearLayout group,String icon,String label,boolean strong,Runnable action){group.count++;DesignUi.action(group,label,strong,action);}
- static void modalFooterNote(LinearLayout body,String note){}
- static Modal latest;static class Modal{final LinearLayout body=new LinearLayout();Modal asSheet(){return this;}final String title;final List<String> notes=new ArrayList<>();boolean showing=true;Modal(Activity a,String title){this.title=title;latest=this;}void note(String s){notes.add(s);}boolean isShowing(){return showing;}void dismiss(){showing=false;}void show(){}void buttons(String a,Runnable b,String c,Runnable d){}}static void message(Activity a,String title,String text){}}
-class DesignUi {static int dp(Activity a,int value){return value;}static final Map<String,Runnable> actions=new LinkedHashMap<>();static void action(Object body,String label,boolean strong,Runnable action){actions.put(label,action);}}
+class PocketGlasmioDialogs {static void info(Activity a,String title,String message){}}
 
 class NetworkWorkspaceUi {static String nodeName(String name){return name;}}

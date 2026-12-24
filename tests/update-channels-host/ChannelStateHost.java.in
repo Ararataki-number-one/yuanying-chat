@@ -8,7 +8,7 @@ import org.json.*;
 public final class ChannelStateHost {
   @CHANNEL_METHODS@
   final Object context=new Object();final Prefs prefs;
-  long id=-1,verifiedSerial=5,latestCheckedAt=123,latestRevision,received=99,total=100,bytesPerSecond=25,packageStoredBytes=99;
+  long id=-1,verifiedSerial=5,latestCheckedAt=123,latestRevision,received=99,total=100,bytesPerSecond=25,packageStoredBytes=99,reusedBytes=0;
   final AtomicLong generation=new AtomicLong(),verifySerial=new AtomicLong();
   final java.util.concurrent.Executor worker=Runnable::run;
   boolean downloadRequested,transferRunning,userPaused;String state="idle",raw="cached metadata";

@@ -5,20 +5,10 @@ import android.app.Dialog;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.CancellationSignal;
-import android.view.Gravity;
-import android.view.View;
-import android.view.Window;
 import android.view.WindowManager;
-import android.widget.Button;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.CompoundButton;
-import android.widget.TextView;
 import java.lang.ref.WeakReference;
 
 /** Native Android Biometric / Device-Credential App Lock and FLAG_SECURE recents/screenshot privacy shield. */
@@ -42,11 +32,15 @@ final class AppLockManager {
   private static Runnable pendingLegacySuccess, pendingLegacyCancel;
 
   /** A newly shown Dialog would otherwise sit above the resume-time app lock. */
-  static boolean canPresentSheet(ThemedActivity owner) {
+  static boolean shieldVisible() {
     Dialog shield = activeShieldRef.get();
+    return shield != null && shield.isShowing();
+  }
+
+  static boolean canPresentSheet(ThemedActivity owner) {
     return !owner.isFinishing() && !owner.isDestroyed() && owner.hasWindowFocus()
         && owner.getLifecycle().getCurrentState() == androidx.lifecycle.Lifecycle.State.RESUMED
-        && (shield == null || !shield.isShowing());
+        && !shieldVisible();
   }
 
   static boolean isLockEnabled(Context c) {
@@ -177,43 +171,10 @@ final class AppLockManager {
       // Shield belongs to a different/previous Activity: dismiss stale dialog and attach to current Activity.
       dismissShield();
     }
-    Dialog shield = new ThemedDialog(a, android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen);
-    shield.setCancelable(false);
-    shield.setCanceledOnTouchOutside(false);
-    LinearLayout box = DesignUi.column(a);
-    box.setGravity(Gravity.CENTER);
-    box.setPadding(DesignUi.dp(a, 28), DesignUi.dp(a, 28), DesignUi.dp(a, 28), DesignUi.dp(a, 28));
-    box.setBackgroundColor(ReferenceUi.canvasBg());
-
-    ImageView emblem = new ImageView(a);
-    emblem.setImageDrawable(new ReferenceUi.IconTileDrawable(a, "shield", 64, false, true));
-    box.addView(emblem, new LinearLayout.LayoutParams(DesignUi.dp(a, 64), DesignUi.dp(a, 64)));
-
-    TextView title = ReferenceUi.heroTitle(a, "元婴期院士已锁定");
-    title.setGravity(Gravity.CENTER);
-    title.setPadding(0, DesignUi.dp(a, 18), 0, DesignUi.dp(a, 6));
-    box.addView(title, new LinearLayout.LayoutParams(-1, -2));
-
-    TextView sub = ReferenceUi.workspaceText(a, "验证指纹、面容或设备锁屏密码以访问隔离环境", ReferenceUi.SECONDARY_SIZE, ReferenceUi.secondaryInk(), false);
-    sub.setGravity(Gravity.CENTER);
-    sub.setPadding(0, 0, 0, DesignUi.dp(a, 24));
-    box.addView(sub, new LinearLayout.LayoutParams(-1, -2));
-
-    Button unlockBtn = ReferenceUi.button(a, "立即验证解锁", true, () -> promptForShield(a));
-    ReferenceControls.stylePill(unlockBtn, true, false);
-    box.addView(unlockBtn, new LinearLayout.LayoutParams(DesignUi.dp(a, 220), -2));
-
-    shield.setContentView(box);
-    Window w = shield.getWindow();
-    if (w != null) {
-      w.setBackgroundDrawable(new ColorDrawable(ReferenceUi.canvasBg()));
-      w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-      w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-      AppAppearance.window(w);
-    }
-    activeShieldRef = new WeakReference<>(shield);
-    activeShieldActivityRef = new WeakReference<>(a);
     try {
+      Dialog shield = new LockShield(a, () -> promptForShield(a));
+      activeShieldRef = new WeakReference<>(shield);
+      activeShieldActivityRef = new WeakReference<>(a);
       shield.show();
     } catch (RuntimeException failed) {
       // Fail-closed: never leave protected activity UI exposed if the fullscreen lock shield could not show.
@@ -224,10 +185,6 @@ final class AppLockManager {
         try { a.finish(); } catch (RuntimeException ignored) {}
       }
       return;
-    }
-    if (ReferenceUi.animationsEnabled()) {
-      emblem.setScaleX(0.82f); emblem.setScaleY(0.82f); emblem.setAlpha(0f);
-      emblem.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
     }
     promptForShield(a);
   }
@@ -246,12 +203,12 @@ final class AppLockManager {
     }
     DeviceSecurity sec = checkDeviceSecurity(a);
     if (sec == DeviceSecurity.NOT_SET) {
-      ReferenceUi.message(a, "未设置系统锁屏", "请先在手机「系统设置 → 安全」中设置指纹、面容或锁屏密码，再开启应用锁。");
+      showAuthIssue(a, "未设置系统锁屏", "请先在手机「系统设置 → 安全」中设置指纹、面容或锁屏密码，再开启应用锁。");
       if (onCancel != null) onCancel.run();
       return;
     }
     if (sec == DeviceSecurity.UNKNOWN) {
-      ReferenceUi.message(a, "安全验证暂不可用", "无法查询系统锁屏状态，为保障隔离环境安全已保持锁定，请稍后重试。");
+      showAuthIssue(a, "安全验证暂不可用", "无法查询系统锁屏状态，为保障隔离环境安全已保持锁定，请稍后重试。");
       if (onCancel != null) onCancel.run();
       return;
     }
@@ -306,89 +263,33 @@ final class AppLockManager {
     return true;
   }
 
+  private static void showAuthIssue(Activity a, String title, String message) {
+    Dialog shield = activeShieldRef.get();
+    if (shield instanceof LockShield && shield.isShowing()) {
+      ((LockShield) shield).showIssue(message);
+    } else {
+      PocketGlasmioDialogs.info(a, title, message);
+    }
+  }
+
   static void showSettingsSheet(Activity a, Runnable refresh) {
     if (a == null || a.isFinishing() || a.isDestroyed()) return;
-    ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "应用锁与隐私防窥").asSheet();
-    LinearLayout body = dialog.body;
+    AppLockComposeSheet.show(a, refresh);
+  }
 
-    LinearLayout stripHost = DesignUi.column(a);
-    LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(-1, -2);
-    hostLp.bottomMargin = DesignUi.dp(a, 4);
-    body.addView(stripHost, hostLp);
-
-    ReferenceUi.modalSection(body, "安全开关（全局生效）");
-    LinearLayout switchCard = ReferenceUi.modalGroup(a);
-    body.addView(switchCard, new LinearLayout.LayoutParams(-1, -2));
-
-    ReferenceUi.modalSection(body, "切后台自动锁定时间");
-    LinearLayout timeoutGroup = ReferenceUi.modalGroup(a);
-    body.addView(timeoutGroup, new LinearLayout.LayoutParams(-1, -2));
-
-    final Runnable[] renderRef = {null};
-    Runnable render = () -> {
-      boolean locked = isLockEnabled(a);
-      int sec = timeoutSec(a);
-      boolean blur = isPrivacyBlurEnabled(a);
-
-      stripHost.removeAllViews();
-      LinearLayout strip = ReferenceUi.specStrip(a, new String[][]{
-          {"应用锁", locked ? "已开启" : "已关闭"},
-          {"自动锁定", locked ? AppLockPolicy.timeoutShort(sec) : "未启用"},
-          {"防截屏", blur ? "已开启" : "已关闭"}
-      });
-      strip.setBackground(new ReferenceUi.CardSurfaceDrawable(a, 16f));
-      stripHost.addView(strip, new LinearLayout.LayoutParams(-1, -2));
-
-      switchCard.removeAllViews();
-      CompoundButton lockSwitch = ReferenceUi.modalSwitchRow(switchCard, "生物识别 / 锁屏密码应用锁", locked);
-      lockSwitch.setOnCheckedChangeListener((btn, wantOn) -> {
-        if (wantOn == isLockEnabled(a)) return;
-        // Revert visually until system authentication completes cleanly.
-        lockSwitch.setChecked(!wantOn);
-        authenticate(a,
-            wantOn ? "验证并开启应用锁" : "验证并关闭应用锁",
-            wantOn ? "验证通过后每次冷启动或离开超时将要求解锁" : "验证通过后关闭应用锁",
-            () -> {
-              lastKnownLockEnabled = wantOn;
-              AppSettings.put(a, KEY_ENABLED, String.valueOf(wantOn));
-              if (wantOn) recordUnlocked(a);
-              if (refresh != null) refresh.run();
-              if (renderRef[0] != null) renderRef[0].run();
-            },
-            () -> {});
-      });
-
-      CompoundButton blurSwitch = ReferenceUi.modalSwitchRow(switchCard, "防截屏与多任务预览隐私防窥", blur);
-      blurSwitch.setOnCheckedChangeListener((btn, wantBlur) -> {
-        AppSettings.put(a, KEY_PRIVACY_BLUR, String.valueOf(wantBlur));
-        applyPrivacyWindowFlag(a);
-        if (refresh != null) refresh.run();
-        if (renderRef[0] != null) renderRef[0].run();
-      });
-
-      timeoutGroup.removeAllViews();
-      timeoutGroup.setAlpha(locked ? 1f : (AppAppearance.dark() ? 0.74f : 0.70f));
-      int[] opts = {AppLockPolicy.TIMEOUT_IMMEDIATE, AppLockPolicy.TIMEOUT_30S, AppLockPolicy.TIMEOUT_5M};
-      String[] descs = {
-          "切回桌面或切换其他应用后立即锁定，最高安全级别",
-          "离开应用超过 30 秒后重新验证，兼顾切 App 复制验证码与隐私",
-          "离开应用超过 5 分钟后重新验证，适合高频切换场景"
-      };
-      for (int i = 0; i < opts.length; i++) {
-        final int target = opts[i];
-        ReferenceUi.modalChoice(timeoutGroup, AppLockPolicy.timeoutLabel(target), descs[i], sec == target, () -> {
-          AppSettings.put(a, KEY_TIMEOUT_SEC, String.valueOf(target));
-          if (refresh != null) refresh.run();
-          if (renderRef[0] != null) renderRef[0].run();
-        });
-      }
-      dialog.resize();
-    };
-    renderRef[0] = render;
-    render.run();
-
-    ReferenceUi.modalFooterNote(body, "应用锁调用 Android 系统原生生物识别与设备凭据框架，不采集或存储任何指纹与密码；防截屏使用系统 FLAG_SECURE，开启后系统任务列表自动隐藏内容预览。");
-    dialog.buttons("", () -> {}, "完成", dialog::dismiss);
-    dialog.show();
+  /** The toggle is only committed after the same system prompt used by the resume shield. */
+  static void requestEnabledChange(Activity a, boolean enable, Runnable changed, Runnable cancelled) {
+    if (enable == isLockEnabled(a) || authInFlight) {
+      cancelled.run();
+      return;
+    }
+    authenticate(a, enable ? "验证并开启应用锁" : "验证并关闭应用锁",
+        enable ? "验证通过后每次冷启动或离开超时将要求解锁" : "验证通过后关闭应用锁",
+        () -> {
+          lastKnownLockEnabled = enable;
+          AppSettings.put(a, KEY_ENABLED, String.valueOf(enable));
+          if (enable) recordUnlocked(a);
+          changed.run();
+        }, cancelled);
   }
 }

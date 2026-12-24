@@ -2,17 +2,10 @@ package local.pocketchat;
 
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
-import android.view.View;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.text.SimpleDateFormat;
@@ -21,84 +14,14 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /** One-tap sanitized diagnostic report for troubleshooting without leaking credentials, URLs, or IPs. */
 final class DiagnosticReport {
-  private static final ExecutorService worker=Executors.newSingleThreadExecutor();
-  private static final Handler main=new Handler(Looper.getMainLooper());
-
   private DiagnosticReport() {}
 
-  static void show(Activity a){
-    ReferenceUi.Modal d=new ReferenceUi.Modal(a,"诊断报告").subtitle("仅含脱敏运行状态 · 本地生成").asSheet();
-    String engineFull=CefriumEngine.chromiumVersion();
-    String engineShort=engineFull!=null&&engineFull.contains(".")?engineFull.substring(0,engineFull.indexOf('.')):engineFull;
-    LinearLayout specs=ReferenceUi.specStrip(a,new String[][]{
-        {"应用版本","v"+AppVersion.name(a)},
-        {"内置内核","Chromium "+(engineShort==null||engineShort.isEmpty()?"":engineShort)},
-        {"设备系统","Android "+Build.VERSION.RELEASE}
-    });
-    specs.setBackground(new ReferenceUi.CardSurfaceDrawable(a,16f));
-    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,-2);
-    sp.bottomMargin=DesignUi.dp(a,10);
-    d.body.addView(specs,sp);
+  static void show(Activity a){SettingsComposeSheets.diagnostics(a);}
 
-    LinearLayout banner=ReferenceUi.modalBanner(a,"check","已自动脱敏",
-        "不含代理账号密码、订阅链接、出口服务器地址、网页记录或登录 Cookie，可放心复制或分享排查。",true);
-    LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,-2);
-    bp.bottomMargin=DesignUi.dp(a,10);
-    d.body.addView(banner,bp);
-
-    LinearLayout card=DesignUi.column(a);
-    card.setBackground(new ReferenceUi.RecessedBoxDrawable(a,14f));
-    card.setPadding(DesignUi.dp(a,14),DesignUi.dp(a,12),DesignUi.dp(a,14),DesignUi.dp(a,12));
-    TextView preview=ReferenceUi.workspaceText(a,"正在收集脱敏诊断信息…",12,ReferenceUi.inkPrimary(),false);
-    ReferenceUi.mono(preview);
-    preview.setTextIsSelectable(true);
-    preview.setLineSpacing(0f,1.30f);
-    card.addView(preview,new LinearLayout.LayoutParams(-1,-2));
-    d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-
-    final String[] report={""};
-    d.buttons("分享报告",()->{
-      if(report[0].isEmpty())return;
-      ReferenceUi.hapticTick(d.root);
-      share(a,report[0]);
-    },"复制报告",()->{
-      if(report[0].isEmpty())return;
-      ReferenceUi.hapticConfirm(d.root);
-      ClipboardManager cm=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
-      if(cm!=null){
-        cm.setPrimaryClip(ClipData.newPlainText("PocketChat 诊断报告",report[0]));
-        d.primary().setText("已复制");
-      }
-    });
-    d.show();
-    ReferenceUi.staggerReveal(d.body,28,150);
-    View shareBtn=d.footer.getChildAt(0);
-    if(shareBtn!=null)shareBtn.setEnabled(false);
-    d.primary().setEnabled(false);
-
-    Context app=a.getApplicationContext();
-    worker.execute(()->{
-      String text;
-      try{text=build(app);}
-      catch(Exception error){text="诊断报告生成失败："+error.getClass().getSimpleName();}
-      final String sanitized=sanitize(text);
-      main.post(()->{
-        if(a.isDestroyed()||!d.isShowing())return;
-        report[0]=sanitized;
-        preview.setText(sanitized);
-        if(shareBtn!=null)shareBtn.setEnabled(true);
-        d.primary().setEnabled(true);
-        d.resize();
-      });
-    });
-  }
-
-  private static void share(Activity a,String content){
+  static void share(Activity a,String content){
     Intent intent=new Intent(Intent.ACTION_SEND);
     intent.setType("text/plain");
     intent.putExtra(Intent.EXTRA_SUBJECT,"PocketChat 诊断报告 ("+AppVersion.name(a)+")");

@@ -140,6 +140,7 @@ internal fun PocketGlasmioScaffold(
     val source = rememberLayerBackdrop()
     val bottom = rememberSharedGlassBackdrop(source, source)
     val modal = rememberDetachedSharedGlassBackdrop(bottom) { true }
+    PocketGlasmioDialogs.BindBackdrop(host, modal)
     val insets = dockInsets()
     val clearance = insets.asPaddingValues().calculateBottomPadding() +
         if (wide) 0.dp else glasmioNavigationBarStyle().surfaceHeight + glasmioNavigationBarBottomMargin(insets)

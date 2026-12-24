@@ -1,7 +1,6 @@
 package local.pocketchat;
 
 import android.graphics.Color;
-import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.SpannableString;
@@ -9,14 +8,10 @@ import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.TextView;
 import java.net.URI;
 import java.util.ArrayList;
@@ -34,10 +29,7 @@ final class ChromiumNetworkUi {
   private final ExecutorService probeWorker=Executors.newSingleThreadExecutor(r->{
     Thread t=new Thread(r,"chromium-net-probe");t.setPriority(Thread.MIN_PRIORITY);return t;
   });
-  private ReferenceUi.Modal dialog;
-  private ReferenceUi.Modal switcherDialog;
-  private TextView details;
-  private TextView verification;
+  private ChromiumNetworkSheet dialog;
   private boolean checking,measuringManual,rescanningManual,quickSwitching;
   private boolean needsFastTick;
   private String explanation="";
@@ -330,7 +322,7 @@ final class ChromiumNetworkUi {
       statusLine.setText(statusSpan);
     }
 
-    if(dialog!=null||details!=null){
+    if(dialog!=null){
       StringBuilder detailText=new StringBuilder();
       detailText.append("出口信息：").append(nodeLabel);
       if(!"出口 IP 未核验".equals(address)&&!nodeLabel.contains(address)){
@@ -346,12 +338,9 @@ final class ChromiumNetworkUi {
       detailText.append("\n\n").append(routeStatus);
       detailText.append("\n\n每 30 秒自动检测一次当前线路延迟；未取得 IP 或延迟测量时会明确标为未核验、未测。");
       explanation=detailText.toString();
-      if(details!=null&&!TextUtils.equals(details.getText(),explanation)){
-        details.setText(explanation);
-        if(dialog!=null&&dialog.isShowing())dialog.resize();
-      }
+      dialog.setDetails(explanation);
     }
-    boolean sheetOpen=(dialog!=null&&dialog.isShowing())||(switcherDialog!=null&&switcherDialog.isShowing());
+    boolean sheetOpen=dialog!=null;
     needsFastTick="连接中".equals(status)||"测速中".equals(latencyShort)
         ||sheetOpen||checking||measuringManual||rescanningManual;
     String fullSummary=(nodeLabel.isEmpty()?"":nodeLabel+" · ")+status+(latencyShort.isEmpty()?"":" · "+latencyShort);
@@ -743,48 +732,28 @@ final class ChromiumNetworkUi {
   void show(){show(false);}
   void show(boolean checkOnOpen){
     if(activity.destroyed||activity.isFinishing())return;
-    if(dialog!=null&&dialog.isShowing()){
-      if(checkOnOpen)checkRoute();
-      return;
+    if(dialog==null){
+      dialog=new ChromiumNetworkSheet(this);
+      update();
+      dialog.show();
     }
-    ReferenceUi.Modal opened=new ReferenceUi.Modal(activity,"网络情况").asSheet();
-    dialog=opened;
-    details=ReferenceUi.text(activity,"",14,ReferenceUi.TEXT,false);
-    ReferenceUi.readable(details);
-    opened.body.addView(details);
-    update();
-    verification=ReferenceUi.text(activity,"",13,ReferenceUi.MUTED,false);
-    verification.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    verification.setVisibility(View.GONE);
-    opened.body.addView(verification);
-    ChromiumRuntime runtime=activity.runtime;
-    ChromiumRuntime.Route route=runtime==null?null:runtime.route;
-    boolean isInternal=route!=null&&route.hasInternal();
-    if(isInternal){
-      ReferenceUi.menuAction(opened,"切换入口节点",()->{opened.dismiss();showEntrySwitcher();});
-      ReferenceUi.menuAction(opened,"一键测速并切最快节点",this::rescanAndSelectFastestNow);
-      ReferenceUi.menuAction(opened,"一键批量测速（仅测速）",this::rescanEntriesNow);
-    }
-    ReferenceUi.menuAction(opened,"立即测速",this::measureNow);
-    ReferenceUi.menuAction(opened,"核对当前线路",this::checkRoute);
-    ReferenceUi.menuAction(opened,"此环境的网络设置",()->{opened.dismiss();activity.openNetworkSettings();});
-    opened.setOnDismissListener(ignored->{
-      if(dialog==opened){dialog=null;details=null;verification=null;checking=false;measuringManual=false;rescanningManual=false;}
-    });
-    opened.show();
     if(checkOnOpen)checkRoute();
   }
 
-  private void rescanEntriesNow(){rescanEntriesNow(false);}
-  private void rescanAndSelectFastestNow(){rescanEntriesNow(true);}
-  private void rescanEntriesNow(boolean autoSelectFastest){
-    ReferenceUi.Modal opened=dialog;
+  void dismissed(ChromiumNetworkSheet opened){
+    if(dialog==opened){dialog=null;checking=false;measuringManual=false;rescanningManual=false;}
+  }
+
+  void switched(){lastRemotePollMono=0;update();}
+
+  void rescanEntriesNow(boolean autoSelectFastest){
+    ChromiumNetworkSheet opened=dialog;
     ChromiumRuntime runtime=activity.runtime;
     if(opened==null||runtime==null||rescanningManual||activity.destroyed||activity.isFinishing())return;
     ChromiumRuntime.Route route=runtime.route;
     if(route==null||!route.hasInternal()){showVerification("当前线路未使用内置订阅入口。");return;}
     if(autoSelectFastest&&activity.files!=null&&activity.files.hasActiveDownload()){
-      ReferenceUi.hapticReject(opened.root);
+      ReferenceUi.hapticReject(row);
       showVerification("当前有文件正在下载，完成后即可自动切换入口。");
       return;
     }
@@ -794,7 +763,7 @@ final class ChromiumNetworkUi {
       if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
       rescanningManual=false;
       lastRemotePollMono=0;
-      if(autoSelectFastest&&ok)ReferenceUi.hapticConfirm(opened.root);
+      if(autoSelectFastest&&ok)ReferenceUi.hapticConfirm(row);
       showVerification(msg==null||msg.isEmpty()?(ok?"测速完成":"批量测速未完成"):msg);
       update();
     };
@@ -808,334 +777,8 @@ final class ChromiumNetworkUi {
     }
   }
 
-  private void showEntrySwitcher(){
-    if(activity.destroyed||activity.isFinishing())return;
-    ChromiumRuntime runtime=activity.runtime;
-    ChromiumRuntime.Route route=runtime==null?null:runtime.route;
-    if(runtime==null||route==null||!route.hasInternal())return;
-    if(switcherDialog!=null&&switcherDialog.isShowing())switcherDialog.dismiss();
-
-    final ReferenceUi.Modal sheet=new ReferenceUi.Modal(activity,"切换入口节点").asSheet();
-    switcherDialog=sheet;
-    final boolean entryOnly=isCurrentInternalEntryOnly(runtime);
-    sheet.note(entryOnly?"不关闭网页、不丢当前输入 · 切换时自动核验出口":"不关闭网页、不丢当前输入 · 切换时自动核验固定出口");
-
-    final List<String> allEntries=new ArrayList<>();
-    final List<String> displayed=new ArrayList<>();
-    final JSONObject[] latencies={new JSONObject()};
-    final String[] currentEntry={""};
-    final boolean[] sortByLatency={true};
-    final boolean[] busy={false};
-
-    LinearLayout tools=DesignUi.row(activity);
-    tools.setGravity(Gravity.CENTER_VERTICAL);
-    LinearLayout.LayoutParams toolsLp=new LinearLayout.LayoutParams(-1,-2);
-    toolsLp.bottomMargin=activity.dp(8);
-
-    Button sortBtn=makeSheetPill("排序：按延迟 ↑");
-    Button scanBtn=makeSheetPill("仅测速");
-    tools.addView(sortBtn,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout.LayoutParams scanLp=new LinearLayout.LayoutParams(-2,-2);
-    scanLp.setMarginStart(activity.dp(8));
-    tools.addView(scanBtn,scanLp);
-    sheet.body.addView(tools,toolsLp);
-
-    TextView status=ReferenceUi.text(activity,"正在读取允许池入口与延迟…",12,ReferenceUi.secondaryInk(),false);
-    status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    status.setPadding(activity.dp(2),0,activity.dp(2),activity.dp(8));
-    sheet.body.addView(status);
-
-    ListView list=new ListView(activity){
-      @Override public boolean dispatchTouchEvent(MotionEvent event){
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN&&getParent()!=null)
-          getParent().requestDisallowInterceptTouchEvent(canScrollVertically(1)||canScrollVertically(-1));
-        return super.dispatchTouchEvent(event);
-      }
-    };
-    list.setDivider(null);
-    list.setDividerHeight(activity.dp(6));
-    list.setNestedScrollingEnabled(true);
-
-    final BaseAdapter[] adapterRef={null};
-    final Runnable syncControls=()->{
-      sortBtn.setText(sortByLatency[0]?"排序：按延迟 ↑":"排序：默认顺序");
-      sortBtn.setTextColor(sortByLatency[0]?ReferenceUi.brandBlue():ReferenceUi.inkPrimary());
-      sortBtn.setBackground(ReferenceUi.surface(activity,
-          sortByLatency[0]?ReferenceUi.tone(0xffedf4ff,0xff1b2b44):ReferenceUi.tone(0xfff5f6f8,0xff1f2430),
-          12,
-          sortByLatency[0]?ReferenceUi.tone(0xff99bdff,0xff3a639c):ReferenceUi.tone(0xffe1e5ec,0xff313847)));
-      sortBtn.setEnabled(!busy[0]);
-      scanBtn.setEnabled(!busy[0]&&!allEntries.isEmpty());
-      scanBtn.setText(busy[0]?"处理中…":"仅测速");
-      scanBtn.setTextColor(busy[0]||allEntries.isEmpty()?ReferenceUi.secondaryInk():ReferenceUi.brandBlue());
-      Button primary=sheet.primary();
-      if(primary!=null){
-        primary.setEnabled(!busy[0]&&!allEntries.isEmpty());
-        primary.setText(busy[0]?"测速优选处理中…":"一键测速并切最快");
-      }
-    };
-    final Runnable rebuildOrder=()->{
-      displayed.clear();
-      displayed.addAll(sortByLatency[0]?RouteQuality.sortByLatency(allEntries,latencies[0]):allEntries);
-      if(adapterRef[0]!=null)adapterRef[0].notifyDataSetChanged();
-    };
-    final Runnable[] loadPool={null};
-    loadPool[0]=()->{
-      if(route.receipt!=null&&runtime.network!=null){
-        JSONObject snap=runtime.network.entryPoolSnapshot();
-        applyEntryPoolSnapshot(sheet,snap,allEntries,latencies,currentEntry,status,rebuildOrder,syncControls,list);
-      }else{
-        final int targetSlot=runtime.slot;
-        runProbe(()->{
-          JSONObject snap=new JSONObject();
-          try{
-            Bundle res=Profiles.global(activity).getContentResolver().call(NetworkBridge.uri(activity,targetSlot),"entryPool",null,null);
-            if(res!=null)snap=J.parse(res.getString("json","{}"));
-          }catch(RuntimeException ignored){}
-          final JSONObject frozen=snap;
-          activity.runOnUiThread(()->{
-            if(activity.destroyed||!sheet.isShowing())return;
-            applyEntryPoolSnapshot(sheet,frozen,allEntries,latencies,currentEntry,status,rebuildOrder,syncControls,list);
-          });
-        });
-      }
-    };
-
-    sortBtn.setOnClickListener(v->{
-      if(busy[0])return;
-      ReferenceUi.hapticTick(v);
-      sortByLatency[0]=!sortByLatency[0];
-      rebuildOrder.run();
-      syncControls.run();
-    });
-
-    scanBtn.setOnClickListener(v->{
-      if(busy[0])return;
-      ReferenceUi.hapticTick(v);
-      busy[0]=true;
-      syncControls.run();
-      status.setTextColor(ReferenceUi.secondaryInk());
-      status.setText("正在批量测速允许池中的全部入口…");
-      sheet.resize();
-      NativeNetwork.Callback done=(ok,msg)->{
-        if(activity.destroyed||!sheet.isShowing())return;
-        busy[0]=false;
-        if(ok)sortByLatency[0]=true;
-        status.setTextColor(ok?ReferenceUi.greenInk():ReferenceUi.amberInk());
-        status.setText(msg==null||msg.isEmpty()?(ok?"测速完成":"批量测速未完成"):msg);
-        lastRemotePollMono=0;
-        update();
-        loadPool[0].run();
-      };
-      if(route.receipt!=null&&runtime.network!=null){
-        runtime.network.rescanInteractive(done);
-      }else{
-        NetworkBridge.run(activity,runtime.slot,"rescanEntries",null,"",activity.openedEnvironment,(ok,msg,snap)->done.done(ok,msg));
-      }
-    });
-
-    BaseAdapter adapter=new BaseAdapter(){
-      @Override public int getCount(){return displayed.size();}
-      @Override public String getItem(int position){return displayed.get(position);}
-      @Override public long getItemId(int position){return position;}
-      @Override public View getView(int position,View recycled,ViewGroup parent){
-        LinearLayout itemRow;
-        TextView nameView,activeTag,badge;
-        if(recycled instanceof LinearLayout&&((LinearLayout)recycled).getChildCount()==3){
-          itemRow=(LinearLayout)recycled;
-          nameView=(TextView)itemRow.getChildAt(0);
-          activeTag=(TextView)itemRow.getChildAt(1);
-          badge=(TextView)itemRow.getChildAt(2);
-        }else{
-          itemRow=DesignUi.row(activity);
-          itemRow.setGravity(Gravity.CENTER_VERTICAL);
-          itemRow.setMinimumHeight(activity.dp(48));
-          itemRow.setPadding(activity.dp(12),activity.dp(6),activity.dp(10),activity.dp(6));
-          nameView=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",14,ReferenceUi.inkPrimary(),false));
-          nameView.setSingleLine(true);
-          nameView.setEllipsize(TextUtils.TruncateAt.END);
-          itemRow.addView(nameView,new LinearLayout.LayoutParams(0,-2,1));
-          activeTag=ReferenceUi.microTag(activity,"当前",2);
-          LinearLayout.LayoutParams atp=new LinearLayout.LayoutParams(-2,-2);
-          atp.setMarginStart(activity.dp(6));
-          itemRow.addView(activeTag,atp);
-          badge=ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"未测",11,ReferenceUi.secondaryInk(),true));
-          ReferenceUi.tabular(badge);
-          badge.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-          badge.setPadding(activity.dp(6),activity.dp(2),activity.dp(6),activity.dp(2));
-          ReferenceUi.single(badge);
-          LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-2);
-          bp.setMarginStart(activity.dp(6));
-          itemRow.addView(badge,bp);
-        }
-        String node=getItem(position);
-        boolean active=node.equals(currentEntry[0]);
-        String label=NetworkRegion.nodeLabel(NativeNetwork.display(node));
-        nameView.setText(label);
-        nameView.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_REGULAR);
-        nameView.setTextColor(active?ReferenceUi.brandBlue():ReferenceUi.inkPrimary());
-        NetworkCountryIcon.bind(nameView,NetworkCountryHint.code(node),"node",16);
-        activeTag.setVisibility(active?View.VISIBLE:View.GONE);
-        bindEntryLatencyBadge(badge,latencies[0]==null?null:latencies[0].optJSONObject(node));
-        itemRow.setBackground(ReferenceUi.surface(activity,
-            active?ReferenceUi.tone(0xfff3f8ff,0xff1a263b):ReferenceUi.tone(ReferenceUi.WHITE,0xff181c24),
-            12,
-            active?ReferenceUi.tone(0xff8fb4ff,0xff4675b8):ReferenceUi.tone(ReferenceUi.LINE,0xff2b3140)));
-        itemRow.setContentDescription(label+(active?"，当前入口":"")+"，延迟 "+badge.getText());
-        itemRow.setOnClickListener(v->{
-          if(busy[0]||active)return;
-          if(activity.files!=null&&activity.files.hasActiveDownload()){
-            ReferenceUi.hapticReject(sheet.root);
-            status.setTextColor(ReferenceUi.amberInk());
-            status.setText("当前有文件正在下载，完成后即可切换入口");
-            sheet.resize();
-            return;
-          }
-          ReferenceUi.hapticTick(v);
-          busy[0]=true;
-          syncControls.run();
-          status.setTextColor(ReferenceUi.secondaryInk());
-          status.setText(activity.getString(entryOnly?R.string.entry_checking:R.string.fixed_exit_checking,label));
-          sheet.resize();
-          NativeNetwork.Callback done=(ok,msg)->{
-            if(activity.destroyed||!sheet.isShowing())return;
-            busy[0]=false;
-            if(ok){
-              currentEntry[0]=node;
-              ReferenceUi.hapticConfirm(sheet.root);
-              status.setTextColor(ReferenceUi.greenInk());
-              status.setText(activity.getString(entryOnly?R.string.entry_verified:R.string.fixed_exit_verified,label));
-            }else{
-              ReferenceUi.hapticReject(sheet.root);
-              status.setTextColor(ReferenceUi.redInk());
-              status.setText(msg==null||msg.isEmpty()?"入口切换未通过，已保留原线路":msg);
-            }
-            lastRemotePollMono=0;
-            update();
-            loadPool[0].run();
-          };
-          if(route.receipt!=null&&runtime.network!=null){
-            runtime.network.selectInteractive(node,done);
-          }else{
-            NetworkBridge.run(activity,runtime.slot,"selectEntry",J.obj("entry",node),"",activity.openedEnvironment,(ok,msg,snap)->done.done(ok,msg));
-          }
-        });
-        return itemRow;
-      }
-    };
-    adapterRef[0]=adapter;
-    list.setAdapter(adapter);
-    Rect visible=new Rect();
-    activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
-    int screenH=visible.height()>0?visible.height():activity.getResources().getDisplayMetrics().heightPixels;
-    int maxListH=Math.max(activity.dp(120),(int)(screenH*0.46));
-    sheet.body.addView(list,new LinearLayout.LayoutParams(-1,maxListH));
-    sheet.buttons("关闭",sheet::dismiss,"一键测速并切最快",()->{
-      if(busy[0]||allEntries.isEmpty())return;
-      if(activity.files!=null&&activity.files.hasActiveDownload()){
-        ReferenceUi.hapticReject(sheet.root);
-        status.setTextColor(ReferenceUi.amberInk());
-        status.setText("当前有文件正在下载，完成后即可自动切换入口");
-        sheet.resize();
-        return;
-      }
-      ReferenceUi.hapticTick(sheet.root);
-      busy[0]=true;
-      syncControls.run();
-      status.setTextColor(ReferenceUi.secondaryInk());
-      status.setText("正在批量测速全部入口并切至最低延迟节点…");
-      sheet.resize();
-      NativeNetwork.Callback done=(ok,msg)->{
-        if(activity.destroyed||!sheet.isShowing())return;
-        busy[0]=false;
-        if(ok){
-          sortByLatency[0]=true;
-          ReferenceUi.hapticConfirm(sheet.root);
-        }else{
-          ReferenceUi.hapticReject(sheet.root);
-        }
-        status.setTextColor(ok?ReferenceUi.greenInk():ReferenceUi.amberInk());
-        status.setText(msg==null||msg.isEmpty()?(ok?"已切至最低延迟入口":"批量测速未完成"):msg);
-        lastRemotePollMono=0;
-        update();
-        loadPool[0].run();
-      };
-      if(route.receipt!=null&&runtime.network!=null){
-        runtime.network.rescanAndSelectFastestInteractive(done);
-      }else{
-        NetworkBridge.run(activity,runtime.slot,"rescanAndSelectFastest",null,"",activity.openedEnvironment,(ok,msg,snap)->done.done(ok,msg));
-      }
-    });
-    sheet.setOnDismissListener(ignored->{if(switcherDialog==sheet)switcherDialog=null;});
-    syncControls.run();
-    sheet.show();
-    loadPool[0].run();
-  }
-
-  private void applyEntryPoolSnapshot(ReferenceUi.Modal sheet,JSONObject snap,List<String> allEntries,JSONObject[] latencies,
-      String[] currentEntry,TextView status,Runnable rebuildOrder,Runnable syncControls,ListView list){
-    allEntries.clear();
-    JSONArray arr=snap==null?null:snap.optJSONArray("entries");
-    if(arr!=null)for(int i=0;i<arr.length();i++){
-      String item=arr.optString(i);
-      if(!item.isEmpty())allEntries.add(item);
-    }
-    String cur=snap==null?"":snap.optString("current");
-    if(!cur.isEmpty())currentEntry[0]=cur;
-    JSONObject lat=snap==null?null:snap.optJSONObject("latencies");
-    latencies[0]=lat==null?new JSONObject():lat;
-    rebuildOrder.run();
-    syncControls.run();
-    if(allEntries.isEmpty()){
-      status.setTextColor(ReferenceUi.amberInk());
-      status.setText("当前环境暂无可切换的入口节点，请先在网络设置中添加订阅入口。");
-    }else if("正在读取允许池入口与延迟…".contentEquals(status.getText())){
-      status.setTextColor(ReferenceUi.secondaryInk());
-      status.setText(activity.getString(R.string.entry_pool_size,allEntries.size()));
-    }
-    Rect visible=new Rect();
-    activity.getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
-    int screenH=visible.height()>0?visible.height():activity.getResources().getDisplayMetrics().heightPixels;
-    int maxListH=Math.max(activity.dp(120),(int)(screenH*0.46));
-    int naturalH=Math.max(activity.dp(56),allEntries.size()*activity.dp(56));
-    ViewGroup.LayoutParams lp=list.getLayoutParams();
-    if(lp!=null){lp.height=Math.min(maxListH,naturalH);list.setLayoutParams(lp);}
-    sheet.resize();
-  }
-
-  private Button makeSheetPill(String label){
-    Button b=new Button(activity);
-    b.setAllCaps(false);
-    b.setText(label);
-    b.setTextSize(12.5f);
-    b.setTypeface(ReferenceUi.TYPE_MEDIUM);
-    b.setSingleLine(true);
-    b.setEllipsize(TextUtils.TruncateAt.END);
-    b.setGravity(Gravity.CENTER);
-    b.setMinHeight(activity.dp(36));
-    b.setMinimumHeight(activity.dp(36));
-    b.setPadding(activity.dp(12),activity.dp(6),activity.dp(12),activity.dp(6));
-    b.setBackground(ReferenceUi.surface(activity,ReferenceUi.tone(0xfff5f6f8,0xff1f2430),12,ReferenceUi.tone(0xffe1e5ec,0xff313847)));
-    b.setTextColor(ReferenceUi.inkPrimary());
-    return b;
-  }
-
-  private void bindEntryLatencyBadge(TextView badge,JSONObject sample){
-    int samples=sample==null?0:sample.optInt("samples");
-    int delay=sample==null?-1:sample.optInt("delay",-1);
-    int tone=EntryLatencyPolicy.badgeTone(samples,delay);
-    int ink,bgL,bgD;
-    if(tone==EntryLatencyPolicy.TONE_GREEN){ink=ReferenceUi.greenInk();bgL=0x1815804e;bgD=0x2834d38b;}
-    else if(tone==EntryLatencyPolicy.TONE_AMBER){ink=ReferenceUi.amberInk();bgL=0x1ad97706;bgD=0x28ff9248;}
-    else if(tone==EntryLatencyPolicy.TONE_RED){ink=ReferenceUi.redInk();bgL=0x18c41c24;bgD=0x28ff7a82;}
-    else{ink=ReferenceUi.secondaryInk();bgL=0x0e111827;bgD=0x16ffffff;}
-    badge.setText(EntryLatencyPolicy.badgeText(samples,delay));
-    badge.setTextColor(ink);
-    badge.setBackground(new ReferenceUi.AdaptiveSurface(activity,6,bgL,bgD));
-  }
-
-  private void measureNow(){
-    ReferenceUi.Modal opened=dialog;
+  void measureNow(){
+    ChromiumNetworkSheet opened=dialog;
     ChromiumRuntime runtime=activity.runtime;
     if(opened==null||runtime==null||measuringManual||activity.destroyed||activity.isFinishing())return;
     Object stamp=runtime.routeStamp();
@@ -1166,8 +809,8 @@ final class ChromiumNetworkUi {
     }
   }
 
-  private void checkRoute(){
-    ReferenceUi.Modal opened=dialog;
+  void checkRoute(){
+    ChromiumNetworkSheet opened=dialog;
     ChromiumRuntime runtime=activity.runtime;
     if(opened==null||runtime==null||checking||activity.destroyed||activity.isFinishing())return;
     Object stamp=runtime.routeStamp();
@@ -1204,16 +847,11 @@ final class ChromiumNetworkUi {
   }
 
   private void showVerification(String value){
-    if(verification==null)return;
-    verification.setText(value);
-    verification.setVisibility(View.VISIBLE);
-    if(dialog!=null&&dialog.isShowing())dialog.resize();
+    if(dialog!=null)dialog.setVerification(value==null?"":value);
   }
 
   void close(){
-    if(dialog!=null)try{dialog.dismiss();}catch(RuntimeException ignored){}
-    if(switcherDialog!=null)try{switcherDialog.dismiss();}catch(RuntimeException ignored){}
-    dialog=null;switcherDialog=null;details=null;verification=null;checking=false;measuringManual=false;rescanningManual=false;
+    if(dialog!=null)dialog.close();
     probeWorker.shutdownNow();
   }
 }

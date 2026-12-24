@@ -538,7 +538,7 @@ public class BrowserActivity extends ThemedActivity {
   static String safeTitle(CefriumBrowser browser){try{return browser==null||browser.isClosed()?null:browser.getTitle();}catch(RuntimeException ignored){return null;}}
   void syncDarkMode(){
     if(destroyed)return;
-    boolean dark=AppAppearance.dark();
+    boolean dark=AppAppearance.webDark();
     boolean changed=lastSyncedDarkMode==null||lastSyncedDarkMode!=dark;
     boolean canvasChanged=lastChromeCanvas!=ReferenceUi.canvasBg();
     if(changed||canvasChanged){
@@ -1159,7 +1159,7 @@ public class BrowserActivity extends ThemedActivity {
     if(destroyed||isFinishing())return;
     if(openedEnvironment==null||!openedEnvironment.equals(environmentIdentity())){leaveBrowser();return;}
     try{
-      startActivity(new Intent(this,Profiles.activity(openedEnvironment.slot)).putExtra("openWindowAction",page)
+      startActivity(new Intent(this,Profiles.activity(openedEnvironment.slot)).putExtra("openWindowAction",page).putExtra("openNetworkEditor","network".equals(page))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }catch(RuntimeException ignored){}
   }

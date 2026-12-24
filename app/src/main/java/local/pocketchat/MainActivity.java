@@ -78,15 +78,17 @@ public class MainActivity extends ThemedActivity {
     if(hub==null){
       LinearLayout root=DesignUi.screen(this);DesignUi.chrome(this);
       hub=new AppHub(this,root);setContentView(root);
-      AppHub workspace=hub;
-      ReferenceUi.insets(this,root,keyboard->{if(hub==workspace)workspace.bar.setVisibility(keyboard?View.GONE:View.VISIBLE);});
     }
     String action=intent.getStringExtra("openWindowAction");
     boolean editor="edit".equals(action)||intent.getBooleanExtra("openEnvironmentEditor",false);
     String download=intent.getStringExtra("openDownload");
     boolean network="network".equals(action)||"overview".equals(action)||EnvironmentOverviewUi.requested(intent);
-    if("network".equals(action))hub.networkWorkspace.focus(Profiles.slot(this));
+    if("network".equals(action)){hub.networkTab=0;hub.networkWorkspace.focus(Profiles.slot(this));}
     hub.show(network?AppHub.NETWORK:AppHub.SETTINGS);
+    if(network&&intent.getBooleanExtra("openNetworkEditor",false)){
+      intent.removeExtra("openNetworkEditor");
+      hub.networkWorkspace.openEditor(Profiles.slot(this),false);
+    }
     environmentOverview.consume(intent);
     if(editor)handler.post(()->{if(!isFinishing()&&!destroyed)EnvironmentEditorUi.show(this);});
     if(download!=null)showNativeDownload(download);
@@ -106,7 +108,7 @@ public class MainActivity extends ThemedActivity {
         JSONObject task=tracked;
         handler.post(()->{
           if(destroyed||isFinishing())return;
-          if(task==null){ReferenceUi.message(this,"下载任务","请在下载中心查看当前状态和已保存的文件。");return;}
+          if(task==null){PocketGlasmioDialogs.info(this,"下载任务","请在下载中心查看当前状态和已保存的文件。");return;}
           String state=task.optString("state");
           String detail;
           switch(state){
@@ -117,7 +119,7 @@ public class MainActivity extends ThemedActivity {
               detail="正在下载 · "+BrowserFiles.bytes(received)+(total>0?" / "+BrowserFiles.bytes(total):"");break;
             default:detail="正在连接下载地址。";
           }
-          ReferenceUi.message(this,task.optString("name","下载任务"),detail);
+          PocketGlasmioDialogs.info(this,task.optString("name","下载任务"),detail);
         });
       });
       return;
@@ -125,9 +127,9 @@ public class MainActivity extends ThemedActivity {
     JSONObject row=null;
     try{row=DownloadTaskRevisions.find(new JSONArray(getSharedPreferences("download-tasks",MODE_PRIVATE).getString("rows","[]")),id);}
     catch(JSONException unavailable){}
-    if(row==null){ReferenceUi.message(this,"下载任务","请在下载中心查看已保存的文件。");return;}
+    if(row==null){PocketGlasmioDialogs.info(this,"下载任务","请在下载中心查看已保存的文件。");return;}
     if("saved".equals(row.optString("state"))){nativeSavedFiles.show(row);return;}
-    ReferenceUi.message(this,row.optString("name","下载任务"),"请在原网页重新开始下载。已保存的文件可在下载中心打开。");
+    PocketGlasmioDialogs.info(this,row.optString("name","下载任务"),"请在原网页重新开始下载。已保存的文件可在下载中心打开。");
   }
 
   boolean nativeFileWorkPending(){return nativeSavedFiles!=null&&nativeSavedFiles.exporting!=null;}
@@ -143,35 +145,8 @@ public class MainActivity extends ThemedActivity {
   static void chromeVisibility(View view,boolean visible){int visibility=visible?View.VISIBLE:View.GONE;if(view.getVisibility()!=visibility)view.setVisibility(visibility);}
   void externalNetworkSettings(){
     if(DesignNetworkUi.busy(this)){status("请等待当前操作完成，再修改网络。");return;}
-    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"应用专用代理");
-    TextView envLine=ReferenceUi.workspaceText(this,Profiles.display(this,Profiles.slot(this))+" · 使用已配置好完整链路的应用代理。",ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false);
-    envLine.setPadding(0,0,0,dp(12));dialog.body.addView(envLine,new LinearLayout.LayoutParams(-1,-2));
-    String saved=prefs.getString("proxy","");
-    LinearLayout card=ReferenceUi.modalGroup(this);
-    EditText proxy=ReferenceUi.mono(ReferenceUi.modalInput(card,"代理地址",saved,"http://主机:端口 或 socks://主机:端口",true));
-    proxy.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
-    proxy.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-    dialog.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
-    ReferenceUi.modalFooterNote(dialog.body,"本机代理可填写 http://127.0.0.1:7890，其中 127.0.0.1 指这部手机。保存后会重新连接此环境。");
-    TextView notice=ReferenceUi.modalErrorBanner(dialog.body);
-    Runnable close=()->{
-      if(saved.equals(proxy.getText().toString())){dialog.dismiss();return;}
-      ReferenceUi.Modal confirm=new ReferenceUi.Modal(this,"保留正在填写的内容？").hideClose();
-      confirm.body.addView(ReferenceUi.modalWarning(this,"file","当前修改尚未保存","继续编辑可保留本次填写；放弃修改后会退出此表单。"),new LinearLayout.LayoutParams(-1,-2));
-      confirm.buttons("放弃修改",()->{confirm.dismiss();dialog.dismiss();},"继续编辑",confirm::dismiss);
-      confirm.show();
-    };
-    dialog.cancel=close;
-    dialog.buttons("取消",close,"保存并连接",()->{
-      if(DesignNetworkUi.busy(this)){ReferenceUi.fieldError(null,notice,"当前操作还未完成，请稍后再保存。");dialog.resize();return;}
-      String value=proxy.getText().toString().trim();
-      if(!validProxy(value)){ReferenceUi.fieldError(proxy,notice,getString(R.string.proxy_endpoint_hint));dialog.resize();return;}
-      if(!prefs.edit().putBoolean("networkConfigured",true).putString("proxy",value).putString("networkMode","external").commit()){
-        ReferenceUi.fieldError(null,notice,"网络设置未能保存，请重试");dialog.resize();return;
-      }
-      ReferenceUi.hapticConfirm(dialog.root);dialog.dismiss();
-    });
-    dialog.show();
+    hub.select(AppHub.NETWORK);
+    hub.networkWorkspace.openEditor(Profiles.slot(this),true);
   }
   static boolean chatUrl(String url){try{Uri u=Uri.parse(url);return "https".equals(u.getScheme())&&"chatgpt.com".equals(u.getHost())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443);}catch(Exception e){return false;}}
 
