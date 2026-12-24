@@ -66,7 +66,10 @@ internal class EnvironmentDashboardCompose(
                                 .background(colors.groupedBackground)
                                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)
                         ) {
-                            NetworkSubmit("继续浏览", action = enter::run)
+                            val running = remember(metadata) {
+                                EnvironmentPresentation.active(metadata, EnvironmentSwitcherUi.live(a))
+                            }
+                            NetworkSubmit(if (running) "继续浏览" else "打开浏览器", action = enter::run)
                         }
                     }
                 }
@@ -121,8 +124,12 @@ internal class EnvironmentDashboardCompose(
         val regionSourceDedup = v.regionSource.takeUnless {
             it.isNotBlank() && v.ipSource.contains(it, ignoreCase = true)
         }.orEmpty()
-        val ipMeta = listOf(v.connection, v.ipTime, v.ipSource, regionSourceDedup)
-            .filter(String::isNotBlank).distinct().joinToString(" · ")
+        val connectionClean = if (v.region.isNotBlank()) {
+            v.connection.replace(" · ${v.region}", "").replace("${v.region} · ", "").trim()
+        } else v.connection
+        val ipMeta = listOf(connectionClean, v.ipTime, v.ipSource, regionSourceDedup)
+            .filter { it.isNotBlank() && !it.equals(v.region, ignoreCase = true) }
+            .distinct().joinToString(" · ")
         val fpSubtitle = listOf(v.language, v.zone)
             .filter { it.isNotBlank() && it != "尚未观测" }.joinToString(" · ")
         val checkSubtitle = remember(v.browser, v.agent) { compactSelfCheckSubtitle(v.browser, v.agent) }

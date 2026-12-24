@@ -224,7 +224,13 @@ final class NetworkWorkspaceUi {
     boolean completed;
     EditorSession(NetworkDraft draft,Runnable refresh){this.draft=draft;this.refresh=refresh;}
   }
-  static String editingContext(JSONObject item,boolean pending){return (pending?"正在编辑待应用配置":"正在编辑当前配置")+" · "+metadataSummary(item)+(!pending&&item.optBoolean("pendingNetwork")?"\n另有待应用配置，保存后将替换它。":"");}
+  static String editingContext(JSONObject item,boolean pending){
+    String summary=metadataSummary(item);
+    if(pending){
+      return metadata(item).optLong("appliedRevision")>0?"待应用配置 · 保存后将切换网页线路":summary;
+    }
+    return summary+(item.optBoolean("pendingNetwork")?"\n另有待应用配置，保存后将替换它。":"");
+  }
   static EnvironmentSpec.Identity identity(WindowNetworkState expected){return new EnvironmentSpec.Identity(expected.slot,(int)expected.environmentGeneration,expected.environmentId);}
   static JSONObject operationResult(WindowNetworkState expected,JSONObject snapshot){JSONObject result=snapshot==null?null:snapshot.optJSONObject("operationResult");return result!=null&&!expected.environmentId.isEmpty()&&expected.environmentId.equals(result.optString("environmentId"))&&expected.environmentGeneration==result.optLong("generation",-1)?result:null;}
   static String operationText(JSONObject result,String message){

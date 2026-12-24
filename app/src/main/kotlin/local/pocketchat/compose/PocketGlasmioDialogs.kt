@@ -178,11 +178,12 @@ internal object PocketGlasmioDialogs {
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(navBottom + 24.dp)
+                                .height(navBottom + 36.dp)
                                 .background(
                                     Brush.verticalGradient(
                                         0.0f to Color.Transparent,
-                                        0.52f to sheetCanvas.copy(alpha = 0.86f),
+                                        0.40f to sheetCanvas.copy(alpha = 0.85f),
+                                        0.60f to sheetCanvas,
                                         1.0f to sheetCanvas,
                                     )
                                 )

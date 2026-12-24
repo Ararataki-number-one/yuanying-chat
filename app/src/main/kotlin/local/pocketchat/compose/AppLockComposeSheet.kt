@@ -87,7 +87,7 @@ internal object AppLockComposeSheet {
     @JvmStatic
     fun show(owner: Activity, refresh: Runnable?) {
         val title = if (AppLanguage.english(owner)) "App lock and privacy" else "应用锁与隐私防窥"
-        PocketGlasmioDialogs.sheet(owner, title) { close ->
+        PocketGlasmioDialogs.sheet(owner, title, fitContent = true) { close ->
             val s = workspaceStrings()
             val colors = LocalGlassColors.current
             val lockLabel = s("应用锁", "App lock")
@@ -101,7 +101,7 @@ internal object AppLockComposeSheet {
             SideEffect {
                 if (privacyEnabled) sheet?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
-            GlasmioSheetScrollColumn(spacing = 0.dp) {
+            GlasmioSheetScrollColumn(spacing = 0.dp, extraBottom = 20.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     SfIcon("lock.shield.fill", null, size = 44.dp, tint = colors.accent)
                     Column {

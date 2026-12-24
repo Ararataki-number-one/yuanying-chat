@@ -215,10 +215,12 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                 if (tab == 2) items(manual, key = { "exit:" + it.optString("id") }) { Exit(it, swipes) }
             }
         }
+        val menuGapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
+        val capsuleAnchor = (more.bounds ?: add.bounds)?.let { it.copy(bottom = it.bottom + menuGapPx) }
         GlasmioMenu(
             expanded = adding, onExpandedChange = { adding = it }, itemCount = 4,
-            menuAnchorState = add, keepAnchorVisible = true, forceBelowAnchor = true,
-            morphFromAnchor = false, menuWidth = 220.dp, expandFromAnchor = Alignment.End, anchor = {},
+            externalAnchorBounds = capsuleAnchor, keepAnchorVisible = true, forceBelowAnchor = true,
+            morphFromAnchor = false, menuWidth = 188.dp, expandFromAnchor = Alignment.End, anchor = {},
         ) { backdrop, close ->
             GlasmioMenuItem(s("导入订阅链接", "Add subscription"), { close(); sheets.subscriptionForm(NetworkCatalog.ENTRY) },
                 systemName = "link", backdrop = backdrop)
@@ -229,8 +231,8 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         }
         GlasmioMenu(
             expanded = options, onExpandedChange = { options = it }, itemCount = if (tab == 0) 4 else 3,
-            menuAnchorState = more, keepAnchorVisible = true, forceBelowAnchor = true,
-            morphFromAnchor = false, menuWidth = 220.dp, expandFromAnchor = Alignment.End, anchor = {},
+            externalAnchorBounds = capsuleAnchor, keepAnchorVisible = true, forceBelowAnchor = true,
+            morphFromAnchor = false, menuWidth = 188.dp, expandFromAnchor = Alignment.End, anchor = {},
         ) { backdrop, close ->
             GlasmioMenuItem(s("刷新全部订阅", "Refresh all"), { close(); refresh(entries + exits) },
                 enabled = !refreshing, systemName = "arrow.clockwise", backdrop = backdrop)

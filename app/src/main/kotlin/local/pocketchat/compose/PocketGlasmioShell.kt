@@ -230,12 +230,13 @@ private fun Sidebar(
                 }
             }
         }
+        val sidebarDivider = if (!colors.isDark && !AppAppearance.warm()) Color(0xFFDCDCE2) else colors.separator
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .width(0.5.dp)
-                .background(colors.separator)
+                .background(sidebarDivider)
         )
     }
 }
