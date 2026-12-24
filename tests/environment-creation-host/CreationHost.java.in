@@ -52,6 +52,7 @@ public final class CreationHost {
     ProfileCatalog catalog=fixture();
     int generation=claimGeneration(catalog,1);
     EnvironmentSpec.Identity winner=Profiles.create(catalog.root,1,generation,null,"Chosen"," Group ",true,true);
+    check(catalog.root.refreshes.get()==1,"Environment publication requests index reconciliation");
     check(winner.equals(catalog.identity(1))&&presentation(catalog,1,"Chosen","Group","",true)
           &&"1".equals(catalog.db.settings.get("defaultSlot")),"New environment publishes its name, group, display and default together");
     check(rejected(()->Profiles.create(catalog.root,1,generation,null,"Late","changed",false,true))
@@ -112,7 +113,8 @@ public final class CreationHost {
     Profiles.create(catalog.root,1,claimGeneration(catalog,1),selected,"With Network","",false,false);
     SharedPreferences target=Profiles.context(catalog.root,1).getSharedPreferences("chat",0);
     check("presented.example:8080".equals(target.getString("proxy",""))&&!target.getBoolean("requireExternalVpn",true)
-          &&!target.contains("cookie")&&!target.contains(BrowserPreferences.KEY_HOME)&&EnvironmentEngine.read(target)==EnvironmentEngine.CHROMIUM,
+          &&!target.contains("cookie")&&BrowserPreferences.DEFAULT_URL.equals(target.getString(BrowserPreferences.KEY_HOME,""))
+          &&EnvironmentEngine.read(target)==EnvironmentEngine.CHROMIUM,
           "Wizard borrows the confirmed network without copying browser preferences or login");
     int generation=claimGeneration(catalog,2);
     Profiles.afterCapture=()->catalog.db.rows.get(0).put("environment_id",UUID.randomUUID().toString());
@@ -203,6 +205,7 @@ public final class CreationHost {
   }
 }
 class Context {
+  final AtomicInteger refreshes=new AtomicInteger();
   static final int MODE_PRIVATE=0;
   final Path root;
   final int slot;
@@ -235,12 +238,13 @@ class ProfileCatalog {
 }
 class Profiles {
   static final int MAX=8;
+  static int processSlot(){return 0;}
   static int slot(Context context){return context.slot;}
   static Context global(Context context){return ProfileCatalog.current.root;}
   static Context context(Context context,int slot){return ProfileCatalog.current.contexts[slot];}
   static Runnable afterCapture;
   static NetworkCopy captureNetwork(Context source){
-    NetworkCopy snapshot=new NetworkCopy(source.getSharedPreferences("chat",0));
+    NetworkCopy snapshot=new NetworkCopy(ProfileChatPrefs.read(source,source.slot));
     if(afterCapture!=null)afterCapture.run();
     return snapshot;
   }
@@ -291,7 +295,10 @@ class BrowserIdentitySpec {
 }
 class BrowserPreferences { /* BROWSER */ }
 class AppPrefs { /* PREFS */ }
-class AppSettings { /* DEFAULT */ }
+class AppSettings {
+  static boolean bool(Context app,String key,boolean fallback){return fallback;}
+  /* DEFAULT */
+}
 class WindowHomeActivity {
   int refreshes,problems;
   void refresh(){refreshes++;}
@@ -299,4 +306,52 @@ class WindowHomeActivity {
   /* MENU */
 }
 class DownloadLibrary {static void changed(Context ignored){}}
+class PocketMemoryStore {
+  static void refresh(Context app,java.util.function.Consumer<Integer> callback){app.refreshes.incrementAndGet();}
+}
+// Model profile reads with the same per-slot stores used by the host writer.
+class ProfileChatPrefs {
+  final SharedPreferences prefs;
+  final String networkMode,proxy,lastGoodEntry,browserHomeUrl,browserStartScreen;
+  final boolean requireExternalVpn,networkConfigured;
+  ProfileChatPrefs(SharedPreferences prefs){
+    this.prefs=prefs;
+    networkMode=prefs.getString("networkMode","");
+    proxy=prefs.getString("proxy","");
+    lastGoodEntry=prefs.getString("lastGoodEntry","");
+    browserHomeUrl=prefs.getString(BrowserPreferences.KEY_HOME,"");
+    browserStartScreen=prefs.getString(EnvironmentEngine.KEY,null);
+    requireExternalVpn=flag("requireExternalVpn",true);
+    networkConfigured=flag("networkConfigured",false);
+  }
+  boolean flag(String key,boolean fallback){return prefs.getBoolean(key,fallback);}
+  float floatValue(String key,float fallback){return prefs.getFloat(key,fallback);}
+  static ProfileChatPrefs read(Context app,int slot){return new ProfileChatPrefs(Profiles.context(app,slot).getSharedPreferences("chat",0));}
+  static void invalidate(int slot){}
+}
+// External stores outside this test's reservation and rollback boundary.
+class ChromiumFingerprintStore {
+  static final String STORE="chromium-fingerprint";
+  static ChromiumFingerprintStore load(Context context){return new ChromiumFingerprintStore();}
+  JSONObject spec(){return null;}
+  static void initializeCopy(Context context,EnvironmentSpec.Identity identity,JSONObject value){}
+}
+class BrowserLibrary {
+  BrowserLibrary(Context context){}
+  JSONArray list(String key){return new JSONArray();}
+  static int limit(String key){return 100;}
+  void remember(String key,String url,String title,int limit){}
+}
+class EnvironmentVaultStore {static final String SLOT_KEY="env-vault";}
+class EnvironmentBundleManager {static final String PENDING_COOKIES_SLOT="pending-cookies";}
+class DnsProtectionPolicy {static final String MODE_AUTO="auto";}
+class NetworkDns {
+  static class UserPolicy {String mode,customDoh;boolean forceRemote;}
+  static UserPolicy loadPolicy(Context app,int slot){return new UserPolicy();}
+  static void savePolicy(Context app,int slot,String mode,String doh,boolean forceRemote){}
+}
+class BrowserTrackerBlocker {
+  static Set<String> parseWhitelist(String value){return Collections.emptySet();}
+  static String serializeWhitelist(Set<String> hosts){return "";}
+}
 class UiPerfStats {static void catalogRead(){}}

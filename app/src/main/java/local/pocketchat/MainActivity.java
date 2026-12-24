@@ -27,6 +27,7 @@ public class MainActivity extends ThemedActivity {
 
   @Override protected void onCreate(Bundle state){
     super.onCreate(state);
+    handleBack(this::navigateBack);
     if(!ProfileCatalog.get(this).available(Profiles.slot(this))){
       startActivity(new Intent(this,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
       finish();return;
@@ -213,7 +214,7 @@ public class MainActivity extends ThemedActivity {
     state.putBundle("uxDownloads",downloadsState);
   }
 
-  @Override public void onBackPressed(){
+  private void navigateBack(){
     if(environmentOverview!=null&&environmentOverview.back())return;
     finish();
   }

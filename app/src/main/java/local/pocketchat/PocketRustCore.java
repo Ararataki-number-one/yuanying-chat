@@ -1,7 +1,18 @@
 package local.pocketchat;
 
 import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** The only Java/JNI boundary. Never log inputs, native errors, exception text or library paths. */
@@ -18,6 +29,20 @@ final class PocketRustCore {
   private static native String nativeOpenBundleV2(String sealed, String passphrase);
   private static native String nativeGenerateTotp(String secret, long seconds);
   private static native String nativeCheckAdblockUrl(String url);
+  private static native String nativeMemoryUpsert(String db, String item);
+  private static native String nativeMemorySearch(String db, String env, String kind, String query, int limit);
+  private static native String nativeMemoryDelete(String db, String id);
+  private static native String nativeMemoryStats(String db, String env);
+  private static native String nativeVaultOriginMatches(String saved, String current);
+  private static native String nativeClassifyRegion(String name, String host);
+  private static native String nativeRankProxyCandidates(String candidates, String preferred);
+  private static native String nativeEvaluateDnsLeak(String servers, boolean proxy, boolean doh,
+      String exitCountry, String resolverCountry);
+  private static native String nativeSanitizeDiagnostic(String raw);
+  private static native String nativePlanDownloadRanges(long total, long chunk, String done);
+  private static native String nativePlanZipReuse(String path, String manifest);
+  private static native String nativeFilterCookiesForUrl(String input, String url, long now);
+  private static native String nativeMergeCookies(String existing, String incoming, int max);
 
   private static final class Library {
     static final JSONObject VERSION = load();
@@ -38,8 +63,8 @@ final class PocketRustCore {
         JSONObject version = (JSONObject) data(nativeVersion());
         if (version == null || !"direct-jni".equals(version.optString("abi"))
             || !"pocket-core-rust".equals(version.optString("engine"))
-            || !version.optString("version").matches("[0-9]+\\.[0-9]+\\.[0-9]+")
-            || version.optJSONArray("modules") == null) return null;
+            || !"0.2.0".equals(version.optString("version"))
+            || version.getJSONArray("modules").length() != 8) return null;
         return version;
       } catch (Exception | LinkageError unavailable) {
         return null;
@@ -50,7 +75,8 @@ final class PocketRustCore {
   static boolean isNativeActive() { return Library.active; }
 
   static String statusSummary() {
-    return isNativeActive() ? "Rust 内核 " + Library.VERSION.optString("version") + " · 已激活 (JNI)"
+    return isNativeActive() ? "Rust Core " + Library.VERSION.optString("version")
+        + " · " + Library.VERSION.optJSONArray("modules").length() + " 模块已激活 (SQLite FTS5 / 加密库 / 路由 / Cookie / 拦截)"
         : "Rust 内核未加载 · Java 兼容模式";
   }
 
@@ -123,5 +149,178 @@ final class PocketRustCore {
 
   static JSONObject checkAdblockUrl(String url) {
     return invoke(() -> nativeCheckAdblockUrl(url), JSONObject.class);
+  }
+
+  static boolean memoryUpsert(String db, String item) {
+    if (!isNativeActive()) return MemoryFallback.upsert(db, item);
+    return Boolean.TRUE.equals(invoke(() -> nativeMemoryUpsert(db, item), Boolean.class));
+  }
+
+  static JSONArray memorySearch(String db, String env, String kind, String query, int limit) {
+    if (!isNativeActive()) return MemoryFallback.search(db, env, kind, query, limit);
+    return invoke(() -> nativeMemorySearch(db, env, kind, query, limit), JSONArray.class);
+  }
+
+  static boolean memoryDelete(String db, String id) {
+    if (!isNativeActive()) return MemoryFallback.delete(db, id);
+    return Boolean.TRUE.equals(invoke(() -> nativeMemoryDelete(db, id), Boolean.class));
+  }
+
+  static JSONObject memoryStats(String db, String env) {
+    if (!isNativeActive()) return MemoryFallback.stats(db, env);
+    return invoke(() -> nativeMemoryStats(db, env), JSONObject.class);
+  }
+
+  static void clearFallbackMemory(String db) {
+    MemoryFallback.clear(db);
+  }
+
+  static boolean vaultOriginMatches(String saved, String current) {
+    if (isNativeActive()) {
+      return Boolean.TRUE.equals(invoke(() -> nativeVaultOriginMatches(saved, current), Boolean.class));
+    }
+    String origin = httpOrigin(saved);
+    return origin != null && origin.equals(httpOrigin(current));
+  }
+
+  // Never resolve host names. Reject ambiguous URLs, including user info, rather than guessing.
+  private static String httpOrigin(String input) {
+    if (input == null) return null;
+    try {
+      URI uri = URI.create(input);
+      String host = uri.getHost();
+      if (host == null || host.isEmpty() || host.contains("%") || uri.getRawUserInfo() != null
+          || uri.getPort() > 65535 || input.indexOf('\\') >= 0) return null;
+      boolean https = "https".equalsIgnoreCase(uri.getScheme());
+      if (!https && !"http".equalsIgnoreCase(uri.getScheme())) return null;
+      int port = uri.getPort() == -1 ? (https ? 443 : 80) : uri.getPort();
+      return (https ? "https://" : "http://") + host.toLowerCase(Locale.ROOT) + ":" + port;
+    } catch (IllegalArgumentException invalid) {
+      return null;
+    }
+  }
+
+  // Null explicitly hands control back to the matching Android policy or codec. Never
+  // substitute an empty array, which could mean "download complete" or "delete all cookies".
+  static JSONObject classifyRegion(String name, String host) {
+    return invoke(() -> nativeClassifyRegion(name, host), JSONObject.class);
+  }
+
+  static JSONArray rankProxyCandidates(String candidates, String preferred) {
+    return invoke(() -> nativeRankProxyCandidates(candidates, preferred), JSONArray.class);
+  }
+
+  static JSONObject evaluateDnsLeak(String servers, boolean proxy, boolean doh,
+      String exitCountry, String resolverCountry) {
+    return invoke(() -> nativeEvaluateDnsLeak(servers, proxy, doh, exitCountry, resolverCountry), JSONObject.class);
+  }
+
+  static String sanitizeDiagnostic(String raw) {
+    return invoke(() -> nativeSanitizeDiagnostic(raw), String.class);
+  }
+
+  static JSONArray planDownloadRanges(long total, long chunk, String done) {
+    return invoke(() -> nativePlanDownloadRanges(total, chunk, done), JSONArray.class);
+  }
+
+  static JSONObject planZipReuse(String path, String manifest) {
+    if (manifest == null) return null;
+    return invoke(() -> nativePlanZipReuse(path, manifest), JSONObject.class);
+  }
+
+  static String sha256File(String path) {
+    return invoke(() -> nativePlanZipReuse(path, null), String.class);
+  }
+
+  static JSONArray filterCookiesForUrl(String input, String url, long now) {
+    return invoke(() -> nativeFilterCookiesForUrl(input, url, now), JSONArray.class);
+  }
+
+  static JSONObject parseSetCookie(String input, String url, long now) {
+    return invoke(() -> nativeFilterCookiesForUrl(input, url, now), JSONObject.class);
+  }
+
+  static JSONArray mergeCookies(String existing, String incoming, int max) {
+    return invoke(() -> nativeMergeCookies(existing, incoming, max), JSONArray.class);
+  }
+
+  /** A process-local index rebuilt from the original stores. Never open SQLite files as JSON. */
+  private static final class MemoryFallback {
+    private static final Map<String, Map<String, JSONObject>> stores = new HashMap<>();
+    private static final List<String> kinds = Arrays.asList("env", "bookmark", "history", "note", "tab");
+    private static final Pattern word = Pattern.compile("[\\p{L}\\p{N}]+");
+
+    static synchronized void clear(String db) { stores.remove(db); }
+
+    private static boolean valid(String db) {
+      return db != null && !db.trim().isEmpty() && !db.startsWith("file:") && db.indexOf('\0') < 0;
+    }
+
+    static synchronized boolean upsert(String db, String json) {
+      if (!valid(db) || json == null) return false;
+      try {
+        JSONObject item = new JSONObject(json);
+        String id = item.getString("id");
+        if (id.trim().isEmpty() || item.getString("env_id").trim().isEmpty()
+            || !kinds.contains(item.getString("kind")) || !(item.opt("updated_at") instanceof Number)) return false;
+        stores.computeIfAbsent(db, key -> new HashMap<>()).put(id, item);
+        return true;
+      } catch (JSONException invalid) {
+        return false;
+      }
+    }
+
+    static synchronized boolean delete(String db, String id) {
+      Map<String, JSONObject> items = stores.get(db);
+      return items != null && items.remove(id) != null;
+    }
+
+    static synchronized JSONObject stats(String db, String env) {
+      if (!valid(db)) return null;
+      Map<String, Integer> counts = new HashMap<>();
+      for (String kind : kinds) counts.put(kind, 0);
+      int total = 0;
+      Map<String, JSONObject> items = stores.get(db);
+      if (items != null) {
+        for (JSONObject item : items.values()) {
+          if (env != null && !env.equals(item.optString("env_id"))) continue;
+          String kind = item.optString("kind");
+          counts.put(kind, counts.get(kind) + 1);
+          total++;
+        }
+      }
+      return J.obj("total", total, "by_kind", new JSONObject(counts), "db_bytes", 0);
+    }
+
+    static synchronized JSONArray search(String db, String env, String kind, String query, int limit) {
+      if (!valid(db) || limit < 0 || query == null || query.getBytes(StandardCharsets.UTF_8).length > 4096) return null;
+      JSONArray result = new JSONArray();
+      Map<String, JSONObject> items = stores.get(db);
+      if (items == null || limit == 0) return result;
+      Matcher words = word.matcher(query.toLowerCase(Locale.ROOT));
+      List<String> terms = new ArrayList<>();
+      while (words.find()) {
+        if (terms.size() == 64) return null;
+        terms.add(words.group());
+      }
+      if (terms.isEmpty() && !query.trim().isEmpty()) return result;
+      List<JSONObject> matches = new ArrayList<>();
+      for (JSONObject item : items.values()) {
+        if (env != null && !env.equals(item.optString("env_id"))) continue;
+        if (kind != null && !kind.equals(item.optString("kind"))) continue;
+        String text = (item.optString("title") + "\n" + item.optString("url") + "\n"
+            + item.optString("body") + "\n" + item.optString("tags")).toLowerCase(Locale.ROOT);
+        if (terms.stream().allMatch(text::contains)) matches.add(item);
+      }
+      matches.sort((a, b) -> {
+        int order = Boolean.compare(b.optBoolean("pinned"), a.optBoolean("pinned"));
+        if (order == 0) order = Long.compare(b.optLong("updated_at"), a.optLong("updated_at"));
+        return order != 0 ? order : a.optString("id").compareTo(b.optString("id"));
+      });
+      for (int i = 0; i < Math.min(limit, matches.size()); i++) {
+        result.put(J.parse(matches.get(i).toString()));
+      }
+      return result;
+    }
   }
 }

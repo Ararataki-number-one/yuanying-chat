@@ -21,7 +21,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Switch;
+import android.widget.CompoundButton;
 import android.widget.TextView;
 import org.json.JSONObject;
 
@@ -50,7 +50,7 @@ final class FeedbackUi {
     card.setClipToOutline(true);
     return card;
   }
-  private static void styleAppleSwitch(Switch option){ReferenceUi.styleSwitch(option);}
+  private static void styleAppleSwitch(CompoundButton option){ReferenceUi.styleSwitch(option);}
 
   static void open(Activity activity){
     JSONObject saved=J.parse(AppSettings.get(activity,DRAFT,"{}"));
@@ -110,8 +110,8 @@ final class FeedbackUi {
     LinearLayout optionsCard=sheetCard(activity);
     optionsCard.setPadding(DesignUi.dp(activity,16),DesignUi.dp(activity,4),
         DesignUi.dp(activity,16),DesignUi.dp(activity,4));
-    Switch system=new Switch(activity);
-    system.setText("附带手机型号和 Android 版本");
+    CompoundButton system=ReferenceControls.newSwitch(activity);
+    system.setText(R.string.feedback_include_device);
     NativeControls.prepare(system);
     system.setTextSize(ReferenceUi.BODY_SIZE);
     system.setTextColor(ReferenceUi.TEXT);
@@ -522,7 +522,7 @@ final class FeedbackUi {
       activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
       return true;
     }catch(ActivityNotFoundException|SecurityException unavailable){
-      error.setText("未找到可打开 GitHub 的浏览器。可先复制反馈，稍后在项目 Issues 中提交。");
+      error.setText(R.string.feedback_no_browser);
       return false;
     }
   }

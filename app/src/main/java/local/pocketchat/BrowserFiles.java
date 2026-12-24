@@ -217,7 +217,7 @@ final class BrowserFiles {
       AppPrefs.requireDownloadNetwork(activity);
       if(expected>BrowserDownloadTransfer.MAX_BYTES)throw new IOException("文件超过 512 MB 下载限额");
       File cache=activity.getCacheDir().getCanonicalFile();
-      if(cache.getUsableSpace()<BrowserDownloadTransfer.RESERVE_BYTES+Math.max(expected,0))throw new IOException("可用存储空间不足");
+      if(!BrowserDownloadTransfer.hasSpace(cache,expected))throw new IOException("可用存储空间不足");
       File directory=Files.createTempDirectory(cache.toPath(),"cefrium-download-").toFile();
       EnvironmentSpec.Identity owner=ProfileCatalog.get(activity).identity(slot);
       Object stamp=runtime.routeStamp();
@@ -577,7 +577,7 @@ final class BrowserFiles {
           }else{
             File[] files=directory.listFiles();long staged=0;
             if(files!=null)for(File file:files)staged+=file.length();
-            if(staged>BrowserDownloadTransfer.MAX_BYTES||directory.getUsableSpace()<BrowserDownloadTransfer.RESERVE_BYTES){
+            if(staged>BrowserDownloadTransfer.MAX_BYTES||!BrowserDownloadTransfer.hasSpace(directory,0)){
               failReason="文件超过下载限额或可用存储空间不足";
             }
           }

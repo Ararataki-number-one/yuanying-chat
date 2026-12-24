@@ -7,7 +7,6 @@ import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.graphics.*;
 import android.graphics.drawable.Icon;
-import android.os.Build;
 
 /** Creates Android Pinned Home Screen Shortcuts & Dynamic Shortcuts for isolated environments (API 26+). */
 final class EnvironmentShortcutHelper {
@@ -27,12 +26,21 @@ final class EnvironmentShortcutHelper {
   };
 
   static boolean isPinSupported(Context c) {
-    if (c == null || Build.VERSION.SDK_INT < 26) return false;
+    if (c == null) return false;
     try {
       ShortcutManager sm = c.getSystemService(ShortcutManager.class);
       return sm != null && sm.isRequestPinShortcutSupported();
     } catch (RuntimeException ignored) {
       return false;
+    }
+  }
+
+  static void reportUsed(Context context, int slot) {
+    try {
+      ShortcutManager manager = context.getSystemService(ShortcutManager.class);
+      if (manager != null) manager.reportShortcutUsed(shortcutId(slot));
+    } catch (RuntimeException unavailable) {
+      // A launcher without shortcut tracking must still be able to start the browser.
     }
   }
 
@@ -48,7 +56,7 @@ final class EnvironmentShortcutHelper {
   }
 
   static boolean pinEnvironmentShortcut(Activity activity, int slot) {
-    if (activity == null || slot < 0 || slot >= Profiles.MAX || Build.VERSION.SDK_INT < 26) return false;
+    if (activity == null || slot < 0 || slot >= Profiles.MAX) return false;
     ShortcutManager sm = activity.getSystemService(ShortcutManager.class);
     if (sm == null || !sm.isRequestPinShortcutSupported()) return false;
     String label = Profiles.display(activity, slot);
@@ -72,7 +80,7 @@ final class EnvironmentShortcutHelper {
   }
 
   static void refreshDynamicShortcuts(Context context) {
-    if (context == null || Build.VERSION.SDK_INT < 26) return;
+    if (context == null) return;
     try {
       ShortcutManager sm = context.getSystemService(ShortcutManager.class);
       if (sm == null) return;

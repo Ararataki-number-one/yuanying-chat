@@ -37,6 +37,8 @@ class EnvironmentCreationTest(unittest.TestCase):
                 'static final class FileCheck')),
             'SPEC': ('EnvironmentSpec.java', ('static final class Identity', 'static void requireRevision(')),
             'BROWSER': ('BrowserPreferences.java', ('private static SharedPreferences preferences(',
+                'static float clampZoom(', 'static float pageZoom(', 'static boolean restoreTabs(',
+                'static boolean adBlockEnabled(', 'static java.util.Set<String> adBlockWhitelist(',
                 'static EnvironmentEngine engine(', 'static boolean startBrowser(', 'static String home(', 'static String normalizeHome(')),
             'PREFS': ('AppPrefs.java', ('static boolean enabled(', 'static JSONObject values(')),
             'DEFAULT': ('AppSettings.java', ('static boolean writeDefault(', 'static boolean defaultSlot(Context c,int id)',
@@ -47,9 +49,13 @@ class EnvironmentCreationTest(unittest.TestCase):
         for marker, (name, members) in selections.items():
             source = (PROD / name).read_text()
             data = '\n'.join(member(source, needle) for needle in members)
+            if marker == 'PROFILES':
+                # The convenience overload delegates to the explicit homepage overload.
+                first = member(source, 'static EnvironmentSpec.Identity create(')
+                data += '\n' + member(source.split(first, 1)[1], 'static EnvironmentSpec.Identity create(')
             if marker == 'DEFAULT' and 'boolean writeSetting(' in source:
                 data += '\n' + member(source, 'static boolean writeSetting(')
-            prefixes = {'BROWSER': ('static final String DEFAULT_URL=', 'static final String KEY_HOME='),
+            prefixes = {'BROWSER': ('static final String DEFAULT_', 'static final String KEY_', 'static final float ZOOM_'),
                         'PREFS': ('static final String[] KEYS=',)}
             constants = '\n'.join(line.strip() for line in source.splitlines()
                                   if line.strip().startswith(prefixes.get(marker, ())))
@@ -73,7 +79,7 @@ class EnvironmentCreationTest(unittest.TestCase):
                     run_result = subprocess.run([java, '-cp', temp + os.pathsep + str(jar),
                         'local.pocketchat.CreationHost', temp], capture_output=True, text=True, timeout=20)
                     self.assertEqual(run_result.returncode, 0, run_result.stdout + run_result.stderr)
-                    self.assertEqual(run_result.stdout.strip(), 'passed=28')
+                    self.assertEqual(run_result.stdout.strip(), 'passed=29')
 
 
 if __name__ == '__main__':

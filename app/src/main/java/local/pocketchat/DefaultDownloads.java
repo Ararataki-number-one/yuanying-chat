@@ -1,6 +1,5 @@
 package local.pocketchat;
 
-import android.annotation.TargetApi;
 import android.content.*;
 import android.database.Cursor;
 import android.net.Uri;
@@ -44,8 +43,8 @@ final class DefaultDownloads {
       try{return local(c,name);}catch(IOException|RuntimeException localFailure){localFailure.addSuppressed(unavailable);throw localFailure;}
     }
   }
-  @TargetApi(29)
   static String uniqueName(Context c,String name)throws IOException {
+    if (Build.VERSION.SDK_INT < 29) throw new IOException("当前系统不支持公共下载目录");
     for(int i=0;i<10000;i++){
       String candidate=DownloadFileFormat.numberedName(name,i);
       try(Cursor row=c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,new String[]{MediaStore.MediaColumns._ID},MediaStore.MediaColumns.RELATIVE_PATH+"=? AND "+MediaStore.MediaColumns.DISPLAY_NAME+"=?",new String[]{directory(c),candidate},null)){

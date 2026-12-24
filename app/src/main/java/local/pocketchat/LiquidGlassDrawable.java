@@ -197,7 +197,7 @@ class LiquidGlassDrawable extends Drawable {
     boolean changed=super.setVisible(visible,restart);
     if(!visible){resetMotion();discardRecording();}return changed;
   }
-  private void discardRecording(){if(renderer!=null)renderer.discard();}
+  private void discardRecording(){if(Build.VERSION.SDK_INT>=33&&renderer!=null)renderer.discard();}
 
   private void updateOptics(){
     if(body.isEmpty()||perimeter<=0f)return;

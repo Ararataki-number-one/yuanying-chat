@@ -22,3 +22,11 @@
 -keep public class local.pocketchat.** extends android.app.Service { *; }
 -keep public class local.pocketchat.** extends android.content.ContentProvider { *; }
 -keep public class local.pocketchat.** extends android.content.BroadcastReceiver { *; }
+
+# These dynamic Chrome feature implementations are absent from Cefrium's
+# monolithic Libre SDK. Their optional module lookup strings are not app code.
+-dontwarn org.chromium.chrome.features.dev_ui.DevUiModule
+-dontwarn org.chromium.chrome.browser.xr.scenecore.XrModule
+-dontwarn org.chromium.chrome.browser.base.SplitChromeApplication
+-dontwarn org.chromium.chrome.modules.on_demand.OnDemandModule
+-dontwarn org.chromium.chrome.modules.stack_unwinder.StackUnwinderModule

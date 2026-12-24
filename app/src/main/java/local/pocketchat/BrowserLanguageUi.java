@@ -185,7 +185,7 @@ final class BrowserLanguageUi {
       String nextPreview;
       if (!typed.isEmpty() && FingerprintEnvironmentPolicy.normalizeLocaleList(typed).isEmpty()) {
         nextPreview = "格式无效，请输入如 zh-CN 或 zh-CN,en-US,ja-JP";
-        errBanner.setText("请输入有效的 BCP-47 语言标签（如 zh-CN、en-US、es-ES），多个请用英文逗号分隔。");
+        errBanner.setText(R.string.language_invalid_tag);
         errBanner.setVisibility(View.VISIBLE);
       } else {
         errBanner.setVisibility(View.GONE);

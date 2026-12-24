@@ -121,6 +121,7 @@ final class BrowserToolsUi {
   void show(){panel.show();ReferenceUi.staggerReveal(navigation,22,90);ReferenceUi.staggerReveal(tools,22,150);}
 
   /** Text can grow or wrap; cell height follows native measurement, not a fixed grid. */
+  @android.annotation.SuppressLint("ViewConstructor") // This grid requires the host's measured column constraints.
   static final class ActionGrid extends ViewGroup {
     final int maximumColumns,minimumWidth,gap;int columns=1;final List<Integer> rowHeights=new ArrayList<>();
     ActionGrid(Context context,int maximumColumns,int minimumWidth){this(context,maximumColumns,minimumWidth,0);}

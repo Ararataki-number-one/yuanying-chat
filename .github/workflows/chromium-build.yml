@@ -25,7 +25,7 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_25_X64" >> "$GITHUB_ENV"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses >/dev/null
-          "$sdkmanager" 'platforms;android-37.1' 'build-tools;37.0.0'
+          "$sdkmanager" 'platforms;android-37.2' 'build-tools;37.0.0'
       - name: Build and lint
         run: ./gradlew :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease :app:testDebugUnitTest --no-daemon
       - name: Verify the Android System WebView APKs

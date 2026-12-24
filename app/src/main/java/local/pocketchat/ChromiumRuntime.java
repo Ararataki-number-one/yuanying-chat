@@ -20,6 +20,8 @@ import org.json.*;
 final class ChromiumRuntime implements AutoCloseable {
   interface Listener {void changed(boolean ready,String reason);}
   private static final ChromiumRuntime[] OWNERS=new ChromiumRuntime[Profiles.MAX];
+  // Owned from attach until close(), which clears the matching process and slot references.
+  @android.annotation.SuppressLint("StaticFieldLeak")
   static volatile ChromiumRuntime owner;
   final Activity activity;final int slot;final Context context;final Listener listener;final SharedPreferences prefs;
   final Handler main=new Handler(Looper.getMainLooper());

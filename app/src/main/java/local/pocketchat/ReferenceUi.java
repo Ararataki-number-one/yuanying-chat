@@ -119,14 +119,15 @@ final class ReferenceUi {
   }
 
   static void hapticTick(View v){if(v!=null)v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);}
-  static void hapticClick(View v){if(v!=null)v.performHapticFeedback(Build.VERSION.SDK_INT>=23?HapticFeedbackConstants.CONTEXT_CLICK:HapticFeedbackConstants.VIRTUAL_KEY);}
+  static void hapticClick(View v){if(v!=null)v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);}
   static void hapticConfirm(View v){if(v!=null)v.performHapticFeedback(Build.VERSION.SDK_INT>=30?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.VIRTUAL_KEY);}
-  static boolean animationsEnabled(){return Build.VERSION.SDK_INT<26||ValueAnimator.areAnimatorsEnabled();}
+  static boolean animationsEnabled(){return ValueAnimator.areAnimatorsEnabled();}
   static final android.view.animation.OvershootInterpolator POP=new android.view.animation.OvershootInterpolator(1.6f);
   private static final int STAGGER_DONE_TAG=0x50435354;
   private static final int PRESS_SCALE_TAG=0x50435053;
 
   /** Tactile press compression with elastic spring rebound respecting reduced-motion; never consumes touch events. */
+  @android.annotation.SuppressLint("ClickableViewAccessibility") // Framework dispatch still owns every click.
   static void attachPressScale(View v,float downScale){
     if(v==null||Boolean.TRUE.equals(v.getTag(PRESS_SCALE_TAG)))return;
     v.setTag(PRESS_SCALE_TAG,Boolean.TRUE);
@@ -252,7 +253,7 @@ final class ReferenceUi {
     if(b==null)return;Context c=b.getContext();
     b.setPadding(dp(c,10),b.getPaddingTop(),dp(c,10),b.getPaddingBottom());
     b.setSingleLine(true);crisp(b);
-    if(Build.VERSION.SDK_INT>=26)b.setAutoSizeTextTypeUniformWithConfiguration(12,14,1,TypedValue.COMPLEX_UNIT_SP);
+    b.setAutoSizeTextTypeUniformWithConfiguration(12,14,1,TypedValue.COMPLEX_UNIT_SP);
   }
 
   static int tone(int light,int dark){return AppAppearance.color(AppAppearance.dark()?dark:light);}
@@ -340,10 +341,10 @@ final class ReferenceUi {
   static LinearLayout modalFieldRow(LinearLayout group,String key,String value,boolean selectable){return ReferenceControls.modalFieldRow(group,key,value,selectable);}
   static EditText modalInput(LinearLayout group,String label,String value,String hint){return ReferenceControls.modalInput(group,label,value,hint,false);}
   static EditText modalInput(LinearLayout group,String label,String value,String hint,boolean required){return ReferenceControls.modalInput(group,label,value,hint,required);}
-  static void styleSwitch(Switch s){ReferenceControls.styleSwitch(s);}
+  static void styleSwitch(CompoundButton s){ReferenceControls.styleSwitch(s);}
   static void styleProgressBar(ProgressBar bar,int fillColor){ReferenceControls.styleProgressBar(bar,fillColor);}
-  static Switch modalSwitchRow(LinearLayout group,String label,boolean checked){return ReferenceControls.modalSwitchRow(group,null,label,checked);}
-  static Switch modalSwitchRow(LinearLayout group,String glyph,String label,boolean checked){return ReferenceControls.modalSwitchRow(group,glyph,label,checked);}
+  static CompoundButton modalSwitchRow(LinearLayout group,String label,boolean checked){return ReferenceControls.modalSwitchRow(group,null,label,checked);}
+  static CompoundButton modalSwitchRow(LinearLayout group,String glyph,String label,boolean checked){return ReferenceControls.modalSwitchRow(group,glyph,label,checked);}
   static ReferenceControls.SelectorRow modalSelectorRow(LinearLayout group,String glyph,String label,String value,Runnable click){return ReferenceControls.modalSelectorRow(group,glyph,label,value,false,click);}
   static ReferenceControls.SelectorRow modalSelectorRow(LinearLayout group,String glyph,String label,String value,boolean accentValue,Runnable click){return ReferenceControls.modalSelectorRow(group,glyph,label,value,accentValue,click);}
   static LinearLayout quickActionTile(Context c,String glyph,String label,boolean active,Runnable click){return ReferenceControls.quickActionTile(c,glyph,label,active,click);}

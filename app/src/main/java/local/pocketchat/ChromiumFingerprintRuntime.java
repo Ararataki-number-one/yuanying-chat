@@ -65,6 +65,8 @@ final class ChromiumFingerprintRuntime {
           .build();
       browser.setUserAgentOverride(ua,meta);
       JSONObject metaJson=metadataJson(major,version,dp.platform,dp.platformVersion,dp.architecture,dp.model,!dp.desktop,64);
+      // This is the full Chromium browser. Web content runs inside the isolated Cefrium profile.
+      //noinspection SetJavaScriptEnabled
       browser.setJavaScriptEnabled(true);
       browser.setPinchToZoomEnabled(true);
       try{browser.setCookieFilterEnabled(spec.blockThirdPartyCookies);}catch(RuntimeException ignored){}

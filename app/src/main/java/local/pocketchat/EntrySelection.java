@@ -3,6 +3,22 @@ import org.json.*;import java.util.*;import java.io.IOException;
 
 /** Selection constraints around the existing route chooser, parser and fixed-exit chain. */
 final class EntrySelection {
+  /** A ranker can only reorder the already authorized pool. It cannot introduce a node. */
+  static List<String> ranked(List<String> fallback, JSONArray result) {
+    if (result == null || result.length() != fallback.size()) return fallback;
+    boolean[] seen = new boolean[fallback.size()];
+    List<String> order = new ArrayList<>(fallback.size());
+    for (int i = 0; i < result.length(); i++) {
+      JSONObject item = result.optJSONObject(i);
+      int index = item == null ? -1 : item.optInt("index", -1);
+      if (index < 0 || index >= fallback.size() || seen[index]
+          || !Integer.toString(index).equals(item.optString("id"))) return fallback;
+      seen[index] = true;
+      order.add(fallback.get(index));
+    }
+    return order;
+  }
+
   static List<String> strings(JSONArray values){LinkedHashSet<String> out=new LinkedHashSet<>();if(values!=null)for(int i=0;i<values.length();i++){String name=values.optString(i);if(name.startsWith("Entry|"))out.add(name);}return new ArrayList<>(out);}
   static List<String> allowed(JSONObject config,List<String> nodes){
     String mode=config.optString("entryMode");if(mode.isEmpty())return new ArrayList<>(nodes);

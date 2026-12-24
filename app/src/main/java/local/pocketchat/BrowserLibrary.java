@@ -16,6 +16,7 @@ final class BrowserLibrary {
   });
 
   final SharedPreferences prefs;
+  private final Context app;
   private final Object lock=new Object();
   private List<JSONObject> historyCache;
   private List<JSONObject> bookmarksCache;
@@ -23,7 +24,7 @@ final class BrowserLibrary {
   private String lastHistoryUrl="",lastHistoryTitle="";
   private long lastHistoryTimeMs;
 
-  BrowserLibrary(Context context){prefs=context.getSharedPreferences("universal-browser",0);}
+  BrowserLibrary(Context context){app=Profiles.global(context);prefs=context.getSharedPreferences("universal-browser",0);}
 
   static int limit(String key){
     if("history".equals(key))return 200;
@@ -39,10 +40,10 @@ final class BrowserLibrary {
   }
 
   private List<JSONObject> loadLocked(String key){
+    int cap=limit(key);
     boolean isHistory="history".equals(key);
     List<JSONObject> cached=isHistory?historyCache:bookmarksCache;
     if(cached!=null)return cached;
-    int cap=limit(key);
     List<JSONObject> loaded=new ArrayList<>();
     try{
       String raw=prefs.getString(key,"[]");
@@ -76,6 +77,7 @@ final class BrowserLibrary {
         JSONArray arr=new JSONArray();
         for(JSONObject row:copy)arr.put(row);
         prefs.edit().putString(key,arr.toString()).apply();
+        PocketMemoryStore.refresh(app,null);
       }catch(RuntimeException ignored){}
     });
   }
@@ -84,7 +86,7 @@ final class BrowserLibrary {
     synchronized(lock){
       List<JSONObject> items=loadLocked(key);
       JSONArray out=new JSONArray();
-      for(JSONObject row:items)out.put(row);
+      for(JSONObject row:items)out.put(J.obj("url",row.optString("url"),"title",row.optString("title"),"time",row.optLong("time")));
       return out;
     }
   }
@@ -146,7 +148,7 @@ final class BrowserLibrary {
       historyCache=new ArrayList<>();
       lastHistoryUrl="";lastHistoryTitle="";lastHistoryTimeMs=0L;
     }
-    IO.execute(()->prefs.edit().remove("history").apply());
+    IO.execute(()->{prefs.edit().remove("history").apply();PocketMemoryStore.refresh(app,null);});
   }
 
   static final class SavedTabs {
@@ -221,7 +223,7 @@ final class BrowserLibrary {
       SavedTabsCodec.Result restored=SavedTabsCodec.restore(identity.environmentId,identity.generation,
           obj.optString("id"),obj.optInt("gen",-1),stored,obj.optInt("selected",0),BrowserActivity.MAX_TABS);
       return restored==null?null:new SavedTabs(new java.util.ArrayList<>(restored.urls),keptIds,keptTitles,restored.selected);
-    }catch(JSONException|RuntimeException ignored){return null;}
+    }catch(Exception ignored){return null;}
   }
 
   void clearSavedTabs(){IO.execute(()->prefs.edit().remove("savedTabs").apply());}

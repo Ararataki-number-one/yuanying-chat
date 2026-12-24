@@ -148,6 +148,12 @@ public final class PocketCoreFeaturesTest {
         && !cleanSecrets.contains("tok_live_999")
         && !cleanSecrets.contains("deadbeef"));
     check("scrubs Bearer JWT token", !cleanSecrets.contains("eyJhbGciOiJIUzI1NiJ9"));
+    String folded = DiagnosticSanitizer.sanitize("访问https://private.example/ private:sample@private.example\nSet-Cookie: a=private1; b=private2\r\n\tprivate3\n"
+        + "{\"access_token\":\"private4 private5\"}\nBasic private6\n/sub/private7\n"
+        + "2001:db8::decaf [::ffff:192.0.2.1]:443 2001:db8:0:1:1:1:1:2\nOK");
+    check("folded headers, scalar secrets, subscription paths and IPv6 are scrubbed",
+        !folded.contains("private") && !folded.contains("db8") && !folded.contains("ffff")
+            && !folded.contains("192.0") && folded.endsWith("OK"));
   }
 
   private static void testEntryLatencyPolicy() {
@@ -1160,12 +1166,13 @@ public final class PocketCoreFeaturesTest {
         + "\"secure\":false,\"httpOnly\":true,\"sameSite\":\"no_restriction\",\"expirationDate\":1893456000000},\n"
         + "  {\"name\":\"theme\",\"value\":\"dark\",\"domain\":\"sub.example.com\",\"path\":\"/\","
         + "\"secure\":true,\"httpOnly\":false,\"hostOnly\":true,\"session\":true,\"sameSite\":\"lax\"},\n"
+        + "  {\"name\":\"partition\",\"value\":\"x\",\"domain\":\"example.com\",\"partitionKey\":{\"topLevelSite\":\"https://example.org\"}},\n"
         + "  {\"name\":\"bad;name\",\"value\":\"x\",\"domain\":\"example.com\"},\n"
         + "  {\"name\":\"ok\",\"value\":\"line\\nbreak\",\"domain\":\"example.com\"},\n"
         + "  {\"name\":\"nodot\",\"value\":\"1\",\"domain\":\"localhost\"}\n"
         + "]";
     List<BrowserCookieCodec.Entry> parsed = BrowserCookieCodec.parseImport(editorJson);
-    check("JSON import parses 2 valid cookies and rejects malformed name/control/localhost", parsed.size() == 2);
+    check("JSON import keeps 2 valid cookies and rejects partitioned or malformed cookies", parsed.size() == 2);
     BrowserCookieCodec.Entry c0 = parsed.get(0);
     BrowserCookieCodec.Entry c1 = parsed.get(1);
     check("SameSite=no_restriction normalizes to None and forces secure=true; ms expiry converts to seconds",
@@ -1200,9 +1207,22 @@ public final class PocketCoreFeaturesTest {
     List<BrowserCookieCodec.Entry> combined = new ArrayList<>();
     combined.addAll(parsed);
     combined.addAll(fromCdp);
-    List<BrowserCookieCodec.Entry> exOnly = BrowserCookieCodec.filterBySite(combined, "https://sub.example.com/page");
+    List<BrowserCookieCodec.Entry> exOnly = BrowserCookieCodec.filterBySite(combined, "https://sub.example.com/app/page");
     check("filterBySite matches parent .example.com and exact sub.example.com, excluding chatgpt.com",
-        exOnly.size() == 2 && BrowserCookieCodec.distinctDomains(combined).size() == 3);
+        exOnly.size() == 2 && exOnly.get(0) == c0 && BrowserCookieCodec.distinctDomains(combined).size() == 3);
+    check("site export respects Secure, hostOnly, label and path segment boundaries",
+        BrowserCookieCodec.filterBySite(combined, "https://sub.example.com/application").equals(Collections.singletonList(c1))
+            && BrowserCookieCodec.filterBySite(combined, "https://deep.sub.example.com/app").equals(Collections.singletonList(c0))
+            && BrowserCookieCodec.filterBySite(combined, "https://example.com/").isEmpty()
+            && BrowserCookieCodec.filterBySite(combined, "https://badexample.com/app").isEmpty()
+            && BrowserCookieCodec.filterBySite(combined, "http://sub.example.com/app").isEmpty());
+    BrowserCookieCodec.Entry replacement = new BrowserCookieCodec.Entry("theme", "light", "sub.example.com", "/",
+        true, false, true, "Lax", -1);
+    BrowserCookieCodec.Entry expired = new BrowserCookieCodec.Entry("theme", "gone", "sub.example.com", "/",
+        true, false, true, "Lax", 1);
+    check("batch merge replaces duplicates and removes expired replacements without replaying invalid headers",
+        BrowserCookieCodec.mergeImport(Arrays.asList(c0, c1, replacement)).equals(Collections.singletonList(replacement))
+            && BrowserCookieCodec.mergeImport(Arrays.asList(c1, expired)).isEmpty());
 
     String exportedJson = BrowserCookieCodec.toJson(combined);
     List<BrowserCookieCodec.Entry> roundTripJson = BrowserCookieCodec.parseImport(exportedJson);
@@ -1333,7 +1353,7 @@ public final class PocketCoreFeaturesTest {
 
     // 4. Leak verdict engine & sanitized diagnostic text
     DnsProtectionPolicy.LeakReport safeRep = DnsProtectionPolicy.evaluateLeak(
-        bashResolvers, "203.0.113.9", "JP", 42, DnsProtectionPolicy.DOH_CLOUDFLARE, true);
+        bashResolvers, "203.0.113.9", "JP", 42, DnsProtectionPolicy.DOH_CLOUDFLARE, true, true, true);
     check("JP exit with JP Cloudflare + global Google Anycast scores VERDICT_SAFE",
         DnsProtectionPolicy.VERDICT_SAFE.equals(safeRep.verdict) && safeRep.headline.contains("未检测到 DNS 泄露"));
 
@@ -1341,19 +1361,22 @@ public final class PocketCoreFeaturesTest {
         new DnsProtectionPolicy.Resolver("223.5.5.5", "CN", "China", "Alibaba (US) Technology Co., Ltd."),
         new DnsProtectionPolicy.Resolver("172.68.10.2", "JP", "Japan", "Cloudflare, Inc."));
     DnsProtectionPolicy.LeakReport leakRep = DnsProtectionPolicy.evaluateLeak(
-        leaked, "203.0.113.9", "JP", 55, DnsProtectionPolicy.DOH_CLOUDFLARE, false);
+        leaked, "203.0.113.9", "JP", 55, DnsProtectionPolicy.DOH_CLOUDFLARE, false, true, true);
     check("JP exit with CN Alibaba DNS triggers VERDICT_LEAK",
         DnsProtectionPolicy.VERDICT_LEAK.equals(leakRep.verdict) && leakRep.headline.contains("泄露"));
 
     List<DnsProtectionPolicy.Resolver> crossNonDoh = Collections.singletonList(
         new DnsProtectionPolicy.Resolver("198.51.100.7", "DE", "Germany", "Hetzner Online GmbH"));
     DnsProtectionPolicy.LeakReport warnRep = DnsProtectionPolicy.evaluateLeak(
-        crossNonDoh, "203.0.113.9", "JP", -1, DnsProtectionPolicy.DOH_CLOUDFLARE, true);
+        crossNonDoh, "203.0.113.9", "JP", -1, DnsProtectionPolicy.DOH_CLOUDFLARE, true, true, true);
     check("JP exit with DE non-DoH resolver triggers VERDICT_WARN",
         DnsProtectionPolicy.VERDICT_WARN.equals(warnRep.verdict));
 
+    check("a test query alone cannot prove an external proxy's resolver uses encrypted transport",
+        DnsProtectionPolicy.VERDICT_LEAK.equals(DnsProtectionPolicy.evaluateLeak(
+            crossNonDoh, "203.0.113.9", "JP", 38, DnsProtectionPolicy.DOH_CLOUDFLARE, true, true, false).verdict));
     DnsProtectionPolicy.LeakReport emptyRep = DnsProtectionPolicy.evaluateLeak(
-        Collections.emptyList(), "", "JP", 38, DnsProtectionPolicy.DOH_CLOUDFLARE, true);
+        Collections.emptyList(), "", "JP", 38, DnsProtectionPolicy.DOH_CLOUDFLARE, true, true, true);
     check("empty resolver list returns VERDICT_EMPTY and sanitized report scrubs raw IPv4",
         DnsProtectionPolicy.VERDICT_EMPTY.equals(emptyRep.verdict)
             && !leakRep.toSanitizedText().contains("223.5.5.5")
@@ -1526,7 +1549,7 @@ public final class PocketCoreFeaturesTest {
     List<EnvironmentVaultCodec.Entry> decoded = EnvironmentVaultCodec.parse(serialized);
     check("Vault JSON round-trip preserves quotes, backslashes, normalized domain, and TOTP secret",
         decoded.size() == 2
-            && "github.com".equals(decoded.get(0).domain)
+            && "www.github.com".equals(decoded.get(0).domain)
             && "P@ss\"word\\1".equals(decoded.get(0).password)
             && decoded.get(0).hasTotp()
             && !decoded.get(1).hasTotp());
@@ -1540,7 +1563,11 @@ public final class PocketCoreFeaturesTest {
     check("sortForHost pins matching site entry ahead of newer non-matching entries",
         "e1".equals(sorted.get(0).id) && "e2".equals(sorted.get(1).id));
 
-    String js = EnvironmentVaultCodec.buildAutofillJs("alice\"test\u2028x", "pw\\line\n2\u2029y", "287 082");
+    String js = EnvironmentVaultCodec.buildAutofillJs("https://www.github.com", "alice\"test\u2028x", "pw\\line\n2\u2029y", "287 082");
+    check("origin guard runs before accessing any credential in the top-level document",
+        js.contains("window!==window.top||window.location.origin!==\"https://www.github.com\"")
+            && js.indexOf("window.location.origin") < js.indexOf("const U=")
+            && "false".equals(EnvironmentVaultCodec.buildAutofillJs("", "name", "pw", "")));
     check("buildAutofillJs escapes quotes/backslashes/newlines/JS line separators and strips spaces in OTP",
         js.contains("alice\\\"test\\u2028x") && js.contains("pw\\\\line\\n2\\u2029y") && js.contains("287082"));
     check("buildAutofillJs isolates hostile setters with try/catch and emits composed input/change events",
@@ -2061,10 +2088,18 @@ public final class PocketCoreFeaturesTest {
             && EnvironmentVaultCodec.extractHttpsOrigin("javascript:alert(1)").isEmpty()
             && EnvironmentVaultCodec.extractHttpsOrigin("https://user:pass@github.com/").isEmpty());
     check("isStrictAutofillMatch enforces HTTPS origin and matching non-empty domain",
-        EnvironmentVaultCodec.isStrictAutofillMatch("github.com", "https://gist.github.com/login")
+        EnvironmentVaultCodec.isStrictAutofillMatch("github.com", "https://GitHub.com:443/login")
+            && !EnvironmentVaultCodec.isStrictAutofillMatch("github.com", "https://gist.github.com/login")
+            && !EnvironmentVaultCodec.isStrictAutofillMatch("www.github.com", "https://github.com/")
+            && !EnvironmentVaultCodec.isStrictAutofillMatch("github.com", "https://github.com:8443/")
             && !EnvironmentVaultCodec.isStrictAutofillMatch("github.com", "http://github.com/login")
             && !EnvironmentVaultCodec.isStrictAutofillMatch("", "https://github.com/login")
             && !EnvironmentVaultCodec.isStrictAutofillMatch("github.com", "https://evilgithub.com/login"));
+    check("vault entry preserves custom HTTPS port through storage and rejects mismatched authorities",
+        "www.example.com:8443".equals(EnvironmentVaultCodec.savedAuthority("https://WWW.example.com:8443/page"))
+            && EnvironmentVaultCodec.isStrictAutofillMatch("www.example.com:8443", "https://www.example.com:8443/page")
+            && !EnvironmentVaultCodec.isStrictAutofillMatch("www.example.com:8443", "https://www.example.com/")
+            && !EnvironmentVaultCodec.isStrictAutofillMatch("example.com", "https://user@example.com/"));
 
     // 4. Honest live fingerprint report: Worker/WebRTC timeouts & errors produce WARN (never PASS),
     // and desktop custom resolution + deviceMemory mismatches produce FAIL.

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-  <base-config cleartextTrafficPermitted="true" />
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+  <!-- The browser supports user-entered HTTP sites and HTTP subscription sources.
+       App update URLs are independently restricted to HTTPS by AppUpdatePolicy. -->
+  <base-config tools:ignore="InsecureBaseConfiguration" cleartextTrafficPermitted="true" />
   <domain-config cleartextTrafficPermitted="true">
     <domain includeSubdomains="false">127.0.0.1</domain>
     <domain includeSubdomains="false">localhost</domain>

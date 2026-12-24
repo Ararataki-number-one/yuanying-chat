@@ -12,6 +12,17 @@ public final class NetworkSourcesHostTest {
   static JSONObject copy(JSONObject value){return J.parse(value.toString());}
   static JSONObject config(JSONObject sub,JSONObject manual){return J.obj("subscriptionUrl",sub.optString("url"),"exitHost",manual.optString("host"),"exitPort",manual.optInt("port"),"exitUser",manual.optString("user"),"exitPassword",manual.optString("password"),"entryMode","random","entryPool",J.arr("Entry|A","Entry|B"),"entry","Entry|A");}
   public static void main(String[] args)throws Exception{
+    java.util.List<String> poolOrder = java.util.Arrays.asList("Entry|A", "Entry|B");
+    JSONObject firstRank = J.obj("index", 0, "id", "0");
+    JSONObject secondRank = J.obj("index", 1, "id", "1");
+    check("A complete rank permutation orders the current source pool",
+        EntrySelection.ranked(poolOrder, J.arr(secondRank, firstRank)).equals(java.util.Arrays.asList("Entry|B", "Entry|A")));
+    check("Missing or partial rankings retain the Java order",
+        EntrySelection.ranked(poolOrder, null) == poolOrder && EntrySelection.ranked(poolOrder, J.arr(firstRank)) == poolOrder);
+    check("Repeated identities and foreign nodes cannot affect the authorized pool",
+        EntrySelection.ranked(poolOrder, J.arr(secondRank, secondRank)) == poolOrder
+            && EntrySelection.ranked(poolOrder, J.arr(secondRank, J.obj("id", "Entry|C", "index", 0))) == poolOrder
+            && EntrySelection.ranked(poolOrder, J.arr(secondRank, J.obj("id", "2", "index", 2))) == poolOrder);
     if(args.length>0&&"child-snapshot-write".equals(args[0])){Context context=new Context(new File(args[1]),0);JSONObject config=J.parse(Files.readString(context.root.toPath().resolve("snapshot-child-config.json")));NetworkSourceSelection.Sources sources=NetworkSourceSelection.resolve(new NetworkCatalog(context),config);SecretStore.pauseSlot="subscription";new NetworkSourceSelection.ActiveSnapshot(new SecretStore(context)).write(sources,config);return;}
     if(args.length>0&&"child-snapshot-read".equals(args[0])){Context context=new Context(new File(args[1]),0);Files.writeString(context.root.toPath().resolve("snapshot-reader-ready"),"ready");NetworkSourceSelection.withActiveSnapshot(context,()->{SecretStore vault=new SecretStore(context);byte[] provider=vault.get("subscription");JSONObject meta=J.parse(new String(vault.get("subscription-meta"),StandardCharsets.UTF_8)),ui=J.parse(new String(vault.get("subscription-ui"),StandardCharsets.UTF_8)),config=vault.settings();boolean coherent=meta.optString("payloadHash").equals(NetworkSourceSelection.payloadHash(provider))&&ui.optString("payloadHash").equals(meta.optString("payloadHash"))&&meta.optString("cacheGeneration").equals(ui.optString("cacheGeneration"))&&config.optString("entryNodeKey").equals(NetworkSourceSelection.fingerprint(ui,config.optString("entry")));Files.writeString(context.root.toPath().resolve("snapshot-reader-result.json"),J.obj("coherent",coherent,"entry",config.optString("entry"),"payload",new String(provider,StandardCharsets.UTF_8)).toString());return null;});return;}
     if(args.length>0&&"child-delete".equals(args[0])){Context context=new Context(new File(args[1]),0);NetworkCatalog catalog=new NetworkCatalog(context);Files.write(context.root.toPath().resolve("child-ready"),bytes("ready"));catalog.deleteSubscription("exit",args[2]);Files.write(context.root.toPath().resolve("child-deleted"),bytes("done"));return;}

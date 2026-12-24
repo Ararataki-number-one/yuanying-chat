@@ -16,7 +16,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Switch;
+import android.widget.CompoundButton;
 import android.widget.TextView;
 import java.io.IOException;
 import java.io.InputStream;
@@ -370,7 +370,7 @@ final class DnsLeakUi {
     // Build static policy controls once
     ReferenceUi.modalSection(configHost, "远端代理解析保护（" + envName + "）");
     LinearLayout switchCard = ReferenceUi.modalGroup(a);
-    Switch remoteSw = ReferenceUi.modalSwitchRow(switchCard, "强制经由代理远端解析 DNS", draftForceRemote[0]);
+    CompoundButton remoteSw = ReferenceUi.modalSwitchRow(switchCard, "强制经由代理远端解析 DNS", draftForceRemote[0]);
     remoteSw.setOnCheckedChangeListener((btn, checked) -> {
       draftForceRemote[0] = checked;
       syncStrip.run();
@@ -593,6 +593,9 @@ final class DnsLeakUi {
       resolvers = DnsProtectionPolicy.parseEdnsIpApiJson(ednsJson);
     }
 
-    return DnsProtectionPolicy.evaluateLeak(resolvers, exitIp, exitCountry, dohMs, activeDohUrl, forceRemote);
+    // A successful test query to a selected DoH endpoint does not prove that an external
+    // VPN or system resolver uses DoH. The internal route configures encrypted resolvers.
+    return DnsProtectionPolicy.evaluateLeak(resolvers, exitIp, exitCountry, dohMs, activeDohUrl,
+        forceRemote, !route.allowDirect, route.internalCore);
   }
 }

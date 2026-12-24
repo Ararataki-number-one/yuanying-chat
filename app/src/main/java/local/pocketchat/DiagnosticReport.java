@@ -125,7 +125,7 @@ final class DiagnosticReport {
     out.append("版本：").append(AppVersion.name(app)).append(" (").append(versionCode).append(")\n");
     out.append("渠道：").append(AppVersion.channel(app)).append('\n');
     out.append("内核：Chromium ").append(CefriumEngine.chromiumVersion()).append(" / Cefrium ").append(CefriumEngine.sdkVersion()).append('\n');
-    out.append(PocketRustCore.statusSummary()).append('\n');
+    out.append(PocketMemoryStore.summary(PocketMemoryStore.count(app))).append('\n');
     out.append(PocketRustCore.modulesSummary()).append('\n');
     out.append("系统：Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
     out.append("设备：").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
@@ -155,7 +155,8 @@ final class DiagnosticReport {
       ProfileChatPrefs prefs=ProfileChatPrefs.read(app,s.slot);
       String modeLabel=!prefs.networkConfigured?"未配置":s.internal?"内置订阅链":(!prefs.proxy.isEmpty()?"应用专用代理":"手机网络 / VPN");
       String countryCode=s.ip.isEmpty()?"":NetworkRegion.countryCode(profile,s.ip);
-      String exitRegion=s.region.isEmpty()?(countryCode.isEmpty()?"未标注":NodeRegion.country(countryCode)):s.region;
+      // Never export a user-defined exit label or an arbitrary provider response.
+      String exitRegion=countryCode.isEmpty()?"未标注":NodeRegion.country(countryCode);
       String exitVerify=s.ip.isEmpty()?"未核验":"已核验（IP已脱敏）";
 
       out.append("\n# 环境 ").append(String.format(Locale.US,"%02d",s.slot+1));

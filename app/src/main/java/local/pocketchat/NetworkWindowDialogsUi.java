@@ -13,7 +13,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.Switch;
+import android.widget.CompoundButton;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
@@ -431,7 +431,7 @@ final class NetworkWindowDialogsUi {
     LinearLayout card=proxy?ReferenceUi.modalGroup(a):ReferenceUi.modalActionCard(a);
     EditText address=proxy?ReferenceUi.mono(ReferenceUi.modalInput(card,"代理地址",draft.optString("proxy"),"http://主机:端口 或 socks://主机:端口",true)):null;
     if(address!=null){address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);address.setImeOptions(EditorInfo.IME_ACTION_DONE);}
-    Switch vpn=proxy?new Switch(a):ReferenceUi.modalSwitchRow(card,"手机 VPN 断开时暂停联网",draft.optBoolean("requireExternalVpn",true));
+    CompoundButton vpn=proxy?ReferenceControls.newSwitch(a):ReferenceUi.modalSwitchRow(card,"手机 VPN 断开时暂停联网",draft.optBoolean("requireExternalVpn",true));
     if(proxy)vpn.setChecked(draft.optBoolean("requireExternalVpn",true));
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     if(proxy){

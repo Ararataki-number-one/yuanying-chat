@@ -300,8 +300,23 @@ final class ReferenceControls {
     return e;
   }
 
-  static void styleSwitch(Switch s){
-    if(s==null)return;
+  // These programmatic rows use the platform theme and custom stateful track/thumb
+  // drawables. AppCompat's inflater and Material themes aren't installed here.
+  @android.annotation.SuppressLint("UseSwitchCompatOrMaterialCode")
+  static CompoundButton newSwitch(Context c){return new Switch(c);}
+
+  static void styleSwitch(CompoundButton control){
+    styleSwitch(control,null,null);
+  }
+
+  @android.annotation.SuppressLint("UseSwitchCompatOrMaterialCode") // Only platform switches expose these drawables.
+  static void styleSwitch(CompoundButton control,ColorStateList thumb,ColorStateList background){
+    if(!(control instanceof Switch s))return;
+    if(thumb!=null){
+      s.setThumbTintList(thumb);
+      s.setTrackTintList(background);
+      return;
+    }
     Context c=s.getContext();
     ReferenceSurfaces.SwitchTrackDrawable track=new ReferenceSurfaces.SwitchTrackDrawable(c,s.isChecked());
     s.setShowText(false);
@@ -420,13 +435,13 @@ final class ReferenceControls {
     return tile;
   }
 
-  static Switch modalSwitchRow(LinearLayout group,String label,boolean checked){return modalSwitchRow(group,null,label,checked);}
+  static CompoundButton modalSwitchRow(LinearLayout group,String label,boolean checked){return modalSwitchRow(group,null,label,checked);}
 
-  static Switch modalSwitchRow(LinearLayout group,String glyph,String label,boolean checked){
+  static CompoundButton modalSwitchRow(LinearLayout group,String glyph,String label,boolean checked){
     Context c=group.getContext();
     boolean hasGlyph=glyph!=null&&!glyph.isEmpty();
     if(group.getChildCount()>0)group.addView(modalDivider(c,hasGlyph?54:16));
-    Switch s=new Switch(c);s.setText(label);s.setTextSize(14f);s.setTypeface(ReferenceUi.TYPE_MEDIUM);s.setTextColor(ReferenceUi.inkPrimary());
+    CompoundButton s=newSwitch(c);s.setText(label);s.setTextSize(14f);s.setTypeface(ReferenceUi.TYPE_MEDIUM);s.setTextColor(ReferenceUi.inkPrimary());
     s.setChecked(checked);NativeControls.prepare(s);styleSwitch(s);
     s.setOnCheckedChangeListener((btn,on)->ReferenceUi.hapticTick(btn));
     if(!hasGlyph){

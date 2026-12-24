@@ -95,7 +95,9 @@ final class EntryPickerUi {
           if(grid!=null)grid.setSelection(0);
           if(error!=null){
             error.setTextColor(ReferenceUi.greenInk());
-            error.setText("已测速并定位最低延迟入口 · "+NodeRegion.label(NativeNetwork.display(pickedFastest))+(pickedDelay>0?"（"+pickedDelay+"ms）":""));
+            String label = NetworkRegion.nodeLabel(NativeNetwork.display(pickedFastest));
+            error.setText(pickedDelay > 0 ? a.getString(R.string.entry_fastest_latency, label, pickedDelay)
+                : a.getString(R.string.entry_fastest, label));
             dialog.resize();
           }
         }
@@ -213,13 +215,19 @@ final class EntryPickerUi {
     updateToolbarState();
 
     int columns=a.getResources().getConfiguration().screenWidthDp>=560&&a.getResources().getConfiguration().fontScale<=1.2f?2:1;
-    grid=new GridView(a);
+    grid=new GridView(a) {
+      @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked()==MotionEvent.ACTION_DOWN && getParent()!=null) {
+          getParent().requestDisallowInterceptTouchEvent(canScrollVertically(1) || canScrollVertically(-1));
+        }
+        return super.dispatchTouchEvent(event);
+      }
+    };
     grid.setNumColumns(columns);
     grid.setHorizontalSpacing(dp(8));
     grid.setVerticalSpacing(dp(8));
     grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
     grid.setNestedScrollingEnabled(true);
-    grid.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_DOWN)v.getParent().requestDisallowInterceptTouchEvent(v.canScrollVertically(1)||v.canScrollVertically(-1));return false;});
     rebuildDisplayOrder();
     adapter=new NodeAdapter();
     grid.setAdapter(adapter);
@@ -249,8 +257,10 @@ final class EntryPickerUi {
   }
   void updateResult(){
     if(result!=null&&mode.equals("random")){
-      result.setText((a.getResources().getConfiguration().fontScale>=1.4f?"":"当前入口：")+(entry.isEmpty()?"尚未随机":NativeNetwork.display(entry)));
-      result.setContentDescription("当前入口："+(entry.isEmpty()?"尚未随机":NativeNetwork.display(entry)));
+      String value=entry.isEmpty()?a.getString(R.string.entry_not_selected):NativeNetwork.display(entry);
+      String description=a.getString(R.string.entry_current,value);
+      result.setText(a.getResources().getConfiguration().fontScale>=1.4f?value:description);
+      result.setContentDescription(description);
       shuffle.setEnabled(!pool.isEmpty());
     }
   }
@@ -356,7 +366,7 @@ final class EntryPickerUi {
       }
       String node=getItem(position);
       boolean selected=random?pool.contains(node):node.equals(entry);
-      String label=NodeRegion.label(NativeNetwork.display(node));
+      String label=NetworkRegion.nodeLabel(NativeNetwork.display(node));
       nameView.setText(label);
       nameView.setTextColor(selected?ReferenceUi.brandBlue():ReferenceUi.inkPrimary());
       nameView.setTypeface(selected?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_MEDIUM);

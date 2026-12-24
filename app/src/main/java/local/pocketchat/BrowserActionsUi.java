@@ -104,12 +104,10 @@ final class BrowserActionsUi {
   }
 
   void showBundleExport(){
-    int slot=Profiles.slot(a);
+    if(a.openedEnvironment==null)return;
     CefriumBrowser view=a.web();
     if(view==null||view.isClosed()){
-      a.startActivity(new Intent(a,EnvironmentConfigBackupActivity.class)
-          .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_SLOT,slot)
-          .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_HAS_COOKIES,false));
+      a.startActivity(EnvironmentConfigBackupActivity.exportIntent(a,a.openedEnvironment,false));
       return;
     }
     a.showGestureHud("正在准备此环境 Cookie 与迁移包…");
@@ -127,9 +125,7 @@ final class BrowserActionsUi {
         final boolean staged=hasCookies;
         a.fingerprintMain.post(()->{
           if(a.destroyed)return;
-          a.startActivity(new Intent(a,EnvironmentConfigBackupActivity.class)
-              .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_SLOT,slot)
-              .putExtra(EnvironmentConfigBackupActivity.EXTRA_BUNDLE_HAS_COOKIES,staged));
+          a.startActivity(EnvironmentConfigBackupActivity.exportIntent(a,a.openedEnvironment,staged));
         });
       },"pcenv-stage-cookies").start();
     });

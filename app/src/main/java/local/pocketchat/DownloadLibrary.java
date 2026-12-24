@@ -11,6 +11,7 @@ import org.json.*;
 /** Shared file index only: no cookies, chat content or signed source URLs. */
 final class DownloadLibrary extends SQLiteOpenHelper {
   private enum IndexWrite { CURRENT, BROWSER_PUBLICATION, LEGACY, REPAIR, DURABLE_SAVE }
+  @android.annotation.SuppressLint("StaticFieldLeak") // The database uses Profiles.global, never an Activity context.
   static DownloadLibrary instance;final Context root;
   private final java.util.Map<Integer,String> replayedTaskDigests=new java.util.concurrent.ConcurrentHashMap<>();
   static synchronized DownloadLibrary get(Context c){if(instance==null)instance=new DownloadLibrary(Profiles.global(c));return instance;}
@@ -186,7 +187,9 @@ final class DownloadLibrary extends SQLiteOpenHelper {
       migrateLegacy(context,taskIndex,owner,write);
       if(!migration.edit().putBoolean(key,true).putBoolean(reconciled,true).commit()){
         // commit(false) can still change memory. Leave the flags retryable.
-        migration.edit().putBoolean(key,previouslyMarked).putBoolean(reconciled,false).commit();
+        if (!migration.edit().putBoolean(key,previouslyMarked).putBoolean(reconciled,false).commit()) {
+          throw new IllegalStateException("Download migration rollback was not persisted");
+        }
         throw new IllegalStateException("Download migration marker was not persisted");
       }
       return null;

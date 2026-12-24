@@ -8,6 +8,7 @@ import java.util.*;
 
 /** Shared metadata only. Cookies, chats and sealed settings remain profile-local. */
 final class ProfileCatalog extends SQLiteOpenHelper {
+  @android.annotation.SuppressLint("StaticFieldLeak") // The database uses Profiles.global, never an Activity context.
   static ProfileCatalog instance;final Context root;
   static synchronized ProfileCatalog get(Context c){if(instance==null)instance=new ProfileCatalog(Profiles.global(c));return instance;}
   static final int SCHEMA=8;
@@ -25,7 +26,7 @@ final class ProfileCatalog extends SQLiteOpenHelper {
   Map<Integer,String> names(){UiPerfStats.catalogRead();Map<Integer,String> names=new HashMap<>();try(Cursor c=getReadableDatabase().query("environments",new String[]{"slot","name"},null,null,null,null,null)){while(c.moveToNext())names.put(c.getInt(0),c.getString(1));}return names;}
   static String displayName(Map<Integer,String> names,int slot){String value=names.get(slot);return value==null?(slot==0?"默认环境":"环境 "+(slot+1)):value;}
   String name(int slot){return item(slot).optString("name",slot==0?"默认环境":"环境 "+(slot+1));}
-  void rename(int slot,String name){String text=name.trim();if(text.isEmpty()||text.length()>24)return;ContentValues v=new ContentValues();v.put("name",text);getWritableDatabase().update("environments",v,"slot=?",new String[]{String.valueOf(slot)});DownloadLibrary.changed(root);}
+  void rename(int slot,String name){String text=name.trim();if(text.isEmpty()||text.length()>24)return;ContentValues v=new ContentValues();v.put("name",text);getWritableDatabase().update("environments",v,"slot=?",new String[]{String.valueOf(slot)});DownloadLibrary.changed(root);PocketMemoryStore.refresh(root,null);}
   boolean details(int slot,String group,String notes){ContentValues v=new ContentValues();v.put("group_name",group.trim());v.put("notes",notes.trim());return getWritableDatabase().update("environments",v,"slot=?",new String[]{String.valueOf(slot)})==1;}
   void browserDisplay(int slot,boolean desktop){ContentValues v=new ContentValues();v.put("desktop",desktop?1:0);getWritableDatabase().update("environments",v,"slot=?",new String[]{String.valueOf(slot)});}
   void created(int slot){
@@ -37,7 +38,7 @@ final class ProfileCatalog extends SQLiteOpenHelper {
       db.update("environments",values,"slot=? AND deleting=0 AND resetting=0",new String[]{String.valueOf(slot)});
       db.setTransactionSuccessful();
     }finally{db.endTransaction();}
-    DownloadLibrary.changed(root);
+    DownloadLibrary.changed(root);PocketMemoryStore.refresh(root,null);
   }
   EnvironmentSpec.Identity identity(int slot)throws java.io.IOException{
     JSONObject current=item(slot);
@@ -78,7 +79,7 @@ final class ProfileCatalog extends SQLiteOpenHelper {
       return result;
     }finally{
       db.endTransaction();
-      DownloadLibrary.changed(root);
+      DownloadLibrary.changed(root);PocketMemoryStore.refresh(root,null);
     }
   }
   /** Called by the createNew writer before the new identity becomes visible. */
@@ -107,7 +108,7 @@ final class ProfileCatalog extends SQLiteOpenHelper {
   }
   void completeReset(EnvironmentSpec.Identity expected,boolean desktop)throws Exception{
     withReset(expected,()->{ContentValues values=new ContentValues();values.put("resetting",0);values.put("draft","");values.put("pid",0);values.put("seen",0);values.put("connected",0);values.put("waiting",0);values.put("problem","");values.put("desktop",desktop?1:0);getWritableDatabase().update("environments",values,"slot=?",new String[]{String.valueOf(expected.slot)});return null;});
-    DownloadLibrary.changed(root);
+    DownloadLibrary.changed(root);PocketMemoryStore.refresh(root,null);
   }
   boolean available(int slot){JSONObject row=item(slot);return row.optBoolean("created")&&!row.optBoolean("deleting")&&!row.optBoolean("resetting");}
   void draft(int slot,JSONObject value){ContentValues v=new ContentValues();v.put("draft",value==null?"":value.toString());getWritableDatabase().update("environments",v,"slot=?",new String[]{String.valueOf(slot)});}
@@ -173,7 +174,7 @@ final class ProfileCatalog extends SQLiteOpenHelper {
       db.setTransactionSuccessful();
     }finally{db.endTransaction();}
   }
-  void completeDelete(int slot){ContentValues v=new ContentValues();v.put("environment_id","");v.put("name",slot==0?"默认环境":"环境 "+(slot+1));v.put("created",0);v.put("deleting",0);v.put("resetting",0);v.put("draft","");v.put("pid",0);v.put("seen",0);v.put("connected",0);v.put("waiting",0);v.put("mode","");v.put("privacy",1);v.put("opened",0);v.put("favorite",0);v.put("problem","");v.put("page","原网页");v.put("group_name","");v.put("notes","");v.put("desktop",0);getWritableDatabase().update("environments",v,"slot=? AND deleting=1",new String[]{String.valueOf(slot)});DownloadLibrary.changed(root);}
+  void completeDelete(int slot){ContentValues v=new ContentValues();v.put("environment_id","");v.put("name",slot==0?"默认环境":"环境 "+(slot+1));v.put("created",0);v.put("deleting",0);v.put("resetting",0);v.put("draft","");v.put("pid",0);v.put("seen",0);v.put("connected",0);v.put("waiting",0);v.put("mode","");v.put("privacy",1);v.put("opened",0);v.put("favorite",0);v.put("problem","");v.put("page","原网页");v.put("group_name","");v.put("notes","");v.put("desktop",0);getWritableDatabase().update("environments",v,"slot=? AND deleting=1",new String[]{String.valueOf(slot)});DownloadLibrary.changed(root);PocketMemoryStore.refresh(root,null);}
   final java.util.concurrent.ExecutorService heartbeatWriter=java.util.concurrent.Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"environment-heartbeat");t.setPriority(Thread.MIN_PRIORITY);return t;});
   final Object heartbeatGate=new Object(),heartbeatIo=new Object();
   final Map<Integer,Long> heartbeatSeen=new HashMap<>(),heartbeatRevisions=new HashMap<>();

@@ -17,7 +17,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
+import android.widget.CompoundButton;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
@@ -306,7 +306,7 @@ final class EnvironmentCreationWizard {
     body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(body,"启动偏好");
     LinearLayout prefCard=ReferenceUi.modalActionCard(a);
-    Switch selected=ReferenceUi.modalSwitchRow(prefCard,"设为默认环境",makeDefault);
+    CompoundButton selected=ReferenceUi.modalSwitchRow(prefCard,"设为默认环境",makeDefault);
     selected.setOnCheckedChangeListener((b,c)->makeDefault=c);
     body.addView(prefCard,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(body,sourceType==2?"创建后会打开网络配置页。保存网络方式后，即可打开「"+homeLabel+"」。":"创建后将沿用所选网络与指纹画像打开「"+homeLabel+"」，请按需登录账号。");
@@ -352,7 +352,7 @@ final class EnvironmentCreationWizard {
       ReferenceUi.message(a,"指纹配置无效","请检查指纹设置后重试。");
       return;
     }
-    a.showProblem("");a.preparing=true;a.createButton.setEnabled(false);a.preparation.setVisibility(View.VISIBLE);
+    a.showProblem("");a.preparing=true;a.invalidateScreen();
     Context source=clone?Profiles.context(a,networkSource.slot):Profiles.global(a);dialog.dismiss();
     final boolean desktopSetting=fpState.desktop,setDefault=makeDefault;
     final String proposedTitle=title,proposedGroup=group,proposedNotes=notes,proposedHome=homeUrl;
@@ -386,8 +386,7 @@ final class EnvironmentCreationWizard {
       a.handler.post(()->{
         a.preparing=false;
         if(a.isFinishing()||a.isDestroyed())return;
-        a.createButton.setEnabled(true);
-        a.preparation.setVisibility(View.GONE);
+        a.invalidateScreen();
         a.refresh();
         if(result==null){a.showProblem(issue);return;}
         if(!warning.isEmpty())a.showProblem(warning);

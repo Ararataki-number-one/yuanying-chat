@@ -1,6 +1,6 @@
 package local.pocketchat;
 
-import android.annotation.TargetApi;
+import androidx.annotation.RequiresApi;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -16,7 +16,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 
 /** API 33 isolation: only the material receives the effect; glyphs stay native. */
-@TargetApi(33)
+@RequiresApi(33)
 final class GlassLensRenderer {
   private static final String TAG="GlassLens";
   private static String program;

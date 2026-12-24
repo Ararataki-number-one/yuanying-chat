@@ -2,9 +2,11 @@ package local.pocketchat;
 
 import java.net.URI;
 import java.util.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
- * Pure-Java zero-dependency per-environment DNS/DoH protection policy, custom DoH URL validator,
+ * Per-environment DNS/DoH protection policy, custom DoH URL validator,
  * and live DNS leak detector verdict engine (supports bash.ws/dnsleak JSON & edns.ip-api.com JSON).
  */
 final class DnsProtectionPolicy {
@@ -356,7 +358,8 @@ final class DnsProtectionPolicy {
 
   /** Evaluates DNS leak risk by cross-checking observed DNS resolvers against the verified exit region. */
   static LeakReport evaluateLeak(List<Resolver> resolvers, String exitIp, String exitCountryCode,
-                                 int dohLatencyMs, String activeDohUrl, boolean forceRemoteProxyDns) {
+                                 int dohLatencyMs, String activeDohUrl, boolean forceRemoteProxyDns,
+                                 boolean proxyActive, boolean dohEnabled) {
     String exitCc = exitCountryCode == null ? "" : exitCountryCode.trim().toUpperCase(Locale.ROOT);
     if (resolvers == null || resolvers.isEmpty()) {
       String detail = dohLatencyMs > 0
@@ -369,13 +372,17 @@ final class DnsProtectionPolicy {
     int leakCount = 0;
     int crossRegionNonDoh = 0;
     int anycastDohCount = 0;
+    JSONArray servers = new JSONArray();
+    String mismatchedCountry = null;
     for (Resolver r : resolvers) {
+      servers.put(r.ip);
       if (isDomesticIspLeak(r, exitCc)) {
         leakCount++;
       } else if (isTrustedGlobalAnycastDoh(r)) {
         anycastDohCount++;
       } else if (!exitCc.isEmpty() && !r.countryCode.isEmpty() && !exitCc.equals(r.countryCode)) {
         crossRegionNonDoh++;
+        mismatchedCountry = r.countryCode;
       }
     }
 
@@ -386,11 +393,26 @@ final class DnsProtectionPolicy {
           "当前出口地区为 " + exitCc + "，但探测到国内运营商或非出口区解析节点。建议开启「强制经由代理远端解析 DNS」并切换为 Cloudflare / Google / Quad9 加密 DoH。",
           resolvers, exitIp, exitCc, dohLatencyMs, activeDohUrl, forceRemoteProxyDns);
     }
+    // Anycast points can be in another country. Only pass contradictory regional
+    // evidence for non-anycast resolvers. Never downgrade the operator leak above.
+    JSONObject risk = PocketRustCore.evaluateDnsLeak(servers.toString(), proxyActive, dohEnabled,
+        exitCc, mismatchedCountry);
+    if (proxyActive && !dohEnabled && crossRegionNonDoh > 0
+        && (risk == null || VERDICT_LEAK.equals(risk.optString("verdict")))) {
+      return new LeakReport(VERDICT_LEAK, "代理出口与 DNS 地区不一致，存在泄露风险",
+          risk == null ? "未确认加密解析已启用，请检查 DNS 是否经过代理。" : risk.optString("explanation"),
+          resolvers, exitIp, exitCc, dohLatencyMs, activeDohUrl, forceRemoteProxyDns);
+    }
     if (crossRegionNonDoh > 0) {
       return new LeakReport(
           VERDICT_WARN,
           "存在跨区解析节点（" + resolvers.size() + " 个解析器）",
           "未检测到国内运营商直连泄露，但部分解析节点与出口地区 " + exitCc + " 不一致；可开启强制远端 DoH 进一步收敛。",
+          resolvers, exitIp, exitCc, dohLatencyMs, activeDohUrl, forceRemoteProxyDns);
+    }
+    if (risk != null ? "warning".equals(risk.optString("verdict")) : !dohEnabled) {
+      return new LeakReport(VERDICT_WARN, "尚未确认 DNS 保护状态",
+          risk == null ? "请核实当前网络的加密解析和代理转发设置。" : risk.optString("explanation"),
           resolvers, exitIp, exitCc, dohLatencyMs, activeDohUrl, forceRemoteProxyDns);
     }
     String dohNote = dohLatencyMs > 0

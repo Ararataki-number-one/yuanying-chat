@@ -139,6 +139,7 @@ public class BrowserActivity extends ThemedActivity {
 
   @Override protected void onCreate(Bundle state){
     super.onCreate(state);
+    handleBack(this::navigateBack);
     if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
     openedEnvironment=environmentIdentity();
     if(openedEnvironment==null||!acceptsOpening(getIntent())){finish();return;}
@@ -550,6 +551,7 @@ public class BrowserActivity extends ThemedActivity {
       lastAddressScheme=-1;
       showCurrentAddress(true);
       if(windows!=null)windows.invalidate();
+      if(inspector!=null)inspector.refresh();
       if(networkUi!=null)networkUi.update();
       if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
       if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
@@ -1321,7 +1323,7 @@ public class BrowserActivity extends ThemedActivity {
 
   void confirmCloseBrowser(){if(actionsUi!=null)actionsUi.confirmCloseBrowser();}
 
-  @Override public void onBackPressed(){
+  private void navigateBack(){
     if(fullscreenMode){exitFullscreenMode();return;}
     if(actionsUi!=null&&actionsUi.isAddressDialogShowing()){dismissAddressDialog();return;}
     if(zoomDialog!=null&&zoomDialog.isShowing()){zoomDialog.dismiss();return;}

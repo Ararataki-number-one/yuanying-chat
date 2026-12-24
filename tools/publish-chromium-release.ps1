@@ -237,6 +237,9 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
     }
     if ($badgingText -notmatch "minSdkVersion:'26'") { Fail "$Label APK minSdkVersion 不是 26" }
     if ($badgingText -notmatch "native-code: 'arm64-v8a'") { Fail "$Label APK native-code 不是 arm64-v8a" }
+    if ($badgingText -match 'android\.permission\.(?:READ_PHONE_STATE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)\b') {
+        Fail "$Label APK 含有不应合并的旧版存储或电话权限"
+    }
     if ($badgingText -match "application-debuggable") { Fail "$Label APK 含有 application-debuggable 标志，禁止发布！" }
 
     $tree = & $Aapt2Exe dump xmltree $ApkPath --file AndroidManifest.xml

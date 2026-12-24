@@ -74,7 +74,7 @@ final class EnvironmentVaultUi {
       String webUrl = (tab.web != null && !tab.web.isClosed()) ? BrowserActivity.safeUrl(tab.web) : "";
       liveUrl = !webUrl.isEmpty() ? webUrl : (tab.url != null ? tab.url : "");
     }
-    String host = EnvironmentVaultCodec.normalizeDomain(liveUrl);
+    String host = EnvironmentVaultCodec.savedAuthority(liveUrl);
     AutofillTarget target = new AutofillTarget(tab, liveUrl);
     Runnable open = () -> showSheet(a, slot, host, a, target);
     gateBiometricIfEnabled(a, Profiles.display(a, slot), open);
@@ -91,7 +91,7 @@ final class EnvironmentVaultUi {
     if (a == null || a.destroyed || a.isFinishing() || a.isDestroyed() || otpAuthUri == null || otpAuthUri.trim().isEmpty()) return;
     int slot = Profiles.slot(a);
     String url = a.selected != null && a.selected.url != null ? a.selected.url : "";
-    String host = EnvironmentVaultCodec.normalizeDomain(url);
+    String host = EnvironmentVaultCodec.savedAuthority(url);
     Runnable open = () -> showEditorModal(a, slot, null, host, otpAuthUri.trim(), () -> {
       if (!a.destroyed && !a.isFinishing() && !a.isDestroyed()) {
         a.showGestureHud("2FA 已保存到「" + Profiles.display(a, slot) + "」密码本");
@@ -188,7 +188,7 @@ final class EnvironmentVaultUi {
               item.codeView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
             }
             int tone = totpToneColor(res.remainingSec);
-            item.timerView.setText(res.remainingSec + "s");
+            item.timerView.setText(a.getString(R.string.vault_totp_seconds, res.remainingSec));
             item.timerView.setTextColor(tone);
             if (item.lastTone != tone) {
               item.lastTone = tone;
@@ -277,7 +277,7 @@ final class EnvironmentVaultUi {
         long now = System.currentTimeMillis();
         for (int i = 0; i < filtered.size(); i++) {
           EnvironmentVaultCodec.Entry e = filtered.get(i);
-          boolean matched = !currentHost.isEmpty() && EnvironmentVaultCodec.matchesHost(e.domain, currentHost);
+          boolean matched = !currentHost.isEmpty() && currentHost.equals(e.domain);
           View card = buildEntryCard(a, slot, e, matched, browserActivity, autofillTarget, dialog, now, liveTotpViews, () -> {
             if (renderRef[0] != null) renderRef[0].run();
           });
@@ -347,7 +347,7 @@ final class EnvironmentVaultUi {
       int matchCount = 0;
       for (EnvironmentVaultCodec.Entry e : all) {
         if (e.hasTotp()) totpCount++;
-        if (!currentHost.isEmpty() && EnvironmentVaultCodec.matchesHost(e.domain, currentHost)) matchCount++;
+        if (!currentHost.isEmpty() && currentHost.equals(e.domain)) matchCount++;
       }
 
       stripHost.removeAllViews();
@@ -528,8 +528,7 @@ final class EnvironmentVaultUi {
           return;
         }
         // Final Tab + navigation generation + HTTPS Origin + domain re-check right before injecting secrets.
-        String liveWebUrl = BrowserActivity.safeUrl(web);
-        String effectiveLiveUrl = !liveWebUrl.isEmpty() ? liveWebUrl : (curTab.url != null ? curTab.url : "");
+        String effectiveLiveUrl = BrowserActivity.safeUrl(web);
         String liveOrigin = EnvironmentVaultCodec.extractHttpsOrigin(effectiveLiveUrl);
         if (curTab != autofillTarget.tab
             || curTab.generation != autofillTarget.generation
@@ -545,7 +544,7 @@ final class EnvironmentVaultUi {
           try { otpCode = TotpGenerator.generate(entry.totpSecret, System.currentTimeMillis()).code; }
           catch (Exception ignored) {}
         }
-        String js = EnvironmentVaultCodec.buildAutofillJs(entry.username, entry.password, otpCode);
+        String js = EnvironmentVaultCodec.buildAutofillJs(liveOrigin, entry.username, entry.password, otpCode);
         parentDialog.dismiss();
         try {
           web.evaluateJavaScript(js, res -> browserActivity.fingerprintMain.post(() -> {
@@ -660,12 +659,12 @@ final class EnvironmentVaultUi {
     Runnable refreshTotpPreview = () -> {
       String raw = totpInput.getText() == null ? "" : totpInput.getText().toString().trim();
       if (raw.isEmpty()) {
-        totpPreview.setText("提示：留空表示仅保存账号密码；填写 Base32 或 otpauth:// 后自动实时计算 6 位 2FA 码。");
+        totpPreview.setText(R.string.vault_totp_hint);
         totpPreview.setTextColor(ReferenceUi.secondaryInk());
       } else {
         try {
           TotpGenerator.Result r = TotpGenerator.generate(raw, System.currentTimeMillis());
-          totpPreview.setText("2FA 校验通过 · 当前动态码：" + r.formattedCode + "（剩余 " + r.remainingSec + "s）");
+          totpPreview.setText(a.getString(R.string.vault_totp_preview, r.formattedCode, r.remainingSec));
           totpPreview.setTextColor(ReferenceUi.greenInk());
           if (!r.issuer.isEmpty() && titleInput.getText().toString().trim().isEmpty()) {
             titleInput.setText(r.issuer);
@@ -673,8 +672,8 @@ final class EnvironmentVaultUi {
           if (!r.account.isEmpty() && userInput.getText().toString().trim().isEmpty()) {
             userInput.setText(r.account);
           }
-        } catch (IllegalArgumentException bad) {
-          totpPreview.setText("2FA 密钥无效：" + bad.getMessage());
+        } catch (IllegalArgumentException invalid) {
+          totpPreview.setText(R.string.vault_totp_invalid);
           totpPreview.setTextColor(ReferenceUi.redInk());
         }
       }
@@ -725,14 +724,15 @@ final class EnvironmentVaultUi {
     d.buttons("取消", d::dismiss, "保存凭据", () -> {
       if (mutating[0]) return;
       String title = titleInput.getText().toString().trim();
-      String domain = EnvironmentVaultCodec.normalizeDomain(domainInput.getText().toString());
+      String domain = domainInput.getText().toString().trim();
       String user = userInput.getText().toString().trim();
       String pass = passInput.getText().toString();
       String totp = totpInput.getText().toString().trim();
       String note = noteInput.getText().toString().trim();
       String validationErr = EnvironmentVaultCodec.validateForSave(title, domain, user, pass, totp, note);
       if (!validationErr.isEmpty()) {
-        EditText focusField = validationErr.contains("密码") ? passInput
+        EditText focusField = validationErr.contains("域名") ? domainInput
+            : validationErr.contains("密码") ? passInput
             : validationErr.contains("2FA") ? totpInput
             : validationErr.contains("账号") ? userInput
             : validationErr.contains("备注") ? noteInput : titleInput;
@@ -776,13 +776,11 @@ final class EnvironmentVaultUi {
       ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
       if (cm != null) {
         ClipData clip = ClipData.newPlainText(label, text);
-        if (Build.VERSION.SDK_INT >= 24) {
-          PersistableBundle extras = new PersistableBundle();
-          extras.putBoolean(
-              Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE",
-              true);
-          clip.getDescription().setExtras(extras);
-        }
+        PersistableBundle extras = new PersistableBundle();
+        extras.putBoolean(
+            Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE",
+            true);
+        clip.getDescription().setExtras(extras);
         cm.setPrimaryClip(clip);
       }
     } catch (RuntimeException ignored) {}

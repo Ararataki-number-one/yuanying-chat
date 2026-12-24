@@ -12,6 +12,13 @@ import java.util.concurrent.*;
 
 /** Lookups use this environment's guarded route. Names never substitute for exit geolocation. */
 final class NetworkRegion {
+  /** Subscription hints enrich display labels only. Never use them as verified geolocation. */
+  static String nodeLabel(String name) {
+    if (name == null || name.isEmpty()) return "";
+    JSONObject hint = PocketRustCore.classifyRegion(name, "");
+    return NodeRegion.label(name, hint == null ? "" : hint.optString("code"));
+  }
+
   static final ExecutorService snapshots=Executors.newSingleThreadExecutor();
   static final ExecutorService lookups=Executors.newCachedThreadPool(r->{Thread t=new Thread(r,"exit-geoip");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;});
   static final FileSnapshotCache<JSONObject> cache=new FileSnapshotCache<>(snapshots,JSONObject::new);

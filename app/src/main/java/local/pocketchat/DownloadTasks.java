@@ -88,7 +88,7 @@ final class DownloadTasks {
   try{
   DownloadLibrary library=DownloadLibrary.get(context);rows=library.prune(DownloadTaskRevisions.merge(rows,observed,read()));
   SharedPreferences chat=context.getSharedPreferences("chat",0);JSONObject history=J.parse(chat.getString("downloadHistory","{}"));JSONArray files=history.optJSONArray("files");
-  if(files!=null){JSONArray kept=library.prune(files);if(!kept.toString().equals(files.toString())){DownloadTasks.put(history,"files",kept);chat.edit().putString("downloadHistory",history.toString()).commit();}}
+  if(files!=null){JSONArray kept=library.prune(files);if(!kept.toString().equals(files.toString())){DownloadTasks.put(history,"files",kept);if(!chat.edit().putString("downloadHistory",history.toString()).commit())throw new PersistenceFailure(null);}}
   String serialized=rows.toString();
   // Android commit(false) may already have replaced SharedPreferences memory.
   // Equality with getString is not a durability receipt, including in a new instance.

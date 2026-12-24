@@ -123,6 +123,7 @@ class ReferenceModal extends ThemedDialog {
     getWindow().setWindowAnimations(R.style.FloatingPanelAnimation);return this;
   }
 
+  @android.annotation.SuppressLint("ClickableViewAccessibility") // Drag-only handle. The sheet exposes a separate close action.
   private void bindSheetSwipeToDismiss(View handle,View pill){
     if(handle==null)return;
     final float dismissDist=ReferenceUi.dpF(a,72f);

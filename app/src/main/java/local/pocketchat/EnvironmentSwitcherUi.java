@@ -95,7 +95,7 @@ final class EnvironmentSwitcherUi {
       searchRow.setVisibility(showSearch?View.VISIBLE:View.GONE);
       message.setPadding(DesignUi.dp(activity,4),DesignUi.dp(activity,showSearch?12:2),DesignUi.dp(activity,4),DesignUi.dp(activity,6));
       rows.sort((left,right)->{int recent=Long.compare(right.optLong("opened"),left.optLong("opened"));return recent!=0?recent:Integer.compare(left.optInt("slot"),right.optInt("slot"));});
-      message.setText((q.isEmpty()?"最近使用优先":"搜索结果")+" · "+rows.size()+" 个环境");
+      message.setText(activity.getString(q.isEmpty()?R.string.environments_recent:R.string.environments_found,rows.size()));
       if(rows.isEmpty()){
         LinearLayout empty=ReferenceUi.modalEmpty(activity,"search","没有匹配的环境","可按名称、分组、备注或编号重新筛选。");
         if(!q.isEmpty()){

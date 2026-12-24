@@ -23,10 +23,13 @@ final class NodeRegion {
   }
   static void add(String code,String name,String... hints){COUNTRIES.put(code,name);HINTS.put(code,hints);}
   static String country(String code){String iso=code.toUpperCase(Locale.ROOT);if(COUNTRIES.containsKey(iso))return COUNTRIES.get(iso);if(!Arrays.asList(Locale.getISOCountries()).contains(iso))return "";return new Locale("",iso).getDisplayCountry(Locale.SIMPLIFIED_CHINESE);}
-  static String identify(String name){
+  static String identify(String name){return identify(name,"");}
+  static String identify(String name,String classifiedCode){
     if(name==null)return "";String text=name.toLowerCase(Locale.ROOT);Set<String> matches=new LinkedHashSet<>();
     int[] points=name.codePoints().toArray();for(int i=0;i+1<points.length;i++)if(points[i]>=0x1f1e6&&points[i]<=0x1f1ff&&points[i+1]>=0x1f1e6&&points[i+1]<=0x1f1ff){String code=""+(char)('A'+points[i]-0x1f1e6)+(char)('A'+points[i+1]-0x1f1e6);String value=country(code);if(!value.isEmpty())matches.add(value);i++;}
     if(matches.size()==1)return matches.iterator().next();if(matches.size()>1)return "";
+    // Include additional core aliases, retaining the local ambiguity and country-label policy.
+    if(COUNTRIES.containsKey(classifiedCode))matches.add(country(classifiedCode));
     for(String code:HINTS.keySet()){
       if(Pattern.compile("(?i)(?<![a-z])"+code+"(?![a-z])").matcher(text).find())matches.add(country(code));
       for(String hint:HINTS.get(code))if(Pattern.compile(hint.matches("[a-z ]+")?"(?<![a-z])"+Pattern.quote(hint)+"(?![a-z])":Pattern.quote(hint)).matcher(text).find()){matches.add(country(code));break;}
@@ -35,5 +38,5 @@ final class NodeRegion {
     if(matches.contains("中国香港")||matches.contains("中国台湾")||matches.contains("中国澳门"))matches.remove("中国大陆");
     return matches.size()==1?matches.iterator().next():"";
   }
-  static String label(String name){String region=identify(name);return region.isEmpty()||name.contains(region)?name:name+" · "+region;}
+  static String label(String name,String classifiedCode){String region=identify(name,classifiedCode);return region.isEmpty()||name.contains(region)?name:name+" · "+region;}
 }

@@ -13,6 +13,7 @@ import org.json.*;
 
 /** Independent, foreground-requested public history. Never owns a transfer/job/browser. */
 final class ReleaseHistory {
+  @android.annotation.SuppressLint("StaticFieldLeak") // Profiles.global retains only the application context.
   private static ReleaseHistory instance;
   static synchronized ReleaseHistory get(Context c){if(Profiles.processSlot()!=0)throw new IllegalStateException("历史记录仅由应用主进程管理");if(instance==null)instance=new ReleaseHistory(Profiles.global(c));return instance;}
   final Context context;final AtomicFile cache;final ExecutorService worker=AppUpdateManager.backgroundExecutor("release-history");

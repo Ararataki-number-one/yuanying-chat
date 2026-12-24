@@ -2,7 +2,7 @@ package local.pocketchat;
 
 import java.util.*;
 
-/** Pure-Java zero-dep codec, host matcher, and safe Chromium autofill JS generator for per-environment Vault entries. */
+/** Per-environment vault codec. Related sites can be suggested but never authorize autofill. */
 final class EnvironmentVaultCodec {
   private EnvironmentVaultCodec() {}
 
@@ -28,7 +28,11 @@ final class EnvironmentVaultCodec {
           String totpSecret, String note, long updatedAtMs) {
       this.id = safeId(id);
       this.title = trimCap(title, MAX_TITLE_LEN);
-      this.domain = normalizeDomain(domain);
+      String authority = savedAuthority(domain);
+      // Keep a legacy display-only domain (for example, an unconverted IDN) on
+      // read/write. Never truncate an invalid authority into a valid origin.
+      this.domain = authority.isEmpty() && domain != null && domain.length() <= MAX_DOMAIN_LEN
+          && !domain.contains("://") && !domain.contains("@") ? domain : authority;
       this.username = trimCap(username, MAX_USERNAME_LEN);
       this.password = password == null ? "" : (password.length() > MAX_PASSWORD_LEN ? password.substring(0, MAX_PASSWORD_LEN) : password);
       this.totpSecret = trimCap(totpSecret, MAX_TOTP_LEN);
@@ -48,7 +52,15 @@ final class EnvironmentVaultCodec {
     }
   }
 
-  static String normalizeDomain(String raw) {
+  // Schema 1 stores an authority. Retain www and non-default ports for the origin check.
+  static String savedAuthority(String raw) {
+    if (raw == null || raw.isEmpty()) return "";
+    String origin = extractHttpsOrigin(raw.contains("://") ? raw : "https://" + raw);
+    if (origin.isEmpty() || origin.length() - 8 > MAX_DOMAIN_LEN) return "";
+    return origin.substring(8);
+  }
+
+  private static String normalizeDomain(String raw) {
     if (raw == null) return "";
     String s = raw.trim().toLowerCase(Locale.ROOT);
     if (s.isEmpty()) return "";
@@ -102,7 +114,8 @@ final class EnvironmentVaultCodec {
   static String validateForSave(String title, String domain, String username, String password,
                                 String totpSecret, String note) {
     String t = title == null ? "" : title.trim();
-    String d = normalizeDomain(domain);
+    String d = savedAuthority(domain);
+    if (domain != null && !domain.isEmpty() && d.isEmpty()) return "请填写有效的网站域名或 HTTPS 地址。";
     String u = username == null ? "" : username.trim();
     String p = password == null ? "" : password;
     String otp = totpSecret == null ? "" : totpSecret.trim();
@@ -121,11 +134,9 @@ final class EnvironmentVaultCodec {
 
   /** Extracts canonical lowercase HTTPS origin ("https://host" or "https://host:port"); returns "" for non-HTTPS/invalid URLs. */
   static String extractHttpsOrigin(String url) {
-    if (url == null) return "";
-    String trimmed = url.trim();
-    if (trimmed.length() <= 8 || !trimmed.regionMatches(true, 0, "https://", 0, 8)) return "";
+    if (url == null || url.length() <= 8 || !url.regionMatches(true, 0, "https://", 0, 8)) return "";
     try {
-      java.net.URI uri = new java.net.URI(trimmed);
+      java.net.URI uri = new java.net.URI(url);
       if (!"https".equalsIgnoreCase(uri.getScheme())) return "";
       if (uri.getRawUserInfo() != null) return "";
       String host = uri.getHost();
@@ -139,19 +150,21 @@ final class EnvironmentVaultCodec {
     }
   }
 
-  /** Strict browser autofill authorization: requires valid HTTPS origin AND non-empty matching entry domain. */
+  /** Use both the browser-compatible Java URI gate and the shared core's network-origin policy. */
   static boolean isStrictAutofillMatch(String entryDomain, String pageUrl) {
-    String origin = extractHttpsOrigin(pageUrl);
-    if (origin.isEmpty()) return false;
-    String d = normalizeDomain(entryDomain);
-    if (d.isEmpty()) return false;
-    return matchesHost(d, origin);
+    String authority = savedAuthority(entryDomain);
+    String saved = "https://" + authority;
+    return !authority.isEmpty() && saved.equals(extractHttpsOrigin(pageUrl))
+        && PocketRustCore.vaultOriginMatches(saved, pageUrl);
   }
 
   static List<Entry> sortForHost(List<Entry> entries, String currentHost) {
     List<Entry> copy = new ArrayList<>(entries == null ? Collections.emptyList() : entries);
     final String host = normalizeDomain(currentHost);
     Collections.sort(copy, (a, b) -> {
+      boolean exactA = !host.isEmpty() && a.domain.equals(currentHost);
+      boolean exactB = !host.isEmpty() && b.domain.equals(currentHost);
+      if (exactA != exactB) return exactA ? -1 : 1;
       boolean ma = !host.isEmpty() && matchesHost(a.domain, host);
       boolean mb = !host.isEmpty() && matchesHost(b.domain, host);
       if (ma != mb) return ma ? -1 : 1;
@@ -254,11 +267,14 @@ final class EnvironmentVaultCodec {
   }
 
   /** Builds a React/Vue-compatible safe JS autofill snippet for the active page (credentials + optional OTP). */
-  static String buildAutofillJs(String username, String password, String totpCode) {
+  static String buildAutofillJs(String expectedOrigin, String username, String password, String totpCode) {
+    if (expectedOrigin == null || expectedOrigin.isEmpty()
+        || !expectedOrigin.equals(extractHttpsOrigin(expectedOrigin))) return "false";
     String u = esc(username == null ? "" : username);
     String p = esc(password == null ? "" : password);
     String t = esc(totpCode == null ? "" : totpCode.replaceAll("\\s+", ""));
     return "(()=>{"
+        + "if(window!==window.top||window.location.origin!==\"" + esc(expectedOrigin) + "\")return false;"
         + "const U=\"" + u + "\",P=\"" + p + "\",T=\"" + t + "\";"
         + "const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')?.set;"
         + "const vis=(el)=>{try{if(!el||el.disabled||el.readOnly)return false;const r=el.getBoundingClientRect();return r.width>4&&r.height>4&&getComputedStyle(el).visibility!=='hidden';}catch(_){return false;}};"

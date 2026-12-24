@@ -44,6 +44,13 @@ final class SettingsWorkspaceStyle {
     return group;
   }
 
+  // TextView accepts the balanced strategy since API 23. New SDKs annotate it
+  // with the API 29 LineBreaker constant, the same compile-time integer.
+  @android.annotation.SuppressLint("InlinedApi")
+  private static void balanceLines(TextView view){
+    view.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
+  }
+
   static void row(Context context,LinearLayout group,String title,String detail,String glyph,Runnable action){
     if(group.getChildCount()>0){
       group.addView(ReferenceUi.modalDivider(context,62));
@@ -62,13 +69,13 @@ final class SettingsWorkspaceStyle {
     labels.setPadding(DesignUi.dp(context,14),0,DesignUi.dp(context,10),0);
     TextView name=ReferenceUi.crisp(text(context,title,15,ReferenceUi.inkPrimary(),true));
     name.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    name.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
+    balanceLines(name);
     labels.addView(name);
     if(!detail.isEmpty()){
       String display=context.getResources().getConfiguration().fontScale>=1.4f?detail.replace(" · ","\n"):detail;
       TextView summary=ReferenceUi.tabular(text(context,display,ReferenceUi.SECONDARY_SIZE,ReferenceUi.secondaryInk(),false));
       summary.setContentDescription(detail);
-      summary.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
+      balanceLines(summary);
       summary.setPadding(0,DesignUi.dp(context,3),0,0);labels.addView(summary);
     }
     row.addView(labels,new LinearLayout.LayoutParams(0,-2,1));

@@ -144,8 +144,7 @@ final class EnvironmentDialogsUi {
       ReferenceUi.hapticConfirm(dialog.root);
       a.preparing=true;
       dialog.dismiss();
-      a.createButton.setEnabled(false);
-      a.preparation.setVisibility(View.VISIBLE);
+      a.invalidateScreen();
       new Thread(()->{
         String error="";
         try{
@@ -157,8 +156,7 @@ final class EnvironmentDialogsUi {
         a.handler.post(()->{
           a.preparing=false;
           if(a.isFinishing()||a.isDestroyed())return;
-          a.createButton.setEnabled(true);
-          a.preparation.setVisibility(View.GONE);
+          a.invalidateScreen();
           a.refresh();
           if(!issue.isEmpty())a.showProblem(issue);
         });

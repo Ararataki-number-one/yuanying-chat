@@ -9,6 +9,12 @@ import java.util.zip.ZipException;
 /** A bounded GET on one frozen Chromium route; never selects a replacement. */
 final class BrowserDownloadTransfer {
   static final long MAX_BYTES=512L*1024*1024,RESERVE_BYTES=32L*1024*1024;
+  // Reserve actual free space for a live transfer. Reclaimable cache may include
+  // the very file being streamed, so don't count it or evict it through allocation.
+  @SuppressWarnings("UsableSpace")
+  static boolean hasSpace(File directory, long additionalBytes) {
+    return directory.getUsableSpace() - RESERVE_BYTES >= Math.max(0L, additionalBytes);
+  }
   interface Route {boolean current();HttpURLConnection open(URL target)throws IOException;}
   interface Cookies {String forUrl(String target)throws IOException;}
   interface Progress {void update(long received,long total);}
@@ -57,7 +63,7 @@ final class BrowserDownloadTransfer {
           long wireLength=connection.getContentLengthLong();
           if(wireLength>MAX_BYTES)throw new IOException("文件超过 512 MB 下载限额");
           long total=gzip?-1:wireLength;
-          if(cache.getUsableSpace()<RESERVE_BYTES+Math.max(0,total))throw new IOException("可用存储空间不足");
+          if(!hasSpace(cache,total))throw new IOException("可用存储空间不足");
           String disposition=connection.getHeaderField("Content-Disposition");if(disposition==null||disposition.isEmpty())disposition=fallbackDisposition;disposition=header(disposition,16384);
           String mime=connection.getContentType();if(mime==null||mime.isEmpty())mime=fallbackMime;if(mime==null||!mime.split(";",2)[0].trim().matches("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+"))mime="application/octet-stream";else mime=mime.split(";",2)[0].trim();
           partial=File.createTempFile("browser-download-",".part",cache);long received=0,reportedAt=0;
@@ -66,7 +72,7 @@ final class BrowserDownloadTransfer {
               FileOutputStream output=new FileOutputStream(partial)){
             byte[] buffer=new byte[65536];int count;
             while((count=input.read(buffer))!=-1){
-              check(route);if(received+count>MAX_BYTES)throw new IOException("文件超过 512 MB 下载限额");if(cache.getUsableSpace()<RESERVE_BYTES)throw new IOException("可用存储空间不足");
+              check(route);if(received+count>MAX_BYTES)throw new IOException("文件超过 512 MB 下载限额");if(!hasSpace(cache,count))throw new IOException("可用存储空间不足");
               output.write(buffer,0,count);received+=count;long now=System.nanoTime();if(now-reportedAt>=400000000L){reportedAt=now;progress.update(received,total);}
             }
             if(wireLength>=0&&wire.bytes!=wireLength)throw new IOException("文件未下载完整，未保存");

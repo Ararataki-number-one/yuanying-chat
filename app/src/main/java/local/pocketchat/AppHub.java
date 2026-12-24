@@ -67,6 +67,11 @@ final class AppHub {
       ReferenceUi.applyTabCrossfade(a);
       return;
     }
+    if(target==SETTINGS){
+      AppSettingsActivity.openFrom(a);
+      ReferenceUi.applyTabCrossfade(a);
+      return;
+    }
     if(target==CHAT){
       a.openBoundBrowser();ReferenceUi.applyTabCrossfade(a);return;
     }

@@ -112,6 +112,7 @@ final class BrowserToolbarUi {
   }
 
   /** The compact glass face and its native hit region share one slim row: tap returns to environments, long-press switches environment. */
+  @android.annotation.SuppressLint("ViewConstructor") // Always built with a live label and explicit actions.
   static final class EnvironmentButton extends FrameLayout {
     final TextView label;
     EnvironmentButton(Context context,TextView label,Runnable openHome,Runnable switchEnvironment){
@@ -148,6 +149,7 @@ final class BrowserToolbarUi {
   }
 
   /** One-handed address pill gestures: swipe left/right to switch tabs, swipe up for tabs sheet, long-press for paste-and-go. */
+  @android.annotation.SuppressLint("ClickableViewAccessibility") // Only swipes consume events. Taps use the view's click listener.
   static void attachAddressGestures(View view,Runnable onSwipePrevTab,Runnable onSwipeNextTab,Runnable onSwipeUpTabs,Runnable onLongPress){
     final float horizThreshold=ReferenceUi.dp(view.getContext(),44);
     final float upThreshold=ReferenceUi.dp(view.getContext(),34);
@@ -252,6 +254,7 @@ final class BrowserToolbarUi {
    * toolbar row. Only an exceptionally narrow window stacks the address, so no
    * action loses its 48 dp target. Measuring never replaces or reparents views.
    */
+  @android.annotation.SuppressLint("ViewConstructor") // The host supplies the five already-bound controls.
   static final class NavigationBar extends ViewGroup {
     final TextView address;final Button[] actions;boolean stacked;
     private Runnable onSwipePrev,onSwipeNext;
@@ -298,6 +301,7 @@ final class BrowserToolbarUi {
       }
       return super.onInterceptTouchEvent(ev);
     }
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // Horizontal swipes only. Children handle taps.
     @Override public boolean onTouchEvent(android.view.MotionEvent ev){
       if(!interceptingSwipe||onSwipePrev==null||onSwipeNext==null)return super.onTouchEvent(ev);
       float maxDrag=dp(18),threshold=dp(42);

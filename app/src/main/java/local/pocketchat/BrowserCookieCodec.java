@@ -1,12 +1,15 @@
 package local.pocketchat;
 
+import java.net.URI;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
- * Pure-Java zero-dependency Cookie import/export codec supporting:
+ * Cookie import/export codec with shared scope and merge policy, supporting:
  * 1) Chrome Cookie-Editor / EditThisCookie / AdsPower JSON arrays (and {"cookies":[...]} wrappers)
  * 2) Netscape HTTP Cookie File (.txt)
  * 3) Chromium CDP Storage.getCookies / Storage.setCookies payloads
@@ -113,17 +116,87 @@ final class BrowserCookieCodec {
     return out;
   }
 
-  static List<Entry> filterBySite(List<Entry> cookies, String hostOrUrl) {
-    if (cookies == null || cookies.isEmpty()) return Collections.emptyList();
-    String host = BrowserTrackerBlocker.normalizeSiteHost(hostOrUrl);
-    if (host.isEmpty()) return Collections.emptyList();
+  // Use opaque input indexes as values. Native policy needs scope, not session secrets.
+  // Mapping back to the source also preserves Chromium's fractional expiration times.
+  private static String scopeJson(List<Entry> cookies) {
+    JSONArray jar = new JSONArray();
+    for (int i = 0; i < cookies.size(); i++) {
+      Entry e = cookies.get(i);
+      jar.put(J.obj("name", e.name, "value", Integer.toString(i), "domain", e.cleanDomain(),
+          "hostOnly", e.hostOnly, "path", e.path, "secure", e.secure, "httpOnly", e.httpOnly,
+          "sameSite", e.sameSite.isEmpty() ? null : e.sameSite,
+          "expires", e.isSession() ? 0L : Math.max(1L, (long) e.expiresSec)));
+    }
+    return jar.toString();
+  }
+
+  private static List<Entry> selected(List<Entry> cookies, JSONArray indexes) {
+    List<Entry> result = new ArrayList<>();
+    boolean[] seen = new boolean[cookies.size()];
+    for (int i = 0; i < indexes.length(); i++) {
+      JSONObject row = indexes.optJSONObject(i);
+      int at = row == null ? -1 : row.optInt("value", -1);
+      if (at < 0 || at >= cookies.size() || seen[at]) return Collections.emptyList();
+      Entry e = cookies.get(at);
+      if (!e.name.equals(row.optString("name")) || !e.path.equals(row.optString("path"))
+          || !e.cleanDomain().equalsIgnoreCase(row.optString("domain"))
+          || e.hostOnly == row.optBoolean("include_subdomains", e.hostOnly)) return Collections.emptyList();
+      seen[at] = true;
+      result.add(e);
+    }
+    return result;
+  }
+
+  /** Merge this import batch only. Chromium still owns all pre-existing profile cookies. */
+  static List<Entry> mergeImport(List<Entry> incoming) {
+    if (incoming == null || incoming.isEmpty()) return Collections.emptyList();
+    List<Entry> valid = new ArrayList<>();
+    for (Entry e : incoming) {
+      if (e.value.indexOf(';') >= 0 || e.expiresSec > 253402300799L
+          || (e.name.startsWith("__Secure-") && !e.secure)
+          || (e.name.startsWith("__Host-") && (!e.secure || !e.hostOnly || !"/".equals(e.path)))) continue;
+      valid.add(e);
+    }
+    if (PocketRustCore.isNativeActive()) {
+      JSONArray merged = PocketRustCore.mergeCookies("[]", scopeJson(valid), MAX_COOKIES);
+      if (merged != null) return selected(valid, merged);
+      // Never bypass a native scope rejection through the less complete Java policy.
+      if (PocketRustCore.isNativeActive()) return Collections.emptyList();
+    }
+    long now = System.currentTimeMillis() / 1000;
+    Map<String, Entry> merged = new LinkedHashMap<>();
+    for (Entry e : valid) {
+      String key = e.name + '\0' + e.cleanDomain().toLowerCase(Locale.ROOT) + '\0' + e.path;
+      merged.remove(key);
+      if (e.isSession() || (long) e.expiresSec > now) merged.put(key, e);
+    }
+    List<Entry> result = new ArrayList<>(merged.values());
+    return result.subList(Math.max(0, result.size() - MAX_COOKIES), result.size());
+  }
+
+  static List<Entry> filterBySite(List<Entry> cookies, String url) {
+    if (cookies == null || cookies.isEmpty() || url == null) return Collections.emptyList();
+    URI uri;
+    try { uri = URI.create(url); } catch (IllegalArgumentException invalid) { return Collections.emptyList(); }
+    boolean https = "https".equalsIgnoreCase(uri.getScheme());
+    if ((!https && !"http".equalsIgnoreCase(uri.getScheme())) || uri.getHost() == null
+        || uri.getRawUserInfo() != null || uri.getPort() > 65535) return Collections.emptyList();
+    String host = uri.getHost().toLowerCase(Locale.ROOT);
+    String path = uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
+    long now = System.currentTimeMillis() / 1000;
     List<Entry> matched = new ArrayList<>();
     for (Entry e : cookies) {
       String cd = e.cleanDomain().toLowerCase(Locale.ROOT);
-      if (cd.equals(host) || host.endsWith("." + cd) || cd.endsWith("." + host)) {
-        matched.add(e);
-      }
+      if (!cd.equals(host) && (e.hostOnly || !host.endsWith("." + cd))) continue;
+      if ((e.secure && !https) || (!e.isSession() && (long) e.expiresSec <= now)) continue;
+      if (path.equals(e.path) || path.startsWith(e.path.endsWith("/") ? e.path : e.path + "/")) matched.add(e);
     }
+    if (!matched.isEmpty() && PocketRustCore.isNativeActive()) {
+      JSONArray filtered = PocketRustCore.filterCookiesForUrl(scopeJson(matched), url, now);
+      if (filtered != null) return selected(matched, filtered);
+      if (PocketRustCore.isNativeActive()) return Collections.emptyList();
+    }
+    matched.sort(Comparator.comparingInt((Entry e) -> e.path.length()).reversed());
     return matched;
   }
 
@@ -274,7 +347,7 @@ final class BrowserCookieCodec {
 
   private static String sanitizeValue(String raw) {
     if (raw == null) return "";
-    if (raw.length() > 16384) return raw.substring(0, 16384);
+    if (raw.length() > 16384) return null;
     for (int i = 0; i < raw.length(); i++) {
       char c = raw.charAt(i);
       if (c == '\r' || c == '\n' || c == 0) return null;
@@ -353,6 +426,10 @@ final class BrowserCookieCodec {
         if (out.size() >= MAX_COOKIES) break;
         if (!(item instanceof Map)) continue;
         Map<String, Object> m = (Map<String, Object>) item;
+        // Cefrium's import API has no partition-key argument. Never broaden
+        // a partitioned cookie into an ordinary cross-site session.
+        if (m.get("partitionKey") != null || asBool(m.get("partitionKeyOpaque"), false)
+            || asBool(m.get("partitioned"), false)) continue;
         String name = sanitizeName(asString(m.get("name")));
         String value = sanitizeValue(asString(m.get("value")));
         String dom = sanitizeDomain(asString(m.get("domain")));

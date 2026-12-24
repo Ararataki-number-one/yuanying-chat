@@ -11,6 +11,7 @@ final class BrowserPreferences {
   static final String KEY_HOME="browserHomeUrl";
   static final String KEY_PAGE_ZOOM="browserPageZoom";
   static final String KEY_RESTORE_TABS="browserRestoreTabs";
+  static final String DEFAULT_AD_BLOCK="defaultAdBlock";
   static final String KEY_AD_BLOCK_ENABLED="browserAdBlockEnabled";
   static final String KEY_AD_BLOCK_WHITELIST="browserAdBlockWhitelist";
   static final String KEY_ORIENTATION_MODE="browserOrientationMode";
@@ -36,7 +37,11 @@ final class BrowserPreferences {
     catch(RuntimeException unavailable){return false;}
   }
   static boolean adBlockEnabled(Context context){
-    try{return preferences(context).getBoolean(KEY_AD_BLOCK_ENABLED,false);}
+    try{
+      SharedPreferences settings=preferences(context);
+      if(settings.contains(KEY_AD_BLOCK_ENABLED))return settings.getBoolean(KEY_AD_BLOCK_ENABLED,false);
+      return AppSettings.bool(context,DEFAULT_AD_BLOCK,false);
+    }
     catch(RuntimeException ignored){return false;}
   }
   static boolean saveAdBlockEnabled(Context context,boolean enabled){

@@ -15,11 +15,11 @@ final class ReplyNoticeLedger extends SQLiteOpenHelper {
   void record(String id){if(id==null||id.isEmpty())return;ContentValues value=new ContentValues();value.put("id",id);value.put("noticed",System.currentTimeMillis());getWritableDatabase().insertWithOnConflict("noticed_replies",null,value,SQLiteDatabase.CONFLICT_IGNORE);}
   void migrate(SharedPreferences prefs){
     String old=prefs.getString("notifiedJob","");Set<String> ids=prefs.getStringSet("notifiedJobs",Collections.emptySet());
-    if(ids.isEmpty()&&(old.isEmpty()||contains(old))){if(prefs.contains("notifiedJobs"))prefs.edit().remove("notifiedJobs").commit();return;}
+    if(ids.isEmpty()&&(old.isEmpty()||contains(old))){if(prefs.contains("notifiedJobs"))prefs.edit().remove("notifiedJobs").apply();return;}
     SQLiteDatabase db=getWritableDatabase();db.beginTransaction();try{record(old);for(String id:ids)record(id);db.setTransactionSuccessful();}finally{db.endTransaction();}
     // Clear a legacy aggregate only after all receipts are committed. Keep the
     // old single-job key readable for an upgrade from an earlier installation.
-    if(prefs.contains("notifiedJobs"))prefs.edit().remove("notifiedJobs").commit();
+    if(prefs.contains("notifiedJobs"))prefs.edit().remove("notifiedJobs").apply();
   }
   static boolean notified(Context c,String id){try(ReplyNoticeLedger ledger=new ReplyNoticeLedger(c)){ledger.migrate(c.getSharedPreferences("chat",0));return ledger.contains(id);}}
 }

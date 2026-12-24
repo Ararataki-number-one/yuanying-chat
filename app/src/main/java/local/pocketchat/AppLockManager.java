@@ -18,7 +18,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.Switch;
+import android.widget.CompoundButton;
 import android.widget.TextView;
 import java.lang.ref.WeakReference;
 
@@ -41,6 +41,14 @@ final class AppLockManager {
   private static WeakReference<Dialog> activeShieldRef = new WeakReference<>(null);
   private static WeakReference<Activity> activeShieldActivityRef = new WeakReference<>(null);
   private static Runnable pendingLegacySuccess, pendingLegacyCancel;
+
+  /** A newly shown Dialog would otherwise sit above the resume-time app lock. */
+  static boolean canPresentSheet(ThemedActivity owner) {
+    Dialog shield = activeShieldRef.get();
+    return !owner.isFinishing() && !owner.isDestroyed() && owner.hasWindowFocus()
+        && owner.getLifecycle().getCurrentState() == androidx.lifecycle.Lifecycle.State.RESUMED
+        && (shield == null || !shield.isShowing());
+  }
 
   static boolean isLockEnabled(Context c) {
     try {
@@ -86,7 +94,7 @@ final class AppLockManager {
   static void applyPrivacyWindowFlag(Activity a) {
     if (a == null || a.getWindow() == null) return;
     try {
-      if (isPrivacyBlurEnabled(a)) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      if (a instanceof EnvironmentConfigBackupActivity || isPrivacyBlurEnabled(a)) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
       else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     } catch (RuntimeException ignored) {}
   }
@@ -341,7 +349,7 @@ final class AppLockManager {
       stripHost.addView(strip, new LinearLayout.LayoutParams(-1, -2));
 
       switchCard.removeAllViews();
-      Switch lockSwitch = ReferenceUi.modalSwitchRow(switchCard, "生物识别 / 锁屏密码应用锁", locked);
+      CompoundButton lockSwitch = ReferenceUi.modalSwitchRow(switchCard, "生物识别 / 锁屏密码应用锁", locked);
       lockSwitch.setOnCheckedChangeListener((btn, wantOn) -> {
         if (wantOn == isLockEnabled(a)) return;
         // Revert visually until system authentication completes cleanly.
@@ -359,7 +367,7 @@ final class AppLockManager {
             () -> {});
       });
 
-      Switch blurSwitch = ReferenceUi.modalSwitchRow(switchCard, "防截屏与多任务预览隐私防窥", blur);
+      CompoundButton blurSwitch = ReferenceUi.modalSwitchRow(switchCard, "防截屏与多任务预览隐私防窥", blur);
       blurSwitch.setOnCheckedChangeListener((btn, wantBlur) -> {
         AppSettings.put(a, KEY_PRIVACY_BLUR, String.valueOf(wantBlur));
         applyPrivacyWindowFlag(a);

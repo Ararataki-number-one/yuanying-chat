@@ -185,7 +185,7 @@ final class DesignSettingsUi {
   static void completionReminders(Activity a,Runnable refresh){
     ReferenceUi.Modal d=new ReferenceUi.Modal(a,"下载完成提醒").asSheet();
     LinearLayout card=ReferenceUi.modalActionCard(a);
-    Switch enabled=ReferenceUi.modalSwitchRow(card,"离开应用后提醒下载完成",AppSettings.backgroundCompletionNotice(a));
+    CompoundButton enabled=ReferenceUi.modalSwitchRow(card,"离开应用后提醒下载完成",AppSettings.backgroundCompletionNotice(a));
     d.body.addView(card,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(d.body,"下载完成后可提醒；网页回复状态请直接查看原网页。使用应用时保持安静；系统仍可能显示后台服务的静默提示。");
     enabled.setOnCheckedChangeListener((button,value)->{AppSettings.put(a,"backgroundCompletionNotice",String.valueOf(value));if(value){DownloadNotifications.channels(a);if(android.os.Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)a.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},91);}refresh.run();});
@@ -221,7 +221,7 @@ final class DesignSettingsUi {
     d.body.addView(envGroup,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalSection(d.body,"启动行为");
     LinearLayout behavior=ReferenceUi.modalActionCard(a);
-    Switch direct=ReferenceUi.modalSwitchRow(behavior,"启动时显示默认环境的仪表盘",AppSettings.bool(a,"startupDirect",true));
+    CompoundButton direct=ReferenceUi.modalSwitchRow(behavior,"启动时显示默认环境的仪表盘",AppSettings.bool(a,"startupDirect",true));
     d.body.addView(behavior,new LinearLayout.LayoutParams(-1,-2));
     ReferenceUi.modalFooterNote(d.body,"关闭后先进入环境管理。底部“浏览器”会回到正在使用的环境。");
     TextView issue=ReferenceUi.modalErrorBanner(d.body);

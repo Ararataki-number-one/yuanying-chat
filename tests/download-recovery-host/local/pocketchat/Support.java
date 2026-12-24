@@ -2,6 +2,8 @@ package local.pocketchat;import android.content.Context;import android.net.Uri;i
 final class Profiles {static Context global(Context c){return new Context(c.root,0);}static int slot(Context c){return c.slot;}}
 final class FileDownloads {static String safeName(String name){return name;}}
 final class Attachments {static String sizeLabel(long bytes){return bytes+" B";}}
+// The Chromium adapter supplies only the display formatter to the task store.
+final class BrowserFiles {static String bytes(long count){return Attachments.sizeLabel(count);}}
 final class AppUpdatePolicy {static String hash(byte[] raw){try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(raw);StringBuilder out=new StringBuilder();for(byte b:hash)out.append(String.format("%02x",b));return out.toString();}catch(Exception e){throw new IllegalStateException(e);}}}
 final class SavedDownloadProvider {static File resolve(Context c,Uri uri){List<String> p=uri.getPathSegments();return new File(new Context(c.root,Integer.parseInt(p.get(0))).getFilesDir(),"saved-downloads/"+p.get(1)+"/"+p.get(2));}}
 /** Deliberately a memory index double; SQLite behavior is covered by Android integration, not this host suite. */

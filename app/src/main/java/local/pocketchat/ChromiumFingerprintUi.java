@@ -310,10 +310,10 @@ final class ChromiumFingerprintUi {
         showChoiceSheet(activity,"WebRTC 网络策略",Arrays.asList(WEBRTC_LABELS),webrtcIdx[0],picked->{
           webrtcIdx[0]=picked;webrtcRow[0].setValue(WEBRTC_LABELS[picked],picked!=0);
         }));
-    Switch canvas=ReferenceUi.modalSwitchRow(stealthGroup,"shield","Canvas / Offscreen 画布保护",selected.canvas);
-    Switch audio=ReferenceUi.modalSwitchRow(stealthGroup,"audio","音频指纹保护（Audio / Analyser）",selected.audio);
-    Switch clientRects=ReferenceUi.modalSwitchRow(stealthGroup,"grid","ClientRects 亚像素微扰保护",selected.clientRects);
-    Switch thirdPartyCookies=ReferenceUi.modalSwitchRow(stealthGroup,"filter","屏蔽第三方 Cookie 跨站跟踪",selected.blockThirdPartyCookies);
+    CompoundButton canvas=ReferenceUi.modalSwitchRow(stealthGroup,"shield","Canvas / Offscreen 画布保护",selected.canvas);
+    CompoundButton audio=ReferenceUi.modalSwitchRow(stealthGroup,"audio","音频指纹保护（Audio / Analyser）",selected.audio);
+    CompoundButton clientRects=ReferenceUi.modalSwitchRow(stealthGroup,"grid","ClientRects 亚像素微扰保护",selected.clientRects);
+    CompoundButton thirdPartyCookies=ReferenceUi.modalSwitchRow(stealthGroup,"filter","屏蔽第三方 Cookie 跨站跟踪",selected.blockThirdPartyCookies);
     final ReferenceControls.SelectorRow[] dntRow={null};
     dntRow[0]=ReferenceUi.modalSelectorRow(stealthGroup,"shield","Do Not Track (DNT)",DNT_LABELS[dntIdx[0]],dntIdx[0]!=0,()->
         showChoiceSheet(activity,"Do Not Track",Arrays.asList(DNT_LABELS),dntIdx[0],picked->{

@@ -32,7 +32,7 @@ public class AppUpdateActivity extends ThemedActivity {
       getWindow().setDecorFitsSystemWindows(false);
       getWindow().setStatusBarColor(Color.TRANSPARENT);
       getWindow().setNavigationBarColor(Color.TRANSPARENT);
-      if(Build.VERSION.SDK_INT>=29)getWindow().setNavigationBarContrastEnforced(false);
+      getWindow().setNavigationBarContrastEnforced(false);
     }
     LinearLayout root=DesignUi.screen(this);
     root.setClipChildren(false);root.setClipToPadding(false);
@@ -665,7 +665,7 @@ public class AppUpdateActivity extends ThemedActivity {
   }
   void toggle(LinearLayout parent,String text,String key,boolean value,boolean divider){
     if(divider)appleDivider(parent,0,16);
-    Switch option=new Switch(this);option.setText(text);option.setTextSize(15);option.setTextColor(DesignUi.TEXT);option.setChecked(value);NativeControls.prepare(option);
+    CompoundButton option=ReferenceControls.newSwitch(this);option.setText(text);option.setTextSize(15);option.setTextColor(DesignUi.TEXT);option.setChecked(value);NativeControls.prepare(option);
     ReferenceUi.styleSwitch(option);
     option.setPadding(DesignUi.dp(this,16),DesignUi.dp(this,11),DesignUi.dp(this,16),DesignUi.dp(this,11));parent.addView(option,new LinearLayout.LayoutParams(-1,-2));option.setOnCheckedChangeListener((button,enabled)->{ReferenceUi.hapticTick(button);Bundle extras=new Bundle();extras.putBoolean(key,enabled);AppUpdates.call(this,"settings",extras);rendered="";});
   }

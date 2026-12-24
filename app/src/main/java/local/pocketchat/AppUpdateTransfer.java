@@ -8,6 +8,8 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.regex.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** A release-bound resumable transfer. It never decides whether an APK is safe to install. */
 final class AppUpdateTransfer {
@@ -471,7 +473,7 @@ final class AppUpdateTransfer {
     checkStopped(stopped);
   }finally{factory.finished();}}
 
-  /** Pure-Java ZIP-entry reuse planner: reuses unchanged large entries from the installed APK via HTTP Range. */
+  /** Shared ZIP planner with local byte probes, release validation and a Java fallback. */
   static final class ZipReuse {
     static final long MIN_ENTRY_BYTES=256L*1024;
     static final long MIN_SAVED_BYTES=4L*1024*1024;
@@ -598,6 +600,59 @@ final class AppUpdateTransfer {
     static boolean readLocalSlice(RandomAccessFile raf,long offset,byte[] dst){
       try{raf.seek(offset);raf.readFully(dst);return true;}catch(IOException ignored){return false;}
     }
+    // Keep the local offset and fingerprint checks even when the native metadata matches.
+    static Set<String> nativeCandidates(File apk, Collection<Entry> remote) {
+      if (!PocketRustCore.isNativeActive()) return null;
+      JSONArray manifest = new JSONArray();
+      for (Entry e : remote) {
+        // parseCd uses Latin-1 as a reversible byte mapping. Rust compares raw UTF-8 names.
+        String name = new String(e.name.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+        manifest.put(J.obj("name", name, "method", e.method, "crc32", e.crc,
+            "compressedSize", e.compSize, "uncompressedSize", e.uncompSize));
+      }
+      JSONObject result = PocketRustCore.planZipReuse(apk.getAbsolutePath(), manifest.toString());
+      JSONArray matches = result == null ? null : result.optJSONArray("reusable_names");
+      if (matches == null || matches.length() != result.optInt("matched_count", -1)) return null;
+      Set<String> names = new HashSet<>();
+      for (int i = 0; i < matches.length(); i++) {
+        names.add(new String(matches.optString(i).getBytes(StandardCharsets.UTF_8), StandardCharsets.ISO_8859_1));
+      }
+      return names;
+    }
+
+    // Ranges on the wire are inclusive. Only gaps preceding the already downloaded tail remain.
+    static List<long[]> missingRanges(List<CopySpan> copies, long end) {
+      if (PocketRustCore.isNativeActive()) {
+        JSONArray completed = new JSONArray();
+        for (CopySpan span : copies) completed.put(J.arr(span.dstOffset, span.dstOffset + span.length - 1));
+        JSONArray plan = PocketRustCore.planDownloadRanges(end, end, completed.toString());
+        if (plan != null && plan.length() <= copies.size() + 1) {
+          List<long[]> ranges = new ArrayList<>();
+          long cursor = 0;
+          int copy = 0;
+          // Require an exact partition. No overlap, missing bytes, or writes into seeded spans.
+          for (int i = 0; i < plan.length(); i++) {
+            while (copy < copies.size() && copies.get(copy).dstOffset == cursor) cursor += copies.get(copy++).length;
+            JSONArray pair = plan.optJSONArray(i);
+            if (pair == null || pair.length() != 2 || pair.optLong(0, -1) != cursor) break;
+            long limit = copy < copies.size() ? copies.get(copy).dstOffset : end;
+            if (cursor >= limit || pair.optLong(1, -1) != limit - 1) break;
+            ranges.add(new long[]{cursor, limit - 1});
+            cursor = limit;
+          }
+          while (copy < copies.size() && copies.get(copy).dstOffset == cursor) cursor += copies.get(copy++).length;
+          if (ranges.size() == plan.length() && copy == copies.size() && cursor == end) return ranges;
+        }
+      }
+      List<long[]> gaps = new ArrayList<>();
+      long cursor = 0;
+      for (CopySpan span : copies) {
+        if (span.dstOffset > cursor) gaps.add(new long[]{cursor, span.dstOffset - 1});
+        cursor = span.dstOffset + span.length;
+      }
+      if (cursor < end) gaps.add(new long[]{cursor, end - 1});
+      return gaps;
+    }
     static Plan plan(File localApk,long remoteSize,RangeFetcher fetcher,BooleanSupplier stopped)throws IOException {
       if(remoteSize<MIN_SAVED_BYTES||localApk==null||!localApk.isFile())return null;
       Map<String,Entry> localEntries=scanLocal(localApk);
@@ -620,9 +675,13 @@ final class AppUpdateTransfer {
       int cdStartInTail=(int)(remoteEocd.cdOffset-tailOffset);
       Map<String,Entry> remoteEntries=parseCd(tail,cdStartInTail,(int)remoteEocd.cdSize,remoteEocd.cdOffset);
       if(remoteEntries.isEmpty())return null;
+      Set<String> reusable=nativeCandidates(localApk,remoteEntries.values());
+      // An explicitly rejected archive falls back to a full verified download.
+      if(reusable==null&&PocketRustCore.isNativeActive())return null;
       List<Entry[]> candidates=new ArrayList<>();
       long potential=0;
       for(Entry remote:remoteEntries.values()){
+        if(reusable!=null&&!reusable.contains(remote.name))continue;
         Entry local=localEntries.get(remote.name);
         if(local!=null&&local.method==remote.method&&local.crc==remote.crc
             &&local.compSize==remote.compSize&&local.uncompSize==remote.uncompSize
@@ -685,13 +744,7 @@ final class AppUpdateTransfer {
         }
       }
       if(reused<MIN_SAVED_BYTES)return null;
-      List<long[]> missing=new ArrayList<>();
-      long cursor=0;
-      for(CopySpan span:clipped){
-        if(span.dstOffset>cursor)missing.add(new long[]{cursor,span.dstOffset-1});
-        cursor=span.dstOffset+span.length;
-      }
-      if(cursor<tailOffset)missing.add(new long[]{cursor,tailOffset-1});
+      List<long[]> missing=missingRanges(clipped,tailOffset);
       long[] mStart=new long[missing.size()],mEnd=new long[missing.size()];
       for(int i=0;i<missing.size();i++){mStart[i]=missing.get(i)[0];mEnd[i]=missing.get(i)[1];}
       long seeded=reused+tail.length;

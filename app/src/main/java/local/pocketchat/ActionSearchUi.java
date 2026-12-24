@@ -72,7 +72,7 @@ final class ActionSearchUi {
     }
     row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
     boolean recentBadge=isRecent&&(query==null||query.trim().isEmpty());
-    String tagLabel=recentBadge?"最近":categoryFor(item.id);
+    String tagLabel=recentBadge?"最近":"memory".equals(item.id)?item.aliases:categoryFor(item.id);
     TextView tag=new TextView(a);tag.setText(tagLabel);
     tag.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,10.5f);
     tag.setTypeface(ReferenceUi.TYPE_SEMIBOLD);tag.setLetterSpacing(0.02f);ReferenceUi.crisp(tag);
@@ -145,7 +145,7 @@ final class ActionSearchUi {
     EditText search=new EditText(a);search.setSingleLine(true);NativeControls.prepare(search,true);
     search.setBackground(null);
     search.setTextSize(15);search.setTextColor(ReferenceUi.inkPrimary());search.setHintTextColor(ReferenceUi.secondaryInk());
-    search.setHint("搜索环境、网络、下载、更新…");search.setContentDescription("搜索应用操作");
+    search.setHint("搜索操作、环境、书签、历史、速记…");search.setContentDescription("搜索应用操作");
     search.setImeOptions(EditorInfo.IME_ACTION_GO);search.setMinHeight(DesignUi.dp(a,48));
     search.setPadding(0,DesignUi.dp(a,10),0,DesignUi.dp(a,10));
     searchRow.addView(search,new LinearLayout.LayoutParams(0,-2,1));
@@ -158,10 +158,28 @@ final class ActionSearchUi {
     count.setFontFeatureSettings("tnum");count.setPadding(DesignUi.dp(a,4),DesignUi.dp(a,8),DesignUi.dp(a,4),0);
     count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);field.addView(count);
     dialog.head.addView(field,new LinearLayout.LayoutParams(-1,-2));
+    PocketMemoryStore.Search memory=new PocketMemoryStore.Search(a);
+    final List<PocketMemoryStore.Hit> matches=new ArrayList<>();
+    dialog.setOnDismissListener(ignored->memory.close());
     final List<ActionSearchPolicy.Item> shown=new ArrayList<>();
     java.util.function.Consumer<String> execute=id->{Command command=byId.get(id);if(command==null)return;dialog.dismiss();AppSettings.put(a,RECENTS,ActionSearchPolicy.remember(id,recent));command.run.run();};
     Runnable render=()->{String query=search.getText().toString();List<ActionSearchPolicy.Item> result=ActionSearchPolicy.search(items,query,recent);shown.clear();shown.addAll(result);dialog.body.removeAllViews();
-      count.setText(result.size()+" 项操作"+(search.length()==0&&!recent.isEmpty()?" · 最近使用优先":""));
+      matches.clear();
+      count.setText(a.getString(R.string.action_matches,result.size(),search.length()==0&&!recent.isEmpty()?" · 最近使用优先":""));
+      memory.close();
+      if(!query.trim().isEmpty())memory.query(query,null,hits->{
+        if(!dialog.isShowing()||a.isDestroyed()||a.isFinishing()||hits.isEmpty())return;
+        if(result.isEmpty())dialog.body.removeAllViews();
+        LinearLayout found=ReferenceUi.modalGroup(a);
+        matches.addAll(hits.subList(0,Math.min(hits.size(),12)));
+        for(PocketMemoryStore.Hit hit:matches){
+          ActionSearchPolicy.Item item=new ActionSearchPolicy.Item("memory",hit.title,hit.detail,hit.label());
+          found.addView(commandRow(a,item,query,false,()->{dialog.dismiss();hit.open(a);}),new LinearLayout.LayoutParams(-1,-2));
+        }
+        dialog.body.addView(found,new LinearLayout.LayoutParams(-1,-2));
+        count.setText(a.getString(R.string.memory_matches,matches.size(),result.size()));
+        dialog.resize();
+      });
       if(result.isEmpty()){
         LinearLayout emptyCard=ReferenceUi.modalEmpty(a,"search","没有匹配的操作","试试“环境”“网络”“下载”或“备份”。");
         if(search.length()>0){
@@ -185,7 +203,10 @@ final class ActionSearchUi {
       }
       dialog.resize();};
     search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){clear.setVisibility(s.length()==0?View.GONE:View.VISIBLE);render.run();}public void afterTextChanged(Editable e){}});
-    search.setOnEditorActionListener((view,action,event)->{boolean enter=event!=null&&event.getAction()==KeyEvent.ACTION_DOWN&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER;if((action==EditorInfo.IME_ACTION_GO||enter)&&!shown.isEmpty()){execute.accept(shown.get(0).id);return true;}return false;});
+    search.setOnEditorActionListener((view,action,event)->{boolean enter=event!=null&&event.getAction()==KeyEvent.ACTION_DOWN&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER;if(action==EditorInfo.IME_ACTION_GO||enter){
+        if(!shown.isEmpty()){execute.accept(shown.get(0).id);return true;}
+        if(!matches.isEmpty()){dialog.dismiss();matches.get(0).open(a);return true;}
+      }return false;});
     render.run();dialog.show();ReferenceUi.staggerReveal(dialog.body,18,120);search.requestFocus();
     if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
   }

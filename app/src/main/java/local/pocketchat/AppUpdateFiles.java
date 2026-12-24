@@ -16,6 +16,6 @@ final class AppUpdateFiles {
     try{current=pm.getPackageInfo(c.getPackageName(),flags());}catch(Exception e){throw new IOException("无法读取当前安装版本",e);}
     if(candidate==null||!c.getPackageName().equals(candidate.packageName)||code(candidate)!=versionCode||!version.equals(candidate.versionName)||candidate.applicationInfo==null||(candidate.applicationInfo.flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0)throw new IOException("更新文件版本或应用信息不符");
     Set<String> expected=signers(current),actual=signers(candidate);if(expected.isEmpty()||!expected.equals(actual))throw new IOException("更新签名与当前应用不同，已停止安装");
-    if(Build.VERSION.SDK_INT>=24&&candidate.applicationInfo.minSdkVersion>Build.VERSION.SDK_INT)throw new IOException("这次更新不支持当前 Android 版本");
+    if(candidate.applicationInfo.minSdkVersion>Build.VERSION.SDK_INT)throw new IOException("这次更新不支持当前 Android 版本");
   }
 }

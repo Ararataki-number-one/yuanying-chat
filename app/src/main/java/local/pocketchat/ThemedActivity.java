@@ -1,6 +1,6 @@
 package local.pocketchat;
 
-import android.app.Activity;
+import androidx.activity.ComponentActivity;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Bundle;
@@ -9,7 +9,7 @@ import android.view.ViewGroup;
 import android.view.KeyEvent;
 
 /** Native windows change colors in place, retaining browser, form and picker state. */
-public class ThemedActivity extends Activity {
+public class ThemedActivity extends ComponentActivity {
   /** The browser owns its fullscreen and per-window orientation settings. */
   protected boolean supportsAdaptiveOrientation(){return false;}
   static boolean isTabletWide(Context context){
@@ -47,6 +47,22 @@ public class ThemedActivity extends Activity {
     AppAppearance.refresh(this,config);
     AppAppearance.resizeSheets(this);
   }
-  @Override public boolean dispatchKeyEvent(KeyEvent event){if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0&&event.isCtrlPressed()&&event.getKeyCode()==KeyEvent.KEYCODE_K){ActionSearchUi.show(this);return true;}return super.dispatchKeyEvent(event);}
+  protected final void handleBack(Runnable action){
+    getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
+      @Override public void handleOnBackPressed(){action.run();}
+    });
+  }
+
+  // AndroidX Core marks its override restricted. The platform dispatch chain must still
+  // receive every unhandled key (including IME and Cefrium hardware key events).
+  @android.annotation.SuppressLint("RestrictedApi")
+  @Override public boolean dispatchKeyEvent(KeyEvent event){
+    if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0&&event.isCtrlPressed()
+        &&event.getKeyCode()==KeyEvent.KEYCODE_K){
+      if(AppLockManager.canPresentSheet(this))ActionSearchUi.show(this);
+      return true;
+    }
+    return super.dispatchKeyEvent(event);
+  }
   @Override protected void onDestroy(){AppAppearance.detach(this);super.onDestroy();}
 }

@@ -41,8 +41,8 @@ final class BrowserCookieUi {
       return;
     }
     final String envName = Profiles.display(a, Profiles.slot(a));
-    final String currentUrl = a.selected != null && a.selected.url != null ? a.selected.url : "";
-    final String currentHost = BrowserTrackerBlocker.normalizeSiteHost(currentUrl);
+    final String currentUrl = BrowserActivity.safeUrl(view);
+    final String currentHost = BrowserTrackerBlocker.extractHost(currentUrl);
 
     ReferenceUi.Modal dialog = new ReferenceUi.Modal(a, "Cookie 导入与导出")
         .subtitle(envName + " · 独立 CefriumProfile 隔离存储")
@@ -69,7 +69,7 @@ final class BrowserCookieUi {
       List<BrowserCookieCodec.Entry> all = loadedRef[0];
       List<BrowserCookieCodec.Entry> siteOnly = currentHost.isEmpty()
           ? Collections.emptyList()
-          : BrowserCookieCodec.filterBySite(all, currentHost);
+          : BrowserCookieCodec.filterBySite(all, currentUrl);
       Set<String> domains = BrowserCookieCodec.distinctDomains(all);
 
       stripHost.removeAllViews();
@@ -247,7 +247,7 @@ final class BrowserCookieUi {
     LinearLayout toolsRow = DesignUi.row(a);
     toolsRow.setGravity(Gravity.CENTER_VERTICAL);
     toolsRow.setPadding(a.dp(2), a.dp(10), a.dp(2), 0);
-    TextView statusText = ReferenceUi.workspaceText(a, "等待输入 Cookie 内容", ReferenceUi.SECONDARY_SIZE, ReferenceUi.secondaryInk(), false);
+    TextView statusText = ReferenceUi.workspaceText(a, a.getString(R.string.cookie_import_waiting), ReferenceUi.SECONDARY_SIZE, ReferenceUi.secondaryInk(), false);
     toolsRow.addView(statusText, new LinearLayout.LayoutParams(0, -2, 1));
     Button pasteBtn = ReferenceUi.link(a, "从剪贴板粘贴", () -> {
       ReferenceUi.hapticTick(input);
@@ -269,14 +269,14 @@ final class BrowserCookieUi {
       List<BrowserCookieCodec.Entry> list = BrowserCookieCodec.parseImport(text);
       parsedRef[0] = list;
       if (text.trim().isEmpty()) {
-        statusText.setText("等待输入 Cookie 内容");
+        statusText.setText(R.string.cookie_import_waiting);
         statusText.setTextColor(ReferenceUi.secondaryInk());
       } else if (list.isEmpty()) {
-        statusText.setText("未识别到有效 Cookie，请检查 JSON 或 Netscape 格式");
+        statusText.setText(R.string.cookie_import_invalid);
         statusText.setTextColor(DesignUi.RED);
       } else {
         Set<String> doms = BrowserCookieCodec.distinctDomains(list);
-        statusText.setText("已解析 " + list.size() + " 条有效 Cookie · 涉及 " + doms.size() + " 个域名");
+        statusText.setText(a.getString(R.string.cookie_import_summary, list.size(), doms.size()));
         statusText.setTextColor(ReferenceUi.greenInk());
       }
     };
@@ -287,7 +287,7 @@ final class BrowserCookieUi {
     });
 
     d.buttons("取消", d::dismiss, "导入并刷新网页", () -> {
-      List<BrowserCookieCodec.Entry> entries = parsedRef[0];
+      List<BrowserCookieCodec.Entry> entries = BrowserCookieCodec.mergeImport(parsedRef[0]);
       if (entries.isEmpty()) {
         a.message("请先粘贴有效的 Cookie JSON 或 Netscape 内容");
         return;
@@ -459,7 +459,8 @@ final class BrowserCookieUi {
 
     new Thread(() -> {
       EnvironmentBundleManager.StagedBatch batch = EnvironmentBundleManager.peekStagedCookies(envCtx, expectedIdentity);
-      if (batch.isEmpty()) {
+      final List<BrowserCookieCodec.Entry> entries = BrowserCookieCodec.mergeImport(batch.entries);
+      if (entries.isEmpty()) {
         a.fingerprintMain.removeCallbacks(timeoutGuard);
         releaseWaiters.run();
         return;
@@ -470,7 +471,6 @@ final class BrowserCookieUi {
           releaseWaiters.run();
           return;
         }
-        final List<BrowserCookieCodec.Entry> entries = batch.entries;
         final AtomicInteger remaining = new AtomicInteger(entries.size());
         final AtomicInteger succeeded = new AtomicInteger(0);
         final AtomicInteger attempted = new AtomicInteger(0);
@@ -527,13 +527,11 @@ final class BrowserCookieUi {
       ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
       if (cm != null) {
         ClipData clip = ClipData.newPlainText(label, text);
-        if (Build.VERSION.SDK_INT >= 24) {
-          PersistableBundle extras = new PersistableBundle();
-          extras.putBoolean(
-              Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE",
-              true);
-          clip.getDescription().setExtras(extras);
-        }
+        PersistableBundle extras = new PersistableBundle();
+        extras.putBoolean(
+            Build.VERSION.SDK_INT >= 33 ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE",
+            true);
+        clip.getDescription().setExtras(extras);
         cm.setPrimaryClip(clip);
       }
     } catch (RuntimeException ignored) {}

@@ -134,7 +134,7 @@ final class EnvironmentEditorUi {
     parent.addView(note,new LinearLayout.LayoutParams(-1,-2));
   }
 
-  private static void styleAppleSwitch(Switch option){ReferenceUi.styleSwitch(option);}
+  private static void styleAppleSwitch(CompoundButton option){ReferenceUi.styleSwitch(option);}
 
   private static Button solidPrimary(Context context,String label,Runnable run){
     Button button=DesignUi.button(context,label,true,()->{});
@@ -485,12 +485,12 @@ final class EnvironmentEditorUi {
     appleSection(preferences,"下载与存储");
     LinearLayout storageOptions=editorCard(a);
     storageOptions.setPadding(a.dp(16),a.dp(4),a.dp(16),a.dp(4));
-    Map<String,Switch> options=new LinkedHashMap<>();
+    Map<String,CompoundButton> options=new LinkedHashMap<>();
     List<String> preferenceKeys=Arrays.asList(AppPrefs.KEYS);
     for(String key:new String[]{"wifiDownloads","cleanTemporaryCache"}){
       int index=preferenceKeys.indexOf(key);
       if(!options.isEmpty())cardDivider(storageOptions,0);
-      Switch option=new Switch(a);
+      CompoundButton option=ReferenceControls.newSwitch(a);
       option.setText(AppPrefs.LABELS[index]);
       NativeControls.prepare(option);
       option.setTextColor(DesignUi.TEXT);option.setTextSize(15);
@@ -512,7 +512,7 @@ final class EnvironmentEditorUi {
 
     java.util.function.Supplier<JSONObject> read=()->{
       JSONObject value=J.obj("name",name.getText().toString().trim(),"group",group.getText().toString().trim(),"notes",notes.getText().toString().trim());
-      for(Map.Entry<String,Switch> option:options.entrySet()){
+      for(Map.Entry<String,CompoundButton> option:options.entrySet()){
         try{value.put(option.getKey(),option.getValue().isChecked());}catch(JSONException ignored){}
       }
       try{
@@ -593,7 +593,7 @@ final class EnvironmentEditorUi {
       if(!cookiesRaw.isEmpty()&&BrowserCookieCodec.parseImport(cookiesRaw).isEmpty()){
         updateTabs(a,tabs,host,BASIC);
         ReferenceUi.hapticReject(validation);
-        validation.setText("预置 Cookies 格式无法识别，请粘贴有效 JSON / Netscape 文本或清空后再保存。");
+        validation.setText(R.string.cookie_preset_invalid);
         validation.setTextColor(appleRedText());
         validation.setBackground(new ReferenceUi.AccentBannerDrawable(a,-1));
         validation.setVisibility(android.view.View.VISIBLE);
@@ -708,7 +708,7 @@ final class EnvironmentEditorUi {
       window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
     }
     AppAppearance.shown(dialog);
-    for(Switch option:options.values())styleAppleSwitch(option);
+    for(CompoundButton option:options.values())styleAppleSwitch(option);
   }
   static void updateTabs(MainActivity a,LinearLayout tabs,FrameLayoutHost host,int selected){
     int current=Math.max(0,Math.min(SECTIONS.length-1,selected));
@@ -833,6 +833,8 @@ final class EnvironmentEditorUi {
     });
     dialog.show();
   }
+  // Constructed with the editor pages, never inflated from a layout resource.
+  @android.annotation.SuppressLint("ViewConstructor")
   static final class FrameLayoutHost extends android.widget.FrameLayout {
     final LinearLayout[] pages;int current=-1;
     FrameLayoutHost(MainActivity a,LinearLayout... views){super(a);pages=views;for(LinearLayout v:views)addView(v);}

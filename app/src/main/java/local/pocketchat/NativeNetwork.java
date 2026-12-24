@@ -729,7 +729,35 @@ class NativeNetwork {
   String exitCheckUrl(){return "https://api.ipify.org?format=json";}
   boolean lowLatency(){return settings!=null&&"latency".equals(settings.optString("entryMode"));}
   boolean routeBusy(){return ChromiumRouteLease.held();}
-  List<String> rankedRoutes(){long now=System.currentTimeMillis();List<String> ordered=quality.ranked(names,now);if(lowLatency())ordered.sort(Comparator.comparingDouble(name->{JSONObject q=websiteQuality.stats(name,now);return q.optInt("samples")>=3&&q.optInt("latest")>0?q.optDouble("score"):1000000+quality.stats(name,now).optDouble("score");}));return ordered;}
+  List<String> rankedRoutes() {
+    long now = System.currentTimeMillis();
+    List<String> ordered = quality.ranked(names, now);
+    if (!lowLatency() || ordered.size() < 2) return ordered;
+    Map<String, JSONObject> measurements = new HashMap<>();
+    Map<String, Double> scores = new HashMap<>();
+    for (String name : ordered) {
+      JSONObject web = websiteQuality.stats(name, now);
+      boolean mature = web.optInt("samples") >= 3 && web.optInt("latest") > 0;
+      JSONObject sample = mature ? web : quality.stats(name, now);
+      measurements.put(name, sample);
+      scores.put(name, (mature ? 0 : 1000000) + sample.optDouble("score"));
+    }
+    // Stable input order preserves the existing quality score within native buckets.
+    ordered.sort(Comparator.comparingDouble(scores::get));
+    if (!PocketRustCore.isNativeActive()) return ordered;
+    JSONArray candidates = new JSONArray();
+    for (String name : ordered) {
+      JSONObject sample = measurements.get(name);
+      int latest = sample.optInt("latest");
+      boolean warm = LatencyProbePolicy.comparable(sample.optString("kind"), latest);
+      candidates.put(J.obj("id", Integer.toString(candidates.length()),
+          "verified", warm, "reachable", sample.optInt("samples") > 0 ? latest > 0 : null,
+          "rtt_ms", warm ? latest : null, "congested", latest >= EntryCongestionPolicy.HIGH_LATENCY_MS,
+          "failure_streak", sample.optInt("failures")));
+    }
+    // A ranking is only a probe/startup preference. Route checks, leases and switching rules stay in force.
+    return EntrySelection.ranked(ordered, PocketRustCore.rankProxyCandidates(candidates.toString(), null));
+  }
   List<String> optimizationBatch(){
     long now=System.currentTimeMillis();Map<String,Integer> samples=new HashMap<>(),delays=new HashMap<>();
     for(String name:names){JSONObject q=quality.stats(name,now);samples.put(name,q.optInt("warmSamples"));delays.put(name,LatencyProbePolicy.comparable(q.optString("kind"),q.optInt("latest"))?q.optInt("warmLatest"):-1);}

@@ -4,6 +4,7 @@ import org.json.*;import java.util.*;import java.util.concurrent.*;import java.n
 /** Private UI-to-profile bridge. Each provider runs in the existing profile's own process. */
 public class NetworkUiProvider extends ContentProvider {
   Context profile;AppUpdateRoute.Server updateRoutes;final Handler main=new Handler(Looper.getMainLooper());final Map<String,JSONObject> jobs=new ConcurrentHashMap<>();boolean applying,saving,drainReading;volatile boolean maintenanceStopped;long drainRevision,saveRevision;String activeApply="";volatile String modelProof="";volatile Transition activeTransition;final Runnable drain=()->{pruneJobs();drainPending();};final ExecutorService io=Executors.newSingleThreadExecutor();
+  @android.annotation.SuppressLint("StaticFieldLeak") // Process-lifetime provider backed by the application profile.
   static volatile NetworkUiProvider instance;
   static void chromiumRouteReady(){
     NetworkUiProvider provider=instance;

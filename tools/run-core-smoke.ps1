@@ -97,18 +97,21 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "$cls 失败 ($LASTEXITCODE)" }
     }
     $jniTest = 'local.pocketchat.PocketRustCoreJniTest'
-    & $JavaExe --enable-native-access=ALL-UNNAMED "-Dpocketchat.rust.lib=$tmp\missing.dll" -cp $classpath $jniTest fallback
+    & $JavaExe --enable-native-access=ALL-UNNAMED -Xcheck:jni "-Dpocketchat.rust.lib=$tmp\missing.dll" -cp $classpath $jniTest fallback
     if ($LASTEXITCODE) { throw "JNI fallback test failed" }
-    if (Test-Path -LiteralPath $RustLibrary -PathType Leaf) {
-        $dll = (Resolve-Path -LiteralPath $RustLibrary).Path
-        $fixture = @()
-        if (Test-Path -LiteralPath $IPadFixture -PathType Leaf) { $fixture += $IPadFixture }
-        & $JavaExe --enable-native-access=ALL-UNNAMED -Xcheck:jni "-Dpocketchat.rust.lib=$dll" -cp $classpath $jniTest live @fixture
-        if ($LASTEXITCODE) { throw "Live Rust JNI test failed" }
-        Write-Host "  [JNI] Running feature regressions again with native integration"
-        & $JavaExe --enable-native-access=ALL-UNNAMED -Xcheck:jni "-Dpocketchat.rust.lib=$dll" -cp $classpath local.pocketchat.PocketCoreFeaturesTest
-        if ($LASTEXITCODE) { throw "Native integration regression failed" }
-    } else { Write-Host "  [SKIP] No host DLL, fallback tested only" }
+    if (!(Test-Path -LiteralPath $RustLibrary -PathType Leaf)) {
+        throw 'Live 23/23 JNI verification requires pocket-core 0.2.0. Specify -RustLibrary.'
+    }
+    $dll = (Resolve-Path -LiteralPath $RustLibrary).Path
+    $fixture = @()
+    if (Test-Path -LiteralPath $IPadFixture -PathType Leaf) { $fixture += $IPadFixture }
+    & $JavaExe --enable-native-access=ALL-UNNAMED -Xcheck:jni "-Dpocketchat.rust.lib=$dll" -cp $classpath $jniTest live @fixture
+    if ($LASTEXITCODE) { throw "Live Rust JNI test failed" }
+    Write-Host "  [JNI] Running feature regressions again with native integration"
+    foreach ($suite in 'PocketCoreFeaturesTest','AppUpdateTransferTest','AppUpdateParallelTest','AppUpdateZipReuseTest') {
+        & $JavaExe --enable-native-access=ALL-UNNAMED -Xcheck:jni "-Dpocketchat.rust.lib=$dll" -cp $classpath "local.pocketchat.$suite"
+        if ($LASTEXITCODE) { throw "Native integration regression failed in $suite" }
+    }
     Write-Host "  [OK] 主机回归全部通过" -ForegroundColor Green
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -119,13 +122,33 @@ if (-not $SkipGradleBuild) {
     $env:JAVA_HOME = $JavaHome
     $env:ANDROID_HOME = $AndroidHome
     $env:ANDROID_USER_HOME = Join-Path $ToolchainRoot "android-user"
+    # AAPT2 on Windows cannot open transformed Material resource paths beyond MAX_PATH.
+    # Use the same offline cache through a short-lived drive alias.
+    $cacheDrive = $null
     $env:GRADLE_USER_HOME = $GradleUser
     $env:GRADLE_OPTS = "-Xmx4g -Dfile.encoding=UTF-8"
     Push-Location $RepoRoot
     try {
+        if ($GradleUser.Length -gt 85 -and $env:OS -eq "Windows_NT") {
+            foreach ($drive in 'G:', 'P:', 'T:', 'V:', 'Y:') {
+                if (Test-Path -LiteralPath "$drive\") { continue }
+                & subst.exe $drive $GradleUser
+                if (!$LASTEXITCODE) {
+                    $cacheDrive = $drive
+                    $env:GRADLE_USER_HOME = "$drive\"
+                    break
+                }
+            }
+        }
         & $GradleBat :app:verifyRustCoreBinaries :app:verifyMihomoBinaries :app:assembleDebug :app:assembleRelease :app:lintRelease --no-daemon --offline
         if ($LASTEXITCODE -ne 0) { throw "Gradle 构建/Lint 失败 ($LASTEXITCODE)" }
-    } finally { Pop-Location }
+    } finally {
+        Pop-Location
+        if ($cacheDrive) {
+            $env:GRADLE_USER_HOME = $GradleUser
+            & subst.exe $cacheDrive /D
+        }
+    }
     $lintPath = Join-Path $RepoRoot 'app\build\reports\lint-results-release.xml'
     [xml]$lintXml = Get-Content -LiteralPath $lintPath -Raw -Encoding UTF8
     $lintErrors = $lintXml.SelectNodes('/issues/issue[@severity="Error" or @severity="Fatal"]').Count
@@ -144,27 +167,25 @@ if (-not (Select-String -LiteralPath $mapping -Quiet -Pattern '^org\.yaml\.snake
 }
 Write-Host "  [OK] R8 保留 SnakeYAML TypeDescription 完整包名" -ForegroundColor Green
 $unsignedApk = Join-Path $RepoRoot "app\build\outputs\apk\release\app-arm64-v8a-release-unsigned.apk"
-if (-not (Test-Path $unsignedApk)) { throw "缺少未签名 Release APK: $unsignedApk" }
+$x86Apk = Join-Path $RepoRoot "app\build\outputs\apk\release\app-x86_64-release-unsigned.apk"
+$apks = @($unsignedApk, $x86Apk,
+    (Join-Path $RepoRoot 'app\build\outputs\apk\debug\app-arm64-v8a-debug.apk'),
+    (Join-Path $RepoRoot 'app\build\outputs\apk\debug\app-x86_64-debug.apk'))
+& $JavaExe "$RepoRoot\tests\browser-runtime\ApkNativeTest.java" @apks
+if ($LASTEXITCODE) { throw 'Packaged ELF contract failed' }
+$zipalign = Join-Path $AndroidHome 'build-tools\37.0.0\zipalign.exe'
+foreach ($apk in $apks) {
+    & $zipalign -c -P 16 4 $apk
+    if ($LASTEXITCODE) { throw "zipalign failed for $apk" }
+    Write-Host "  [OK] zipalign -c -P 16 4 $(Split-Path -Leaf $apk)"
+}
+# Read actual class_data_item and encoded_method definitions in every DEX on both ABIs.
+& $JavaExe "$RepoRoot\tests\browser-runtime\ReleaseDexTest.java" $unsignedApk $x86Apk
+if ($LASTEXITCODE) { throw 'Release DEX contract failed for TypeDescription or 23 PocketRustCore JNI methods' }
 $fi = Get-Item $unsignedApk
 Write-Host ("  APK 体积: {0:N0} bytes ({1:N2} MB)" -f $fi.Length, ($fi.Length / 1MB))
 $z = [System.IO.Compression.ZipFile]::OpenRead($unsignedApk)
 try {
-    $kept = @{ 'Lorg/yaml/snakeyaml/TypeDescription;' = $false; 'Llocal/pocketchat/PocketRustCore;' = $false }
-    $bridge = Join-Path $RepoRoot 'app\src\main\java\local\pocketchat\PocketRustCore.java'
-    $nativeMethods = [regex]::Matches([IO.File]::ReadAllText($bridge), 'private static native String (native\w+)\(')
-    if ($nativeMethods.Count -ne 10) { throw 'Unexpected JNI declaration count' }
-    foreach ($method in $nativeMethods) { $kept[$method.Groups[1].Value] = $false }
-    foreach ($dex in $z.Entries | Where-Object { $_.FullName -match '^classes\d*\.dex$' }) {
-        $stream = New-Object System.IO.BinaryReader($dex.Open())
-        try { $text = [Text.Encoding]::ASCII.GetString($stream.ReadBytes($dex.Length)) } finally { $stream.Dispose() }
-        foreach ($descriptor in @($kept.Keys)) {
-            if ($text.Contains($descriptor + [char]0)) { $kept[$descriptor] = $true }
-        }
-    }
-    foreach ($descriptor in $kept.Keys) {
-        if (!$kept[$descriptor]) { throw "Missing name in release DEX: $descriptor" }
-    }
-    Write-Host "  [OK] DEX TypeDescription + PocketRustCore + 10 JNI methods"
     $z.Entries | Group-Object {
         if ($_.FullName -match '^lib/') { 'lib/*' }
         elseif ($_.FullName -match '^classes.*\.dex$') { 'classes*.dex' }
@@ -182,7 +203,8 @@ try {
 if ($LASTEXITCODE -ne 0) { throw "publish-chromium-release.ps1 -DryRun 失败" }
 
 Write-Host "`n>>> 4/4 智能复用增量测算" -ForegroundColor Cyan
-if (-not [string]::IsNullOrWhiteSpace($BaselineApk) -and (Test-Path $BaselineApk)) {
+if (-not [string]::IsNullOrWhiteSpace($BaselineApk)) {
+    if (!(Test-Path -LiteralPath $BaselineApk -PathType Leaf)) { throw 'Missing baseline APK' }
     $crcTmp = Join-Path $env:TEMP ("pocketchat-crc-" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $crcTmp -Force | Out-Null
     try {
@@ -219,8 +241,9 @@ public class ReuseEstimate {
     }
     long dl = Math.max(0L, total - reused);
     double pct = total > 0 ? (reused * 100.0 / total) : 0.0;
-    System.out.printf("MATCHED=%d REUSED_MB=%.2f PCT=%.2f DOWNLOAD_MB=%.2f TOTAL_MB=%.2f%n",
+    System.out.printf(Locale.ROOT, "MATCHED=%d REUSED_MB=%.2f PCT=%.2f DOWNLOAD_MB=%.2f TOTAL_MB=%.2f%n",
         matched, reused / 1048576.0, pct, dl / 1048576.0, total / 1048576.0);
+    System.out.printf("REUSED_BYTES=%d DOWNLOAD_BYTES=%d TOTAL_BYTES=%d%n", reused, dl, total);
   }
 }
 '@

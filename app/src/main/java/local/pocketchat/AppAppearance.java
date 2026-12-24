@@ -69,6 +69,7 @@ final class AppAppearance {
     boolean changed=next!=currentPalette||!selected.equals(mode);
     mode=selected;currentPalette=next;dark=next==AppearanceColors.NIGHT;palette();
     if(!changed)return;
+    PocketThemeState.changed();
     for(Activity a:new ArrayList<>(activities))if(!a.isDestroyed()){
       a.setTheme(theme());window(a.getWindow());apply(a.getWindow().getDecorView());
       if(a instanceof ThemedActivity)((ThemedActivity)a).onAppearanceChanged();
@@ -106,6 +107,11 @@ final class AppAppearance {
     window.setBackgroundBlurRadius(radius);
   }
   static void shown(Dialog d){watch(d);dialogWindow(d);apply(d.getWindow().getDecorView(),true);NativeControls.form(d.getWindow().getDecorView());}
+  // Framework/OEM dialogs don't expose their optional title ID in android.R.
+  @android.annotation.SuppressLint("DiscouragedApi")
+  private static int platformAlertTitle(Context c){
+    return c.getResources().getIdentifier("alertTitle","id","android");
+  }
   private static void dialogWindow(Dialog d){
     if(d.getWindow()==null)return;
     d.getContext().setTheme(d instanceof AlertDialog?alertTheme():theme());
@@ -121,7 +127,7 @@ final class AppAppearance {
       ad.getWindow().setBackgroundDrawable(new ReferenceUi.CardSurfaceDrawable(ctx,24f,0xfff2f3f6,0xff121318));
       ad.getWindow().setDimAmount(dark?.64f:.56f);
       dialogBlur(ad.getWindow(),ctx);
-      int titleId=ctx.getResources().getIdentifier("alertTitle","id","android");
+      int titleId=platformAlertTitle(ctx);
       if(titleId!=0){
         View tv=ad.findViewById(titleId);
         if(tv instanceof TextView){
@@ -192,9 +198,12 @@ final class AppAppearance {
       for(Drawable icon:t.getCompoundDrawablesRelative())drawable(icon);
     }
     if(v instanceof ImageView&&((ImageView)v).getDrawable() instanceof Ui.Icon)drawable(((ImageView)v).getDrawable());
-    if(v instanceof CompoundButton){CompoundButton b=(CompoundButton)v;b.setButtonTintList(controlColors());
-      if(v instanceof Switch){Switch s=(Switch)v;if(secondary)ReferenceUi.styleSwitch(s);
-        else {s.setThumbTintList(controlColors());s.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{color(0xff8fb4ff),DesignUi.LINE}));}}}
+    if(v instanceof CompoundButton control){
+      control.setButtonTintList(controlColors());
+      if(secondary)ReferenceUi.styleSwitch(control);
+      else ReferenceControls.styleSwitch(control,controlColors(),new ColorStateList(
+          new int[][]{{android.R.attr.state_checked},{}},new int[]{color(0xff8fb4ff),DesignUi.LINE}));
+    }
     if(v instanceof ProgressBar){
       ProgressBar pb=(ProgressBar)v;
       pb.setIndeterminateTintList(ColorStateList.valueOf(secondary?ReferenceUi.brandAccent():DesignUi.BLUE));

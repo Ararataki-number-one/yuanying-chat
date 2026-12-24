@@ -12,6 +12,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /** 15-second flagship first-run onboarding: 1-tap direct-network start or proxy/subscription setup. */
+@android.annotation.SuppressLint("CustomSplashScreen") // Interactive first-use setup and shortcut routing.
 public class BrandLaunchActivity extends ThemedActivity {
   private boolean busy;
 
@@ -81,6 +82,7 @@ public class BrandLaunchActivity extends ThemedActivity {
       AppUpdates.schedule(this);
       AppSettings.put(this, "brandSeen", "true");
       if (ProfileCatalog.get(this).available(shortcutSlot)) {
+        EnvironmentShortcutHelper.reportUsed(this, shortcutSlot);
         ProfileCatalog.get(this).opened(shortcutSlot);
         startActivity(EnvironmentOverviewUi.browserOpening(this, shortcutSlot));
       } else {

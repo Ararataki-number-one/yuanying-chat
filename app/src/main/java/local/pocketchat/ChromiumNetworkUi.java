@@ -501,7 +501,7 @@ final class ChromiumNetworkUi {
       if(!quickSwitching)activity.congestionBar.setVisibility(View.GONE);
       return;
     }
-    String targetLabel=NodeRegion.label(NativeNetwork.display(s.targetEntry));
+    String targetLabel=NetworkRegion.nodeLabel(NativeNetwork.display(s.targetEntry));
     String flag=NetworkCountryHint.flag(NetworkCountryHint.code(s.targetEntry));
     String shown=(flag.isEmpty()?"":flag+" ")+targetLabel;
     String msg=s.reason+" · 推荐热切至 "+shown+" ("+s.targetDelayMs+"ms)";
@@ -525,7 +525,7 @@ final class ChromiumNetworkUi {
     ReferenceUi.hapticTick(activity.congestionSwitchBtn);
     quickSwitching=true;
     renderCongestionBar();
-    String targetLabel=NodeRegion.label(NativeNetwork.display(suggestion.targetEntry));
+    String targetLabel=NetworkRegion.nodeLabel(NativeNetwork.display(suggestion.targetEntry));
     NativeNetwork.Callback done=(ok,msg)->{
       if(activity.destroyed)return;
       quickSwitching=false;
@@ -970,7 +970,7 @@ final class ChromiumNetworkUi {
         }
         String node=getItem(position);
         boolean active=node.equals(currentEntry[0]);
-        String label=NodeRegion.label(NativeNetwork.display(node));
+        String label=NetworkRegion.nodeLabel(NativeNetwork.display(node));
         nameView.setText(label);
         nameView.setTypeface(active?ReferenceUi.TYPE_SEMIBOLD:ReferenceUi.TYPE_REGULAR);
         nameView.setTextColor(active?ReferenceUi.brandBlue():ReferenceUi.inkPrimary());

@@ -40,8 +40,15 @@ final class ExitNodePickerUi {
     dialog.note(source.optString("name")+" · "+names.size()+" 个节点");
     if(callback!=null)dialog.note("选择一个 SOCKS5 节点作为固定出口。其他协议暂不支持作为出口，入口仍可使用它们。");
     else if(source.optBoolean("stale"))dialog.note("这是上次成功读取的节点，当前订阅地址尚未更新成功。");
-    ListView list=new ListView(a);list.setDivider(null);list.setNestedScrollingEnabled(true);
-    list.setOnTouchListener((v,event)->{if(event.getActionMasked()==MotionEvent.ACTION_DOWN)v.getParent().requestDisallowInterceptTouchEvent(v.canScrollVertically(1)||v.canScrollVertically(-1));return false;});
+    ListView list=new ListView(a) {
+      @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked()==MotionEvent.ACTION_DOWN && getParent()!=null) {
+          getParent().requestDisallowInterceptTouchEvent(canScrollVertically(1) || canScrollVertically(-1));
+        }
+        return super.dispatchTouchEvent(event);
+      }
+    };
+    list.setDivider(null);list.setNestedScrollingEnabled(true);
     adapter=new NodeAdapter();list.setAdapter(adapter);
     Rect frame=new Rect();a.getWindow().getDecorView().getWindowVisibleDisplayFrame(frame);
     int height=frame.height()>0?frame.height():a.getResources().getDisplayMetrics().heightPixels;
@@ -107,7 +114,7 @@ final class ExitNodePickerUi {
       NetworkCountryIcon.bind(titleView,NetworkCountryHint.code(name),"node",16);
       String type=node==null?"协议未识别":node.optString("type");
       TextView subView=(TextView)labels.getChildAt(1);
-      subView.setText(type+(callback!=null&&!supported?" · 暂不能作为固定出口":""));
+      subView.setText(callback!=null&&!supported?a.getString(R.string.network_exit_unsupported,type):type);
       subView.setTextColor(ReferenceUi.secondaryInk());
       row.setBackground(new ReferenceUi.AdaptiveSurface(a,12,
           chosen?0xfff5f9ff:0xffffffff,chosen?0xff1a263b:0xff1b1e26,
@@ -116,7 +123,7 @@ final class ExitNodePickerUi {
       row.setContentDescription(NetworkWorkspaceUi.nodeName(name)+"，"+type+(callback!=null&&!supported?"，暂不能作为固定出口":chosen?"，已选择":""));
       row.setOnClickListener(callback==null?null:v->{
         if(checking)return;
-        if(!supported){ReferenceUi.hapticReject(v);error.setText("当前出口链支持 SOCKS5，请选择列表中的 SOCKS5 节点。");dialog.resize();return;}
+        if(!supported){ReferenceUi.hapticReject(v);error.setText(R.string.network_exit_socks_only);dialog.resize();return;}
         ReferenceUi.hapticTick(v);
         selectedKey=key;selectedName=name;error.setText("");notifyDataSetChanged();
       });return row;

@@ -15,7 +15,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.Switch;
+import android.widget.CompoundButton;
 import android.widget.TextView;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -705,28 +705,28 @@ final class EnvironmentFingerprintFormUi {
                     onLightUpdate.run();
                   }));
 
-      Switch canvasSw = ReferenceUi.modalSwitchRow(advCard, "shield", "Canvas 画布随机微扰", state.canvas);
+      CompoundButton canvasSw = ReferenceUi.modalSwitchRow(advCard, "shield", "Canvas 画布随机微扰", state.canvas);
       canvasSw.setOnCheckedChangeListener((b, c) -> {
         state.canvas = c;
         advSub.setText(buildAdvancedSummary(state));
         onLightUpdate.run();
       });
 
-      Switch audioSw = ReferenceUi.modalSwitchRow(advCard, "audio", "AudioContext 音频微扰", state.audio);
+      CompoundButton audioSw = ReferenceUi.modalSwitchRow(advCard, "audio", "AudioContext 音频微扰", state.audio);
       audioSw.setOnCheckedChangeListener((b, c) -> {
         state.audio = c;
         advSub.setText(buildAdvancedSummary(state));
         onLightUpdate.run();
       });
 
-      Switch rectSw = ReferenceUi.modalSwitchRow(advCard, "grid", "Client Rects 亚像素微扰", state.clientRects);
+      CompoundButton rectSw = ReferenceUi.modalSwitchRow(advCard, "grid", "Client Rects 亚像素微扰", state.clientRects);
       rectSw.setOnCheckedChangeListener((b, c) -> {
         state.clientRects = c;
         advSub.setText(buildAdvancedSummary(state));
         onLightUpdate.run();
       });
 
-      Switch cookieSw = ReferenceUi.modalSwitchRow(advCard, "filter", "屏蔽第三方 Cookie", state.blockThirdPartyCookies);
+      CompoundButton cookieSw = ReferenceUi.modalSwitchRow(advCard, "filter", "屏蔽第三方 Cookie", state.blockThirdPartyCookies);
       cookieSw.setOnCheckedChangeListener((b, c) -> {
         state.blockThirdPartyCookies = c;
         advSub.setText(buildAdvancedSummary(state));
@@ -855,7 +855,7 @@ final class EnvironmentFingerprintFormUi {
           statusBadge.setTextColor(ReferenceUi.amberInk());
           statusBadge.setBackground(ReferenceUi.surface(a, ReferenceUi.tone(0x1af59e0b, 0x2af59e0b), 999, Color.TRANSPARENT));
         } else {
-          statusBadge.setText("已识别 " + parsed.size() + " 条");
+          statusBadge.setText(a.getString(R.string.cookie_count_recognized, parsed.size()));
           statusBadge.setTextColor(ReferenceUi.greenInk());
           statusBadge.setBackground(ReferenceUi.surface(a, ReferenceUi.tone(0x1810b981, 0x2810b981), 999, Color.TRANSPARENT));
         }

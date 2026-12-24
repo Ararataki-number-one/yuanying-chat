@@ -36,7 +36,9 @@ class WorkspaceIconSemanticsTest(unittest.TestCase):
 import java.util.*;
 import java.nio.charset.StandardCharsets;
 final class WorkspaceIconHost {
-  static String input(String value){return "<null>".equals(value)?null:value;}
+  static String input(String value){
+    return "<null>".equals(value)?null:new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8);
+  }
   static void emit(String value){System.out.println("="+Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)));}
   public static void main(String[] arguments){
     String operation=arguments[0];
@@ -58,8 +60,11 @@ final class WorkspaceIconHost {
     }
   }
 }
-class DesignUi {static final int GREEN=1,CYAN=2;}
-class ReferenceUi {static final int ORANGE=3;}
+class ReferenceUi {
+  static int greenInk(){return 1;}
+  static int brandBlue(){return 2;}
+  static int amberInk(){return 3;}
+}
 class DownloadWorkspaceStyle {
 ''' + methods + '\n}\n')
         sources = [PRODUCTION / 'NetworkCountryHint.java', PRODUCTION / 'NodeRegion.java', style]
@@ -78,8 +83,11 @@ class DownloadWorkspaceStyle {
                 raise AssertionError('Production input changed during icon checks: ' + str(path))
 
     def query(self, operation, *values):
+        # Windows JVM launchers may narrow supplementary characters such as regional flags.
+        encoded = ['<null>' if value is None else base64.b64encode(value.encode('utf-8')).decode('ascii')
+                   for value in values]
         result = subprocess.run([self.java, '-cp', str(self.classes), 'local.pocketchat.WorkspaceIconHost',
-                                 operation, *('<null>' if value is None else value for value in values)],
+                                 operation, *encoded],
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         lines = result.stdout.splitlines()

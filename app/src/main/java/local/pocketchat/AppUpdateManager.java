@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.*;
 /** One owner in the default process. Release-bound partial files survive jobs and process restarts. */
 final class AppUpdateManager {
   interface LegacyQuery {Cursor query(long owned);}
+  @android.annotation.SuppressLint("StaticFieldLeak") // Profiles.global retains only the application context.
   private static AppUpdateManager instance;
   static synchronized AppUpdateManager get(Context c){if(instance==null)instance=new AppUpdateManager(Profiles.global(c));return instance;}
   static String settingsSummary(Context context){
@@ -159,7 +160,7 @@ final class AppUpdateManager {
     try{
       synchronized(this){if(generation.get()!=requestedGeneration||info!=release)return;if(prefs.getBoolean("discardPending",false)&&!transferRunning){clearCancelledFiles();discardAfterTransfer=false;}}
       AppUpdateRoute.Selection selected=selection(downloadRequested?release:null);
-      AppUpdateTransfer prepared=new AppUpdateTransfer(root,new AppUpdateTransfer.Request(release.code,release.sha,release.bytes,release.url),transferFactory,null,installedApk(context));long have=discardAfterTransfer?0:prepared.received();long savedReuse=discardAfterTransfer?0:prepared.reusedBytes();if(root.getUsableSpace()<release.bytes-have+release.bytes+32L*1024*1024)throw new IOException("存储空间不足，请至少留出 "+((release.bytes-have+release.bytes)/1024/1024+32)+" MB 后重试");
+      AppUpdateTransfer prepared=new AppUpdateTransfer(root,new AppUpdateTransfer.Request(release.code,release.sha,release.bytes,release.url),transferFactory,null,installedApk(context));long have=discardAfterTransfer?0:prepared.received();long savedReuse=discardAfterTransfer?0:prepared.reusedBytes();if(!BrowserDownloadTransfer.hasSpace(root,release.bytes-have+release.bytes))throw new IOException("存储空间不足，请至少留出 "+((release.bytes-have+release.bytes)/1024/1024+32)+" MB 后重试");
       synchronized(this){if(generation.get()!=requestedGeneration||info!=release)return;saveScope(release,selected.scope);boolean originalAutomatic=downloadRequested?prefs.getBoolean("transferAutomatic",automatic):automatic;downloadRequested=true;userPaused=false;received=have;reusedBytes=savedReuse;total=release.bytes;bytesPerSecond=0;prefs.edit().putLong("cancelledCode",0).putInt("transferFailures",0).putBoolean("transferAutomatic",originalAutomatic).putBoolean("transferWifiOnly",AppSettings.bool(context,"updateWifiOnly",true)).apply();change("waiting",AppUpdateRoute.INTERNAL.equals(selected.scope.source)&&selected.lease==null?"恢复环境网络后继续下载":selected.message+" · "+(have>0?"已保留进度，等待继续下载":"等待开始下载"));if(!transferRunning)AppUpdates.scheduleTransfer(context,wifiOnly(),0);}
     }catch(Exception error){synchronized(this){if(generation.get()==requestedGeneration&&info==release)change("available",readable(error,"下载未能开始，请稍后重试"));}}
   }

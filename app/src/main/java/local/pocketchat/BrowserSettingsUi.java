@@ -383,17 +383,17 @@ final class BrowserSettingsUi {
 
       BrowserHomePresets.Preset matched=BrowserHomePresets.match(normalized);
       if(matched!=null){
-        homeStatus.setText("当前匹配预设："+matched.label+" · "+matched.domain);
+        homeStatus.setText(activity.getString(R.string.home_preset_match,matched.label,matched.domain));
         pinCustomBtn.setVisibility(View.GONE);
       }else if(!normalized.isEmpty()){
         boolean alreadySaved=false;
         for(BrowserHomePresets.CustomSite site:customSites){
           if(normalized.equals(site.url)){alreadySaved=true;break;}
         }
-        homeStatus.setText("自定义主页："+BrowserHomePresets.hostLabel(normalized));
+        homeStatus.setText(activity.getString(R.string.home_custom_page,BrowserHomePresets.hostLabel(normalized)));
         pinCustomBtn.setVisibility(alreadySaved?View.GONE:View.VISIBLE);
       }else{
-        homeStatus.setText("留空将使用 ChatGPT；也可输入任意网站地址");
+        homeStatus.setText(R.string.home_default_hint);
         pinCustomBtn.setVisibility(View.GONE);
       }
     };
@@ -420,7 +420,7 @@ final class BrowserSettingsUi {
     });
 
     LinearLayout actionsCard=ReferenceUi.modalGroup(activity);
-    Switch restoreTabsSwitch=ReferenceUi.modalSwitchRow(actionsCard,"重开后恢复上次标签页",BrowserPreferences.restoreTabs(profile));
+    CompoundButton restoreTabsSwitch=ReferenceUi.modalSwitchRow(actionsCard,"重开后恢复上次标签页",BrowserPreferences.restoreTabs(profile));
     LinearLayout.LayoutParams actionsLayout=new LinearLayout.LayoutParams(-1,-2);
     actionsLayout.topMargin=DesignUi.dp(activity,10);
     dialog.body.addView(actionsCard,actionsLayout);
