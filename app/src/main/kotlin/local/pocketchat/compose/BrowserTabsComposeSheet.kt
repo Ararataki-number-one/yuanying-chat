@@ -151,7 +151,7 @@ internal object BrowserTabsComposeSheet {
                                         a.closeTabs(tabs.filterNot { it === a.selected })
                                         refresh()
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                             )
                         }
                     }

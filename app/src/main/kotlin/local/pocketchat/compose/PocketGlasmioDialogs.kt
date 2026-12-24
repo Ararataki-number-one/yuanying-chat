@@ -105,10 +105,10 @@ internal fun PocketSheetCloseButton(label: String, onClick: () -> Unit) {
                 .semantics { contentDescription = label; role = Role.Button },
             contentAlignment = Alignment.Center,
         ) {
-            SfIcon("xmark", null, size = 18.dp, tint = palette.content)
+            SfIcon("xmark", null, size = 17.dp, tint = palette.content)
         }
     } else {
-        GlasmioSheetToolbarButton(onClick = onClick) { SfIcon("xmark", label) }
+        GlasmioSheetToolbarButton(onClick = onClick) { SfIcon("xmark", label, size = 17.dp) }
     }
 }
 

@@ -31,7 +31,7 @@ internal object BrowserSettingsComposeSheet {
     fun show(a: Activity, identity: EnvironmentSpec.Identity, refresh: Runnable?) {
         val s = a.settingsStrings()
         val profile = Profiles.context(a, identity.slot)
-        PocketGlasmioDialogs.sheet(a, s("浏览器与网页设置", "Browser and pages")) { close ->
+        PocketGlasmioDialogs.sheet(a, s("浏览器与网页设置", "Browser and pages"), fitContent = true) { close ->
             val scope = rememberCoroutineScope()
             val presets = remember { BrowserHomePresets.BUILT_IN.toList() }
             var loaded by remember { mutableStateOf(false) }

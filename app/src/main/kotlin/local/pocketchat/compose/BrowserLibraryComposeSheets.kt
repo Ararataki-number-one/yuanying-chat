@@ -11,11 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -85,13 +85,14 @@ internal object BrowserLibraryComposeSheets {
                 val builtInPresets = remember { BrowserHomePresets.BUILT_IN.toList() }
                 val focus = remember { FocusRequester() }
                 val colors = LocalGlassColors.current
-                val topScrim = remember(colors.groupedBackground, colors.isDark) {
-                    Brush.verticalGradient(
-                        0.0f to colors.groupedBackground.copy(alpha = if (colors.isDark) 0.96f else 0.94f),
-                        0.58f to colors.groupedBackground.copy(alpha = if (colors.isDark) 0.78f else 0.72f),
-                        1.0f to Color.Transparent,
-                    )
+                val warm = AppAppearance.warm()
+                val backdropScrim = when {
+                    colors.isDark -> Color.Black.copy(alpha = 0.64f)
+                    warm -> Color(0xFF231C16).copy(alpha = 0.48f)
+                    else -> Color.Black.copy(alpha = 0.42f)
                 }
+                val suggestionShape = remember { ContinuousRoundedRectangle(14.dp) }
+                val suggestionBg = if (colors.isDark) Color(0xFF2C2C2E) else colors.groupedBackground
                 fun submit(value: String) {
                     try {
                         val target = BrowserAddressPolicy.normalizeInput(value.ifBlank { BrowserPreferences.home(a) })
@@ -130,16 +131,9 @@ internal object BrowserLibraryComposeSheets {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = if (colors.isDark) 0.62f else 0.36f))
+                        .background(backdropScrim)
                         .clickable(interactionSource = null, indication = null, onClick = close),
                 ) {
-                    Spacer(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(108.dp)
-                            .background(topScrim)
-                    )
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -253,10 +247,23 @@ internal object BrowserLibraryComposeSheets {
                                 }
                             }
                             if (matched.isNotEmpty()) {
-                                PocketSheetGroupedList {
-                                    matched.forEachIndexed { idx, row ->
-                                        GlasmioListRow(row.title, subtitle = row.subtitle,
-                                            showTopSeparator = idx > 0, onClick = { submit(row.url) })
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "最近与书签",
+                                        style = IosTypography.footnote,
+                                        color = colors.secondaryContent,
+                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                    )
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(suggestionShape)
+                                            .background(suggestionBg),
+                                    ) {
+                                        matched.forEachIndexed { idx, row ->
+                                            GlasmioListRow(row.title, subtitle = row.subtitle,
+                                                showTopSeparator = idx > 0, onClick = { submit(row.url) })
+                                        }
                                     }
                                 }
                             }
