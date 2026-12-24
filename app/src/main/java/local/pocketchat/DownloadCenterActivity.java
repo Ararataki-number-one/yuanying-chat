@@ -19,7 +19,7 @@ public class DownloadCenterActivity extends ThemedActivity {
     super.onCreate(state);
     actions=SavedFileActions.restore(this,state);
     if(actions==null)actions=new SavedFileActions(this);
-    screen=new DownloadsComposeScreen(this,state);
+    screen=new DownloadsComposeScreen(this,actions,state);
     setContentView(screen.view());
     if(state==null||state.getBoolean("downloadNoticePending"))openNotifiedFile(getIntent());
   }

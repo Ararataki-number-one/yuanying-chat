@@ -128,6 +128,7 @@ final class SavedFileActions {
       String error="";try{SavedFileDeletion.remove(a,row);}catch(Exception e){error=e.getMessage()==null?"删除失败，下载记录已保留":e.getMessage();}
       String message=error;main.post(()->{busy=false;if(closed)return;
         if(!message.isEmpty()){deleteProblem=message;problem(a,message);}
+        else if(a instanceof WindowHomeActivity){DownloadsComposeScreen screen=((WindowHomeActivity)a).downloads;screen.problem("");screen.refresh();}
         else if(a instanceof DownloadCenterActivity){DownloadCenterActivity center=(DownloadCenterActivity)a;center.showProblem("");center.refresh();}
         else if(a instanceof MainActivity){MainActivity host=(MainActivity)a;if(!deleteProblem.isEmpty()){if(host.hub!=null&&android.text.TextUtils.equals(host.hub.feedbackText.getText(),deleteProblem))host.hub.feedbackBar.setVisibility(android.view.View.GONE);}if(host.hub!=null&&host.hub.page==AppHub.DOWNLOADS)host.hub.refresh();}
         if(message.isEmpty())deleteProblem="";
@@ -262,6 +263,6 @@ final class SavedFileActions {
     dialog.show();
   }
 
-  static void problem(Activity a,String message){if(a instanceof MainActivity){MainActivity host=(MainActivity)a;if(host.hub!=null&&host.hub.page!=AppHub.CHAT)host.hub.feedback(message,true);else if(host!=null)host.status("文件操作失败："+message);else Toast.makeText(a,message,Toast.LENGTH_LONG).show();}else if(a instanceof DownloadCenterActivity)((DownloadCenterActivity)a).showProblem(message);else if(a instanceof WindowHomeActivity)((WindowHomeActivity)a).showProblem(message);}
+  static void problem(Activity a,String message){if(a instanceof MainActivity){MainActivity host=(MainActivity)a;if(host.hub!=null&&host.hub.page!=AppHub.CHAT)host.hub.feedback(message,true);else if(host!=null)host.status("文件操作失败："+message);else Toast.makeText(a,message,Toast.LENGTH_LONG).show();}else if(a instanceof DownloadCenterActivity)((DownloadCenterActivity)a).showProblem(message);else if(a instanceof WindowHomeActivity)((WindowHomeActivity)a).downloads.problem(message);}
   void close(){closed=true;detailEpoch++;if(detailDialog!=null){detailDialog.dismiss();detailDialog=null;}if(exportRetryDialog!=null){exportRetryDialog.dismiss();exportRetryDialog=null;}worker.shutdown();}
 }

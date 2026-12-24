@@ -11,7 +11,13 @@ import java.util.*;
 
 /** Native environment workspace. Metadata management never needs an account session. */
 public class WindowHomeActivity extends ThemedActivity {
+  public static final String EXTRA_HUB_TAB="hubTab",EXTRA_NETWORK_SLOT="networkSlot";
   private HomeWorkbenchScreen screen;
+  private boolean resumed;
+  private SavedFileActions fileActions;
+  DownloadsComposeScreen downloads;
+  NetworkWorkspaceUi networkUi;
+  SettingsComposeScreen settings;
   final EnvironmentWorkbench workbench=new EnvironmentWorkbench(this);
   final List<JSONObject> shown=new ArrayList<>(),maintenance=new ArrayList<>();
   final List<String> filters=new ArrayList<>();
@@ -54,7 +60,15 @@ public class WindowHomeActivity extends ThemedActivity {
 
   @Override public void onCreate(Bundle state){
     super.onCreate(state);
-    screen=new HomeWorkbenchScreen(this);
+    fileActions=SavedFileActions.restore(this,state);
+    if(fileActions==null)fileActions=new SavedFileActions(this);
+    downloads=new DownloadsComposeScreen(this,fileActions,state);
+    networkUi=new NetworkWorkspaceUi(this,null);
+    settings=new SettingsComposeScreen(this);
+    int initial=state==null?getIntent().getIntExtra(EXTRA_HUB_TAB,AppHub.ENVIRONMENTS)
+        :state.getInt(EXTRA_HUB_TAB,AppHub.ENVIRONMENTS);
+    screen=new HomeWorkbenchScreen(this,validTab(initial));
+    if(state==null)focusFrom(getIntent());
     setContentView(screen.view());
     Context workspaceContext=Profiles.global(this);
     snapshotQueue=new EnvironmentRefreshQueue<>(snapshotWorker,task->handler.post(task),
@@ -83,16 +97,75 @@ public class WindowHomeActivity extends ThemedActivity {
   }
   @Override protected void onSaveInstanceState(Bundle state){
     super.onSaveInstanceState(state);
+    state.putInt(EXTRA_HUB_TAB,screen.getTab());
+    fileActions.saveState(state);
+    downloads.save(state);
     workbench.save(state);
     state.putBoolean("selecting",selecting);
     state.putIntArray("selectedIds",selectedIds.stream().mapToInt(Integer::intValue).toArray());
     state.putIntArray("selectedGenerations",selectedEnvironments.values().stream().mapToInt(id->id.generation).toArray());
     state.putStringArray("selectedEnvironmentIds",selectedEnvironments.values().stream().map(id->id.environmentId).toArray(String[]::new));
   }
-  @Override protected void onResume(){super.onResume();workspaceVisible=true;refreshIndex();renderCached();if(snapshotQueue!=null)snapshotQueue.visible(true);handler.removeCallbacks(update);handler.postDelayed(update,3000);CefriumEngine.prewarmOnIdle(this);}
-  @Override protected void onPause(){workspaceVisible=false;handler.removeCallbacks(update);if(snapshotQueue!=null)snapshotQueue.visible(false);super.onPause();}
-  @Override protected void onDestroy(){workspaceVisible=false;handler.removeCallbacksAndMessages(null);if(snapshotQueue!=null)snapshotQueue.close();snapshotWorker.shutdown();super.onDestroy();}
-  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);refresh();}
+  private static int validTab(int tab){
+    return tab>=AppHub.DOWNLOADS&&tab<=AppHub.EXTENSIONS?tab:AppHub.ENVIRONMENTS;
+  }
+  private void focusFrom(Intent intent){
+    if(screen.getTab()!=AppHub.NETWORK)return;
+    int slot=intent.getIntExtra(EXTRA_NETWORK_SLOT,intent.getIntExtra("slot",-1));
+    if(slot>=0&&slot<Profiles.MAX)networkUi.focus(slot);
+  }
+  boolean networkVisible(){return resumed&&screen.getTab()==AppHub.NETWORK;}
+  void selectTab(int target){
+    if(target==AppHub.CHAT){
+      int slot=lastWindow();
+      if(slot>=0)openWindow(slot,"chat");
+      else {selectTab(AppHub.ENVIRONMENTS);showProblem("请先创建或选择一个环境");}
+      return;
+    }
+    int next=validTab(target);
+    if(next==screen.getTab())return;
+    if(screen.getTab()==AppHub.NETWORK)networkUi.afterRead=null;
+    screen.select(next);
+    updateVisibility();
+  }
+  private void updateVisibility(){
+    int tab=screen.getTab();
+    workspaceVisible=resumed&&tab==AppHub.ENVIRONMENTS;
+    handler.removeCallbacks(update);
+    snapshotQueue.visible(workspaceVisible);
+    if(workspaceVisible){
+      refreshIndex();
+      renderCached();
+      handler.postDelayed(update,3000);
+    }else screen.finishRefresh();
+    if(resumed&&tab==AppHub.DOWNLOADS)downloads.resume();else downloads.pause();
+    if(networkVisible())networkUi.reload();
+    if(resumed&&tab==AppHub.SETTINGS){settings.refresh();AppUpdates.schedule(this);}
+  }
+  @Override protected void onResume(){
+    super.onResume();resumed=true;updateVisibility();CefriumEngine.prewarmOnIdle(this);
+  }
+  @Override protected void onPause(){
+    resumed=false;updateVisibility();super.onPause();
+  }
+  @Override protected void onActivityResult(int request,int result,Intent data){
+    super.onActivityResult(request,result,data);
+    if(request==SavedFileActions.EXPORT)fileActions.result(result,data);
+  }
+  @Override protected void onDestroy(){
+    workspaceVisible=false;
+    handler.removeCallbacksAndMessages(null);
+    snapshotQueue.close();snapshotWorker.shutdown();
+    downloads.close();fileActions.close();networkUi.close();
+    super.onDestroy();
+  }
+  @Override protected void onNewIntent(Intent intent){
+    super.onNewIntent(intent);setIntent(intent);
+    int target=validTab(intent.getIntExtra(EXTRA_HUB_TAB,AppHub.ENVIRONMENTS));
+    if(target!=screen.getTab())selectTab(target);
+    else if(resumed)updateVisibility();
+    focusFrom(intent);
+  }
   @Override protected void onAppearanceChanged(){renderCached();}
 
   void refreshIndex(){
@@ -163,6 +236,16 @@ public class WindowHomeActivity extends ThemedActivity {
   }
   static void setText(TextView view,String text){if(!android.text.TextUtils.equals(view.getText(),text))view.setText(text);}
   void openExpected(JSONObject expected,String action,boolean overview){
+    if("network".equals(action)||"networkPage".equals(action)||"proxy".equals(action)){
+      EnvironmentSpec.Identity id=selectionIdentity(expected);
+      if(id==null||!EnvironmentWorkspacePolicy.sameIdentity(expected,ProfileCatalog.get(this).item(id.slot))){
+        showProblem("环境已变化，请刷新后重新选择");return;
+      }
+      selectTab(AppHub.NETWORK);
+      networkUi.focus(id.slot);
+      if(!"networkPage".equals(action))networkUi.openEditor(id.slot,"proxy".equals(action),id);
+      return;
+    }
     if(!EnvironmentSwitcherUi.open(this,expected,action,overview))showProblem("环境已变化，请刷新后重新选择");
   }
   void setSelecting(boolean value){

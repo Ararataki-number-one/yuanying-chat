@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -38,8 +39,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** One bounded display request per visible host. All library, verification and deletion I/O stays off main. */
-internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, state: Bundle?) {
-    private val actions = host.actions
+internal class DownloadsComposeScreen(private val host: ThemedActivity, private val actions: SavedFileActions, state: Bundle?) {
     private val prefs = Profiles.global(host).getSharedPreferences("download-discovery", 0)
     private var query by mutableStateOf(DownloadQuery(
         prefs.getString("query", ""), prefs.getString("owner", ""),
@@ -85,11 +85,10 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
                 .onFailure { collection.clear() }
         }
         syncSelection()
-        host.contentResolver.registerContentObserver(DownloadLibraryChanges.uri(host), false, changes)
     }
 
     fun view() = ComposeView(host).apply {
-        setContent { PocketGlasmioTheme { Downloads() } }
+        setContent { PocketGlasmioTheme { PocketGlasmioScaffold(page(rememberLazyListState())) } }
     }
 
     fun save(out: Bundle) {
@@ -100,13 +99,18 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
     }
 
     fun resume() {
-        if (watch == null) watch = SavedDownloadMetadata.watch(host)
+        if (watch != null) return
+        syncSelection()
+        host.contentResolver.registerContentObserver(DownloadLibraryChanges.uri(host), false, changes)
+        watch = SavedDownloadMetadata.watch(host)
         DownloadLibraryChanges.revision.incrementAndGet()
         main.removeCallbacks(tick)
         main.post(tick)
     }
 
     fun pause() {
+        if (watch == null) return
+        host.contentResolver.unregisterContentObserver(changes)
         main.removeCallbacksAndMessages(null)
         watch?.close()
         refreshing = false
@@ -115,10 +119,7 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
         scope.invalidate()
     }
 
-    fun close() {
-        pause()
-        host.contentResolver.unregisterContentObserver(changes)
-    }
+    fun close() = pause()
 
     fun problem(value: String) {
         notice = value
@@ -223,7 +224,7 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
     }
 
     @Composable
-    private fun Downloads() {
+    fun page(list: LazyListState): PocketPage {
         val s = workspaceStrings()
         val result = page
         val window = result?.window
@@ -231,12 +232,11 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
             if (window == null) emptyList() else (0 until window.rows.length())
                 .mapNotNull { window.rows.optJSONObject(it) }.distinctBy(DownloadListPolicy::key)
         }
-        val list = rememberLazyListState()
         val swipe = rememberGlasmioSwipeActionsState()
         var review by remember { mutableStateOf(false) }
         BackHandler(enabled = collecting) { clearSelection() }
         LaunchedEffect(navigation) {
-            if (navigation > 0) list.scrollToItem(0)
+            if (navigation > 0) { list.requestScrollToItem(0); navigation = 0 }
         }
         LaunchedEffect(list, files) {
             val keys = files.mapTo(mutableSetOf(), DownloadListPolicy::key)
@@ -250,7 +250,7 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
             window.total > files.size -> "${window.start + 1}–${window.start + files.size} / ${window.total}"
             else -> s("${window.total} 个项目", if (window.total == 1) "1 item" else "${window.total} items")
         }
-        PocketGlasmioScaffold(
+        val spec = PocketPage(
             host, AppHub.DOWNLOADS, s("下载", "Downloads"), subtitle = summary, listState = list,
             refreshing = refreshing, onRefresh = ::reload,
             actions = listOf(
@@ -310,6 +310,7 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
         }
         SelectionReview(s, review) { review = false }
         Confirmations(s)
+        return spec
     }
 
     @Composable
@@ -377,6 +378,7 @@ internal class DownloadsComposeScreen(private val host: DownloadCenterActivity, 
             active = false
             focus.clearFocus()
         }
+        BackHandler(active, ::close)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val labels = if (s.english) listOf("All", "Active", "Saved", "Failed") else listOf("全部", "进行中", "已完成", "失败")
             GlasmioSegmentedControl(labels.mapIndexed { i, label -> i to label }, filter, {

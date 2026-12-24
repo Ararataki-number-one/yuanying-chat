@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,7 +32,21 @@ import io.github.neoruaa.glasmio.ui.*
 import org.json.JSONObject
 
 /** All actions retain the catalog identity captured by the displayed snapshot. */
-internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
+internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial: Int) {
+    var tab by mutableIntStateOf(initial)
+        private set
+    private var transition by mutableIntStateOf(0)
+    private var playTime by mutableLongStateOf(0L)
+    private val motion = GlasmioNavHeaderMotion(initial).apply { bindClock { playTime } }
+
+    fun select(target: Int) {
+        if (target == tab) return
+        playTime = 0L
+        motion.begin(tab, target, GlasmioNavigationOperation.Tab, GlasmioNavigationPhase.Settling)
+        tab = target
+        transition++
+    }
+
     private var revision by mutableIntStateOf(0)
     private var refreshing by mutableStateOf(false)
     fun refresh() { revision++ }
@@ -41,9 +58,37 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
 
     @Composable
     private fun Workbench() {
+        // Keep scroll anchors outside the page branches, including while the list is detached.
+        val spaces = rememberLazyListState()
+        val downloads = rememberLazyListState()
+        val network = rememberLazyListState()
+        val settings = rememberLazyListState()
+        val extensions = rememberLazyListState()
+        val ticket = transition
+        LaunchedEffect(ticket) {
+            if (ticket == 0) return@LaunchedEffect
+            val start = withFrameNanos { it }
+            // Glasmio 0.1.7 IosNavigationDurationMillis, in nanoseconds.
+            while (ticket == transition && playTime < 350_000_000L) {
+                withFrameNanos { if (ticket == transition) playTime = it - start }
+            }
+            if (ticket == transition) motion.finish(tab)
+        }
+        BackHandler(tab != AppHub.ENVIRONMENTS) { host.selectTab(AppHub.ENVIRONMENTS) }
+        val spec = when (tab) {
+            AppHub.DOWNLOADS -> host.downloads.page(downloads)
+            AppHub.NETWORK -> host.networkUi.screen.page(network)
+            AppHub.SETTINGS -> host.settings.page(settings)
+            AppHub.EXTENSIONS -> PocketPage(host, tab, workspaceStrings()("扩展", "Extensions"), listState = extensions) {}
+            else -> environments(spaces)
+        }
+        PocketGlasmioScaffold(spec, motion)
+    }
+
+    @Composable
+    private fun environments(list: LazyListState): PocketPage {
         revision
         val t = workspaceStrings()
-        val wide = wideWorkbench()
         val model = host.workbench
         val selecting = host.selecting
         val inspected = model.inspected
@@ -73,15 +118,11 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity) {
             if (selecting) host.setSelecting(false) else filter("")
         }
         LaunchedEffect(selecting, filter) { swipes.close() }
-        PocketGlasmioScaffold(
+        return PocketPage(
             host, AppHub.ENVIRONMENTS, t("环境", "Spaces"), subtitle, actions,
             refreshing = refreshing,
             onRefresh = { refreshing = true; host.refresh() },
-            select = { page ->
-                if (page == AppHub.NETWORK && inspected != null && (wide || host.lastWindow() < 0)) {
-                    host.openExpected(inspected, "networkPage", false)
-                } else WorkspaceNavigation.selectPage(host, AppHub.ENVIRONMENTS, page)
-            },
+            listState = list,
             inspector = if (!selecting && inspected != null) ({ Inspector(inspected, t) }) else null,
         ) { tablet ->
             if (selecting) item("selection") { SelectionTools(t) }

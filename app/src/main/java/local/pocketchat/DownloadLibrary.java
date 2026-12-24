@@ -120,6 +120,14 @@ final class DownloadLibrary extends SQLiteOpenHelper {
     }finally{db.endTransaction();}
     if(changed)changed(root);
   }
+  // Badge reads must not migrate histories, inspect saved files or verify publications.
+  int activeCount(){
+    int count=0;
+    try(Cursor rows=getReadableDatabase().query("tasks",new String[]{"row"},null,null,null,null,null)){
+      while(rows.moveToNext())if(DownloadListPolicy.busy(J.parse(rows.getString(0)).optString("state")))count++;
+    }
+    return count;
+  }
   JSONArray tasks(){migrate();migrateTasks();JSONArray rows=new JSONArray();try(Cursor c=getReadableDatabase().query("tasks",new String[]{"row"},null,null,null,null,"time DESC")){while(c.moveToNext())rows.put(J.parse(c.getString(0)));}return prune(rows);}
   void migrate(){migrate(false);replayDurableSavedTasks();}
   private void replayDurableSavedTasks(){

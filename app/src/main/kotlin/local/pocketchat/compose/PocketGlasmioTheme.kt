@@ -135,8 +135,12 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
             tertiaryContent = warmTertiary,
         ) else defaultGlassColors(dark, accent).copy(destructive = destructive)
     }
+    val appearance = GlassAppearance(
+        glassDiffusion = AppAppearance.glassDiffusion(),
+        reduceTransparency = AppAppearance.reduceTransparency(),
+    )
     GlasmioIconProvider {
-        GlasmioTheme(isDark = dark, colorScheme = scheme, colors = glass, content = content)
+        GlasmioTheme(isDark = dark, colorScheme = scheme, colors = glass, appearance = appearance, content = content)
     }
 }
 

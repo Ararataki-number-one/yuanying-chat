@@ -2,6 +2,8 @@ package local.pocketchat
 
 import android.content.Intent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -22,7 +24,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
     private var rebuilding by mutableStateOf(false)
 
     fun view() = ComposeView(host).apply {
-        setContent { PocketGlasmioTheme { Settings() } }
+        setContent { PocketGlasmioTheme { PocketGlasmioScaffold(page(rememberLazyListState())) } }
     }
 
     fun refresh() {
@@ -43,12 +45,12 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
     }
 
     @Composable
-    private fun Settings() {
+    fun page(list: LazyListState): PocketPage {
         val s = workspaceStrings()
         val version = remember { AppVersion.name(host) }
         var showNotes by remember { mutableStateOf(false) }
         val hub = (host as? MainActivity)?.hub
-        PocketGlasmioScaffold(host, AppHub.SETTINGS, s("设置", "Settings"), select = hub?.let { it::select }) {
+        val spec = PocketPage(host, AppHub.SETTINGS, s("设置", "Settings"), listState = list, select = hub?.let { it::select }) {
             item("identity") { Identity(s, version) }
             item("startup") { StartupPreferences(s) }
             item("services") { ServicePreferences(s) }
@@ -80,6 +82,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
             ),
             buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
         )
+        return spec
     }
 
     @Composable
@@ -155,7 +158,8 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                         }
                     },
                 )
-                Entry("sun.max", s("网页配色与启动页", "Page colors and launch screen")) {
+                Entry("sun.max", s("网页配色与启动页", "Page colors and launch screen"),
+                    s("液态玻璃 · ", "Liquid Glass · ") + glassLevel(s)) {
                     DesignSettingsUi.appearance(host)
                 }
                 Entry("lock.shield", s("应用锁与隐私防窥", "App lock and privacy"), lock) {

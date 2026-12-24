@@ -2,7 +2,10 @@ package local.pocketchat
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
@@ -65,7 +68,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
     }
 
     fun content() = ComposeView(ui.a).apply {
-        setContent { PocketGlasmioTheme { Workspace(ui.a as ThemedActivity) } }
+        setContent { PocketGlasmioTheme { PocketGlasmioScaffold(page(rememberLazyListState())) } }
     }
 
     private fun import(scan: Boolean = false) {
@@ -112,7 +115,8 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
     }
 
     @Composable
-    private fun Workspace(activity: ThemedActivity) {
+    fun page(list: LazyListState): PocketPage {
+        val activity = ui.a as ThemedActivity
         revision
         val s = workspaceStrings()
         val catalog = ui.catalog
@@ -132,22 +136,24 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             else -> s("$configured 个已配置环境 · ${entries.size} 个入口订阅 · $exitCount 个出口节点",
                 "$configured configured · ${entries.size} sources · $exitCount exits")
         }
-        val list = rememberLazyListState()
         val swipes = rememberGlasmioSwipeActionsState()
         val add = rememberGlasmioMenuAnchorState()
         val more = rememberGlasmioMenuAnchorState()
         var adding by remember { mutableStateOf(false) }
         var options by remember { mutableStateOf(false) }
-        val index = visible.indexOfFirst { it.second.slot == ui.focus }
-        LaunchedEffect(ui.focusPending, index, tab) {
-            if (ui.focusPending && index >= 0 && tab == 0) {
-                ui.focusPending = false
-                if (index > 1) list.animateScrollToItem(index + 2)
+        // All routes share one grouped list item. Reveal the actual row, not a lazy-list index.
+        val focused = remember { BringIntoViewRequester() }
+        val focus = ui.focus
+        val pending = ui.focusPending && tab == 0 && visible.any { it.second.slot == focus }
+        LaunchedEffect(pending, focus) {
+            if (pending) {
+                withFrameNanos { }
+                focused.bringIntoView()
+                if (ui.focus == focus) ui.focusPending = false
             }
         }
-        PocketGlasmioScaffold(
+        val spec = PocketPage(
             host = activity, page = AppHub.NETWORK, title = s("网络", "Network"), subtitle = subtitle,
-            select = { (activity as MainActivity).hub.select(it) },
             actions = listOf(
                 GlasmioHeaderAction("network.add", "plus", s("添加", "Add"), { adding = true }, menuAnchor = add) {
                     SfIcon("plus", null)
@@ -185,13 +191,13 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                 if (visible.isEmpty()) item("empty") {
                     Empty(s("没有匹配的环境", "No matching spaces"), s("请创建环境或更改筛选条件", "Create a space or change filters"),
                         if (ui.filter != 0) s("清除筛选", "Reset filter") else s("查看环境", "Spaces")) {
-                        if (ui.filter != 0) ui.select(0) else (activity as MainActivity).hub.select(AppHub.ENVIRONMENTS)
+                        if (ui.filter != 0) ui.select(0) else WorkspaceNavigation.selectPage(activity, AppHub.NETWORK, AppHub.ENVIRONMENTS)
                     }
                 } else item("routes") {
                     GlasmioGroupedList {
                         visible.forEachIndexed { idx, (item, state) ->
                             key("w:" + state.environmentId + ":" + state.slot) {
-                                Window(item, state, swipes, s, separator = idx > 0)
+                                Window(item, state, swipes, s, focused, separator = idx > 0)
                             }
                         }
                     }
@@ -229,6 +235,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             if (tab == 0) GlasmioMenuItem(s("筛选环境", "Filter spaces"), { close(); sheets.filters() },
                 systemName = "line.3.horizontal.decrease", backdrop = backdrop)
         }
+        return spec
     }
 
     @Composable
@@ -243,6 +250,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         window: WindowNetworkState,
         swipes: GlasmioSwipeActionsState,
         s: WorkspaceStrings,
+        focused: BringIntoViewRequester,
         separator: Boolean,
     ) {
         val colors = LocalGlassColors.current
@@ -278,8 +286,9 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                         if (ip.isNotBlank()) Caption(ip, true)
                     }
                 },
-                modifier = if (window.slot == ui.focus && ui.windows.length() > 1)
-                    Modifier.background(colors.accent.copy(alpha = .08f)) else Modifier,
+                modifier = if (window.slot == ui.focus) Modifier.bringIntoViewRequester(focused)
+                    .then(if (ui.windows.length() > 1) Modifier.background(colors.accent.copy(alpha = .08f)) else Modifier)
+                    else Modifier,
                 leading = {
                     WorkspaceVectorGlyph(EnvironmentPresentation.glyph(window.slot),
                         Color(EnvironmentWorkspaceStyle.emblemColor(window.slot)), Modifier.size(40.dp))

@@ -63,12 +63,17 @@ final class NetworkWorkspaceUi {
     if(a instanceof MainActivity)((MainActivity)a).hub.networkTab=next;
     filter=0;focus=-1;focusPending=false;render();
   }
-  void focus(int slot){focus=slot;focusPending=true;filter=0;tab=0;}
-  void openEditor(int slot,boolean proxy){
+  void focus(int slot){focus=slot;focusPending=true;filter=0;tab=0;render();}
+  private boolean visible(){
+    return a instanceof WindowHomeActivity?((WindowHomeActivity)a).networkVisible():root!=null&&root.getParent()==host;
+  }
+  void openEditor(int slot,boolean proxy){openEditor(slot,proxy,null);}
+  void openEditor(int slot,boolean proxy,EnvironmentSpec.Identity expected){
     afterRead=()->{
-      if(!active()||root==null||root.getParent()!=host)return;
+      if(!active()||!visible())return;
       JSONObject item=windowItem(slot);
-      if(item==null)PocketGlasmioDialogs.info(a,"网络设置","环境已变化，请重新选择。");
+      if(item==null||expected!=null&&!expected.equals(WindowHomeActivity.selectionIdentity(item.optJSONObject("row"))))
+        PocketGlasmioDialogs.info(a,"网络设置","环境已变化，请重新选择。");
       else if(proxy)sheets.external(item);
       else edit(item);
     };
@@ -130,8 +135,8 @@ final class NetworkWorkspaceUi {
       Runnable done=afterRead;afterRead=null;
       readFailure=error;
       if(result!=null){catalog=result.catalog;windows=result.windows;}
-      if(root!=null&&root.getParent()==host)render();
-      if(done!=null){
+      if(visible())render();
+      if(done!=null&&visible()){
         if(error.isEmpty())done.run();
         else PocketGlasmioDialogs.info(a,"无法读取环境",error);
       }

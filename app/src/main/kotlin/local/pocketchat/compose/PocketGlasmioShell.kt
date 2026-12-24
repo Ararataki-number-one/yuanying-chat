@@ -1,5 +1,13 @@
 package local.pocketchat
 
+import android.content.SharedPreferences
+import android.database.ContentObserver
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
@@ -46,16 +54,64 @@ internal fun wideWorkbench() = glasmioNavigationLayout() == GlasmioNavigationLay
 @Composable
 private fun tabs(page: Int): List<GlasmioTabItem<Int>> {
     val t = workspaceStrings()
-    return remember(page, t) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var activeDownloads by remember { mutableIntStateOf(0) }
+    var updateAvailable by remember { mutableStateOf(false) }
+    LaunchedEffect(context, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Conflate invalidations during a read. Only one query per source can run at once.
+            launch {
+                val changes = Channel<Unit>(Channel.CONFLATED)
+                val observer = object : ContentObserver(null) {
+                    override fun onChange(selfChange: Boolean) { changes.trySend(Unit) }
+                }
+                val resolver = context.contentResolver
+                resolver.registerContentObserver(DownloadLibraryChanges.uri(context), false, observer)
+                try {
+                    changes.trySend(Unit)
+                    for (event in changes) {
+                        activeDownloads = withContext(Dispatchers.IO) {
+                            runCatching { DownloadLibrary.get(context).activeCount() }.getOrDefault(0)
+                        }
+                    }
+                } finally {
+                    resolver.unregisterContentObserver(observer)
+                }
+            }
+            launch {
+                val changes = Channel<Unit>(Channel.CONFLATED)
+                val prefs = withContext(Dispatchers.IO) { AppUpdateManager.cachedPreferences(context) }
+                val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == null || key == "latestMetadata" || key == "metadata" || key == "channel")
+                        changes.trySend(Unit)
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                try {
+                    changes.trySend(Unit)
+                    for (event in changes) {
+                        updateAvailable = withContext(Dispatchers.IO) {
+                            AppUpdateManager.cachedUpdateAvailable(context, prefs)
+                        }
+                    }
+                } finally {
+                    prefs.unregisterOnSharedPreferenceChangeListener(listener)
+                }
+            }
+        }
+    }
+    return remember(page, t, activeDownloads, updateAvailable) {
         listOf(
             GlasmioTabItem(AppHub.CHAT, t("浏览器", "Browser"),
                 if (page == AppHub.CHAT) SfSymbol.SafariFilled else SfSymbol.Safari),
             GlasmioTabItem(AppHub.ENVIRONMENTS, t("环境", "Spaces"), SfSymbol.Layers),
             GlasmioTabItem(AppHub.DOWNLOADS, t("下载", "Files"),
-                if (page == AppHub.DOWNLOADS) SfSymbol.DownloadFilled else SfSymbol.Download),
+                if (page == AppHub.DOWNLOADS) SfSymbol.DownloadFilled else SfSymbol.Download,
+                badge = if (activeDownloads > 0) GlasmioBarButtonItemBadge.badgeWithCount(activeDownloads) else null),
             GlasmioTabItem(AppHub.NETWORK, t("网络", "Network"), SfSymbol.RadioWaves),
             GlasmioTabItem(AppHub.SETTINGS, t("设置", "Settings"),
-                if (page == AppHub.SETTINGS) SfSymbol.Settings else SfSymbol.Gearshape),
+                if (page == AppHub.SETTINGS) SfSymbol.Settings else SfSymbol.Gearshape,
+                badge = if (updateAvailable) GlasmioBarButtonItemBadge.indicatorBadge() else null),
         )
     }
 }
@@ -73,6 +129,7 @@ internal fun PocketDock(
     page: Int, backdrop: Backdrop, navigation: GlasmioNavigationScrollState,
     select: (Int) -> Unit, modifier: Modifier = Modifier,
     insets: WindowInsets = dockInsets(),
+    items: List<GlasmioTabItem<Int>> = tabs(page),
 ) {
     val t = workspaceStrings()
     val style = glasmioNavigationBarStyle()
@@ -96,7 +153,7 @@ internal fun PocketDock(
     GlasmioBackdropProvider(backdrop) {
         key(resumeTick) {
             GlasmioNavigationBarWithTrailingItem(
-                items = tabs(page),
+                items = items,
                 trailingItem = extensions(t),
                 selectedKey = page,
                 onSelected = select,
@@ -119,7 +176,7 @@ internal fun PocketDock(
 @Composable
 private fun Sidebar(
     state: GlasmioAdaptiveNavigationState, page: Int,
-    search: PocketSearchState, select: (Int) -> Unit,
+    search: PocketSearchState, select: (Int) -> Unit, items: List<GlasmioTabItem<Int>>,
 ) {
     val t = workspaceStrings()
     var query by remember { mutableStateOf("") }
@@ -142,10 +199,28 @@ private fun Sidebar(
             }, placeholder = t("搜索记忆与命令", "Search memory & commands"))
         }
         GlasmioSidebarSectionHeader(t("工作区", "Workspace"), expanded, { expanded = it })
-        if (expanded) (tabs(page) + extensions(t)).filter { it.label.contains(query, true) }.forEach { tab ->
+        if (expanded) (items + extensions(t)).filter { it.label.contains(query, true) }.forEach { tab ->
             GlasmioSidebarRow(tab.label, tab.symbol, page == tab.key, onClick = { select(tab.key) })
         }
     }
+}
+
+/** A page supplies only its header and list. The shell stays at one Compose call site. */
+internal class PocketPage(
+    val host: ThemedActivity, val page: Int, val title: String, val subtitle: String? = null,
+    val actions: List<GlasmioHeaderAction> = emptyList(), val select: ((Int) -> Unit)? = null,
+    val refreshing: Boolean = false, val onRefresh: (() -> Unit)? = null,
+    val inspector: (@Composable () -> Unit)? = null, val listState: LazyListState,
+    val content: LazyListScope.(wide: Boolean) -> Unit,
+)
+
+@Composable
+internal fun PocketGlasmioScaffold(spec: PocketPage, motion: GlasmioNavHeaderMotion? = null) {
+    PocketGlasmioScaffold(
+        spec.host, spec.page, spec.title, spec.subtitle, spec.actions, select = spec.select,
+        refreshing = spec.refreshing, onRefresh = spec.onRefresh, inspector = spec.inspector,
+        listState = spec.listState, headerMotion = motion, content = spec.content,
+    )
 }
 
 @Composable
@@ -154,6 +229,7 @@ internal fun PocketGlasmioScaffold(
     actions: List<GlasmioHeaderAction> = emptyList(), back: (() -> Unit)? = null,
     select: ((Int) -> Unit)? = null, refreshing: Boolean = false, onRefresh: (() -> Unit)? = null,
     inspector: (@Composable () -> Unit)? = null, listState: LazyListState = rememberLazyListState(),
+    headerMotion: GlasmioNavHeaderMotion? = null,
     content: LazyListScope.(wide: Boolean) -> Unit,
 ) {
     val t = workspaceStrings()
@@ -161,8 +237,11 @@ internal fun PocketGlasmioScaffold(
     val layout = glasmioNavigationLayout()
     val wide = layout == GlasmioNavigationLayout.TopTabs
     val tabItems = tabs(page)
-    val search = remember { PocketSearchState() }
+    val queries = remember { mutableMapOf<Int, PocketSearchState>() }
+    val search = queries.getOrPut(page) { PocketSearchState() }
+    DisposableEffect(search) { onDispose { search.dismiss() } }
     val navigation = rememberGlasmioNavigationScrollState(scrollState = listState, enabled = !search.active)
+    LaunchedEffect(page) { navigation.expand() }
     val source = rememberLayerBackdrop()
     val bottom = rememberSharedGlassBackdrop(source, source)
     val modal = rememberDetachedSharedGlassBackdrop(bottom) { true }
@@ -170,10 +249,20 @@ internal fun PocketGlasmioScaffold(
     val insets = dockInsets()
     val clearance = insets.asPaddingValues().calculateBottomPadding() +
         if (wide) 0.dp else glasmioNavigationBarStyle().surfaceHeight + glasmioNavigationBarBottomMargin(insets)
-    val motion = remember(page) { GlasmioNavHeaderMotion(page) }
+    val motion = headerMotion ?: remember { GlasmioNavHeaderMotion(page) }
     val collapse = rememberGlasmioHeaderCollapseState(listState)
     val edge = rememberGlasmioHeaderScrollEdgeState(listState)
     val scroll = remember(collapse) { GlasmioHeaderScrollState(collapseProgress = { collapse.value }) }
+    val currentHeader = GlasmioHeaderSpec(
+        title = title, subtitle = subtitle,
+        leading = if (back == null) emptyList() else listOf(GlasmioHeaderGroup("back",
+            listOf(headerIcon("chevron.left", t("返回", "Back"), back)))),
+        trailing = if (actions.isEmpty()) emptyList() else listOf(GlasmioHeaderGroup("actions", actions)),
+        scrollState = scroll,
+    )
+    // Glasmio asks for both endpoints during a transition, including the outgoing actions.
+    val headers = remember { mutableMapOf<Any, GlasmioHeaderSpec>() }
+    SideEffect { headers[page] = currentHeader }
     val navigate: (Int) -> Unit = { target ->
         if (target == page && back != null) back()
         else if (target == page) { listState.requestScrollToItem(0); navigation.expand() }
@@ -182,21 +271,13 @@ internal fun PocketGlasmioScaffold(
     }
     GlasmioAdaptiveNavigationScaffold(
         state = adaptive, contentBackdrop = source, layout = layout, extendContentUnderSidebar = wide,
-        sidebar = { Sidebar(adaptive, page, search, navigate) },
+        sidebar = { Sidebar(adaptive, page, search, navigate, tabItems) },
     ) {
         PocketFloatingSearch(host, search, source) { transition ->
             Box(Modifier.fillMaxSize()) {
                 GlasmioNavigationScaffold(
                     contentBackdrop = source, motion = motion,
-                    header = {
-                        GlasmioHeaderSpec(
-                            title = title, subtitle = subtitle,
-                            leading = if (back == null) emptyList() else listOf(GlasmioHeaderGroup("back",
-                                listOf(headerIcon("chevron.left", t("返回", "Back"), back)))),
-                            trailing = if (actions.isEmpty()) emptyList() else listOf(GlasmioHeaderGroup("actions", actions)),
-                            scrollState = scroll,
-                        )
-                    },
+                    header = { key -> if (key == page) currentHeader else headers[key] ?: currentHeader },
                     topBarPreferredWidth = if (wide) minOf(560.dp, GlasmioTabBarDefaults.preferredWidth(tabItems, showsSidebar = true)) else null,
                     topBar = if (wide) ({ available ->
                         // 0.1.7 fixes the trailing glyph to Search. Keep its hit target,
@@ -237,22 +318,24 @@ internal fun PocketGlasmioScaffold(
                                 Box(Modifier.fillMaxSize()) {
                                     Row(Modifier.fillMaxSize().nestedScroll(navigation.nestedScrollConnection)) {
                                         Box(Modifier.weight(1f)) {
-                                            val list: @Composable () -> Unit = {
-                                                LazyColumn(
-                                                    state = listState, flingBehavior = rememberGlasmioFlingBehavior(),
-                                                    modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
-                                                    contentPadding = glasmioHorizontalContentPadding(padding),
-                                                    verticalArrangement = Arrangement.spacedBy(GlasmioTheme.spacing.section),
-                                                ) {
-                                                    item(key = "pageTitle") { LargeTitle(title, subtitle, collapse) }
-                                                    content(wide)
+                                            key(page) {
+                                                val list: @Composable () -> Unit = {
+                                                    LazyColumn(
+                                                        state = listState, flingBehavior = rememberGlasmioFlingBehavior(),
+                                                        modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
+                                                        contentPadding = glasmioHorizontalContentPadding(padding),
+                                                        verticalArrangement = Arrangement.spacedBy(GlasmioTheme.spacing.section),
+                                                    ) {
+                                                        item(key = "pageTitle") { LargeTitle(title, subtitle, collapse) }
+                                                        content(wide)
+                                                    }
                                                 }
+                                                if (onRefresh != null) GlasmioPullToRefreshBox(
+                                                    isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize(),
+                                                    indicatorPadding = PaddingValues(top = padding.calculateTopPadding()),
+                                                ) { list() }
+                                                else list()
                                             }
-                                            if (onRefresh != null) GlasmioPullToRefreshBox(
-                                                isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize(),
-                                                indicatorPadding = PaddingValues(top = padding.calculateTopPadding()),
-                                            ) { list() }
-                                            else list()
                                         }
                                         if (wide && inspector != null) {
                                             Box(Modifier.fillMaxWidth(.29f).widthIn(max = 360.dp).fillMaxHeight()
@@ -292,7 +375,7 @@ internal fun PocketGlasmioScaffold(
                             scaleX = 1f - .08f * progress
                             scaleY = scaleX
                             transformOrigin = TransformOrigin(1f, 1f)
-                        })
+                        }, items = tabItems)
                 }
             }
         }

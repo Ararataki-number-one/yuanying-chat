@@ -20,8 +20,22 @@ final class AppUpdateManager {
   @android.annotation.SuppressLint("StaticFieldLeak") // Profiles.global retains only the application context.
   private static AppUpdateManager instance;
   static synchronized AppUpdateManager get(Context c){if(instance==null)instance=new AppUpdateManager(Profiles.global(c));return instance;}
+  // A dock read never starts the update manager or schedules a check.
+  static SharedPreferences cachedPreferences(Context context){
+    return Profiles.global(context).getSharedPreferences("app-updates",0);
+  }
+  static boolean cachedUpdateAvailable(Context context,SharedPreferences saved){
+    try{
+      String json=saved.getString("latestMetadata",saved.getString("metadata",""));
+      if(json.isEmpty())return false;
+      AppUpdateInfo latest=new AppUpdateInfo(new JSONObject(json));
+      String channel=saved.getString("channel","");
+      if(!AppUpdatePolicy.channel(channel))channel=AppVersion.channel(context);
+      return channel.equals(latest.channel)&&latest.code>AppUpdateFiles.installed(context);
+    }catch(IOException|JSONException|RuntimeException invalid){return false;}
+  }
   static String settingsSummary(Context context){
-    SharedPreferences saved=Profiles.global(context).getSharedPreferences("app-updates",0);
+    SharedPreferences saved=cachedPreferences(context);
     long installed=AppUpdateFiles.installed(context);
     String version=AppVersion.name(context);
     String label=saved.getString("settingsLabel","");

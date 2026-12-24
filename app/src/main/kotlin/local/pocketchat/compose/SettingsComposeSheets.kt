@@ -5,6 +5,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.font.FontWeight
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -27,6 +32,73 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
 import io.github.neoruaa.glasmio.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private fun glassLevels(s: WorkspaceStrings) =
+    listOf(s("通透", "Clear"), s("标准", "Standard"), s("磨砂", "Frosted"))
+
+internal fun glassLevel(s: WorkspaceStrings) = glassLevels(s)[(AppAppearance.glassDiffusion() * 2).roundToInt()]
+
+@Composable
+private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
+    PocketThemeState.revision
+    val colors = LocalGlassColors.current
+    val levels = glassLevels(s)
+    val selected = (AppAppearance.glassDiffusion() * 2).roundToInt()
+    val title = s("玻璃扩散度", "Glass diffusion")
+    GlasmioPreferenceGroupTitle(s("液态玻璃质感", "Liquid Glass"))
+    GlasmioGroupedList {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = IosTypography.headline)
+                SemanticStatusPill(levels[selected], StatusTone.NEUTRAL)
+            }
+            Text(s("调节悬浮底栏与液态胶囊的磨砂漫反射程度",
+                "Adjust frosted diffusion on floating bars and glass capsules"),
+                style = IosTypography.footnote, color = colors.secondaryContent)
+            GlasmioSlider(
+                value = selected / 2f,
+                onValueChange = { AppAppearance.setGlassDiffusion(a, (it * 2).roundToInt() / 2f) },
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = title
+                    stateDescription = levels[selected]
+                },
+                valueRange = 0f..1f,
+                backdrop = rememberCanvasBackdrop(colors.groupedBackground),
+                trackConfiguration = remember { GlasmioSliderTrackConfiguration(numberOfTicks = 3, allowsTickValuesOnly = true) },
+                minimumTrackTintColor = colors.accent,
+                maximumTrackTintColor = if (AppAppearance.warm()) Color(0xFFDFD5C5) else Color.Unspecified,
+            )
+            Layout(modifier = Modifier.fillMaxWidth(), content = {
+                levels.forEachIndexed { index, label ->
+                    Text(label, style = GlasmioTheme.textStyles.caption2,
+                        fontWeight = if (index == selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (index == selected) colors.accent else colors.secondaryContent)
+                }
+            }) { measurables, constraints ->
+                val width = constraints.maxWidth
+                val insetPx = 16.5.dp.toPx()
+                val span = (width - 2 * insetPx).coerceAtLeast(0f)
+                val labels = measurables.map { it.measure(constraints.copy(minWidth = 0, maxWidth = width / 3)) }
+                val height = labels.maxOf { it.height }
+                layout(width, height) {
+                    labels.forEachIndexed { index, label ->
+                        val center = insetPx + index * span / 2f
+                        label.placeRelative((center - label.width / 2f).roundToInt(), (height - label.height) / 2)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(colors.separator))
+        PocketSwitchPreference(
+            title = { Text(s("降低透明度", "Reduce transparency")) },
+            description = s("改用高对比度实色材质替代半透明玻璃",
+                "Use higher-contrast opaque surfaces instead of translucent glass"),
+            checked = AppAppearance.reduceTransparency(),
+            onCheckedChange = { AppAppearance.setReduceTransparency(a, it) },
+            showTopSeparator = false,
+        )
+    }
+}
 
 internal fun Activity.settingsStrings() = WorkspaceStrings(AppLanguage.english(this))
 
@@ -236,10 +308,11 @@ internal object SettingsComposeSheets {
                         )
                     }
                 }
+                GlassPreferences(a, s)
                 GlasmioPreferenceGroupTitle(s("浏览器与启动", "Browser and startup"))
                 GlasmioGroupedList {
                     SettingsToggle(s("网页跟随应用外观", "Match page colors to app"), AppAppearance.syncWeb(),
-                        s("关闭后，支持深色的网站会跟随系统。", "When off, compatible websites follow your device appearance.")) {
+                        s("关闭后，支持深色的网站会跟随系统", "When off, compatible websites follow your device appearance")) {
                         AppAppearance.syncWeb(a, it)
                     }
                     GlasmioListRow(s("预览品牌启动页", "Preview launch screen"), systemName = "sparkles", onClick = {

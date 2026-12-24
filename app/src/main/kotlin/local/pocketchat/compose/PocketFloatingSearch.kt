@@ -45,7 +45,7 @@ internal object PocketSearchLauncher {
         if (!AppLockManager.canPresentSheet(host)) return
         val bound = host.window.decorView.getTag(R.id.workspace_search) as? Binding
         if (bound != null && bound.view.isShown) {
-            bound.search.open()
+            bound.search.open(if (host is WindowHomeActivity) bound.search.query.text else "")
             return
         }
         val overlay = ComposeView(host).apply { id = View.generateViewId() }

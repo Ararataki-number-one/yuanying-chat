@@ -28,10 +28,28 @@ final class AppAppearance {
   static void showPicker(Activity a){AppearancePicker.show(a);}
   private static final String WEB_SYNC="syncWebAppearance";
   private static boolean syncWeb=true,webDark;
+  private static final String DIFFUSION="glassDiffusion", REDUCE="reduceTransparency";
+  private static float glassDiffusion=0.5f;
+  private static boolean reduceTransparency;
+  static float glassDiffusion(){return glassDiffusion;}
+  static boolean reduceTransparency(){return reduceTransparency;}
+  private static float normalizeDiffusion(float value){
+    return Float.isFinite(value)?Math.max(0f,Math.min(1f,value)):0.5f;
+  }
+  static void setGlassDiffusion(Context context,float value){
+    float next=normalizeDiffusion(value);
+    if(next!=glassDiffusion)saveAppearance(context,DIFFUSION,Float.toString(next));
+  }
+  static void setReduceTransparency(Context context,boolean value){
+    if(value!=reduceTransparency)saveAppearance(context,REDUCE,Boolean.toString(value));
+  }
   static boolean syncWeb(){return syncWeb;}
   static boolean webDark(){return webDark;}
   static void syncWeb(Context context,boolean enabled){
-    AppSettings.put(context,WEB_SYNC,String.valueOf(enabled));
+    saveAppearance(context,WEB_SYNC,String.valueOf(enabled));
+  }
+  private static void saveAppearance(Context context,String key,String value){
+    AppSettings.put(context,key,value);
     refresh(context);
     context.sendBroadcast(new Intent(context.getPackageName()+".APPEARANCE_CHANGED").setPackage(context.getPackageName()));
   }
@@ -61,8 +79,7 @@ final class AppAppearance {
   }
   static void choose(Context a,String value){
     String selected=AppearanceColors.mode(value);if(selected.equals(mode))return;
-    AppSettings.put(a,KEY,selected);refresh(a);
-    a.sendBroadcast(new Intent(a.getPackageName()+".APPEARANCE_CHANGED").setPackage(a.getPackageName()));
+    saveAppearance(a,KEY,selected);
   }
   static void refresh(Context context){refresh(context,null);}
   static void refresh(Context context,Configuration overrideConfig){
@@ -73,11 +90,17 @@ final class AppAppearance {
     int next=AppearanceColors.palette(selected,system);
     boolean sync=AppSettings.bool(context,WEB_SYNC,true);
     boolean pagesDark=sync?next==AppearanceColors.NIGHT:system;
+    float diffusion=0.5f;
+    try{diffusion=normalizeDiffusion(Float.parseFloat(AppSettings.get(context,DIFFUSION,"0.5")));}
+    catch(NumberFormatException ignored){}
+    boolean reduced=AppSettings.bool(context,REDUCE,false);
+    boolean materialChanged=glassDiffusion!=diffusion||reduceTransparency!=reduced;
+    glassDiffusion=diffusion;reduceTransparency=reduced;
     boolean changed=next!=currentPalette||!selected.equals(mode)||syncWeb!=sync||webDark!=pagesDark;
     syncWeb=sync;webDark=pagesDark;
     mode=selected;currentPalette=next;dark=next==AppearanceColors.NIGHT;palette();
+    if(changed||materialChanged)PocketThemeState.changed();
     if(!changed)return;
-    PocketThemeState.changed();
     for(Activity a:new ArrayList<>(activities))if(!a.isDestroyed()){
       a.setTheme(theme());window(a.getWindow());apply(a.getWindow().getDecorView());
       if(a instanceof ThemedActivity)((ThemedActivity)a).onAppearanceChanged();
