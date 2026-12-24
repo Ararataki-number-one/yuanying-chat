@@ -205,16 +205,31 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             if (spaceRows.isEmpty() && taskRows.isEmpty() && host.snapshot != null && !preparing) {
                 item("empty", contentType = "empty") { EmptySpaces(t) }
             } else if (tablet) {
-                items(spaceRows.chunked(2), key = { "pair" + it.first().key }, contentType = { "tabletPair" }) { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pair.forEach { uiRow ->
-                            key(uiRow.key) {
-                                GlasmioCard(Modifier.weight(1f)) {
-                                    Space(uiRow, rowByKey, true, false, selecting, swipes, t)
+                item("tabletSpaces", contentType = "tabletSpaces") {
+                    val twoColumns = LocalWideTwoColumns.current
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (twoColumns) {
+                            spaceRows.chunked(2).forEach { pair ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    pair.forEach { uiRow ->
+                                        key(uiRow.key) {
+                                            GlasmioCard(Modifier.weight(1f)) {
+                                                Space(uiRow, rowByKey, true, false, selecting, swipes, t)
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        } else {
+                            spaceRows.forEach { uiRow ->
+                                key(uiRow.key) {
+                                    GlasmioCard(Modifier.fillMaxWidth()) {
+                                        Space(uiRow, rowByKey, true, false, selecting, swipes, t)
+                                    }
                                 }
                             }
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             } else if (spaceRows.isNotEmpty()) item("environments", contentType = "environments") {

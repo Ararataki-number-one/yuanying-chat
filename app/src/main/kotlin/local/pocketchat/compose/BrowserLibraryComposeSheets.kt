@@ -34,8 +34,24 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.util.function.Consumer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+@Immutable
+private data class AddressRowUi(
+    val title: String,
+    val subtitle: String?,
+    val url: String,
+    val searchBlob: String,
+)
+
+@Immutable
+private data class QuickSiteUi(
+    val name: String,
+    val url: String,
+)
 
 internal fun copyBrowserText(a: Activity, label: String, value: String) {
     if (value.isBlank()) return
@@ -60,13 +76,22 @@ internal object BrowserLibraryComposeSheets {
     @OptIn(ExperimentalLayoutApi::class)
     @JvmStatic fun address(a: BrowserActivity, actions: BrowserActionsUi, dismissed: Runnable): Runnable {
         val current = a.selected?.url ?: BrowserPreferences.home(a)
-        val rows = listOf("bookmarks", "history").flatMap { a.library.list(it).objects() }.distinctBy { it.optString("url") }
         return PocketGlasmioDialogs.present(a, dismissed) { shown, close ->
             if (shown) Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
                 var input by remember { mutableStateOf(TextFieldValue(current, TextRange(0, current.length))) }
                 var error by remember { mutableStateOf("") }
+                var rows by remember { mutableStateOf<List<AddressRowUi>>(emptyList()) }
+                var customSites by remember { mutableStateOf<List<QuickSiteUi>>(emptyList()) }
+                val builtInPresets = remember { BrowserHomePresets.BUILT_IN.toList() }
                 val focus = remember { FocusRequester() }
                 val colors = LocalGlassColors.current
+                val topScrim = remember(colors.groupedBackground, colors.isDark) {
+                    Brush.verticalGradient(
+                        0.0f to colors.groupedBackground.copy(alpha = if (colors.isDark) 0.96f else 0.94f),
+                        0.58f to colors.groupedBackground.copy(alpha = if (colors.isDark) 0.78f else 0.72f),
+                        1.0f to Color.Transparent,
+                    )
+                }
                 fun submit(value: String) {
                     try {
                         val target = BrowserAddressPolicy.normalizeInput(value.ifBlank { BrowserPreferences.home(a) })
@@ -74,6 +99,34 @@ internal object BrowserLibraryComposeSheets {
                     } catch (e: IllegalArgumentException) { error = e.message ?: "网址无效" }
                 }
                 LaunchedEffect(Unit) { focus.requestFocus() }
+                LaunchedEffect(Unit) {
+                    val (loadedRows, loadedSites) = withContext(Dispatchers.IO) {
+                        val combined = listOf("bookmarks", "history")
+                            .flatMap { a.library.list(it).objects() }
+                            .distinctBy { it.optString("url") }
+                            .map { row ->
+                                val url = row.optString("url")
+                                val rawTitle = row.optString("title").trim()
+                                val host = BrowserHomePresets.hostLabel(url)
+                                val sameAsUrl = rawTitle.isEmpty() ||
+                                    rawTitle.equals(url, ignoreCase = true) ||
+                                    rawTitle.removeSuffix("/").equals(url.removeSuffix("/"), ignoreCase = true)
+                                val displayTitle = if (sameAsUrl) host.ifBlank { url } else rawTitle
+                                val displaySub = if (displayTitle.equals(url, ignoreCase = true)) null else url
+                                AddressRowUi(
+                                    title = displayTitle,
+                                    subtitle = displaySub,
+                                    url = url,
+                                    searchBlob = (rawTitle + "\n" + url).lowercase(),
+                                )
+                            }
+                        val sites = BrowserPreferences.customHomeSites(a)
+                            .map { QuickSiteUi(it.name, it.url) }
+                        combined to sites
+                    }
+                    rows = loadedRows
+                    customSites = loadedSites
+                }
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -85,13 +138,7 @@ internal object BrowserLibraryComposeSheets {
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .height(108.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0.0f to colors.groupedBackground.copy(alpha = if (colors.isDark) 0.96f else 0.94f),
-                                    0.58f to colors.groupedBackground.copy(alpha = if (colors.isDark) 0.78f else 0.72f),
-                                    1.0f to Color.Transparent,
-                                )
-                            )
+                            .background(topScrim)
                     )
                     Box(
                         Modifier
@@ -101,7 +148,7 @@ internal object BrowserLibraryComposeSheets {
                             .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        GlasmioCard(
+                        PocketSheetCard(
                             Modifier
                                 .widthIn(max = 620.dp)
                                 .fillMaxWidth()
@@ -189,29 +236,27 @@ internal object BrowserLibraryComposeSheets {
                                             a.onHomePreferenceChanged()
                                         } else error = "无法保存主页"
                                     }, size = GlasmioButtonSize.Small) { Text("设为默认主页") }
-                                    BrowserHomePresets.BUILT_IN.forEach {
+                                    builtInPresets.forEach {
                                         GlasmioButton({ submit(it.url) }, size = GlasmioButtonSize.Small) { Text(it.label) }
                                     }
-                                    BrowserPreferences.customHomeSites(a).forEach {
+                                    customSites.forEach {
                                         GlasmioButton({ submit(it.url) }, size = GlasmioButtonSize.Small) { Text(it.name) }
                                     }
                                 }
                             }
-                            val query = input.text.takeUnless { it == current }.orEmpty()
-                            val matched = rows.filter { matches(it, query) }.take(8)
+                            val query = input.text.takeUnless { it == current }.orEmpty().trim()
+                            val matched = remember(rows, query) {
+                                if (query.isEmpty()) rows.take(8)
+                                else {
+                                    val needle = query.lowercase()
+                                    rows.filter { it.searchBlob.contains(needle) }.take(8)
+                                }
+                            }
                             if (matched.isNotEmpty()) {
-                                GlasmioGroupedList {
+                                PocketSheetGroupedList {
                                     matched.forEachIndexed { idx, row ->
-                                        val url = row.optString("url")
-                                        val rawTitle = row.optString("title").trim()
-                                        val host = BrowserHomePresets.hostLabel(url)
-                                        val sameAsUrl = rawTitle.isEmpty() ||
-                                            rawTitle.equals(url, ignoreCase = true) ||
-                                            rawTitle.removeSuffix("/").equals(url.removeSuffix("/"), ignoreCase = true)
-                                        val displayTitle = if (sameAsUrl) host.ifBlank { url } else rawTitle
-                                        val displaySub = if (displayTitle.equals(url, ignoreCase = true)) null else url
-                                        GlasmioListRow(displayTitle, subtitle = displaySub,
-                                            showTopSeparator = idx > 0, onClick = { submit(url) })
+                                        GlasmioListRow(row.title, subtitle = row.subtitle,
+                                            showTopSeparator = idx > 0, onClick = { submit(row.url) })
                                     }
                                 }
                             }

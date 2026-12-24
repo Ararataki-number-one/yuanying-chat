@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -131,6 +133,7 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
 
     @Composable private fun Navigation(close: () -> Unit) {
         val colors = LocalGlassColors.current
+        val haptics = LocalHapticFeedback.current
         val dark = colors.isDark
         val hairline = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -144,7 +147,11 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
                         .background(colors.elevatedBackground)
                         .border(0.5.dp, hairline, shape)
                         .alpha(if (enabled) 1f else .38f)
-                        .clickable(enabled = enabled) { close(); action() },
+                        .clickable(enabled = enabled) {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            close()
+                            action()
+                        },
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -160,8 +167,9 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
 
     @Composable private fun Grid(items: List<Tool>, close: () -> Unit) {
         val colors = LocalGlassColors.current
+        val haptics = LocalHapticFeedback.current
         val dark = colors.isDark
-        val tileShape = ContinuousRoundedRectangle(17.dp)
+        val tileShape = remember { ContinuousRoundedRectangle(17.dp) }
         val idleBorder = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items.chunked(4).forEach { group ->
@@ -187,7 +195,14 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
                                 .clip(tileShape)
                                 .background(cardBg)
                                 .border(if (tool.active) 0.75.dp else 0.5.dp, cardBorder, tileShape)
-                                .clickable { close(); tool.run() }
+                                .clickable {
+                                    haptics.performHapticFeedback(
+                                        if (tool.status != null) HapticFeedbackType.TextHandleMove
+                                        else HapticFeedbackType.SegmentTick
+                                    )
+                                    close()
+                                    tool.run()
+                                }
                                 .padding(top = 9.dp, start = 4.dp, end = 4.dp, bottom = 9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Top,

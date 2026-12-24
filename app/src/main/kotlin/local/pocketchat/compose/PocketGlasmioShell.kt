@@ -50,6 +50,8 @@ internal fun headerIcon(name: String, label: String, click: () -> Unit) =
 @Composable
 internal fun wideWorkbench() = glasmioNavigationLayout() == GlasmioNavigationLayout.TopTabs
 
+internal val LocalWideTwoColumns = compositionLocalOf { true }
+
 // Glasmio 0.1.7 tab items accept the bounded SfSymbol enum, unlike string-based SfIcon.
 @Composable
 private fun tabs(page: Int): List<GlasmioTabItem<Int>> {
@@ -353,25 +355,29 @@ internal fun PocketGlasmioScaffold(
                                 topBarBlurProgress = { 0f }) { padding ->
                                 BoxWithConstraints(Modifier.fillMaxSize()) {
                                     val inspectorWidth = (maxWidth * 0.30f).coerceIn(316.dp.coerceAtMost(maxWidth * 0.48f), 360.dp)
+                                    val centerWidth = if (wide && inspector != null) maxWidth - inspectorWidth else maxWidth
+                                    val twoColumns = !wide || centerWidth >= 600.dp
                                     Row(Modifier.fillMaxSize().nestedScroll(navigation.nestedScrollConnection)) {
                                         Box(Modifier.weight(1f)) {
-                                            key(page) {
-                                                val list: @Composable () -> Unit = {
-                                                    LazyColumn(
-                                                        state = listState, flingBehavior = rememberGlasmioFlingBehavior(),
-                                                        modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
-                                                        contentPadding = glasmioHorizontalContentPadding(padding),
-                                                        verticalArrangement = Arrangement.spacedBy(GlasmioTheme.spacing.section),
-                                                    ) {
-                                                        item(key = "pageTitle", contentType = "pageTitle") { LargeTitle(title, subtitle, collapse) }
-                                                        content(wide)
+                                            CompositionLocalProvider(LocalWideTwoColumns provides twoColumns) {
+                                                key(page) {
+                                                    val list: @Composable () -> Unit = {
+                                                        LazyColumn(
+                                                            state = listState, flingBehavior = rememberGlasmioFlingBehavior(),
+                                                            modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
+                                                            contentPadding = glasmioHorizontalContentPadding(padding),
+                                                            verticalArrangement = Arrangement.spacedBy(GlasmioTheme.spacing.section),
+                                                        ) {
+                                                            item(key = "pageTitle", contentType = "pageTitle") { LargeTitle(title, subtitle, collapse) }
+                                                            content(wide)
+                                                        }
                                                     }
+                                                    if (onRefresh != null) GlasmioPullToRefreshBox(
+                                                        isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize(),
+                                                        indicatorPadding = PaddingValues(top = padding.calculateTopPadding()),
+                                                    ) { list() }
+                                                    else list()
                                                 }
-                                                if (onRefresh != null) GlasmioPullToRefreshBox(
-                                                    isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize(),
-                                                    indicatorPadding = PaddingValues(top = padding.calculateTopPadding()),
-                                                ) { list() }
-                                                else list()
                                             }
                                         }
                                         if (wide && inspector != null) {

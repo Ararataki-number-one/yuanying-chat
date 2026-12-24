@@ -20,7 +20,19 @@ import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+
+private val CHROME_VERSION_REGEX = Regex("Chrome/(\\d+)")
+
+@Immutable
+private data class OverviewRowLabels(
+    val running: Boolean = false,
+    val networkMode: String = "",
+    val downloadsDesc: String = "",
+    val homeLabel: String = "",
+)
 
 internal class EnvironmentDashboardCompose(
     private val a: MainActivity, private val identity: EnvironmentSpec.Identity,
@@ -40,36 +52,43 @@ internal class EnvironmentDashboardCompose(
         setContent {
             PocketGlasmioTheme {
                 val colors = LocalGlassColors.current
+                val topFade = remember(colors.groupedBackground) {
+                    Brush.verticalGradient(listOf(colors.groupedBackground, Color.Transparent))
+                }
+                val bottomFade = remember(colors.groupedBackground) {
+                    Brush.verticalGradient(listOf(Color.Transparent, colors.groupedBackground))
+                }
+                var rowLabels by remember { mutableStateOf(OverviewRowLabels()) }
+                LaunchedEffect(snapshot, metadata) {
+                    val row = metadata
+                    rowLabels = withContext(Dispatchers.IO) {
+                        OverviewRowLabels(
+                            running = EnvironmentPresentation.active(row, EnvironmentSwitcherUi.live(a)),
+                            networkMode = DesignNetworkUi.mode(a),
+                            downloadsDesc = DefaultDownloads.description(a),
+                            homeLabel = BrowserPreferences.homeLabel(a),
+                        )
+                    }
+                }
                 Box(Modifier.fillMaxSize().background(colors.groupedBackground).safeDrawingPadding()) {
-                    snapshot?.let { Content(it) }
+                    snapshot?.let { Content(it, rowLabels) }
                     Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
                         Box(Modifier.fillMaxWidth().background(colors.groupedBackground)) {
                             GlasmioSheetTopToolbar("环境概览", actions = {
                                 PocketSheetCloseButton("关闭", back::run)
                             })
                         }
-                        Spacer(
-                            Modifier.fillMaxWidth().height(24.dp).background(
-                                Brush.verticalGradient(listOf(colors.groupedBackground, Color.Transparent))
-                            )
-                        )
+                        Spacer(Modifier.fillMaxWidth().height(24.dp).background(topFade))
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        Spacer(
-                            Modifier.fillMaxWidth().height(28.dp).background(
-                                Brush.verticalGradient(listOf(Color.Transparent, colors.groupedBackground))
-                            )
-                        )
+                        Spacer(Modifier.fillMaxWidth().height(28.dp).background(bottomFade))
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .background(colors.groupedBackground)
                                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)
                         ) {
-                            val running = remember(metadata) {
-                                EnvironmentPresentation.active(metadata, EnvironmentSwitcherUi.live(a))
-                            }
-                            NetworkSubmit(if (running) "继续浏览" else "打开浏览器", action = enter::run)
+                            NetworkSubmit(if (rowLabels.running) "继续浏览" else "打开浏览器", action = enter::run)
                         }
                     }
                 }
@@ -96,17 +115,17 @@ internal class EnvironmentDashboardCompose(
             agent.contains("Linux", ignoreCase = true) -> "Linux"
             else -> ""
         }
-        val chrome = Regex("Chrome/(\\d+)").find(agent)?.groupValues?.getOrNull(1)?.let { "Chrome $it" }.orEmpty()
+        val chrome = CHROME_VERSION_REGEX.find(agent)?.groupValues?.getOrNull(1)?.let { "Chrome $it" }.orEmpty()
         return listOf(browserShort, os, chrome).filter(String::isNotBlank).joinToString(" · ")
             .ifBlank { browserShort.ifBlank { "已观测" } }
     }
 
-    @Composable private fun Content(v: EnvironmentOverviewInfo.Snapshot) {
+    @Composable private fun Content(v: EnvironmentOverviewInfo.Snapshot, rowLabels: OverviewRowLabels) {
         val colors = LocalGlassColors.current
         val name = metadata.optString("name")
         val subline = listOf(metadata.optString("group"), metadata.optString("notes"))
             .filter(String::isNotBlank).joinToString(" · ")
-        val active = remember(metadata) { EnvironmentPresentation.active(metadata, EnvironmentSwitcherUi.live(a)) }
+        val active = rowLabels.running
         val hasIp = v.ip.isNotBlank()
         val ipTone = when {
             v.verified -> StatusTone.POSITIVE
@@ -200,7 +219,7 @@ internal class EnvironmentDashboardCompose(
                 }
             }
             GlasmioGroupedList {
-                GlasmioListRow("网络线路", subtitle = DesignNetworkUi.mode(a), systemName = "network",
+                GlasmioListRow("网络线路", subtitle = rowLabels.networkMode.ifBlank { null }, systemName = "network",
                     showTopSeparator = false, onClick = {
                         guarded { back.run(); a.hub.networkFor(slot); a.hub.networkWorkspace.openEditor(slot, false) }
                     })
@@ -210,10 +229,10 @@ internal class EnvironmentDashboardCompose(
                 GlasmioListRow("实时自检", subtitle = checkSubtitle, systemName = "checkmark.shield", onClick = inspectIdentity::run)
                 GlasmioListRow("密码本 / 2FA", systemName = "key", onClick = { guarded { EnvironmentVaultUi.showForEnvironment(a, slot) } })
                 GlasmioListRow("Cookie", systemName = "cylinder.split.1x2", onClick = cookies::run)
-                GlasmioListRow("下载与存储", subtitle = DefaultDownloads.description(a), systemName = "folder", onClick = { guarded { EnvironmentEditorUi.storage(a) } })
+                GlasmioListRow("下载与存储", subtitle = rowLabels.downloadsDesc.ifBlank { null }, systemName = "folder", onClick = { guarded { EnvironmentEditorUi.storage(a) } })
                 GlasmioListRow(if (PocketRustCore.isNativeActive()) "导出 PCENV.v2" else "导出 PCENV.v1", systemName = "arrow.up.document",
                     onClick = { guarded { a.startActivity(EnvironmentConfigBackupActivity.exportIntent(a, identity, false)) } })
-                GlasmioListRow("环境信息与来源", subtitle = BrowserPreferences.homeLabel(a), systemName = "info.circle", onClick = details::run)
+                GlasmioListRow("环境信息与来源", subtitle = rowLabels.homeLabel.ifBlank { null }, systemName = "info.circle", onClick = details::run)
             }
             GlasmioGroupedList {
                 listOf(false, true).forEachIndexed { index, deleting ->

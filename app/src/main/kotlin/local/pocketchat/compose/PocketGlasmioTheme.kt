@@ -268,13 +268,23 @@ internal fun <T> PocketSegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     PocketThemeState.revision
+    val haptics = LocalHapticFeedback.current
     if (!AppAppearance.warm()) {
-        GlasmioSegmentedControl(items = items, selected = selected, onSelected = onSelected, modifier = modifier)
+        GlasmioSegmentedControl(
+            items = items,
+            selected = selected,
+            onSelected = { value ->
+                if (value != selected) {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onSelected(value)
+                }
+            },
+            modifier = modifier,
+        )
         return
     }
     if (items.isEmpty()) return
     val colors = LocalGlassColors.current
-    val haptics = LocalHapticFeedback.current
     val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val innerPad = 3.dp
     val trackHeight = 38.dp
@@ -500,6 +510,7 @@ internal fun <T> PocketMenuPickerRow(
     menuWidth: Dp = 196.dp,
 ) {
     val colors = LocalGlassColors.current
+    val haptics = LocalHapticFeedback.current
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = valueText(selectedValue)
     val menuBackdrop = rememberCanvasBackdrop(colors.groupedBackground)
@@ -544,6 +555,9 @@ internal fun <T> PocketMenuPickerRow(
                         valueText(option),
                         {
                             close()
+                            if (option != selectedValue) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
                             onValueSelected(option)
                         },
                         option == selectedValue,

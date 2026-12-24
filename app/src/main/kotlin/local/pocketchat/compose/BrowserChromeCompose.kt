@@ -32,9 +32,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +61,9 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     private var webDark by mutableStateOf(false)
     private var findFocus by mutableIntStateOf(0)
     private var menuOpen by mutableStateOf(false)
+    private var lastSyncedUrl = ""
+    private var lastParsedHost: String? = null
+    private var lastParsedSecure = false
 
     fun openMenu() { menuOpen = true }
     fun dismissMenu() { menuOpen = false }
@@ -107,7 +112,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     fun inspector() = strip {
         NetworkSheetBody {
             Text(name, style = IosTypography.headline)
-            GlasmioGroupedList {
+            PocketSheetGroupedList {
                 GlasmioListRow("网页指纹", subtitle = if (observing) "正在检测…" else if (score < 0) "尚未检测" else "$score / 100",
                     onClick = a::showFingerprintSettings)
                 GlasmioListRow(if (verified) "已核验线路" else "节点与延迟", subtitle = telemetry, onClick = { a.networkUi.show() })
@@ -129,8 +134,13 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         val tab = a.selected ?: return
         val url = tab.url.orEmpty()
         if (loading != tab.loading && tab.loading) compact = false
-        domain = url.toUri().host?.removePrefix("www.") ?: a.address.text.toString()
-        secure = url.startsWith("https://", true)
+        if (url != lastSyncedUrl) {
+            lastSyncedUrl = url
+            lastParsedHost = if (url.isEmpty()) null else url.toUri().host?.removePrefix("www.")
+            lastParsedSecure = url.startsWith("https://", true)
+        }
+        domain = lastParsedHost ?: a.address.text.toString()
+        secure = lastParsedSecure
         loading = tab.loading
         count = a.tabs.size
         webDark = AppAppearance.webDark()
@@ -220,6 +230,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         val y by animateFloatAsState(pull.y, spring(stiffness = 1600f), label = "tab wall")
         val colors = LocalGlassColors.current
         val density = LocalDensity.current
+        val haptics = LocalHapticFeedback.current
         var barTop by remember { mutableFloatStateOf(0f) }
         var barRight by remember { mutableFloatStateOf(0f) }
         val menuViewport = if (barTop > 120f && barRight > 0f) {
@@ -227,8 +238,8 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         } else null
         Row(Modifier.fillMaxWidth().onGloballyPositioned { coords ->
             val b = coords.boundsInWindow()
-            barTop = b.top
-            barRight = b.right
+            if (abs(b.top - barTop) >= 1f) barTop = b.top
+            if (abs(b.right - barRight) >= 1f) barRight = b.right
         }.padding(horizontal = 12.dp, vertical = 4.dp).pointerInput(Unit) {
             var distance = Offset.Zero
             var fired = false
@@ -255,7 +266,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                     change.consume()
                     fired = true
                     pull = Offset.Zero
-                    ReferenceUi.hapticTick(a.browserBar)
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     if (upward) a.showTabs() else a.switchTabBy(if (dx < 0) 1 else -1, true)
                 }
             }

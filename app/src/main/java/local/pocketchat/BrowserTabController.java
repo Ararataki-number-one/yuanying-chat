@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.util.Base64;
+import android.util.LruCache;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
 import android.view.View;
@@ -35,6 +36,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @SuppressWarnings("deprecation")
 final class BrowserTabController {
   private static final int TAB_THUMB_WIDTH=TabThumbnailPolicy.TARGET_WIDTH,TAB_THUMB_HEIGHT=TabThumbnailPolicy.TARGET_HEIGHT;
+  private static final int MAX_MEMORY_THUMB_KB=3*1024;
+  private static final int MAX_MEMORY_THUMB_COUNT=8;
+  private final LruCache<String,Bitmap> memoryThumbCache=new LruCache<String,Bitmap>(MAX_MEMORY_THUMB_KB){
+    @Override protected int sizeOf(String key,Bitmap value){
+      if(value==null||value.isRecycled())return 1;
+      return Math.max(1,value.getAllocationByteCount()/1024);
+    }
+  };
   private final BrowserActivity a;
   private String lastSavedTabsSignature="";
   private boolean legacyThumbsPurged;
@@ -222,6 +231,41 @@ final class BrowserTabController {
     return new File(base,"tab-thumbs");
   }
 
+  private String memoryThumbKey(EnvironmentSpec.Identity env,String tabId,String url){
+    if(env==null||tabId==null||url==null)return "";
+    return TabThumbnailPolicy.cacheFileName(env.environmentId,env.generation,tabId,url);
+  }
+
+  private Bitmap getMemoryThumb(String key){
+    if(key==null||key.isEmpty())return null;
+    Bitmap cached=memoryThumbCache.get(key);
+    if(cached!=null&&cached.isRecycled()){
+      memoryThumbCache.remove(key);
+      return null;
+    }
+    return cached;
+  }
+
+  private void putMemoryThumb(String key,Bitmap bmp){
+    if(key==null||key.isEmpty()||bmp==null||bmp.isRecycled())return;
+    synchronized(memoryThumbCache){
+      if(memoryThumbCache.get(key)==null){
+        java.util.Map<String,Bitmap> snap=memoryThumbCache.snapshot();
+        int excess=snap.size()-(MAX_MEMORY_THUMB_COUNT-1);
+        if(excess>0){
+          java.util.Iterator<String> it=snap.keySet().iterator();
+          while(excess-->0&&it.hasNext())memoryThumbCache.remove(it.next());
+        }
+      }
+      memoryThumbCache.put(key,bmp);
+    }
+  }
+
+  private void removeMemoryThumb(EnvironmentSpec.Identity env,String tabId,String url){
+    String key=memoryThumbKey(env,tabId,url);
+    if(!key.isEmpty())memoryThumbCache.remove(key);
+  }
+
   private File thumbCacheFile(EnvironmentSpec.Identity env,String tabId,String url){
     if(env==null)return null;
     String name=TabThumbnailPolicy.cacheFileName(env.environmentId,env.generation,tabId,url);
@@ -308,13 +352,14 @@ final class BrowserTabController {
   void invalidateTabThumbnailForNavigation(BrowserActivity.Tab tab){
     if(tab==null)return;
     cancelScheduledThumbCaptures(tab);
+    removeMemoryThumb(a.openedEnvironment,tab.thumbId,tab.thumbnailUrl);
     tab.thumbnailEpoch++;
     tab.thumbnail=null;
     tab.thumbnailUrl="";
     tab.thumbnailCapturedAt=0;
   }
 
-  /** Loads an isolated per-environment, per-tab disk thumbnail for cold/restored/background tabs off the UI thread. */
+  /** Loads an isolated per-environment, per-tab thumbnail (memory LRU first, disk off-main fallback). */
   void loadCachedThumbnailAsync(BrowserActivity.Tab tab,Runnable onLoaded){
     if(a.destroyed||tab==null||!a.tabs.contains(tab)){if(onLoaded!=null)onLoaded.run();return;}
     ensureLegacyDiskThumbnailsPurged();
@@ -328,6 +373,14 @@ final class BrowserTabController {
     final String requestedUrl=TabThumbnailPolicy.canonicalCacheUrl(tab.url);
     final long capturedEpoch=tab.thumbnailEpoch;
     if(env==null||requestedUrl.isEmpty()){
+      if(onLoaded!=null)onLoaded.run();
+      return;
+    }
+    final String memKey=memoryThumbKey(env,tabId,requestedUrl);
+    Bitmap memHit=getMemoryThumb(memKey);
+    if(memHit!=null){
+      tab.thumbnail=memHit;
+      tab.thumbnailUrl=requestedUrl;
       if(onLoaded!=null)onLoaded.run();
       return;
     }
@@ -349,6 +402,7 @@ final class BrowserTabController {
           }
         }catch(RuntimeException|OutOfMemoryError ignored){}
         final Bitmap result=loaded;
+        if(result!=null&&!result.isRecycled())putMemoryThumb(memKey,result);
         a.fingerprintMain.post(()->{
           if(!a.destroyed&&a.tabs.contains(tab)&&result!=null&&!result.isRecycled()
               &&tab.thumbnailEpoch==capturedEpoch
@@ -504,6 +558,7 @@ final class BrowserTabController {
           tab.thumbnail=result;
           tab.thumbnailUrl=capturedUrl;
           tab.thumbnailCapturedAt=SystemClock.elapsedRealtime();
+          putMemoryThumb(memoryThumbKey(env,tabId,capturedUrl),result);
           saveDiskThumbnailAsync(env,tabId,capturedUrl,result);
         }
         flushThumbWaiters(tab);
@@ -756,6 +811,7 @@ final class BrowserTabController {
       enforceTabHotWindow(budget);
     }
     if(TabHibernationPolicy.shouldRecycleBackgroundThumbnails(level)){
+      memoryThumbCache.evictAll();
       recycleBackgroundThumbnails();
       CefriumEngine.reapIdleRenderers();
     }
@@ -819,6 +875,8 @@ final class BrowserTabController {
     List<String[]> closedEntries=new ArrayList<>(toClose.size());
     for(BrowserActivity.Tab tab:toClose){
       closedEntries.add(new String[]{tab.thumbId,tab.url});
+      removeMemoryThumb(a.openedEnvironment,tab.thumbId,tab.thumbnailUrl);
+      removeMemoryThumb(a.openedEnvironment,tab.thumbId,tab.url);
       recycleTabThumbnail(tab);
       retire(tab);
       a.tabs.remove(tab);
@@ -858,6 +916,7 @@ final class BrowserTabController {
   }
 
   void retireAllTabs(){
+    memoryThumbCache.evictAll();
     for(BrowserActivity.Tab tab:new ArrayList<>(a.tabs)){
       recycleTabThumbnail(tab);
       retire(tab);
@@ -865,6 +924,7 @@ final class BrowserTabController {
   }
 
   void shutdownWorker(){
+    memoryThumbCache.evictAll();
     thumbnailWorker.shutdownNow();
   }
 }

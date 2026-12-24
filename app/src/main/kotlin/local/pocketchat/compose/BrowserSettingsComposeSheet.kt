@@ -17,6 +17,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private data class BrowserSettingsSnapshot(
+    val home: String,
+    val restore: Boolean,
+    val favorites: List<BrowserHomePresets.CustomSite>,
+    val spaceTitle: String,
+    val engineVersion: String,
+)
+
 /** Homepage writes stay bound to the identity captured by the original navigation request. */
 internal object BrowserSettingsComposeSheet {
     @JvmStatic
@@ -26,12 +34,33 @@ internal object BrowserSettingsComposeSheet {
         PocketGlasmioDialogs.sheet(a, s("浏览器与网页设置", "Browser and pages")) { close ->
             val scope = rememberCoroutineScope()
             val presets = remember { BrowserHomePresets.BUILT_IN.toList() }
-            var favorites by remember { mutableStateOf(BrowserPreferences.customHomeSites(a).toList()) }
-            var home by remember { mutableStateOf(BrowserPreferences.home(profile)) }
-            var restore by remember { mutableStateOf(BrowserPreferences.restoreTabs(profile)) }
-            var manual by remember { mutableStateOf(presets.none { it.url == home }) }
+            var loaded by remember { mutableStateOf(false) }
+            var spaceTitle by remember { mutableStateOf("") }
+            var engineVersion by remember { mutableStateOf("") }
+            var favorites by remember { mutableStateOf<List<BrowserHomePresets.CustomSite>>(emptyList()) }
+            var home by remember { mutableStateOf(BrowserHomePresets.CHATGPT.url) }
+            var restore by remember { mutableStateOf(true) }
+            var manual by remember { mutableStateOf(false) }
             var saving by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf("") }
+            LaunchedEffect(identity) {
+                val snap = withContext(Dispatchers.IO) {
+                    BrowserSettingsSnapshot(
+                        home = BrowserPreferences.home(profile),
+                        restore = BrowserPreferences.restoreTabs(profile),
+                        favorites = BrowserPreferences.customHomeSites(a).toList(),
+                        spaceTitle = Profiles.display(a, identity.slot),
+                        engineVersion = BrowserActivity.providerVersion(),
+                    )
+                }
+                favorites = snap.favorites
+                home = snap.home
+                restore = snap.restore
+                manual = presets.none { it.url == snap.home }
+                spaceTitle = snap.spaceTitle
+                engineVersion = snap.engineVersion
+                loaded = true
+            }
             val normalized = remember(home) { BrowserHomePresets.normalizeUrlOrEmpty(home) }
             val match = remember(normalized) { BrowserHomePresets.match(normalized) }
             fun choose(url: String) {
@@ -42,9 +71,9 @@ internal object BrowserSettingsComposeSheet {
             SettingsSheetBody {
                 PocketSheetGroupedList {
                     GlasmioListRow(
-                        titleContent = { Text(remember { Profiles.display(a, identity.slot) }, style = IosTypography.headline) },
+                        titleContent = { Text(spaceTitle.ifEmpty { s("加载中…", "Loading…") }, style = IosTypography.headline) },
                         subtitleContent = {
-                            Text(remember { BrowserActivity.providerVersion() },
+                            Text(engineVersion,
                                 style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
                                 color = LocalGlassColors.current.secondaryContent)
                         },
@@ -60,7 +89,7 @@ internal object BrowserSettingsComposeSheet {
                 PocketSegmentedControl(
                     items = listOf(false to s("内置主页", "Presets"), true to s("自定义网址", "Custom URL")),
                     selected = manual, onSelected = {
-                        if (!saving) {
+                        if (loaded && !saving) {
                             manual = it
                             if (!it) choose((match ?: BrowserHomePresets.CHATGPT).url)
                         }
@@ -76,6 +105,7 @@ internal object BrowserSettingsComposeSheet {
                                 values = presets,
                                 valueText = { if (s.english && it == BrowserHomePresets.ANTIGRAVITY) "Antigravity" else it.label },
                                 onValueSelected = { choose(it.url) },
+                                isEnabled = loaded && !saving,
                                 showTopSeparator = false,
                                 menuWidth = 188.dp,
                             )
@@ -88,7 +118,7 @@ internal object BrowserSettingsComposeSheet {
                             value = home, onValueChange = { choose(it.take(8192)) },
                             modifier = Modifier.fillMaxWidth().padding(12.dp).semantics {
                                 contentDescription = s("默认首页网址", "Homepage URL")
-                            }, enabled = !saving, placeholder = "https://example.com/",
+                            }, enabled = loaded && !saving, placeholder = "https://example.com/",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
                         )
                         if (normalized.isNotEmpty() && match == null && favorites.none { it.url == normalized }) {
@@ -136,10 +166,10 @@ internal object BrowserSettingsComposeSheet {
                 GlasmioPreferenceGroupTitle(s("启动时", "On startup"))
                 PocketSheetGroupedList {
                     SettingsToggle(s("恢复上次标签页", "Restore tabs"), restore,
-                        s("仅应用于此环境", "Only for this space")) { if (!saving) restore = it }
+                        s("仅应用于此环境", "Only for this space")) { if (loaded && !saving) restore = it }
                 }
                 SettingsNotice(error, true)
-                SettingsPrimary(if (saving) s("正在保存…", "Saving…") else s("保存", "Save"), !saving) {
+                SettingsPrimary(if (saving) s("正在保存…", "Saving…") else s("保存", "Save"), loaded && !saving) {
                     if (saving || a.isFinishing || a.isDestroyed) return@SettingsPrimary
                     val address = try {
                         BrowserPreferences.normalizeHome(home)

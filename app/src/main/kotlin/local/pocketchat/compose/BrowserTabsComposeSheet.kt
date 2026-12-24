@@ -12,7 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -24,6 +26,16 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioOverscrollHost
 import io.github.neoruaa.glasmio.ui.*
 
+@Immutable
+private data class TabCardUi(
+    val thumbId: String,
+    val title: String,
+    val domain: String,
+    val showDomain: Boolean,
+    val active: Boolean,
+    val checked: Boolean,
+)
+
 internal object BrowserTabsComposeSheet {
     private val open = java.util.WeakHashMap<BrowserActivity, Boolean>()
 
@@ -33,6 +45,9 @@ internal object BrowserTabsComposeSheet {
             if (!visible) return@present
             val colors = LocalGlassColors.current
             val accent = colors.accent
+            val haptics = LocalHapticFeedback.current
+            val cardShape = remember { ContinuousRoundedRectangle(20.dp) }
+            val previewShape = remember { ContinuousRoundedRectangle(14.dp) }
             var tabs by remember { mutableStateOf(a.tabs.toList()) }
             var batch by remember { mutableStateOf(false) }
             var picked by remember { mutableStateOf(setOf<BrowserActivity.Tab>()) }
@@ -42,13 +57,33 @@ internal object BrowserTabsComposeSheet {
                 finishBatch()
             }
             fun deletePicked() {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 a.closeTabs(picked.toList())
                 refresh()
             }
             fun create() {
                 if (a.tabs.size >= BrowserActivity.MAX_TABS) return
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 close()
                 a.newTab(BrowserPreferences.home(a))
+            }
+            val selectedTab = a.selected
+            val (tabCards, tabById) = remember(tabs, selectedTab, picked) {
+                val map = HashMap<String, BrowserActivity.Tab>(tabs.size)
+                val cards = tabs.map { tab ->
+                    map[tab.thumbId] = tab
+                    val domain = BrowserHomePresets.hostLabel(tab.url.orEmpty())
+                    val title = tab.title.orEmpty().ifBlank { domain.ifBlank { "新建标签页" } }
+                    TabCardUi(
+                        thumbId = tab.thumbId,
+                        title = title,
+                        domain = domain,
+                        showDomain = domain.isNotBlank() && !title.equals(domain, ignoreCase = true),
+                        active = tab === selectedTab,
+                        checked = tab in picked,
+                    )
+                }
+                cards to map
             }
             val canCreate = tabs.size < BrowserActivity.MAX_TABS
             val deleteLabel = "删除所选 (${picked.size})"
@@ -83,7 +118,7 @@ internal object BrowserTabsComposeSheet {
                             enabled = canCreate && !batch,
                             onClick = ::create,
                         )
-                        GlasmioIconButton(close, Modifier.size(38.dp)) { SfIcon("xmark", "关闭", size = 16.dp) }
+                        PocketSheetCloseButton("关闭", close)
                     }
                 }
                 if (batch || tabs.size > 1) {
@@ -92,7 +127,10 @@ internal object BrowserTabsComposeSheet {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        GlasmioButton({ if (batch) finishBatch() else batch = true }, size = GlasmioButtonSize.Small) {
+                        GlasmioButton({
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            if (batch) finishBatch() else batch = true
+                        }, size = GlasmioButtonSize.Small) {
                             Text(if (batch) "取消" else "批量删除")
                         }
                         if (batch) {
@@ -109,6 +147,7 @@ internal object BrowserTabsComposeSheet {
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         a.closeTabs(tabs.filterNot { it === a.selected })
                                         refresh()
                                     }
@@ -124,28 +163,30 @@ internal object BrowserTabsComposeSheet {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(top = 8.dp, bottom = 14.dp),
                     ) {
-                        items(tabs, key = { it.thumbId }) { tab ->
-                            val active = tab === a.selected
-                            val shape = ContinuousRoundedRectangle(20.dp)
-                            val checked = tab in picked
-                            val domain = BrowserHomePresets.hostLabel(tab.url.orEmpty())
-                            val title = tab.title.orEmpty().ifBlank { domain.ifBlank { "新建标签页" } }
-                            val showDomain = domain.isNotBlank() && !title.equals(domain, ignoreCase = true)
-                            fun toggle() { picked = if (checked) picked - tab else picked + tab }
-                            val cardBorderColor = if (active || checked) accent.copy(alpha = if (AppAppearance.warm()) 0.65f else 0.85f)
+                        items(tabCards, key = { it.thumbId }, contentType = { "tab" }) { card ->
+                            val tab = tabById[card.thumbId] ?: return@items
+                            fun toggle() {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                picked = if (card.checked) picked - tab else picked + tab
+                            }
+                            val cardBorderColor = if (card.active || card.checked) accent.copy(alpha = if (AppAppearance.warm()) 0.65f else 0.85f)
                             else colors.separator.copy(alpha = 0.6f)
-                            val cardBorderWidth = if (active || checked) 1.5.dp else 0.5.dp
+                            val cardBorderWidth = if (card.active || card.checked) 1.5.dp else 0.5.dp
                             Column(
                                 Modifier
-                                    .clip(shape)
+                                    .clip(cardShape)
                                     .background(colors.elevatedBackground)
-                                    .border(cardBorderWidth, cardBorderColor, shape)
+                                    .border(cardBorderWidth, cardBorderColor, cardShape)
                                     .combinedClickable(
                                         onClick = {
                                             if (batch) toggle()
                                             else if (tab in a.tabs) { close(); a.select(tab) }
                                         },
-                                        onLongClick = if (tabs.size > 1) ({ batch = true; picked = picked + tab }) else null,
+                                        onLongClick = if (tabs.size > 1) ({
+                                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                            batch = true
+                                            picked = picked + tab
+                                        }) else null,
                                     )
                                     .padding(6.dp)
                             ) {
@@ -153,10 +194,10 @@ internal object BrowserTabsComposeSheet {
                                     Modifier.fillMaxWidth().padding(start = 6.dp, end = 2.dp, top = 2.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (active) Box(Modifier.size(7.dp).background(accent, CircleShape))
+                                    if (card.active) Box(Modifier.size(7.dp).background(accent, CircleShape))
                                     else SfIcon("globe", null, size = 13.dp, tint = colors.secondaryContent)
                                     Text(
-                                        title,
+                                        card.title,
                                         Modifier.weight(1f).padding(horizontal = 6.dp),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -168,18 +209,22 @@ internal object BrowserTabsComposeSheet {
                                         Modifier
                                             .size(28.dp)
                                             .clip(CircleShape)
-                                            .background(if (batch && checked) Color.Transparent else colors.groupedBackground.copy(alpha = 0.7f))
+                                            .background(if (batch && card.checked) Color.Transparent else colors.groupedBackground.copy(alpha = 0.7f))
                                             .clickable {
                                                 if (batch) toggle()
-                                                else if (tab in a.tabs) { a.closeTab(tab); refresh() }
+                                                else if (tab in a.tabs) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    a.closeTab(tab)
+                                                    refresh()
+                                                }
                                             },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (batch) SfIcon(
-                                            if (checked) "checkmark.circle.fill" else "circle",
-                                            if (checked) "取消选择" else "选择",
+                                            if (card.checked) "checkmark.circle.fill" else "circle",
+                                            if (card.checked) "取消选择" else "选择",
                                             size = 18.dp,
-                                            tint = if (checked) accent else colors.secondaryContent,
+                                            tint = if (card.checked) accent else colors.secondaryContent,
                                         ) else SfIcon("xmark", "关闭标签页", size = 12.dp, tint = colors.secondaryContent)
                                     }
                                 }
@@ -187,14 +232,14 @@ internal object BrowserTabsComposeSheet {
                                     Modifier
                                         .fillMaxWidth()
                                         .aspectRatio(480f / 768f)
-                                        .clip(ContinuousRoundedRectangle(14.dp))
+                                        .clip(previewShape)
                                         .background(colors.groupedBackground)
                                 ) {
-                                    Preview(a, tab, active)
+                                    Preview(a, tab, card.active)
                                 }
-                                if (showDomain) {
+                                if (card.showDomain) {
                                     Text(
-                                        domain,
+                                        card.domain,
                                         Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -247,8 +292,9 @@ internal object BrowserTabsComposeSheet {
             onDispose { live = false }
         }
         val image = bitmap
-        if (image != null && image === valid()) Image(
-            image.asImageBitmap(), null, Modifier.fillMaxSize(),
+        val imageBitmap = remember(image) { image?.takeUnless { it.isRecycled }?.asImageBitmap() }
+        if (image != null && imageBitmap != null && image === valid()) Image(
+            imageBitmap, null, Modifier.fillMaxSize(),
             alignment = Alignment.TopCenter, contentScale = ContentScale.FillWidth,
         ) else SfIcon("safari", null, Modifier.align(Alignment.Center), size = 32.dp, tint = LocalGlassColors.current.secondaryContent)
     }
