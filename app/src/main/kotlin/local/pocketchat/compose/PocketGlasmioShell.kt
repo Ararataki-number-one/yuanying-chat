@@ -426,14 +426,13 @@ private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeadi
     if (title.isBlank()) return
     val colors = LocalGlassColors.current
     val canvas = colors.groupedBackground
-    val scrimBrush = remember(canvas) {
+    val featherBrush = remember(canvas) {
         Brush.verticalGradient(
             0.0f to canvas,
-            0.74f to canvas.copy(alpha = 0.96f),
-            0.90f to canvas.copy(alpha = 0.72f),
             1.0f to Color.Transparent,
         )
     }
+    val topInsets = WindowInsets.statusBars.union(WindowInsets.captionBar.only(WindowInsetsSides.Top))
     val horizontalSafe = when {
         trailingCount >= 2 -> 112.dp
         hasLeading || trailingCount > 0 -> 64.dp
@@ -446,14 +445,22 @@ private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeadi
             .graphicsLayer {
                 val progress = collapse.value.coerceIn(0f, 1f)
                 alpha = if (progress <= 0.01f) 0f else progress
-            }
-            .background(scrimBrush)
-            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar.only(WindowInsetsSides.Top)))
-            .padding(bottom = 10.dp),
+            },
     ) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(canvas)
+                    .windowInsetsPadding(topInsets)
+                    .height(44.dp),
+            )
+            Spacer(Modifier.fillMaxWidth().height(12.dp).background(featherBrush))
+        }
         Box(
             Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(topInsets)
                 .height(GlasmioToolbarDefaults.Height)
                 .padding(horizontal = horizontalSafe),
             contentAlignment = Alignment.Center,
