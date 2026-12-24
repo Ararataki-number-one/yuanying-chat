@@ -290,6 +290,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     .then(if (ui.windows.length() > 1) Modifier.background(colors.accent.copy(alpha = .08f)) else Modifier)
                     else Modifier,
                 leading = {
+                    PocketThemeState.revision
                     WorkspaceVectorGlyph(EnvironmentPresentation.glyph(window.slot),
                         Color(EnvironmentWorkspaceStyle.emblemColor(window.slot)), Modifier.size(40.dp))
                 },

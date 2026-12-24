@@ -80,6 +80,7 @@ final class EnvironmentWorkspaceStyle {
 
   static int emblemColor(int slot){
     int idx=Math.max(0,Math.min(Emblem.LIGHT.length-1,slot));
+    if(AppAppearance.warm()&&idx==0)return 0xff8c4918;
     return (AppAppearance.dark()?Emblem.DARK:Emblem.LIGHT)[idx];
   }
 

@@ -39,44 +39,71 @@ private fun glassLevels(s: WorkspaceStrings) =
 internal fun glassLevel(s: WorkspaceStrings) = glassLevels(s)[(AppAppearance.glassDiffusion() * 2).roundToInt()]
 
 @Composable
+internal fun PocketSheetGroupedList(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    PocketThemeState.revision
+    if (AppAppearance.warm()) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .glasmioGroupedListClip()
+                .background(LocalGlassColors.current.elevatedBackground),
+            content = content,
+        )
+    } else {
+        GlasmioGroupedList(modifier = modifier, content = content)
+    }
+}
+
+@Composable
 private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
     PocketThemeState.revision
     val colors = LocalGlassColors.current
     val levels = glassLevels(s)
     val selected = (AppAppearance.glassDiffusion() * 2).roundToInt()
+    val reduce = AppAppearance.reduceTransparency()
     val title = s("玻璃扩散度", "Glass diffusion")
     GlasmioPreferenceGroupTitle(s("液态玻璃质感", "Liquid Glass"))
-    GlasmioGroupedList {
+    PocketSheetGroupedList {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = IosTypography.headline)
-                SemanticStatusPill(levels[selected], StatusTone.NEUTRAL)
+                Text(title, Modifier.weight(1f), style = IosTypography.body,
+                    color = if (reduce) colors.secondaryContent else colors.content)
+                if (reduce) SemanticStatusPill(s("实色模式已接管", "Opaque active"), StatusTone.NEUTRAL)
             }
             Text(s("调节悬浮底栏与液态胶囊的磨砂漫反射程度",
                 "Adjust frosted diffusion on floating bars and glass capsules"),
-                style = IosTypography.footnote, color = colors.secondaryContent)
+                style = IosTypography.footnote,
+                color = if (reduce) colors.tertiaryContent else colors.secondaryContent)
             GlasmioSlider(
                 value = selected / 2f,
                 onValueChange = { AppAppearance.setGlassDiffusion(a, (it * 2).roundToInt() / 2f) },
                 modifier = Modifier.fillMaxWidth().semantics {
                     contentDescription = title
-                    stateDescription = levels[selected]
+                    stateDescription = if (reduce) s("实色模式已接管", "Opaque active") else levels[selected]
                 },
                 valueRange = 0f..1f,
+                enabled = !reduce,
                 backdrop = rememberCanvasBackdrop(colors.groupedBackground),
                 trackConfiguration = remember { GlasmioSliderTrackConfiguration(numberOfTicks = 3, allowsTickValuesOnly = true) },
-                minimumTrackTintColor = colors.accent,
+                minimumTrackTintColor = if (reduce) colors.tertiaryContent else colors.accent,
                 maximumTrackTintColor = if (AppAppearance.warm()) Color(0xFFDFD5C5) else Color.Unspecified,
+                thumbTintColor = if (reduce && !colors.isDark) {
+                    if (AppAppearance.warm()) Color(0xFFD9CBB7) else Color(0xFFD1D1D6)
+                } else Color.Unspecified,
             )
             Layout(modifier = Modifier.fillMaxWidth(), content = {
                 levels.forEachIndexed { index, label ->
                     Text(label, style = GlasmioTheme.textStyles.caption2,
-                        fontWeight = if (index == selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (index == selected) colors.accent else colors.secondaryContent)
+                        fontWeight = if (!reduce && index == selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (reduce) colors.tertiaryContent.copy(alpha = 0.7f)
+                            else if (index == selected) colors.accent else colors.secondaryContent)
                 }
             }) { measurables, constraints ->
                 val width = constraints.maxWidth
-                val insetPx = 16.5.dp.toPx()
+                val insetPx = 18.5.dp.toPx()
                 val span = (width - 2 * insetPx).coerceAtLeast(0f)
                 val labels = measurables.map { it.measure(constraints.copy(minWidth = 0, maxWidth = width / 3)) }
                 val height = labels.maxOf { it.height }
@@ -88,14 +115,13 @@ private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
                 }
             }
         }
-        Spacer(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(colors.separator))
         PocketSwitchPreference(
             title = { Text(s("降低透明度", "Reduce transparency")) },
             description = s("改用高对比度实色材质替代半透明玻璃",
                 "Use higher-contrast opaque surfaces instead of translucent glass"),
-            checked = AppAppearance.reduceTransparency(),
+            checked = reduce,
             onCheckedChange = { AppAppearance.setReduceTransparency(a, it) },
-            showTopSeparator = false,
+            showTopSeparator = true,
         )
     }
 }
@@ -155,7 +181,7 @@ internal object SettingsComposeSheets {
                     }
                 }
                 GlasmioPreferenceGroupTitle(s("浏览与管理", "Browsing and management"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(s("内置浏览器", "Built-in browser"), subtitle = remember { BrowserActivity.providerVersion() },
                         systemName = "safari", showTopSeparator = false, showDisclosure = false)
                     GlasmioListRow(s("独立环境", "Isolated spaces"), systemName = "square.stack.3d.up",
@@ -166,7 +192,7 @@ internal object SettingsComposeSheets {
                         showDisclosure = false)
                 }
                 GlasmioPreferenceGroupTitle(s("本地引擎", "Local engine"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(remember { PocketRustCore.statusSummary() },
                         subtitle = remember { PocketRustCore.modulesSummary() }, showDisclosure = false, showTopSeparator = false)
                 }
@@ -180,7 +206,7 @@ internal object SettingsComposeSheets {
         PocketGlasmioDialogs.sheet(a, s("功能支持范围", "Supported features")) {
             SettingsSheetBody {
                 GlasmioPreferenceGroupTitle(s("浏览与隔离", "Browser and isolation"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow("Chromium", systemName = "safari", showTopSeparator = false, showDisclosure = false,
                         subtitle = s("多标签、书签、历史、页内查找、文件上传和下载。", "Tabs, bookmarks, history, find on page, uploads and downloads."))
                     GlasmioListRow(s("环境自检", "Space checks"), systemName = "shield.lefthalf.filled", showDisclosure = false,
@@ -189,7 +215,7 @@ internal object SettingsComposeSheets {
                         subtitle = s("最多 8 个环境，分别保存网页登录状态和数据。", "Up to eight spaces with separate logins and data."))
                 }
                 GlasmioPreferenceGroupTitle(s("网站权限与网络", "Permissions and network"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(s("网站权限", "Site permissions"), systemName = "lock.shield", showTopSeparator = false,
                         subtitle = s("网站使用相机、麦克风或大致位置时需请求授权。", "Sites must request camera, microphone and approximate location access."),
                         showDisclosure = false)
@@ -225,13 +251,14 @@ internal object SettingsComposeSheets {
             var error by remember { mutableStateOf("") }
             SettingsSheetBody {
                 GlasmioPreferenceGroupTitle(s("默认环境", "Default space"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     choices.forEachIndexed { i, row ->
                         val slot = row.identity.slot
                         val checked = choice == row
                         GlasmioListRow(
                             titleContent = { Text(row.name) },
                             leading = {
+                                PocketThemeState.revision
                                 WorkspaceVectorGlyph(EnvironmentPresentation.glyph(slot),
                                     Color(EnvironmentWorkspaceStyle.emblemColor(slot)), Modifier.size(34.dp))
                             },
@@ -243,7 +270,7 @@ internal object SettingsComposeSheets {
                     }
                 }
                 GlasmioPreferenceGroupTitle(s("启动行为", "On launch"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     SettingsToggle(s("打开默认环境", "Open the default space"), direct,
                         s("关闭后先进入环境管理。", "When off, start in Spaces.")) { direct = it }
                 }
@@ -270,7 +297,7 @@ internal object SettingsComposeSheets {
         PocketGlasmioDialogs.sheet(a, s("通知与电池设置", "Notifications and battery")) { close ->
             SettingsSheetBody {
                 GlasmioPreferenceGroupTitle(s("系统权限", "System permissions"))
-                GlasmioGroupedList {
+                PocketSheetGroupedList {
                     GlasmioListRow(s("系统通知", "Notifications"), systemName = "bell.badge",
                         detail = if (allowed) s("已开启", "On") else s("未开启", "Off"),
                         showTopSeparator = false, onClick = { close(); notices.run() })
@@ -287,16 +314,17 @@ internal object SettingsComposeSheets {
     @JvmStatic
     fun appearance(a: Activity) {
         val s = a.settingsStrings()
-        PocketGlasmioDialogs.sheet(a, s("网页配色与启动页", "Appearance and launch")) { close ->
+        PocketGlasmioDialogs.sheet(a, s("外观与液态玻璃", "Appearance & Liquid Glass")) { close ->
             PocketThemeState.revision
             val modes = listOf(
                 AppearanceColors.SYSTEM to s("自动", "Auto"), AppearanceColors.LIGHT to s("浅色", "Light"),
                 AppearanceColors.DARK to s("曜石", "Dark"), AppearanceColors.WARM to s("暖砂", "Warm")
             )
             val selectedMode = AppAppearance.mode()
+            val syncTitle = s("网页跟随应用外观", "Match page colors to app")
             SettingsSheetBody {
-                GlasmioSegmentedControl(modes, selectedMode, { AppAppearance.choose(a, it) }, Modifier.fillMaxWidth())
-                GlasmioGroupedList {
+                GlasmioPreferenceGroupTitle(s("应用外观", "App appearance"))
+                PocketSheetGroupedList {
                     modes.forEachIndexed { i, (key, label) ->
                         val checked = selectedMode == key
                         GlasmioListRow(
@@ -310,11 +338,16 @@ internal object SettingsComposeSheets {
                 }
                 GlassPreferences(a, s)
                 GlasmioPreferenceGroupTitle(s("浏览器与启动", "Browser and startup"))
-                GlasmioGroupedList {
-                    SettingsToggle(s("网页跟随应用外观", "Match page colors to app"), AppAppearance.syncWeb(),
-                        s("关闭后，支持深色的网站会跟随系统", "When off, compatible websites follow your device appearance")) {
-                        AppAppearance.syncWeb(a, it)
-                    }
+                PocketSheetGroupedList {
+                    PocketSwitchPreference(
+                        title = { Text(syncTitle) },
+                        icon = { SfIcon("safari", null, size = 22.dp, tint = LocalGlassColors.current.accent) },
+                        description = s("关闭后，深色网站将跟随系统外观", "When off, dark sites follow your device appearance"),
+                        switchContentDescription = syncTitle,
+                        checked = AppAppearance.syncWeb(),
+                        onCheckedChange = { AppAppearance.syncWeb(a, it) },
+                        showTopSeparator = false,
+                    )
                     GlasmioListRow(s("预览品牌启动页", "Preview launch screen"), systemName = "sparkles", onClick = {
                         close()
                         a.startActivity(Intent(a, BrandLaunchActivity::class.java).putExtra("previewBrand", true))

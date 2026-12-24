@@ -111,10 +111,19 @@ internal object PocketGlasmioDialogs {
                 GlasmioSheetToolbarButton(onClick = close) { SfIcon("xmark", s("关闭", "Close")) }
             })
         }
+        PocketThemeState.revision
+        val warm = AppAppearance.warm()
+        val palette = LocalGlassColors.current
         val body: @Composable ColumnScope.() -> Unit = {
             // Do not pad the outer host with LocalGlasmioSheetContentPadding; let scrollable
             // children consume it internally so rows slide beneath the progressive-blur header.
-            CompositionLocalProvider(LocalSheetScrollProgress provides { topBlur = it }) {
+            // GlasmioSheetSurface overrides LocalGlassColors to cold light sheet defaults;
+            // restore Warm Sand's GlassColors so sheet cards and separators stay warm parchment.
+            val providers = buildList {
+                add(LocalSheetScrollProgress provides { topBlur = it })
+                if (warm) add(LocalGlassColors provides palette)
+            }.toTypedArray()
+            CompositionLocalProvider(*providers) {
                 val containerModifier = if (fitContent) Modifier.fillMaxWidth().imePadding()
                 else Modifier.fillMaxWidth().weight(1f).imePadding()
                 Box(containerModifier, contentAlignment = Alignment.TopCenter) {
@@ -122,8 +131,8 @@ internal object PocketGlasmioDialogs {
                 }
             }
         }
-        val sheetBackground: (@Composable BoxScope.() -> Unit)? = if (AppAppearance.warm()) {
-            val bg = LocalGlassColors.current.groupedBackground
+        val sheetBackground: (@Composable BoxScope.() -> Unit)? = if (warm) {
+            val bg = palette.groupedBackground
             { Box(Modifier.matchParentSize().background(bg)) }
         } else null
         when {

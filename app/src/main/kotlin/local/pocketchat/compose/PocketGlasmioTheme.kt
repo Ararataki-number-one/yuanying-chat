@@ -170,8 +170,8 @@ internal fun SemanticStatusPill(
             if (dark) Color(0xFFFF9F0A) else Color(0xFFD97706),
         )
         StatusTone.NEUTRAL -> Triple(
-            if (warm) Color(0xFFE6DCCB) else if (dark) Color(0xFF2C2C2E) else Color(0x14000000),
-            colors.secondaryContent,
+            if (warm) Color(0xFFE6DCCB) else if (dark) Color(0xFF3A3A3C) else Color(0x14000000),
+            if (dark) Color(0xFFE5E5EA) else colors.secondaryContent,
             null,
         )
     }

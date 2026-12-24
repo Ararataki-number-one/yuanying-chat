@@ -106,7 +106,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    GlasmioListValuePill(version, onClick = about)
+                    SemanticStatusPill(version, StatusTone.NEUTRAL, onClick = about)
                     SfIcon("chevron.right", null, size = 12.dp, tint = colors.tertiaryContent)
                 }
                 GlasmioSegmentedControl(
@@ -126,6 +126,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
 
     @Composable
     private fun StartupPreferences(s: WorkspaceStrings) {
+        PocketThemeState.revision
         val defaultSlot = remember(revision) { AppSettings.defaultSlot(host) }
         val language = remember(revision) { AppSettings.get(host, AppLanguage.SETTING, "zh-CN") }
         val adblock = remember(revision) { AppSettings.bool(host, BrowserPreferences.DEFAULT_AD_BLOCK, false) }
@@ -158,8 +159,9 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                         }
                     },
                 )
-                Entry("sun.max", s("网页配色与启动页", "Page colors and launch screen"),
-                    s("液态玻璃 · ", "Liquid Glass · ") + glassLevel(s)) {
+                Entry("sun.max", s("外观与液态玻璃", "Appearance & Liquid Glass"),
+                    if (AppAppearance.reduceTransparency()) s("降低透明度 · 实色高对比", "Reduce transparency · Opaque")
+                    else s("液态玻璃 · ", "Liquid Glass · ") + glassLevel(s)) {
                     DesignSettingsUi.appearance(host)
                 }
                 Entry("lock.shield", s("应用锁与隐私防窥", "App lock and privacy"), lock) {

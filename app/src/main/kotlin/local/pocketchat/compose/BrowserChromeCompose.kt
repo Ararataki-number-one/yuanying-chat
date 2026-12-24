@@ -172,10 +172,11 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 scaleX = scale
                 scaleY = scale
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassSurface(Modifier.widthIn(min = 88.dp, max = 168.dp).fillMaxHeight().clip(CircleShape)
-                    .combinedClickable(onClick = a::openEnvironmentsHome, onLongClick = { EnvironmentSwitcherUi.show(a) },
-                        onClickLabel = "回到环境页", onLongClickLabel = "切换环境"), shape = CircleShape) {
-                    Row(Modifier.fillMaxHeight().padding(start = 7.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassSurface(Modifier.widthIn(min = 88.dp, max = 168.dp).fillMaxHeight(), shape = CircleShape) {
+                    Row(Modifier.fillMaxHeight().clip(CircleShape)
+                        .combinedClickable(onClick = a::openEnvironmentsHome, onLongClick = { EnvironmentSwitcherUi.show(a) },
+                            onClickLabel = "回到环境页", onLongClickLabel = "切换环境")
+                        .padding(start = 7.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         BrowserEmblem(Profiles.slot(a), 24, circular = true)
                         Text(name, Modifier.padding(start = 7.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -259,11 +260,11 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 }
             }
         }, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassSurface(Modifier.size(42.dp).clip(CircleShape).combinedClickable(
-                onClick = { a.go(BrowserPreferences.home(a)) },
-                onLongClick = { BrowserSheetsUi.showHomeQuickSheet(a) }, onLongClickLabel = "主页与快捷入口"),
-                shape = CircleShape) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SfIcon("house", "主页") }
+            GlassSurface(Modifier.size(42.dp), shape = CircleShape) {
+                Box(Modifier.fillMaxSize().clip(CircleShape).combinedClickable(
+                    onClick = { a.go(BrowserPreferences.home(a)) },
+                    onLongClick = { BrowserSheetsUi.showHomeQuickSheet(a) }, onLongClickLabel = "主页与快捷入口"),
+                    contentAlignment = Alignment.Center) { SfIcon("house", "主页") }
             }
             Windows()
             GlassSurface(Modifier.weight(1f).height(42.dp).graphicsLayer { translationX = x; translationY = y },
@@ -355,6 +356,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
 
 @Composable
 internal fun BrowserEmblem(slot: Int, size: Int = 28, circular: Boolean = false) {
+    PocketThemeState.revision
     WorkspaceVectorGlyph(EnvironmentPresentation.glyph(slot), Color(EnvironmentWorkspaceStyle.emblemColor(slot)),
         Modifier.size(size.dp), circular = circular)
 }

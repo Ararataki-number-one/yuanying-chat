@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.lifecycle.Lifecycle
@@ -310,7 +311,7 @@ internal fun PocketGlasmioScaffold(
                     CompositionLocalProvider(LocalBlurBackdrop provides modal) {
                         val body = PaddingValues(start = 16.dp, end = 16.dp,
                             top = header.calculateTopPadding(),
-                            bottom = clearance + 28.dp)
+                            bottom = clearance + 48.dp)
                         Box(Modifier.fillMaxSize()) {
                             // PageBody installs GlasmioOverscrollHost and binds GlasmioVerticalScrollBar.
                             GlasmioPageBody(contentPadding = body, scrollBarState = listState,
@@ -350,12 +351,12 @@ internal fun PocketGlasmioScaffold(
                                             Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .height(clearance + 44.dp)
+                                                .height(clearance + 12.dp)
                                                 .background(
                                                     Brush.verticalGradient(
                                                         0.0f to Color.Transparent,
-                                                        0.35f to canvas.copy(alpha = 0.85f),
-                                                        0.72f to canvas,
+                                                        0.48f to canvas.copy(alpha = 0.58f),
+                                                        0.82f to canvas.copy(alpha = 0.94f),
                                                         1.0f to canvas,
                                                     )
                                                 )
@@ -363,7 +364,7 @@ internal fun PocketGlasmioScaffold(
                                     }
                                 }
                             }
-                            GlasmioPageTitle(page)
+                            if (!wide) CollapsedHeaderTitle(title, collapse, back != null, actions.size)
                         }
                     }
                 }
@@ -379,6 +380,46 @@ internal fun PocketGlasmioScaffold(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeading: Boolean, trailingCount: Int) {
+    val progress = collapse.value.coerceIn(0f, 1f)
+    if (progress <= 0.01f || title.isBlank()) return
+    val colors = LocalGlassColors.current
+    val canvas = colors.groupedBackground
+    val horizontalSafe = when {
+        trailingCount >= 2 -> 112.dp
+        hasLeading || trailingCount > 0 -> 64.dp
+        else -> 24.dp
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .glasmioAdaptiveContent()
+            .background(
+                Brush.verticalGradient(
+                    0.0f to canvas.copy(alpha = 0.82f * progress),
+                    0.72f to canvas.copy(alpha = 0.56f * progress),
+                    1.0f to Color.Transparent,
+                )
+            )
+            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar.only(WindowInsetsSides.Top)))
+            .height(GlasmioToolbarDefaults.Height)
+            .padding(horizontal = horizontalSafe),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlasmioToolbarTitle(
+            text = title,
+            style = IosTypography.headline.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.fillMaxWidth().graphicsLayer {
+                alpha = progress
+                translationY = (1f - progress) * 6.dp.toPx()
+            },
+            color = colors.content,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

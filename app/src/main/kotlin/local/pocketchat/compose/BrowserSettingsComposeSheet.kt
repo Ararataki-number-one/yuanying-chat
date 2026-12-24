@@ -49,6 +49,7 @@ internal object BrowserSettingsComposeSheet {
                                 color = LocalGlassColors.current.secondaryContent)
                         },
                         leading = {
+                            PocketThemeState.revision
                             WorkspaceVectorGlyph(EnvironmentPresentation.glyph(identity.slot),
                                 androidx.compose.ui.graphics.Color(EnvironmentWorkspaceStyle.emblemColor(identity.slot)), Modifier.size(42.dp))
                         },

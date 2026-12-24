@@ -52,6 +52,6 @@ final class AppLockPolicy {
     if (privacyBlur) {
       return "已开启防截屏与多任务隐私模糊";
     }
-    return "未开启 · 支持指纹/面容与防截屏";
+    return "未开启 · 支持指纹 / 面容与防截屏";
   }
 }

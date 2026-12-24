@@ -194,7 +194,7 @@ internal object BrowserUtilitySheets {
                             val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
                             val width = constraints.maxWidth
                             val height = placeables.maxOfOrNull { it.height } ?: 0
-                            val insetPx = 16.5.dp.toPx()
+                            val insetPx = 18.5.dp.toPx()
                             val span = (width - insetPx * 2f).coerceAtLeast(0f)
                             layout(width, height) {
                                 placeables.forEachIndexed { index, placeable ->
