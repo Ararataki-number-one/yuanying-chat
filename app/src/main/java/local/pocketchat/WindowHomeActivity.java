@@ -19,6 +19,7 @@ public class WindowHomeActivity extends ThemedActivity {
   DownloadsComposeScreen downloads;
   NetworkWorkspaceUi networkUi;
   SettingsComposeScreen settings;
+  ExtensionsComposeScreen extensions;
   private String lastRenderedSnapshotKey="";
   private long lastRecentMinuteBucket=-1L;
   private static final ThreadLocal<Object[]> RECENT_FORMAT_CACHE=new ThreadLocal<>();
@@ -113,6 +114,10 @@ public class WindowHomeActivity extends ThemedActivity {
     if(settings==null)settings=new SettingsComposeScreen(this);
     return settings;
   }
+  ExtensionsComposeScreen ensureExtensions(){
+    if(extensions==null)extensions=new ExtensionsComposeScreen(this);
+    return extensions;
+  }
   @Override protected void onSaveInstanceState(Bundle state){
     super.onSaveInstanceState(state);
     state.putInt(EXTRA_HUB_TAB,screen.getTab());
@@ -166,6 +171,7 @@ public class WindowHomeActivity extends ThemedActivity {
     if(resumed&&tab==AppHub.DOWNLOADS)ensureDownloads().resume();else if(downloads!=null)downloads.pause();
     if(networkVisible())ensureNetworkUi().reload();
     if(resumed&&tab==AppHub.SETTINGS){ensureSettings().refresh();AppUpdates.schedule(this);}
+    if(resumed&&tab==AppHub.EXTENSIONS){ensureExtensions().refresh();}
   }
   @Override protected void onResume(){
     super.onResume();resumed=true;updateVisibility();

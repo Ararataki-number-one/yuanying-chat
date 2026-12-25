@@ -105,7 +105,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             AppHub.DOWNLOADS -> host.ensureDownloads().page(downloads)
             AppHub.NETWORK -> host.ensureNetworkUi().screen.page(network)
             AppHub.SETTINGS -> host.ensureSettings().page(settings)
-            AppHub.EXTENSIONS -> PocketPage(host, tab, workspaceStrings()("扩展", "Extensions"), listState = extensions) {}
+            AppHub.EXTENSIONS -> host.ensureExtensions().page(extensions)
             else -> environments(spaces)
         }
         PocketGlasmioScaffold(spec, motion)

@@ -411,8 +411,8 @@ internal object SettingsComposeSheets {
                 onDismissRequest = { showNotes = false },
                 title = "PocketChat $version",
                 message = s(
-                    "下载页重构为按行虚拟化分组列表，显著提升 120Hz 高刷滑动流畅度；新增醒目文件格式图标与「安装 / 打开 + ···」一键操作。\n\n优化「问题与建议」键盘输入体验并自动同步至 GitHub Issues 分类标签；「关于与使用帮助」新增开源仓库、历史版本与协议直达入口。",
-                    "Downloads now uses per-row virtualized grouped cards for silky 120Hz scrolling, unmistakable file-format badges, and one-tap Install / Open + ··· actions.\n\nFeedback improves keyboard scrolling with a pinned submit button and auto-labeled GitHub Issues; About adds direct GitHub repository, releases, and GPL-3.0 links."
+                    "全新「工作台 | 组件市场」桌面小组件式自由模块化空间上线（与浏览器完全解耦，默认 0 预装，不增加主包体积）：支持 1×1 / 2×1 / 2×2 多尺寸 Bento 桌面网格实时变形、自定义空间标题、自由调序，以及为任意模块定制名称、7 套高对比配色与 16 款精致图标。\n\n首批上线 6 款轻量化 .pcplugin 官方模块（< 4 KB，SHA-256 强制校验）：网盘解析下载、视频与图文下载（内置 Android 原生 MediaMuxer 无损合流 MP4，默认手机直连并可选环境代理）、桌面便签与待办（桌面即时勾选）、专注计时器（卡片内实时倒计时）、剪贴板雷达与自定义分区标题，同时支持新建自定义工具与桌面灵感卡片。",
+                    "Introducing the Bento Desktop Widget Workspace & Marketplace (decoupled from the Browser, 0 preinstalled): morph modules across 1x1 / 2x1 / 2x2 sizes, customize workspace header, reorder freely, and personalize titles, 7 high-contrast accents, and 16 SF Symbols.\n\nFirst-wave includes 6 lightweight SHA-256 verified .pcplugin modules (< 4 KB): Cloud Drive Downloader, Video & Media Downloader (native Android MediaMuxer lossless MP4 remux, direct default with optional space proxy), interactive Memo & Checklist, live Focus Timer, Clipboard Radar, and Section Divider, plus custom tool & note cards."
                 ),
                 buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
             )

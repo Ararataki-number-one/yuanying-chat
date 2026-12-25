@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "id": "video-media-downloader",
+  "name": "视频与图文下载",
+  "nameEn": "Video & Media Downloader",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "download",
+  "kind": "video_downloader",
+  "defaultWidgetSize": "1x1",
+  "iconSymbol": "play.rectangle.on.rectangle",
+  "accentHex": "#6D45C7",
+  "description": "粘贴分享口令即解析 B站、小红书、抖音、微博、HLS(.m3u8) 与直链音视频/高清图集；内置原生 MediaMuxer 无损合流 MP4。",
+  "descriptionEn": "Paste share text to resolve Bilibili, Xiaohongshu, Douyin, Weibo, HLS (.m3u8), and direct video/audio/image galleries with native Android MediaMuxer lossless MP4 remux.",
+  "supportedSites": [
+    "B站",
+    "小红书",
+    "抖音",
+    "微博",
+    "HLS (.m3u8)",
+    "高清图集",
+    "直链音视频"
+  ],
+  "author": "PocketChat",
+  "license": "GPL-3.0",
+  "homepageUrl": "https://github.com/Ararataki-number-one/yuanying-chat",
+  "rules": {
+    "defaultUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+    "mobileUserAgent": "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36",
+    "platforms": [
+      {
+        "id": "bilibili",
+        "label": "B站",
+        "hosts": ["bilibili.com", "b23.tv", "bili2233.cn"],
+        "referer": "https://www.bilibili.com/",
+        "viewApi": "https://api.bilibili.com/x/web-interface/view",
+        "playUrlApi": "https://api.bilibili.com/x/player/playurl",
+        "loginUrl": "https://www.bilibili.com/",
+        "supportsDashMux": true
+      },
+      {
+        "id": "xiaohongshu",
+        "label": "小红书",
+        "hosts": ["xiaohongshu.com", "xhslink.com"],
+        "referer": "https://www.xiaohongshu.com/",
+        "loginUrl": "https://www.xiaohongshu.com/",
+        "supportsGallery": true
+      },
+      {
+        "id": "douyin",
+        "label": "抖音",
+        "hosts": ["douyin.com", "iesdouyin.com", "v.douyin.com"],
+        "referer": "https://www.douyin.com/",
+        "loginUrl": "https://www.douyin.com/",
+        "supportsGallery": true
+      },
+      {
+        "id": "weibo",
+        "label": "微博",
+        "hosts": ["weibo.com", "weibo.cn", "m.weibo.cn", "video.weibo.com"],
+        "referer": "https://weibo.com/",
+        "loginUrl": "https://weibo.com/",
+        "supportsGallery": true
+      },
+      {
+        "id": "youtube",
+        "label": "YouTube",
+        "hosts": ["youtube.com", "youtu.be", "m.youtube.com"],
+        "referer": "https://www.youtube.com/",
+        "loginUrl": "https://www.youtube.com/",
+        "supportsProxyRouting": true
+      },
+      {
+        "id": "x",
+        "label": "X",
+        "hosts": ["x.com", "twitter.com", "t.co"],
+        "referer": "https://x.com/",
+        "loginUrl": "https://x.com/",
+        "supportsProxyRouting": true
+      }
+    ],
+    "directMediaExtensions": ["mp4", "webm", "mov", "m4v", "mkv", "m4a", "mp3", "aac", "flac", "wav", "ogg", "jpg", "jpeg", "png", "webp", "gif", "m3u8"]
+  }
+}

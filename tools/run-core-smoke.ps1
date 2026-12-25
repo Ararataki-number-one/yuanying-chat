@@ -79,10 +79,15 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\TabHibernationPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\TabThumbnailPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\TotpGenerator.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\PluginManifest.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\PluginStore.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\CloudDriveResolver.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\MediaLinkResolver.java" `
         "$RepoRoot\tests\browser-runtime\AppUpdateTransferTest.java" `
         "$RepoRoot\tests\browser-runtime\AppUpdateParallelTest.java" `
         "$RepoRoot\tests\browser-runtime\AppUpdateZipReuseTest.java" `
-        "$RepoRoot\tests\browser-runtime\PocketCoreFeaturesTest.java"
+        "$RepoRoot\tests\browser-runtime\PocketCoreFeaturesTest.java" `
+        "$RepoRoot\tests\browser-runtime\PluginSystemTest.java"
     if ($LASTEXITCODE -ne 0) { throw "javac 失败 ($LASTEXITCODE)" }
 
     foreach ($cls in @(
@@ -90,10 +95,11 @@ try {
         'local.pocketchat.AppUpdateParallelTest',
         'local.pocketchat.AppUpdateZipReuseTest',
         'local.pocketchat.PocketCoreFeaturesTest',
+        'local.pocketchat.PluginSystemTest',
         'local.pocketchat.AppearanceColorsTest',
         'local.pocketchat.AppearancePaletteTest'
     )) {
-        & $JavaExe --enable-native-access=ALL-UNNAMED "-Dpocketchat.rust.lib=$tmp\missing.dll" -cp $classpath $cls
+        & $JavaExe --enable-native-access=ALL-UNNAMED "-Dpocketchat.rust.lib=$tmp\missing.dll" "-Dpocketchat.repo.root=$RepoRoot" -cp $classpath $cls
         if ($LASTEXITCODE -ne 0) { throw "$cls 失败 ($LASTEXITCODE)" }
     }
     $jniTest = 'local.pocketchat.PocketRustCoreJniTest'

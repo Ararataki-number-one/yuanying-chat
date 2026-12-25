@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "id": "cloud-drive-downloader",
+  "name": "网盘解析下载",
+  "nameEn": "Cloud Drive Downloader",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "category": "download",
+  "kind": "cloud_drive",
+  "defaultWidgetSize": "2x2",
+  "iconSymbol": "icloud.and.arrow.down",
+  "accentHex": "#0062CC",
+  "description": "原生解析蓝奏云、123云盘公开链接与文件夹，支持多网盘口令提取、手机直连或可选环境代理，直存下载中心。",
+  "descriptionEn": "Native resolver for Lanzou & 123Pan public links/folders, plus multi-drive link extraction, direct or optional environment routing, and direct Downloads saving.",
+  "supportedSites": [
+    "蓝奏云",
+    "123云盘",
+    "夸克网盘",
+    "百度网盘",
+    "阿里云盘",
+    "天翼云盘",
+    "迅雷云盘",
+    "HTTP 直链"
+  ],
+  "author": "PocketChat",
+  "license": "GPL-3.0",
+  "homepageUrl": "https://github.com/Ararataki-number-one/yuanying-chat",
+  "rules": {
+    "defaultUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+    "providers": [
+      {
+        "id": "lanzou",
+        "label": "蓝奏云",
+        "hosts": ["lanzou", "lanzn.com", "lanzoux.com", "lanzoui.com", "lanzouw.com", "lanzouy.com", "lanzoup.com", "lanzouq.com", "lanzouj.com", "lanzouk.com", "lanzoum.com", "lanzouo.com", "lanzouh.com", "lanzoug.com", "lanzouf.com", "lanzoub.com", "lanzouc.com", "lanzoue.com", "lanzour.com", "lanzous.com", "lanzout.com", "lanzouv.com", "lanzouu.com", "lanzoua.com", "lanzoud.com", "lanzouq.com", "woozooo.com"],
+        "loginUrl": "https://pc.woozooo.com/",
+        "supportsFolder": true,
+        "supportsDirectPublic": true
+      },
+      {
+        "id": "pan123",
+        "label": "123云盘",
+        "hosts": ["123pan.com", "123pan.cn", "123684.com", "123685.com", "123865.com", "123912.com", "123592.com"],
+        "shareApi": "https://www.123pan.com/b/api/share/get",
+        "downloadInfoApi": "https://www.123pan.com/b/api/share/download/info",
+        "loginUrl": "https://www.123pan.com/",
+        "supportsFolder": true,
+        "supportsDirectPublic": true
+      },
+      {
+        "id": "quark",
+        "label": "夸克网盘",
+        "hosts": ["pan.quark.cn"],
+        "loginUrl": "https://pan.quark.cn/",
+        "supportsFolder": true,
+        "requiresAuthForDirect": true
+      },
+      {
+        "id": "uc",
+        "label": "UC网盘",
+        "hosts": ["drive.uc.cn"],
+        "loginUrl": "https://drive.uc.cn/",
+        "supportsFolder": true,
+        "requiresAuthForDirect": true
+      },
+      {
+        "id": "baidu",
+        "label": "百度网盘",
+        "hosts": ["pan.baidu.com", "yun.baidu.com"],
+        "loginUrl": "https://pan.baidu.com/",
+        "supportsFolder": true,
+        "requiresAuthForDirect": true
+      },
+      {
+        "id": "aliyun",
+        "label": "阿里云盘",
+        "hosts": ["alipan.com", "aliyundrive.com"],
+        "loginUrl": "https://www.alipan.com/",
+        "supportsFolder": true,
+        "requiresAuthForDirect": true
+      },
+      {
+        "id": "cloud189",
+        "label": "天翼云盘",
+        "hosts": ["cloud.189.cn"],
+        "loginUrl": "https://cloud.189.cn/",
+        "supportsFolder": true,
+        "requiresAuthForDirect": true
+      },
+      {
+        "id": "xunlei",
+        "label": "迅雷云盘",
+        "hosts": ["pan.xunlei.com"],
+        "loginUrl": "https://pan.xunlei.com/",
+        "supportsFolder": true,
+        "requiresAuthForDirect": true
+      }
+    ],
+    "passwordPatterns": [
+      "(?:提取码|密码|访问码|口令|pwd|pass|code)\\s*[:：=]?\\s*([A-Za-z0-9]{4,8})",
+      "[?&](?:pwd|pass|password|code)=([A-Za-z0-9]{4,8})"
+    ]
+  }
+}
