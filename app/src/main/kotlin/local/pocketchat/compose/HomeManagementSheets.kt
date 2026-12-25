@@ -318,7 +318,7 @@ internal object HomeManagementSheets {
                     if (warm) add(LocalGlassColors provides colors)
                 }.toTypedArray()
                 CompositionLocalProvider(*providers) {
-                    Box(Modifier.fillMaxWidth().weight(1f).imePadding(),
+                    Box(Modifier.fillMaxWidth().weight(1f).consumeWindowInsets(WindowInsets.ime),
                         contentAlignment = Alignment.TopCenter) {
                         GlasmioSheetScrollColumn(Modifier.widthIn(max = 680.dp), spacing = 12.dp) {
                         Input(s("分组", "Group"), group, 12, s("留空为未分组", "Leave blank to ungroup")) { group = it }

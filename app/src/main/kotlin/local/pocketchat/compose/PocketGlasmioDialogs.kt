@@ -70,6 +70,7 @@ internal fun GlasmioSheetScrollColumn(
     val reportBlur = LocalSheetScrollProgress.current
     val reportCanScrollForward = LocalSheetCanScrollForward.current
     val density = LocalDensity.current
+    val imeOpen = WindowInsets.ime.getBottom(density) > 0
     val edge by remember(scroll, density) {
         derivedStateOf { (scroll.value / with(density) { 28.dp.toPx() }).coerceIn(0f, 1f) }
     }
@@ -86,7 +87,7 @@ internal fun GlasmioSheetScrollColumn(
                 start = 16.dp,
                 end = 16.dp,
                 top = sheetPadding.calculateTopPadding() + 8.dp,
-                bottom = sheetPadding.calculateBottomPadding() + extraBottom,
+                bottom = (if (imeOpen) 0.dp else sheetPadding.calculateBottomPadding()) + extraBottom,
             ),
         verticalArrangement = Arrangement.spacedBy(spacing),
         content = content,
@@ -207,8 +208,11 @@ internal object PocketGlasmioDialogs {
                 else -> Color(0xFFF5F5F4)
             }
             CompositionLocalProvider(*providers) {
-                val containerModifier = if (fitContent) Modifier.fillMaxWidth().imePadding()
-                else Modifier.fillMaxWidth().weight(1f).imePadding()
+                // GlasmioBottomSheet already shrinks & lifts the entire sheet above WindowInsets.ime.
+                // Consume IME here instead of adding a second imePadding(), which caused double-IME collapse.
+                val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                val containerModifier = if (fitContent) Modifier.fillMaxWidth().consumeWindowInsets(WindowInsets.ime)
+                else Modifier.fillMaxWidth().weight(1f).consumeWindowInsets(WindowInsets.ime)
                 Box(containerModifier, contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = 680.dp).fillMaxWidth()) { content(close) }
                     if (bottomFade && (!fitContent || canScrollForward)) {
@@ -225,7 +229,7 @@ internal object PocketGlasmioDialogs {
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(navBottom + 36.dp)
+                                .height(if (imeOpen) 28.dp else navBottom + 36.dp)
                                 .background(bottomFade)
                         )
                     }

@@ -240,7 +240,12 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     private fun showRenameWorkspaceSheet() {
         val s = host.settingsStrings()
         val current = manager.workspaceHeader()
-        PocketGlasmioDialogs.sheet(host, s("自定义空间名称", "Customize Workspace"), bottomFade = false) { close ->
+        PocketGlasmioDialogs.sheet(
+            host,
+            s("自定义空间名称", "Customize Workspace"),
+            fitContent = true,
+            bottomFade = false,
+        ) { close ->
             val sheetCanvas = pluginSheetCanvas()
             val sheetPadding = LocalGlasmioSheetContentPadding.current
             val scroll = rememberScrollState()
@@ -248,16 +253,17 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             val titleState = remember { TextFieldState(current.title) }
             val subState = remember { TextFieldState(current.subtitle) }
 
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
                         .verticalScroll(scroll)
                         .padding(
                             start = 16.dp,
                             end = 16.dp,
                             top = sheetPadding.calculateTopPadding() + 8.dp,
-                            bottom = 24.dp,
+                            bottom = 16.dp,
                         ),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

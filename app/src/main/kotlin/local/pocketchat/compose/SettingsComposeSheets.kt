@@ -411,8 +411,8 @@ internal object SettingsComposeSheets {
                 onDismissRequest = { showNotes = false },
                 title = "PocketChat $version",
                 message = s(
-                    "全新「工作台 | 组件市场」桌面小组件式自由模块化空间上线（与浏览器完全解耦，默认 0 预装，不增加主包体积）：支持 1×1 / 2×1 / 2×2 多尺寸 Bento 桌面网格实时变形、自定义空间标题、自由调序，以及为任意模块定制名称、7 套高对比配色与 16 款精致图标。\n\n首批上线 6 款轻量化 .pcplugin 官方模块（< 4 KB，SHA-256 强制校验）：网盘解析下载、视频与图文下载（内置 Android 原生 MediaMuxer 无损合流 MP4，默认手机直连并可选环境代理）、桌面便签与待办（桌面即时勾选）、专注计时器（卡片内实时倒计时）、剪贴板雷达与自定义分区标题，同时支持新建自定义工具与桌面灵感卡片。",
-                    "Introducing the Bento Desktop Widget Workspace & Marketplace (decoupled from the Browser, 0 preinstalled): morph modules across 1x1 / 2x1 / 2x2 sizes, customize workspace header, reorder freely, and personalize titles, 7 high-contrast accents, and 16 SF Symbols.\n\nFirst-wave includes 6 lightweight SHA-256 verified .pcplugin modules (< 4 KB): Cloud Drive Downloader, Video & Media Downloader (native Android MediaMuxer lossless MP4 remux, direct default with optional space proxy), interactive Memo & Checklist, live Focus Timer, Clipboard Radar, and Section Divider, plus custom tool & note cards."
+                    "紧急修复全应用弹窗（视频与图文下载、网盘解析、新建/自定义模块、重命名空间、问题与建议、分组与备注等）在真机弹出软键盘时发生的双重 IME 避让挤压与底部大面积黑区问题；并补齐表单输入框聚焦自动滚动进视野（BringIntoView）与视频解析提示收口排版。",
+                    "Hotfix for double-IME keyboard inset collapse across all modal bottom sheets (Video & Cloud Drive downloaders, custom module import, workspace customization, Feedback, and space notes), plus automatic input focus scroll-into-view and video parser card layout polish."
                 ),
                 buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
             )

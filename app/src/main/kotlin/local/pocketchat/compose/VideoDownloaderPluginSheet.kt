@@ -372,7 +372,7 @@ internal object VideoDownloaderPluginSheet {
                                 top = sheetPadding.calculateTopPadding() + 8.dp,
                                 bottom = 24.dp,
                             ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (clipBanner.isNotBlank()) {
                             val bannerBg = if (dark) Color(0xFF282038) else if (warm) Color(0xFFEFE3D4) else Color(0xFFF3EEFF)
@@ -676,12 +676,16 @@ internal object VideoDownloaderPluginSheet {
                                             }
                                         }
                                     }
+                                    if (res.notice.isNotBlank()) {
+                                        Text(
+                                            res.notice,
+                                            style = IosTypography.caption1.copy(lineHeight = 16.5.sp),
+                                            color = colors.secondaryContent,
+                                        )
+                                    }
                                 }
                             }
 
-                            if (res.notice.isNotBlank()) {
-                                SettingsNotice(res.notice)
-                            }
                             if (res.requiresAuth && res.streams.isEmpty() && res.images.isEmpty() && res.pageUrl.isNotBlank()) {
                                 PluginTonalActionPill(
                                     label = s("在所选环境中打开原网页", "Open page in selected space"),

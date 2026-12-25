@@ -7,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -43,6 +45,7 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
+import kotlinx.coroutines.delay
 
 internal val WIDGET_COLOR_PALETTE: List<Pair<String, Color>> = listOf(
     "#0062CC" to Color(0xFF0062CC),
@@ -664,9 +667,23 @@ internal fun PluginInputWell(
 ) {
     val colors = LocalGlassColors.current
     val wellShape = remember { ContinuousRoundedRectangle(12.dp) }
+    val bringIntoView = remember { BringIntoViewRequester() }
     var focused by remember { mutableStateOf(false) }
+    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    LaunchedEffect(focused, imeOpen) {
+        if (focused) {
+            delay(180)
+            bringIntoView.bringIntoView()
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoView),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         if (label.isNotBlank()) {
             Text(
                 label,
