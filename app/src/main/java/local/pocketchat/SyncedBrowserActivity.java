@@ -1,0 +1,599 @@
+package local.pocketchat;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import com.cefrium.CefriumBrowser;
+import com.cefrium.CefriumChromeClient;
+import com.cefrium.CefriumCookieManager;
+import com.cefrium.CefriumLoadError;
+import com.cefrium.CefriumNavigationClient;
+import com.cefrium.CefriumProfile;
+import com.cefrium.CefriumProxyMode;
+import com.cefrium.CefriumWebRtcIpPolicy;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Isolated Chromium 158 browser exclusively for desktop-synced environments ({@code profile-pc-<syncUuid>}).
+ *
+ * <p>Architectural isolation guarantee:
+ * <ul>
+ *   <li>Runs in its own {@code taskAffinity="local.pocketchat.pcbrowser"} and NEVER touches local {@code slot 0..7}.</li>
+ *   <li>Creates dynamic {@link CefriumProfile#get(String)} profiles named {@code profile-pc-<syncUuid>} (unlimited count).</li>
+ *   <li>Routes traffic over {@link LumaProxyTunnel} (Iroh {@code /lumapocket/proxy/1} -> desktop {@code ProxyBridge}
+ *       for 100% same exit IP, or automatic fallback to synced encrypted standard proxy / direct).</li>
+ * </ul>
+ */
+@SuppressWarnings("deprecation")
+public final class SyncedBrowserActivity extends ThemedActivity {
+  static final String EXTRA_SYNC_UUID = "luma.syncUuid";
+  static final String EXTRA_MIRROR_ONLY = "luma.mirrorOnly";
+  static final String EXTRA_OPEN_URL = "luma.openUrl";
+
+  private static final ConcurrentHashMap<String, SyncedBrowserActivity> LIVE = new ConcurrentHashMap<>();
+
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
+    Thread t = new Thread(r, "synced-browser-io");
+    t.setDaemon(true);
+    return t;
+  });
+
+  private String syncUuid = "";
+  private boolean mirrorOnly;
+  private SyncedEnvironmentCatalog.Record record;
+  private JSONObject payload;
+  private CefriumProfile profile;
+  private CefriumBrowser browser;
+  private LumaProxyTunnel tunnel;
+  private String currentUrl = "";
+  private String routeBadgeText = "正在连接线路…";
+  private volatile boolean destroyed;
+
+  private FrameLayout webContainer;
+  private TextView titleView;
+  private TextView routePill;
+  private EditText addressInput;
+  private ProgressBar progressBar;
+  private TextView statusBanner;
+
+  static boolean isRunning(String syncUuid) {
+    if (syncUuid == null) return false;
+    SyncedBrowserActivity act = LIVE.get(syncUuid.trim());
+    return act != null && !act.destroyed && !act.isFinishing();
+  }
+
+  /** Called by incoming PC {@code env.handoff_acquire} RPC to flush cookies/tabs and close cleanly. */
+  static void releaseForPcHandoffBlocking(String syncUuid) {
+    if (syncUuid == null) return;
+    SyncedBrowserActivity act = LIVE.get(syncUuid.trim());
+    if (act == null || act.destroyed || act.isFinishing()) return;
+    CountDownLatch latch = new CountDownLatch(1);
+    act.main.post(() -> {
+      try {
+        act.persistStateAndClose(latch);
+      } catch (RuntimeException ignored) {
+        latch.countDown();
+      }
+    });
+    try { latch.await(4, TimeUnit.SECONDS); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+  }
+
+  static void launch(Context host, String syncUuid, boolean mirrorOnly, String initialUrl) {
+    if (host == null || syncUuid == null || syncUuid.trim().isEmpty()) return;
+    Intent intent = new Intent(host, SyncedBrowserActivity.class)
+        .putExtra(EXTRA_SYNC_UUID, syncUuid.trim())
+        .putExtra(EXTRA_MIRROR_ONLY, mirrorOnly)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+    if (initialUrl != null && !initialUrl.trim().isEmpty()) {
+      intent.putExtra(EXTRA_OPEN_URL, initialUrl.trim());
+    }
+    host.startActivity(intent);
+  }
+
+  @Override protected void onCreate(Bundle savedInstanceState) {
+    super.onCreate(savedInstanceState);
+    AppLockManager.applyPrivacyWindowFlag(this);
+    handleBack(this::handleBackPress);
+    buildChrome();
+    loadIntentTarget(getIntent());
+  }
+
+  @Override protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    loadIntentTarget(intent);
+  }
+
+  private int dp(int v) { return DesignUi.dp(this, v); }
+
+  private void buildChrome() {
+    LinearLayout root = DesignUi.column(this);
+    root.setBackgroundColor(DesignUi.BG);
+    root.setFitsSystemWindows(true);
+
+    // Compact top identity + route status header
+    LinearLayout header = DesignUi.row(this);
+    header.setGravity(Gravity.CENTER_VERTICAL);
+    header.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+    Button backHome = compactActionButton("返回", false, this::persistAndFinish);
+    header.addView(backHome, new LinearLayout.LayoutParams(-2, dp(36)));
+
+    LinearLayout titleCol = DesignUi.column(this);
+    titleCol.setPadding(dp(10), 0, dp(8), 0);
+    titleView = ReferenceUi.crisp(ReferenceUi.workspaceText(this, "电脑互通浏览器", 15, DesignUi.TEXT, true));
+    titleView.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
+    titleView.setSingleLine(true);
+    titleView.setEllipsize(TextUtils.TruncateAt.END);
+    titleCol.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
+
+    routePill = ReferenceUi.crisp(ReferenceUi.workspaceText(this, routeBadgeText, 11, ReferenceUi.secondaryInk(), false));
+    routePill.setSingleLine(true);
+    routePill.setEllipsize(TextUtils.TruncateAt.END);
+    titleCol.addView(routePill, new LinearLayout.LayoutParams(-1, -2));
+    header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+    Button vaultBtn = compactActionButton("2FA", false, this::openSyncedVault);
+    header.addView(vaultBtn, new LinearLayout.LayoutParams(-2, dp(36)));
+
+    Button pushBtn = compactActionButton("回传", true, this::pushBackToPc);
+    LinearLayout.LayoutParams pushLp = new LinearLayout.LayoutParams(-2, dp(36));
+    pushLp.leftMargin = dp(6);
+    header.addView(pushBtn, pushLp);
+
+    root.addView(header, new LinearLayout.LayoutParams(-1, -2));
+
+    View topDivider = new View(this);
+    topDivider.setBackgroundColor(ReferenceUi.dividerColor());
+    root.addView(topDivider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+
+    progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    progressBar.setMax(100);
+    progressBar.setVisibility(View.GONE);
+    root.addView(progressBar, new LinearLayout.LayoutParams(-1, dp(2)));
+
+    statusBanner = ReferenceUi.prose(ReferenceUi.workspaceText(this, "", 12, ReferenceUi.secondaryInk(), false));
+    statusBanner.setPadding(dp(14), dp(6), dp(14), dp(6));
+    statusBanner.setVisibility(View.GONE);
+    root.addView(statusBanner, new LinearLayout.LayoutParams(-1, -2));
+
+    webContainer = new FrameLayout(this);
+    webContainer.setBackgroundColor(DesignUi.BG);
+    root.addView(webContainer, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+    View bottomDivider = new View(this);
+    bottomDivider.setBackgroundColor(ReferenceUi.dividerColor());
+    root.addView(bottomDivider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+
+    // Bottom Quark-style floating address + nav bar
+    LinearLayout bottomBar = DesignUi.row(this);
+    bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+    bottomBar.setPadding(dp(10), dp(8), dp(10), dp(10));
+
+    Button navBack = compactActionButton("‹", false, () -> {
+      if (browser != null && browser.canGoBack()) browser.goBack();
+    });
+    bottomBar.addView(navBack, new LinearLayout.LayoutParams(dp(40), dp(40)));
+
+    Button navFwd = compactActionButton("›", false, () -> {
+      if (browser != null && browser.canGoForward()) browser.goForward();
+    });
+    LinearLayout.LayoutParams fwdLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+    fwdLp.leftMargin = dp(6);
+    bottomBar.addView(navFwd, fwdLp);
+
+    addressInput = new EditText(this);
+    addressInput.setSingleLine(true);
+    addressInput.setHint("输入网址或搜索…");
+    addressInput.setTextSize(14f);
+    addressInput.setTextColor(DesignUi.TEXT);
+    addressInput.setHintTextColor(ReferenceUi.secondaryInk());
+    addressInput.setImeOptions(EditorInfo.IME_ACTION_GO);
+    addressInput.setPadding(dp(14), dp(6), dp(14), dp(6));
+    addressInput.setBackground(new ReferenceSurfaces.AdaptiveSurface(this, 18, 0xfff2f3f7, 0xff22252e, 0x33000000, 0x55ffffff));
+    addressInput.setOnEditorActionListener((v, actionId, ev) -> {
+      if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+        navigateUserInput(addressInput.getText().toString());
+        return true;
+      }
+      return false;
+    });
+    LinearLayout.LayoutParams addrLp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+    addrLp.leftMargin = dp(8);
+    addrLp.rightMargin = dp(8);
+    bottomBar.addView(addressInput, addrLp);
+
+    Button reloadBtn = compactActionButton("刷新", false, () -> {
+      if (browser != null) browser.reload();
+    });
+    bottomBar.addView(reloadBtn, new LinearLayout.LayoutParams(-2, dp(40)));
+
+    root.addView(bottomBar, new LinearLayout.LayoutParams(-1, -2));
+    setContentView(root);
+  }
+
+  private Button compactActionButton(String text, boolean primary, Runnable action) {
+    Button btn = DesignUi.button(this, text, primary, action);
+    btn.setMinWidth(0);
+    btn.setMinimumWidth(0);
+    btn.setMinHeight(0);
+    btn.setMinimumHeight(0);
+    btn.setPadding(dp(12), 0, dp(12), 0);
+    btn.setTextSize(13f);
+    btn.setAllCaps(false);
+    if (primary) {
+      int fill = AppAppearance.warm() ? 0xff8c4918 : 0xff0068d9;
+      btn.setTextColor(AppAppearance.warm() ? 0xfffffdf9 : 0xffffffff);
+      btn.setBackground(new ReferenceSurfaces.AdaptiveSurface(this, 18, fill, fill, 0, 0));
+    } else {
+      btn.setTextColor(DesignUi.TEXT);
+      int lightFill = AppAppearance.warm() ? 0xfff3ece1 : 0xfff2f3f7;
+      int lightStroke = AppAppearance.warm() ? 0xff9b8470 : 0xff8a8a94;
+      btn.setBackground(new ReferenceSurfaces.AdaptiveSurface(this, 18, lightFill, 0xff2a2a2f, lightStroke, 0xff70707b));
+    }
+    return btn;
+  }
+
+  private void loadIntentTarget(Intent intent) {
+    if (intent == null) { finish(); return; }
+    String targetUuid = intent.getStringExtra(EXTRA_SYNC_UUID);
+    if (targetUuid == null || targetUuid.trim().isEmpty()) { finish(); return; }
+    if (!syncUuid.isEmpty() && !syncUuid.equals(targetUuid.trim())) {
+      LIVE.remove(syncUuid, this);
+      teardownSession();
+    }
+    syncUuid = targetUuid.trim();
+    mirrorOnly = intent.getBooleanExtra(EXTRA_MIRROR_ONLY, false);
+    String explicitUrl = intent.getStringExtra(EXTRA_OPEN_URL);
+    LIVE.put(syncUuid, this);
+
+    SyncedEnvironmentCatalog catalog = SyncedEnvironmentCatalog.get(this);
+    record = catalog.find(syncUuid);
+    payload = catalog.loadPayload(syncUuid);
+    if (record == null) {
+      showBanner("未找到该电脑同步环境，请先在「电脑互通」栏同步。");
+      return;
+    }
+    String headerTitle = mirrorOnly ? (record.name + "（镜像只读）") : record.name;
+    titleView.setText(headerTitle);
+    if (mirrorOnly) {
+      showBanner("镜像只读模式：当前电脑端可能也在使用此环境，请注意同 Cookie 撞号风险。");
+    } else {
+      showBanner("");
+    }
+    String startUrl = resolveStartUrl(explicitUrl);
+    currentUrl = startUrl;
+    addressInput.setText(startUrl);
+    setupTunnelAndBrowser(startUrl);
+  }
+
+  private String resolveStartUrl(String explicitUrl) {
+    if (explicitUrl != null && BrowserAddressPolicy.allowed(explicitUrl)) return explicitUrl;
+    if (payload != null) {
+      JSONObject tabs = payload.optJSONObject("tabs");
+      if (tabs != null) {
+        JSONArray urls = tabs.optJSONArray("urls");
+        int idx = Math.max(0, tabs.optInt("activeIndex", 0));
+        if (urls != null && urls.length() > 0) {
+          String u = urls.optString(Math.min(idx, urls.length() - 1), "");
+          if (BrowserAddressPolicy.allowed(u)) return u;
+        }
+      }
+      JSONObject id = payload.optJSONObject("identity");
+      if (id != null) {
+        String h = id.optString("homeUrl", "");
+        if (BrowserAddressPolicy.allowed(h)) return h;
+      }
+    }
+    return record != null && BrowserAddressPolicy.allowed(record.homeUrl)
+        ? record.homeUrl
+        : BrowserAddressPolicy.home();
+  }
+
+  private void setupTunnelAndBrowser(String startUrl) {
+    routePill.setText("正在建立安全线路…");
+    io.execute(() -> {
+      LumaProxyTunnel createdTunnel = null;
+      String badge;
+      boolean preferPc = record != null && record.preferPcTunnel;
+      LumaLinkStore.TrustedPeer peer = LumaLinkManager.resolvePeerFor(this, record != null ? record.peerNodeId : "");
+      JSONObject net = payload != null ? payload.optJSONObject("network") : null;
+      JSONObject std = net != null ? net.optJSONObject("standard") : null;
+
+      if (preferPc && peer != null) {
+        try {
+          LumaLinkNode.ensureStartedBlocking(this);
+          createdTunnel = LumaProxyTunnel.startPcTunnel(this, peer, syncUuid);
+          String geo = record != null ? record.geoSummary() : "";
+          badge = "电脑同 IP 隧道 · " + peer.name + (geo.isEmpty() ? "" : " · " + geo);
+        } catch (IOException e) {
+          createdTunnel = null;
+          badge = "电脑隧道暂不可用";
+        }
+      } else {
+        badge = "";
+      }
+
+      if (createdTunnel == null && std != null && !std.optString("host", "").isEmpty()) {
+        try {
+          createdTunnel = LumaProxyTunnel.startStandardProxy(this, std);
+          badge = "独立同步代理 · " + std.optString("scheme", "http").toUpperCase(java.util.Locale.ROOT) + " " + std.optString("host", "");
+        } catch (IOException ignored) {
+          createdTunnel = null;
+        }
+      }
+      if (createdTunnel == null) {
+        badge = "随身直连（未配置独立代理）";
+      }
+
+      LumaProxyTunnel readyTunnel = createdTunnel;
+      String readyBadge = badge;
+      main.post(() -> {
+        if (destroyed || isFinishing()) {
+          if (readyTunnel != null) readyTunnel.close();
+          return;
+        }
+        if (tunnel != null) tunnel.close();
+        tunnel = readyTunnel;
+        routeBadgeText = readyBadge;
+        routePill.setText(readyBadge);
+        initCefriumAndInjectCookies(startUrl);
+      });
+    });
+  }
+
+  private void initCefriumAndInjectCookies(String startUrl) {
+    try {
+      CefriumEngine.ensureInitialized(this);
+      String profileName = SyncedEnvironmentCatalog.profileNameFor(syncUuid);
+      profile = CefriumProfile.get(profileName);
+      profile.setWebRtcIpHandlingPolicy(CefriumWebRtcIpPolicy.DISABLE_NON_PROXIED_UDP);
+      if (tunnel != null) {
+        profile.setProxy(CefriumProxyMode.FIXED, tunnel.cefriumProxyRule());
+      } else {
+        profile.setProxy(CefriumProxyMode.SYSTEM, "");
+      }
+
+      List<BrowserCookieCodec.Entry> syncCookies = payload != null
+          ? LumaLinkProtocol.syncCookiesToEntries(payload.optJSONArray("cookies"))
+          : List.of();
+      if (syncCookies.isEmpty()) {
+        attachAndLoadBrowser(startUrl);
+        return;
+      }
+      CefriumCookieManager cm = profile.getCookieManager();
+      AtomicInteger remaining = new AtomicInteger(syncCookies.size());
+      Runnable finishInject = () -> cm.flush(() -> main.post(() -> {
+        if (!destroyed && !isFinishing()) attachAndLoadBrowser(startUrl);
+      }));
+      for (BrowserCookieCodec.Entry c : syncCookies) {
+        String targetUrl = BrowserCookieCodec.targetUrl(c);
+        String header = BrowserCookieCodec.toSetCookieHeader(c);
+        if (targetUrl.isEmpty() || header.isEmpty()) {
+          if (remaining.decrementAndGet() == 0) finishInject.run();
+          continue;
+        }
+        try {
+          cm.setCookie(targetUrl, header, ok -> {
+            if (remaining.decrementAndGet() == 0) finishInject.run();
+          });
+        } catch (RuntimeException err) {
+          if (remaining.decrementAndGet() == 0) finishInject.run();
+        }
+      }
+    } catch (Exception | LinkageError err) {
+      showBanner("独立 Chromium 启动失败：" + (err.getMessage() == null ? "请重试" : err.getMessage()));
+    }
+  }
+
+  private void attachAndLoadBrowser(String startUrl) {
+    if (profile == null) return;
+    if (browser == null) {
+      browser = CefriumBrowser.createWithSurface(this, profile);
+      try {
+        browser.setDarkMode(AppAppearance.webDark());
+        browser.setBackgroundColor(ReferenceUi.canvasBg());
+        browser.setDialogActivity(this);
+      } catch (RuntimeException ignored) {}
+      browser.setNavigationClient(new CefriumNavigationClient() {
+        @Override public void onUrlChanged(CefriumBrowser source, String url) {
+          main.post(() -> {
+            if (destroyed || url == null) return;
+            currentUrl = url;
+            if (!addressInput.isFocused()) addressInput.setText(url);
+          });
+        }
+        @Override public void onProgressChanged(CefriumBrowser source, int value) {
+          main.post(() -> {
+            if (destroyed) return;
+            progressBar.setProgress(value);
+            progressBar.setVisibility(value > 0 && value < 100 ? View.VISIBLE : View.GONE);
+          });
+        }
+        @Override public void onLoadError(CefriumBrowser source, CefriumLoadError error) {
+          if (error == null || BrowserStabilityPolicy.isIgnorableLoadError(error.getErrorCode())) return;
+          main.post(() -> {
+            if (!destroyed) {
+              showBanner(BrowserStabilityPolicy.describeLoadError(error.getErrorCode(), error.getDescription()));
+            }
+          });
+        }
+      });
+      browser.setChromeClient(new CefriumChromeClient() {
+        @Override public void onTitleChanged(CefriumBrowser source, String title) {
+          main.post(() -> {
+            if (destroyed || record == null) return;
+            if (title != null && !title.trim().isEmpty()) {
+              String pageTitle = record.name + " · " + title.trim();
+              titleView.setText(pageTitle);
+            }
+          });
+        }
+      });
+      webContainer.removeAllViews();
+      FrameLayout surface = browser.getSurfaceContainer();
+      if (surface != null) {
+        if (surface.getParent() instanceof android.view.ViewGroup) {
+          ((android.view.ViewGroup) surface.getParent()).removeView(surface);
+        }
+        webContainer.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+      }
+      browser.onResume();
+    }
+    SyncedEnvironmentCatalog.get(this).markOpened(syncUuid, !mirrorOnly);
+    browser.loadUrl(startUrl);
+  }
+
+  private void navigateUserInput(String raw) {
+    String trimmed = raw == null ? "" : raw.trim();
+    if (trimmed.isEmpty()) return;
+    String url;
+    try {
+      url = BrowserAddressPolicy.normalizeInput(trimmed);
+      if (!BrowserAddressPolicy.allowed(url)) url = QrScanPolicy.searchUrl(trimmed);
+    } catch (IllegalArgumentException bad) {
+      url = QrScanPolicy.searchUrl(trimmed);
+    }
+    currentUrl = url;
+    addressInput.setText(url);
+    addressInput.clearFocus();
+    if (browser != null) browser.loadUrl(url);
+  }
+
+  private void openSyncedVault() {
+    DeviceLinkComposeSheets.showSyncedVaultSheet(this, syncUuid);
+  }
+
+  private void pushBackToPc() {
+    if (mirrorOnly) {
+      showBanner("镜像只读模式默认不主动覆盖电脑端；如需接力请在首页选择「从电脑接力」。");
+      return;
+    }
+    showBanner("正在提取实时 Cookie 并加密回传至电脑…");
+    exportLiveCookies(cookies -> {
+      List<String> urls = new ArrayList<>();
+      if (currentUrl != null && !currentUrl.isEmpty()) urls.add(currentUrl);
+      SyncedEnvironmentCatalog.get(this).updateLiveBrowserState(syncUuid, urls, 0, cookies);
+      LumaLinkManager.pushEnvToPc(this, syncUuid, false, (ok, val, msg) -> {
+        if (!destroyed) showBanner(msg);
+      });
+    });
+  }
+
+  private interface CookieCallback { void onCookies(List<BrowserCookieCodec.Entry> cookies); }
+
+  private void exportLiveCookies(CookieCallback callback) {
+    if (browser == null) {
+      callback.onCookies(null);
+      return;
+    }
+    try {
+      browser.executeDevToolsMethod("Network.getAllCookies", "{}", (ok, result) -> main.post(() -> {
+        if (ok && result != null && !result.isEmpty()) {
+          callback.onCookies(BrowserCookieCodec.parseCdpCookies(result));
+        } else {
+          callback.onCookies(null);
+        }
+      }));
+    } catch (RuntimeException err) {
+      callback.onCookies(null);
+    }
+  }
+
+  private void persistStateAndClose(CountDownLatch done) {
+    exportLiveCookies(cookies -> {
+      List<String> urls = new ArrayList<>();
+      if (currentUrl != null && !currentUrl.isEmpty()) urls.add(currentUrl);
+      SyncedEnvironmentCatalog.get(this).updateLiveBrowserState(syncUuid, urls, 0, cookies);
+      if (profile != null) {
+        try { profile.getCookieManager().flush(() -> {}); } catch (RuntimeException ignored) {}
+      }
+      if (done != null) done.countDown();
+      finish();
+    });
+  }
+
+  private void persistAndFinish() {
+    persistStateAndClose(null);
+  }
+
+  private void handleBackPress() {
+    if (browser != null && browser.canGoBack()) {
+      browser.goBack();
+    } else {
+      persistAndFinish();
+    }
+  }
+
+  private void showBanner(String msg) {
+    if (msg == null || msg.trim().isEmpty()) {
+      statusBanner.setVisibility(View.GONE);
+    } else {
+      statusBanner.setText(msg.trim());
+      statusBanner.setVisibility(View.VISIBLE);
+    }
+  }
+
+  private void teardownSession() {
+    if (browser != null) {
+      try { browser.onPause(); } catch (RuntimeException ignored) {}
+      try { browser.close(); } catch (RuntimeException ignored) {}
+      browser = null;
+    }
+    if (tunnel != null) {
+      tunnel.close();
+      tunnel = null;
+    }
+    webContainer.removeAllViews();
+  }
+
+  @Override protected void onResume() {
+    super.onResume();
+    if (browser != null) {
+      try { browser.onResume(); } catch (RuntimeException ignored) {}
+    }
+  }
+
+  @Override protected void onPause() {
+    if (browser != null) {
+      try { browser.onPause(); } catch (RuntimeException ignored) {}
+    }
+    if (profile != null) {
+      try { profile.getCookieManager().flush(() -> {}); } catch (RuntimeException ignored) {}
+    }
+    super.onPause();
+  }
+
+  @Override protected void onDestroy() {
+    destroyed = true;
+    if (!syncUuid.isEmpty()) LIVE.remove(syncUuid, this);
+    teardownSession();
+    io.shutdownNow();
+    super.onDestroy();
+  }
+}

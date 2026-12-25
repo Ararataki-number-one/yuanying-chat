@@ -27,6 +27,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
   volatile long owner=1;boolean busy;int picker;byte[] pending;
   byte[] pendingExport;
   boolean pendingExportIsPcenv;
+  boolean pendingExportIsLpenv;
   private BackupComposeScreen screen;
   private Runnable pendingSheet;
   private boolean directExportPending;
@@ -37,7 +38,8 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
       byte[] encrypted=state.getByteArray(EXPORT_CIPHERTEXT);
       if(validExport(encrypted)){
         pendingExport=encrypted.clone();
-        pendingExportIsPcenv=EnvironmentBundleCodec.isPcenvFile(encrypted);
+        pendingExportIsLpenv=AgeV1Codec.isAgeV1File(encrypted);
+        pendingExportIsPcenv=!pendingExportIsLpenv&&EnvironmentBundleCodec.isPcenvFile(encrypted);
       }
     }else if(state!=null&&state.getBoolean(IMPORT_PICKER_PENDING))picker=IMPORT;
     screen=new BackupComposeScreen(this);
@@ -185,13 +187,14 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,creating?"加密备份":"打开加密备份");
     dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     LinearLayout card=ReferenceUi.modalGroup(this);
-    boolean openingPortable=!creating&&EnvironmentBundleCodec.isV2(pending);
-    int minLen=openingPortable?1:!creating&&EnvironmentBundleCodec.isPcenvFile(pending)?EnvironmentBundleCodec.MIN_PASSWORD_LEN:10;
-    String hint=openingPortable?"输入原口令，保留首尾空格":minLen+"–256 个字符";
+    boolean openingAge=!creating&&AgeV1Codec.isAgeV1File(pending);
+    boolean openingPortable=!creating&&!openingAge&&EnvironmentBundleCodec.isV2(pending);
+    int minLen=(openingAge||openingPortable)?1:!creating&&EnvironmentBundleCodec.isPcenvFile(pending)?EnvironmentBundleCodec.MIN_PASSWORD_LEN:10;
+    String hint=openingAge?"输入 .lpenv 加密口令（标准 age 格式）":openingPortable?"输入原口令，保留首尾空格":minLen+"–256 个字符";
     EditText password=ReferenceUi.modalInput(card,"备份密码","",hint,false);
     password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
     password.setSaveEnabled(false);
-    if(!openingPortable)password.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
+    if(!openingPortable&&!openingAge)password.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
     DesignUi.visiblePassword(password);
     ReferenceUi.PasswordMeter meter=creating?new ReferenceUi.PasswordMeter(this):null;
     if(meter!=null)card.addView(meter.view,new LinearLayout.LayoutParams(-1,-2));
@@ -224,7 +227,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     dialog.setOnDismissListener(d->{password.setText("");if(repeat!=null)repeat.setText("");});
     dialog.buttons("取消",dialog::dismiss,creating?"选择保存位置":"解密并预览",()->{
       int length=password.length();
-      if(length<minLen||(!openingPortable&&length>256)){
+      if(length<minLen||(!openingPortable&&!openingAge&&length>256)){
         if(meter!=null)meter.update(password.getText());
         else{error.setText(minLen==10?getString(R.string.backup_password_length_error):hint);error.setVisibility(View.VISIBLE);}
         if(password.getBackground() instanceof ReferenceUi.FieldWell)((ReferenceUi.FieldWell)password.getBackground()).setError(true);
@@ -248,6 +251,132 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
     password.requestFocus();
   }
+  void chooseLpenvExportSource(){
+    if(busy||picker!=0)return;
+    clearPending();busy=true;long serial=owner;message("正在读取可导出环境…");
+    worker.execute(()->{
+      List<SyncedEnvironmentCatalog.Record> synced=SyncedEnvironmentCatalog.get(this).list();
+      List<String> localNames=new ArrayList<>();
+      List<EnvironmentSpec.Identity> localIds=new ArrayList<>();
+      try{
+        if(!active(serial))return;
+        JSONArray rows=ProfileCatalog.get(this).list();
+        for(int i=0;i<rows.length();i++){
+          JSONObject row=rows.optJSONObject(i);
+          if(!AppSettings.selectable(row))continue;
+          localIds.add(new EnvironmentSpec.Identity(row.getInt("slot"),row.getInt("generation"),row.getString("environmentId")));
+          localNames.add(row.optString("name"));
+        }
+      }catch(Exception ignored){}
+      runOnUiThread(()->{
+        if(!active(serial))return;
+        busy=false;message("");
+        ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"导出跨端加密包 (.lpenv · age)").asSheet();
+        styleAppleSheet(dialog);
+        if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        LinearLayout list=DesignUi.column(this);
+        list.setBackground(sheetGroupCard());
+        list.setClipToOutline(true);
+        boolean any=false;
+        if(!synced.isEmpty()){
+          any=true;
+          SettingsWorkspaceStyle.row(this,list,"全部电脑同步环境（"+synced.size()+" 个）","完整保留桌面 46 项指纹 · 标准 age 加密","window",()->{
+            dialog.dismiss();
+            password(true,secret->exportLpenvSyncedAll(secret));
+          });
+          applyEnvMonogram(list,"电");
+        }
+        for(int i=0;i<localNames.size();i++){
+          any=true;
+          EnvironmentSpec.Identity id=localIds.get(i);
+          String nm=localNames.get(i);
+          SettingsWorkspaceStyle.row(this,list,nm,"导出本机环境为跨端 .lpenv 包","window",()->{
+            dialog.dismiss();
+            password(true,secret->exportLpenvLocalSlot(id,nm,secret));
+          });
+          applyEnvMonogram(list,nm);
+        }
+        if(any){
+          dialog.body.addView(list,new LinearLayout.LayoutParams(-1,-2));
+        }else{
+          dialog.body.addView(ReferenceUi.modalEmpty(this,"window","暂时没有可导出的环境","请先创建本机环境或从电脑同步环境后再导出 .lpenv。"),new LinearLayout.LayoutParams(-1,-2));
+        }
+        whenUnlocked(dialog::show);
+      });
+    });
+  }
+
+  private void exportLpenvSyncedAll(char[] secret){
+    if(busy||picker!=0){Arrays.fill(secret,'\0');return;}
+    busy=true;long serial=owner;message("正在生成标准 age 跨端加密包 (.lpenv)…");
+    worker.execute(()->{
+      byte[] encrypted=null;String error="";
+      try{
+        if(!active(serial))return;
+        List<JSONObject> payloads=SyncedEnvironmentCatalog.get(this).loadAllPayloads();
+        if(payloads.isEmpty())throw new IOException("当前没有已同步的电脑环境载荷");
+        encrypted=LumaLinkProtocol.encryptLpenvWithPassphrase(payloads,secret);
+      }catch(Exception failure){
+        error="导出 .lpenv 失败："+(failure.getMessage()==null?"请重试":failure.getMessage());
+      }finally{
+        Arrays.fill(secret,'\0');
+      }
+      byte[] ready=encrypted;String issue=error;
+      runOnUiThread(()->{
+        if(!active(serial)){if(ready!=null)Arrays.fill(ready,(byte)0);return;}
+        busy=false;
+        if(!issue.isEmpty()||ready==null){message(issue.isEmpty()?"导出失败":issue);return;}
+        pendingExport=ready;pendingExportIsPcenv=false;pendingExportIsLpenv=true;
+        chooseDestination("LumaPocket-Synced"+LumaLinkProtocol.LPENV_EXTENSION,"请选择 .lpenv 跨端加密包保存位置（"+Math.max(1,ready.length/1024)+" KB）");
+      });
+    });
+  }
+
+  private void exportLpenvLocalSlot(EnvironmentSpec.Identity expected,String envName,char[] secret){
+    if(busy||picker!=0){Arrays.fill(secret,'\0');return;}
+    busy=true;long serial=owner;message("正在打包本机环境为跨端 .lpenv（标准 age）…");
+    worker.execute(()->{
+      byte[] encrypted=null;String error="";String safeTag="env"+(expected.slot+1);
+      try{
+        if(!active(serial))return;
+        Context envCtx=Profiles.context(this,expected.slot);
+        EnvironmentSpecRuntime.requireIdentity(envCtx,expected);
+        JSONObject row=ProfileCatalog.get(this).item(expected.slot);
+        String name=row!=null?row.optString("name",envName):envName;
+        String group=row!=null?row.optString("group",""):"";
+        String note=row!=null?row.optString("note",""):"";
+        boolean fav=row!=null&&row.optBoolean("favorite",false);
+        String homeUrl=BrowserPreferences.home(envCtx);
+        List<EnvironmentVaultCodec.Entry> localVault=EnvironmentVaultStore.load(this,expected.slot);
+        List<LumaLinkProtocol.SyncVaultEntry> syncVault=new ArrayList<>(localVault.size());
+        for(EnvironmentVaultCodec.Entry e:localVault){
+          String url=e.domain.isEmpty()?"":"https://"+e.domain;
+          syncVault.add(new LumaLinkProtocol.SyncVaultEntry(e.id,e.title,url,e.domain,e.username,e.password,e.totpSecret,e.note,e.updatedAtMs,false));
+        }
+        ProfileChatPrefs chatPrefs=ProfileChatPrefs.read(this,expected.slot);
+        String proxyUrl=chatPrefs!=null?chatPrefs.proxy:"";
+        JSONObject payload=LumaLinkProtocol.buildLocalSlotPayload(
+            expected.environmentId,name,group,note,fav,homeUrl,
+            Collections.emptyList(),syncVault,new JSONArray(),null,proxyUrl,Collections.emptyList());
+        encrypted=LumaLinkProtocol.encryptLpenvWithPassphrase(Collections.singletonList(payload),secret);
+        String cleanTitle=name.replaceAll("[\\\\/:*?\"<>|\\s]+","-");
+        if(!cleanTitle.isEmpty())safeTag=cleanTitle;
+      }catch(Exception failure){
+        error="导出 .lpenv 失败："+(failure.getMessage()==null?"请重试":failure.getMessage());
+      }finally{
+        Arrays.fill(secret,'\0');
+      }
+      byte[] ready=encrypted;String issue=error;String tag=safeTag;
+      runOnUiThread(()->{
+        if(!active(serial)){if(ready!=null)Arrays.fill(ready,(byte)0);return;}
+        busy=false;
+        if(!issue.isEmpty()||ready==null){message(issue.isEmpty()?"导出失败":issue);return;}
+        pendingExport=ready;pendingExportIsPcenv=false;pendingExportIsLpenv=true;
+        chooseDestination("PocketChat-"+tag+LumaLinkProtocol.LPENV_EXTENSION,"请选择 .lpenv 跨端加密包保存位置（"+Math.max(1,ready.length/1024)+" KB）");
+      });
+    });
+  }
+
   void choosePcenvSource(boolean portableMode){
     if(busy||picker!=0)return;clearPending();busy=true;long serial=owner;message("正在读取环境列表…");
     worker.execute(()->{
@@ -393,6 +522,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
         if(!issue.isEmpty()||ready==null){message(issue.isEmpty()?"打包失败，请重试":issue);return;}
         pendingExport=ready;
         pendingExportIsPcenv=true;
+        pendingExportIsLpenv=false;
         chooseDestination("PocketChat-"+fileTag+".pcenv","请选择 .pcenv 迁移包保存位置（"+Math.max(1,ready.length/1024)+" KB）");
       });
     });
@@ -402,7 +532,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     if(busy||picker!=0){Arrays.fill(password,'\0');return;}busy=true;long serial=owner;message("正在加密配置…");
     worker.execute(()->{
       byte[] encrypted=null;String error="";try{if(!active(serial))return;Context source=Profiles.context(this,expected.slot);encrypted=EnvironmentConfigBackup.encrypt(EnvironmentConfigTransfer.capture(source,expected),password);}catch(Exception failure){error="配置读取或加密失败，未生成备份，请重试";}finally{Arrays.fill(password,'\0');}
-      byte[] ready=encrypted;String issue=error;runOnUiThread(()->{if(!active(serial)){if(ready!=null)Arrays.fill(ready,(byte)0);return;}busy=false;if(!issue.isEmpty()){message(issue);return;}pendingExport=ready;pendingExportIsPcenv=false;
+      byte[] ready=encrypted;String issue=error;runOnUiThread(()->{if(!active(serial)){if(ready!=null)Arrays.fill(ready,(byte)0);return;}busy=false;if(!issue.isEmpty()){message(issue);return;}pendingExport=ready;pendingExportIsPcenv=false;pendingExportIsLpenv=false;
         chooseDestination("PocketChat-环境配置.pocketcfg","请选择备份保存位置");
       });
     });
@@ -439,18 +569,18 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
     if(code!=RESULT_OK||data==null||data.getData()==null){if(request==EXPORT){clearPendingExport();message("已取消保存备份");}return;}Uri uri=data.getData();
     if(!"content".equals(uri.getScheme())||uri.getAuthority()==null||uri.getAuthority().startsWith(getPackageName()+".")){if(request==EXPORT)clearPendingExport();message("请选择系统文件提供者中的文件");return;}
     if(busy)return;busy=true;long serial=owner;
-    if(request==EXPORT){if(!validExport(pendingExport)){clearPendingExport();busy=false;message("备份任务已失效，请删除空文件后重新导出");return;}byte[] bytes=pendingExport;boolean isPcenv=pendingExportIsPcenv;pendingExport=null;pendingExportIsPcenv=false;message("正在保存备份…");worker.execute(()->{
+    if(request==EXPORT){if(!validExport(pendingExport)){clearPendingExport();busy=false;message("备份任务已失效，请删除空文件后重新导出");return;}byte[] bytes=pendingExport;boolean isPcenv=pendingExportIsPcenv;boolean isLpenv=pendingExportIsLpenv;pendingExport=null;pendingExportIsPcenv=false;pendingExportIsLpenv=false;message("正在保存备份…");worker.execute(()->{
       boolean written=false,verified=false;try{try(OutputStream stream=getContentResolver().openOutputStream(uri,"w")){if(stream==null)throw new IOException();stream.write(bytes);stream.flush();}written=true;
         try(InputStream stream=getContentResolver().openInputStream(uri)){byte[] reread=EnvironmentBundleCodec.readBounded(stream);try{verified=java.security.MessageDigest.isEqual(bytes,reread);}finally{Arrays.fill(reread,(byte)0);}}
       }catch(Exception ignored){}finally{Arrays.fill(bytes,(byte)0);}
-      boolean accepted=written,complete=verified;runOnUiThread(()->{if(!active(serial))return;busy=false;message(complete?(isPcenv?"环境迁移包 (.pcenv) 已保存并回读校验一致，请妥善保管加密密码。":"轻量模板备份已保存并读回核对，请保管密码。"):accepted?"文件已交给保存器，但读回未确认，请检查备份文件并重试。":"备份写入未完成，请删除不完整文件后重试");});
+      boolean accepted=written,complete=verified;runOnUiThread(()->{if(!active(serial))return;busy=false;message(complete?(isLpenv?"跨端加密包 (.lpenv · 标准 age) 已保存并回读校验一致，可直接导入 Windows LumaBrowse。":isPcenv?"环境迁移包 (.pcenv) 已保存并回读校验一致，请妥善保管加密密码。":"轻量模板备份已保存并读回核对，请保管密码。"):accepted?"文件已交给保存器，但读回未确认，请检查备份文件并重试。":"备份写入未完成，请删除不完整文件后重试");});
     });}else{message("正在读取备份…");worker.execute(()->{
       byte[] bytes=null;try{if(!active(serial))return;try(InputStream stream=getContentResolver().openInputStream(uri)){bytes=EnvironmentBundleCodec.readBounded(stream);}}catch(Exception ignored){}
       byte[] ready=bytes;runOnUiThread(()->{
         if(!active(serial)){if(ready!=null)Arrays.fill(ready,(byte)0);return;}
         busy=false;
         if(ready==null||ready.length==0){message("备份不可读取或超过体积上限，原环境未改变");return;}
-        if(EnvironmentBundleCodec.isV2(ready)&&!PocketRustCore.isNativeActive()){
+        if(!AgeV1Codec.isAgeV1File(ready)&&EnvironmentBundleCodec.isV2(ready)&&!PocketRustCore.isNativeActive()){
           Arrays.fill(ready,(byte)0);message("PCENV.v2 需要 Rust 内核，原环境未改变");return;
         }
         pending=ready;
@@ -461,25 +591,109 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
   void decrypt(char[] password){
     byte[] bytes=pending;pending=null;if(busy||bytes==null){Arrays.fill(password,'\0');message("请重新选择备份文件");return;}busy=true;long serial=owner;message("正在解密并验证…");
     worker.execute(()->{
-      boolean isPcenv=EnvironmentBundleCodec.isPcenvFile(bytes);
+      boolean isLpenv=AgeV1Codec.isAgeV1File(bytes);
+      boolean isPcenv=!isLpenv&&EnvironmentBundleCodec.isPcenvFile(bytes);
+      LumaLinkProtocol.LpenvBundle lpenvBundle=null;
       EnvironmentBundleCodec.Bundle bundle=null;
       EnvironmentConfigBackup.Config config=null;
       try{
         if(!active(serial))return;
-        if(isPcenv)bundle=EnvironmentBundleCodec.decrypt(bytes,password);
+        if(isLpenv)lpenvBundle=LumaLinkProtocol.decryptLpenvWithPassphrase(bytes,password);
+        else if(isPcenv)bundle=EnvironmentBundleCodec.decrypt(bytes,password);
         else config=EnvironmentConfigBackup.decrypt(bytes,password);
       }catch(Exception ignored){}
       finally{Arrays.fill(password,'\0');Arrays.fill(bytes,(byte)0);}
+      LumaLinkProtocol.LpenvBundle safeLpenv=lpenvBundle;
       EnvironmentBundleCodec.Bundle safeBundle=bundle;
       EnvironmentConfigBackup.Config safeConfig=config;
       runOnUiThread(()->{
         if(!active(serial))return;
         busy=false;
+        if(safeLpenv!=null){whenUnlocked(()->previewLpenv(safeLpenv));return;}
         if(safeBundle!=null){whenUnlocked(()->previewPcenv(safeBundle));return;}
         if(safeConfig!=null){whenUnlocked(()->preview(safeConfig));return;}
         message("密码不正确、文件已损坏或版本不支持，原环境未改变");
       });
     });
+  }
+
+  void previewLpenv(LumaLinkProtocol.LpenvBundle bundle){
+    SyncedEnvironmentCatalog catalog=SyncedEnvironmentCatalog.get(this);
+    int newCount=0,updateCount=0;
+    StringBuilder diffText=new StringBuilder();
+    for(int i=0;i<bundle.environments.size();i++){
+      JSONObject env=bundle.environments.get(i);
+      String uuid=env.optString("syncUuid","");
+      JSONObject id=env.optJSONObject("identity");
+      String name=id!=null?id.optString("name","电脑环境"):"电脑环境";
+      SyncedEnvironmentCatalog.Record existing=catalog.find(uuid);
+      if(existing==null)newCount++; else updateCount++;
+      if(i<6){
+        if(i>0)diffText.append('\n');
+        int cks=env.optJSONArray("cookies")!=null?env.optJSONArray("cookies").length():0;
+        int vts=env.optJSONArray("vault")!=null?env.optJSONArray("vault").length():0;
+        diffText.append(existing==null?"[新增] ":"[更新] ").append(name)
+            .append(" · ").append(cks).append(" Cookie · ").append(vts).append(" 账号/2FA");
+      }
+    }
+    if(bundle.environments.size()>6){
+      diffText.append("\n… 共 ").append(bundle.environments.size()).append(" 个环境");
+    }
+
+    ReferenceUi.Modal dialog=new ReferenceUi.Modal(this,"导入跨端加密包 (.lpenv · age)");
+    styleAppleSheet(dialog);
+    if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    LinearLayout summary=DesignUi.column(this);
+    summary.setBackground(sheetGroupCard());
+    summary.setPadding(dp(16),dp(4),dp(16),dp(4));
+    detailRow(summary,"包含内容",bundle.summaryText()).setTextIsSelectable(true);
+    detailRow(summary,"差异预览","新增 "+newCount+" 个 · 更新 "+updateCount+" 个");
+    detailRow(summary,"环境清单",diffText.toString()).setTextIsSelectable(true);
+    dialog.body.addView(summary,new LinearLayout.LayoutParams(-1,-2));
+
+    LinearLayout guarantee=ReferenceUi.modalBanner(this,"shield","导入至「电脑互通」独立栏，原 8 个本机环境零影响",
+        "所有 Cookie、2FA 凭据均以 AndroidKeyStore 加密存盘；桌面端 46 项指纹原样透传保留，账号冲突自动生成冲突副本。",true);
+    LinearLayout.LayoutParams gp=new LinearLayout.LayoutParams(-1,-2);
+    gp.topMargin=dp(10);
+    dialog.body.addView(guarantee,gp);
+
+    TextView error=ReferenceUi.modalErrorBanner(dialog.body);
+    dialog.buttons("取消",dialog::dismiss,"导入至「电脑互通」栏",()->{
+      if(busy)return;
+      busy=true;long serial=owner;dialog.primary().setEnabled(false);
+      error.setTextColor(appleSecondary());error.setText("正在加密导入跨端环境…");error.setVisibility(View.VISIBLE);dialog.resize();
+      worker.execute(()->{
+        int imported=0;String issue="";
+        try{
+          if(!active(serial))return;
+          for(JSONObject env:bundle.environments){
+            catalog.upsertPayload(env,"",false);
+            imported++;
+          }
+          LumaLinkManager.notifyListeners();
+        }catch(Exception failure){
+          issue=failure.getMessage()==null?"导入未完成，原环境未改变":failure.getMessage();
+        }
+        int doneCount=imported;String problem=issue;
+        runOnUiThread(()->{
+          if(!active(serial))return;
+          busy=false;
+          if(!problem.isEmpty()){
+            if(dialog.isShowing()){
+              dialog.primary().setEnabled(true);error.setTextColor(appleRedText());error.setText(problem);
+              error.setVisibility(View.VISIBLE);ReferenceUi.hapticReject(dialog.root);dialog.resize();
+            }else message(problem);
+            return;
+          }
+          ReferenceUi.hapticConfirm(dialog.root);
+          dialog.dismiss();
+          message("已成功导入 "+doneCount+" 个跨端环境至「电脑互通」栏，本机 8 个原生槽位零受影响！");
+        });
+      });
+    });
+    styleGrayButton((Button)dialog.footer.getChildAt(0));
+    stylePrimary(dialog.primary());
+    dialog.show();
   }
 
   void previewPcenv(EnvironmentBundleCodec.Bundle bundle){

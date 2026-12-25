@@ -411,8 +411,8 @@ internal object SettingsComposeSheets {
                 onDismissRequest = { showNotes = false },
                 title = "PocketChat $version",
                 message = s(
-                    "紧急修复全应用弹窗（视频与图文下载、网盘解析、新建/自定义模块、重命名空间、问题与建议、分组与备注等）在真机弹出软键盘时发生的双重 IME 避让挤压与底部大面积黑区问题；并补齐表单输入框聚焦自动滚动进视野（BringIntoView）与视频解析提示收口排版。",
-                    "Hotfix for double-IME keyboard inset collapse across all modal bottom sheets (Video & Cloud Drive downloaders, custom module import, workspace customization, Feedback, and space notes), plus automatic input focus scroll-into-view and video parser card layout polish."
+                    "LumaBrowse × PocketChat 双端互联 Phase 1 正式上线：接入 Iroh 1.7 端到端加密节点与扫码配对；首页新增「本机环境｜电脑互通」双栏（原 8 个本机环境 100% 保留不变，电脑同步环境独立动态隔离不限数量）；支持电脑同 IP 代理隧道、防撞号接力、2FA 账号库冲突副本同步与标准 age 离线跨端加密包互导。",
+                    "LumaBrowse × PocketChat Device Link Phase 1: Iroh 1.7 encrypted P2P node & QR pairing, isolated Local Spaces | PC Link home switcher (preserving all 8 local spaces untouched while supporting unlimited synced PC profiles), PC same-IP proxy tunnel, anti-collision handoff, 2FA vault sync with conflict copies, and standard age offline bundle transfer."
                 ),
                 buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
             )

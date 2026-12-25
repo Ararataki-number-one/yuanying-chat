@@ -113,6 +113,11 @@ final class BrowserActionsUi {
       a.go(parsed.normalizedUrl);
       return;
     }
+    if(parsed.kind==QrScanPolicy.Kind.LUMA_PAIR){
+      ReferenceUi.hapticConfirm(a.root);
+      DeviceLinkComposeSheets.showPastePairUriSheet(a,parsed.rawText);
+      return;
+    }
     ReferenceUi.hapticConfirm(a.root);
     BrowserSheetsUi.showQrResultSheet(a,parsed);
   }

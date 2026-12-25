@@ -75,8 +75,13 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
 
     private var revision by mutableIntStateOf(0)
     private var refreshing by mutableStateOf(false)
+    private var spaceSection by mutableIntStateOf(0) // 0 = 本机环境 (slot 0..7 untouched), 1 = 电脑互通 (unlimited)
     fun refresh() { revision++ }
     fun finishRefresh() { refreshing = false }
+    fun selectSpaceSection(section: Int) {
+        spaceSection = if (section == 1) 1 else 0
+        revision++
+    }
 
     fun view() = ComposeView(host).apply {
         setContent { PocketGlasmioTheme { Workbench() } }
@@ -115,9 +120,16 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
     private fun environments(list: LazyListState): PocketPage {
         revision
         val t = workspaceStrings()
+        val pcMode = spaceSection == 1
+        DisposableEffect(Unit) {
+            val listener = Runnable { refresh() }
+            LumaLinkManager.addListener(listener)
+            LumaLinkManager.startIfPaired(host)
+            onDispose { LumaLinkManager.removeListener(listener) }
+        }
         val model = host.workbench
-        val selecting = host.selecting
-        val inspected = model.inspected
+        val selecting = !pcMode && host.selecting
+        val inspected = if (pcMode) null else model.inspected
         val filters = remember(revision) { host.filters.toList() }
         val filter = host.activeFilter
         val notice = host.notice
@@ -125,9 +137,28 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val preparing = host.preparing
         val swipes = rememberGlasmioSwipeActionsState()
         val selectedCount = host.selectedIds.size
-        val subtitle = if (selecting) t("已选 ${selectedCount} 个", "$selectedCount selected") else
-            t("${model.total} / ${Profiles.MAX} 个环境 · ${model.activeCount} 个运行中",
-                "${model.total} / ${Profiles.MAX} spaces · ${model.activeCount} running")
+        val syncedPeers = remember(revision) { LumaLinkStore.listTrustedPeers(host) }
+        val syncedEnvs = remember(revision) { SyncedEnvironmentCatalog.get(host).list() }
+        val primaryPeer = syncedPeers.firstOrNull()
+        val primaryTele = remember(revision, primaryPeer?.nodeId) {
+            LumaLinkNode.telemetry(primaryPeer?.nodeId)
+        }
+        val subtitle = when {
+            pcMode && primaryPeer != null -> t(
+                "${syncedEnvs.size} 个同步环境 · ${primaryPeer.name} · ${DeviceLinkComposeSheets.peerTransportLabel(primaryTele.kind, primaryTele.rttMs, t)}",
+                "${syncedEnvs.size} synced · ${primaryPeer.name} · ${DeviceLinkComposeSheets.peerTransportLabel(primaryTele.kind, primaryTele.rttMs, t)}"
+            )
+            pcMode && syncedEnvs.isNotEmpty() -> t(
+                "${syncedEnvs.size} 个已导入电脑环境 · 独立隔离",
+                "${syncedEnvs.size} imported PC spaces · Isolated"
+            )
+            pcMode -> t("未配对电脑 · 独立隔离不影响本机 8 槽位", "Not paired · Isolated from 8 local spaces")
+            selecting -> t("已选 ${selectedCount} 个", "$selectedCount selected")
+            else -> t(
+                "${model.total} / ${Profiles.MAX} 个环境 · ${model.activeCount} 个运行中",
+                "${model.total} / ${Profiles.MAX} spaces · ${model.activeCount} running"
+            )
+        }
         val wide = wideWorkbench()
         PocketThemeState.revision
         val detailed = AppSettings.HOME_MODE_DETAILED == AppSettings.homeCardMode(host)
@@ -189,7 +220,19 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             }
             uiList to byKey
         }
-        val actions = if (selecting) {
+        val actions = if (pcMode) {
+            listOf(
+                headerIcon("arrow.trianglehead.2.clockwise.rotate.90", t("同步电脑环境", "Sync PC spaces")) {
+                    LumaLinkManager.syncAllPeers(host) { ok, _, msg ->
+                        host.showNotice(msg, !ok)
+                        refresh()
+                    }
+                },
+                headerIcon("desktopcomputer", t("设备互联", "Device Link")) {
+                    DeviceLinkComposeSheets.showDeviceLinkSheet(host)
+                },
+            )
+        } else if (selecting) {
             val done = t("完成", "Done")
             listOf(GlasmioHeaderAction("done", done, done, { host.setSelecting(false) }) {
                 Text(done, style = IosTypography.headline, maxLines = 1)
@@ -199,16 +242,31 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             if (!preparing) add(headerIcon("plus", t("新建环境", "Create environment")) { host.createWindow() })
         }
 
-        BackHandler(selecting || filter.isNotEmpty()) {
-            if (selecting) host.setSelecting(false) else filter("")
+        BackHandler(selecting || filter.isNotEmpty() || pcMode) {
+            when {
+                pcMode -> selectSpaceSection(0)
+                selecting -> host.setSelecting(false)
+                else -> filter("")
+            }
         }
-        LaunchedEffect(selecting, filter) { swipes.close() }
+        LaunchedEffect(selecting, filter, pcMode) { swipes.close() }
         return PocketPage(
             host, AppHub.ENVIRONMENTS, t("环境", "Spaces"), subtitle, actions,
             refreshing = refreshing,
-            onRefresh = { refreshing = true; host.refresh() },
+            onRefresh = {
+                refreshing = true
+                if (pcMode) {
+                    LumaLinkManager.syncAllPeers(host) { ok, _, msg ->
+                        finishRefresh()
+                        host.showNotice(msg, !ok)
+                        refresh()
+                    }
+                } else {
+                    host.refresh()
+                }
+            },
             listState = list,
-            subtitleTrailing = if (!selecting && !wide && spaceRows.isNotEmpty()) ({
+            subtitleTrailing = if (!pcMode && !selecting && !wide && spaceRows.isNotEmpty()) ({
                 CardModeToggle(detailed, t) { nextDetailed ->
                     AppSettings.setHomeCardMode(
                         host,
@@ -217,16 +275,51 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     if (nextDetailed) host.requestSnapshot()
                 }
             }) else null,
-            inspector = if (!selecting && inspected != null) ({ Inspector(inspected, t) }) else null,
+            inspector = if (!pcMode && !selecting && inspected != null) ({ Inspector(inspected, t) }) else null,
         ) { tablet ->
-            if (selecting) item("selection", contentType = "selection") { SelectionTools(t) }
-            if (preparing) item("preparing", contentType = "preparing") {
-                Text(t("正在准备新环境…", "Preparing environment…"), style = IosTypography.subheadline)
+            if (!selecting) {
+                item("spaceSectionSwitcher", contentType = "spaceSectionSwitcher") {
+                    PocketSegmentedControl(
+                        items = listOf(
+                            0 to t("本机环境", "Local spaces"),
+                            1 to t("电脑互通", "PC Link"),
+                        ),
+                        selected = spaceSection,
+                        onSelected = { selectSpaceSection(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             if (notice.isNotBlank()) item("notice", contentType = "notice") {
                 val colors = LocalGlassColors.current
                 Text(notice, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = if (noticeError) colors.destructive else colors.secondaryContent, style = IosTypography.subheadline)
+            }
+            if (pcMode) {
+                if (primaryPeer == null && syncedEnvs.isEmpty()) {
+                    item("pcUnpairedEmpty", contentType = "pcUnpairedEmpty") {
+                        PcSyncUnpairedCard(t)
+                    }
+                } else {
+                    if (primaryPeer != null) {
+                        item("pcStatusCard", contentType = "pcStatusCard") {
+                            PcSyncStatusCard(primaryPeer, primaryTele, syncedEnvs.size, t)
+                        }
+                    }
+                    if (syncedEnvs.isEmpty()) {
+                        item("pcPairedNoEnvs", contentType = "pcPairedNoEnvs") {
+                            PcSyncEmptyListCard(t)
+                        }
+                    } else {
+                        items(syncedEnvs, key = { "pc_" + it.syncUuid }, contentType = { "pcSyncedEnv" }) { rec ->
+                            PcSyncedEnvCard(rec, t)
+                        }
+                    }
+                }
+            } else {
+            if (selecting) item("selection", contentType = "selection") { SelectionTools(t) }
+            if (preparing) item("preparing", contentType = "preparing") {
+                Text(t("正在准备新环境…", "Preparing environment…"), style = IosTypography.subheadline)
             }
             if (filters.isNotEmpty()) item("filters", contentType = "filters") { Filters(t, filters, filter) }
             items(taskRows, key = { "task" + it.key }, contentType = { "task" }) { task ->
@@ -279,6 +372,267 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     spaceRows.forEachIndexed { index, uiRow ->
                         key(uiRow.key) { Space(uiRow, rowByKey, false, false, index > 0, selecting, swipes, t) }
                     }
+                }
+            }
+            }
+        }
+    }
+
+    @Composable
+    private fun PcSyncUnpairedCard(t: WorkspaceStrings) {
+        val colors = LocalGlassColors.current
+        GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
+            Column(
+                Modifier.fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SfIcon("desktopcomputer", null, size = 22.dp, tint = pluginInteractiveAccent())
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            t("与电脑 LumaBrowse 加密互通", "Link with LumaBrowse PC"),
+                            style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.content,
+                        )
+                        Text(
+                            t("不限数量同步环境 · 同 IP 隧道 · 防撞号接力", "Unlimited synced spaces · Same-IP tunnel · Handoff"),
+                            style = PocketType.rowSubtitle,
+                            color = colors.secondaryContent,
+                        )
+                    }
+                }
+                Text(
+                    t(
+                        "独立运行于本机 8 个环境之外：电脑端一键勾选同步窗口后，手机端可 100% 复用电脑住宅代理出口 IP，并在 2FA 账号库中直接查看实时验证码。",
+                        "Completely isolated from your 8 local spaces. Reuse your computer's exact proxy exit IP over encrypted QUIC and sync accounts & 2FA seamlessly."
+                    ),
+                    style = IosTypography.subheadline,
+                    color = colors.secondaryContent,
+                )
+                PocketLinkPrimaryButton(
+                    label = t("扫码连接电脑", "Scan PC QR code"),
+                    icon = "qrcode",
+                    onClick = { host.startDeviceLinkQrScan() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PocketLinkSecondaryButton(
+                        label = t("粘贴配对链接", "Paste link"),
+                        onClick = { DeviceLinkComposeSheets.showPastePairUriSheet(host, "") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    PocketLinkSecondaryButton(
+                        label = t("导入跨端包", "Import bundle"),
+                        onClick = { host.startActivity(android.content.Intent(host, EnvironmentConfigBackupActivity::class.java)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun PcSyncStatusCard(
+        peer: LumaLinkStore.TrustedPeer,
+        tele: LumaLinkNode.PeerTelemetry,
+        envCount: Int,
+        t: WorkspaceStrings,
+    ) {
+        val colors = LocalGlassColors.current
+        val badge = DeviceLinkComposeSheets.peerTransportLabel(tele.kind, tele.rttMs, t)
+        val tone = DeviceLinkComposeSheets.peerStatusTone(tele.kind)
+        GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
+            Column(
+                Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SfIcon("desktopcomputer", null, size = 22.dp, tint = pluginInteractiveAccent())
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            peer.name,
+                            style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            t("已同步 $envCount 个环境 · 与本机隔离", "$envCount synced · Isolated"),
+                            style = PocketType.rowSubtitle,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    SemanticStatusPill(badge, tone)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PocketLinkPrimaryButton(
+                        label = t("立即同步", "Sync now"),
+                        compact = true,
+                        onClick = {
+                            LumaLinkManager.syncAllPeers(host) { ok, _, msg ->
+                                host.showNotice(msg, !ok)
+                                refresh()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    PocketLinkSecondaryButton(
+                        label = t("2FA 账号库", "2FA Vault"),
+                        compact = true,
+                        onClick = { DeviceLinkComposeSheets.showSyncedVaultSheet(host, null) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    PocketLinkSecondaryButton(
+                        label = t("管理", "Manage"),
+                        compact = true,
+                        onClick = { DeviceLinkComposeSheets.showDeviceLinkSheet(host) },
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun PcSyncEmptyListCard(t: WorkspaceStrings) {
+        val colors = LocalGlassColors.current
+        GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
+            Column(
+                Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    t("电脑端暂未勾选同步环境", "No desktop environments synced yet"),
+                    style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.content,
+                )
+                Text(
+                    t(
+                        "在电脑 LumaBrowse 右键任意窗口选择「同步到手机」，或点击右上角刷新同步，即可直接在这里一键打开。",
+                        "In LumaBrowse on Windows, toggle Sync to Phone on any profile and tap Sync above."
+                    ),
+                    style = PocketType.rowSubtitle,
+                    color = colors.secondaryContent,
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun PcSyncedEnvCard(rec: SyncedEnvironmentCatalog.Record, t: WorkspaceStrings) {
+        val colors = LocalGlassColors.current
+        val routeText = if (rec.preferPcTunnel) t("电脑同 IP 隧道", "PC same-IP tunnel")
+        else t("独立同步代理", "Standalone proxy")
+        val geo = rec.geoSummary()
+        val metaParts = buildList {
+            if (rec.groupName.isNotBlank()) add(rec.groupName)
+            if (geo.isNotBlank()) add(geo)
+            if (rec.cookieCount > 0) add("${rec.cookieCount}\u00A0Cookie")
+            if (rec.vaultCount > 0) add("${rec.vaultCount}\u00A0账号")
+            if (rec.openTabCount > 0) add("${rec.openTabCount}\u00A0标签")
+        }
+        val initialChar = rec.name.trim().firstOrNull()?.toString() ?: "电"
+        GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (rec.pcRunning) DeviceLinkComposeSheets.showHandoffSheet(host, rec)
+                        else SyncedBrowserActivity.launch(host, rec.syncUuid, false, null)
+                    }
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            initialChar,
+                            style = PocketType.rowTitle.copy(fontWeight = FontWeight.Bold),
+                            color = pluginInteractiveAccent(),
+                        )
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                rec.name,
+                                style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.content,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (rec.pinned) {
+                                SfIcon("star.fill", null, size = 12.dp, tint = pluginInteractiveAccent())
+                            }
+                        }
+                        if (metaParts.isNotEmpty()) {
+                            Text(
+                                metaParts.joinToString(" · "),
+                                style = PocketType.rowSubtitle,
+                                color = colors.secondaryContent,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    PocketLinkIconCircleButton(
+                        systemName = "ellipsis",
+                        contentDescription = t("更多操作", "More"),
+                        onClick = { DeviceLinkComposeSheets.showSyncedEnvMenuSheet(host, rec) { refresh() } },
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SemanticStatusPill(
+                        label = routeText,
+                        tone = if (rec.preferPcTunnel) StatusTone.POSITIVE else StatusTone.NEUTRAL,
+                    )
+                    if (rec.pcRunning) {
+                        SemanticStatusPill(t("电脑运行中", "Running on PC"), StatusTone.WARNING)
+                    } else if (rec.handedOff) {
+                        SemanticStatusPill(t("已接力", "Handed off"), StatusTone.POSITIVE)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    PocketLinkPrimaryButton(
+                        label = if (rec.pcRunning) t("接力", "Handoff") else t("打开", "Open"),
+                        compact = true,
+                        onClick = {
+                            if (rec.pcRunning) DeviceLinkComposeSheets.showHandoffSheet(host, rec)
+                            else SyncedBrowserActivity.launch(host, rec.syncUuid, false, null)
+                        },
+                    )
                 }
             }
         }

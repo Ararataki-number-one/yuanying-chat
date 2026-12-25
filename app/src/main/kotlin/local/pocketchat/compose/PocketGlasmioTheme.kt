@@ -308,6 +308,139 @@ internal fun pocketPrimaryCtaColors(): Pair<Color, Color> {
     else Color(0xFF0068D9) to Color.White
 }
 
+/** Zero-AGSL 120Hz-safe high-contrast primary capsule CTA using locked pocketPrimaryCtaColors(). */
+@Composable
+internal fun PocketLinkPrimaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: String? = null,
+    enabled: Boolean = true,
+    compact: Boolean = false,
+) {
+    PocketThemeState.revision
+    val colors = LocalGlassColors.current
+    val warm = AppAppearance.warm()
+    val (activeBg, activeFg) = pocketPrimaryCtaColors()
+    val bg = when {
+        enabled -> activeBg
+        warm -> Color(0xFFE0D6C6)
+        colors.isDark -> Color(0xFF2C2C32)
+        else -> Color(0xFFE5E5EA)
+    }
+    val fg = if (enabled) activeFg else disabledActionTextColor(colors)
+    val minH = if (compact) 36.dp else 46.dp
+    val hPad = if (compact) 14.dp else 18.dp
+    val vPad = if (compact) 8.dp else 12.dp
+    Box(
+        modifier = modifier
+            .heightIn(min = minH)
+            .clip(CircleShape)
+            .background(bg, CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = hPad, vertical = vPad),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (icon != null) SfIcon(icon, null, size = if (compact) 14.dp else 16.dp, tint = fg)
+            Text(
+                label,
+                style = (if (compact) PocketType.rowSubtitle else PocketType.rowTitle).copy(fontWeight = FontWeight.SemiBold),
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Zero-AGSL 120Hz-safe secondary capsule CTA with >= 3.06:1 pocketControlBorder() across all 3 themes. */
+@Composable
+internal fun PocketLinkSecondaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: String? = null,
+    destructive: Boolean = false,
+    compact: Boolean = false,
+    enabled: Boolean = true,
+) {
+    PocketThemeState.revision
+    val colors = LocalGlassColors.current
+    val warm = AppAppearance.warm()
+    val bg = when {
+        warm -> Color(0xFFF3ECE1)
+        colors.isDark -> Color(0xFF2A2A2F)
+        else -> Color(0xFFF2F3F7)
+    }
+    val borderColor = pocketControlBorder(colors)
+    val fg = when {
+        !enabled -> disabledActionTextColor(colors)
+        destructive -> colors.destructive
+        else -> colors.content
+    }
+    val minH = if (compact) 36.dp else 44.dp
+    val hPad = if (compact) 12.dp else 16.dp
+    val vPad = if (compact) 8.dp else 11.dp
+    Box(
+        modifier = modifier
+            .heightIn(min = minH)
+            .clip(CircleShape)
+            .background(bg, CircleShape)
+            .border(1.dp, borderColor, CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = hPad, vertical = vPad),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (icon != null) SfIcon(icon, null, size = if (compact) 14.dp else 15.dp, tint = fg)
+            Text(
+                label,
+                style = (if (compact) PocketType.rowSubtitle else PocketType.rowTitle).copy(fontWeight = FontWeight.Medium),
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Zero-AGSL 120Hz-safe circular icon button with >= 3.06:1 pocketControlBorder() for LazyColumn rows. */
+@Composable
+internal fun PocketLinkIconCircleButton(
+    systemName: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PocketThemeState.revision
+    val colors = LocalGlassColors.current
+    val warm = AppAppearance.warm()
+    val bg = when {
+        warm -> Color(0xFFF3ECE1)
+        colors.isDark -> Color(0xFF2A2A2F)
+        else -> Color(0xFFF2F3F7)
+    }
+    Box(
+        modifier = modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(bg, CircleShape)
+            .border(1.dp, pocketControlBorder(colors), CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        SfIcon(systemName, null, size = 15.dp, tint = colors.content)
+    }
+}
+
 /** High-contrast semantic status capsule used consistently across Home, Overview, and Network. */
 @Composable
 internal fun SemanticStatusPill(
@@ -325,8 +458,8 @@ internal fun SemanticStatusPill(
     val (bg, fg, dot) = when (tone) {
         StatusTone.POSITIVE -> Triple(
             if (dark) Color(0x2634D38B) else if (warm) Color(0xFFE6F1E6) else Color(0xFFE6F6EE),
-            if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF235C32) else Color(0xFF0D693E),
-            if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF2E7D44) else Color(0xFF14965A),
+            if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF17602E) else Color(0xFF105E34),
+            if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF1E7038) else Color(0xFF147A48),
         )
         StatusTone.WARNING -> Triple(
             if (dark) Color(0x26FF9F0A) else if (warm) Color(0xFFF8ECD9) else Color(0xFFFEF3E2),

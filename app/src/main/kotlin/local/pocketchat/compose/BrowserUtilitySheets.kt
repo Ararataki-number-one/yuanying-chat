@@ -341,6 +341,10 @@ internal object BrowserUtilitySheets {
     }
 
     @JvmStatic fun qr(a: BrowserActivity, result: QrScanPolicy.Result) {
+        if (result.kind == QrScanPolicy.Kind.LUMA_PAIR) {
+            DeviceLinkComposeSheets.showPastePairUriSheet(a, result.rawText)
+            return
+        }
         val totp = result.kind == QrScanPolicy.Kind.TOTP
         PocketGlasmioDialogs.sheet(a, if (totp) "识别到 2FA 密钥" else "扫码结果", fitContent = true) { close ->
             SecureSheet(a)

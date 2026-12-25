@@ -236,10 +236,14 @@ internal object PocketGlasmioDialogs {
                 }
             }
         }
-        val sheetBackground: (@Composable BoxScope.() -> Unit)? = if (warm) {
-            val bg = palette.groupedBackground
+        val sheetBgColor: Color? = when {
+            warm -> palette.groupedBackground
+            fitContent -> if (palette.isDark) Color(0xFF1C1C1E) else Color(0xFFF5F5F4)
+            else -> null
+        }
+        val sheetBackground: (@Composable BoxScope.() -> Unit)? = sheetBgColor?.let { bg ->
             { Box(Modifier.matchParentSize().background(bg)) }
-        } else null
+        }
         when {
             fitContent -> GlasmioBottomSheet(
                 visible = shown,

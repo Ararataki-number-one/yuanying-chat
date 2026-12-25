@@ -52,7 +52,7 @@ public final class ApkNativeTest {
       Path path = Path.of(file);
       String abi = path.getFileName().toString().contains("-arm64-v8a-") ? "arm64-v8a" : "x86_64";
       int machine = abi.equals("arm64-v8a") ? 183 : 62;
-      Set<String> missing = new HashSet<>(Set.of("libcef.so", "libmihomo.so", "libpocket_core.so", "libglasmio_liquid_menu_sdf.so"));
+      Set<String> missing = new HashSet<>(Set.of("libcef.so", "libmihomo.so", "libpocket_core.so", "libglasmio_liquid_menu_sdf.so", "libiroh_ffi.so", "libjnidispatch.so"));
       int count = 0, segments = 0;
       try (ZipFile apk = new ZipFile(file)) {
         checkSymbols(apk);

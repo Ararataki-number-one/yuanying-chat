@@ -248,7 +248,7 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
     $portrait = @('BrandLaunchActivity', 'EnvironmentResetActivity', 'EnvironmentDeleteActivity',
                   'AppUpdateActivity', 'QrScanActivity') + @(1..7 | ForEach-Object { "ProfileActivity$_" })
     $adaptive = @('BrowserActivity', 'MainActivity', 'WindowHomeActivity', 'AppSettingsActivity', 'ExtensionsActivity',
-                  'DownloadCenterActivity', 'NetworkImportActivity', 'EnvironmentConfigBackupActivity') +
+                  'DownloadCenterActivity', 'NetworkImportActivity', 'EnvironmentConfigBackupActivity', 'SyncedBrowserActivity') +
                 @(1..7 | ForEach-Object { 'BrowserActivity$Profile' + $_ })
     $seen = @()
     $portraitCount = 0
@@ -271,7 +271,7 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
         elseif ($adaptive -ccontains $name -and $orientation -eq '2') { $adaptiveCount++ }
         else { Fail "$Label APK 屏幕方向契约异常 ($name, orientation=$orientation)" }
     }
-    if ($portraitCount -ne 12 -or $adaptiveCount -ne 15 -or $seen.Count -ne 27) {
+    if ($portraitCount -ne 12 -or $adaptiveCount -ne 16 -or $seen.Count -ne 28) {
         Fail "$Label APK Activity 集合不完整 (portrait=$portraitCount, user=$adaptiveCount)"
     }
 
@@ -289,6 +289,7 @@ function Verify-ApkContract([string]$ApkPath, [string]$Label) {
         if ($entries -notcontains 'lib/arm64-v8a/libcef.so') { Fail "$Label APK 缺少 lib/arm64-v8a/libcef.so" }
         if ($entries -notcontains 'lib/arm64-v8a/libmihomo.so') { Fail "$Label APK 缺少 lib/arm64-v8a/libmihomo.so" }
         if ($entries -cnotcontains 'lib/arm64-v8a/libpocket_core.so') { Fail "$Label APK 缺少 lib/arm64-v8a/libpocket_core.so" }
+        if ($entries -cnotcontains 'lib/arm64-v8a/libiroh_ffi.so') { Fail "$Label APK 缺少 lib/arm64-v8a/libiroh_ffi.so" }
         $forbidden = @($entries | Where-Object { $_ -match '\.(jks|p12|keystore|pem|key)$' -or $_ -match '^assets/.*(test|fixture)' })
         if ($forbidden.Count -gt 0) { Fail ("$Label APK 包含敏感或测试文件: " + ($forbidden -join ", ")) }
     } finally { $zip.Dispose() }

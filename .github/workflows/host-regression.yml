@@ -45,11 +45,15 @@ on:
       - 'app/src/main/java/local/pocketchat/PluginStore.java'
       - 'app/src/main/java/local/pocketchat/CloudDriveResolver.java'
       - 'app/src/main/java/local/pocketchat/MediaLinkResolver.java'
+      - 'app/src/main/java/local/pocketchat/AgeV1Codec.java'
+      - 'app/src/main/java/local/pocketchat/LumaLinkProtocol.java'
       - 'plugins/**'
       - 'app/src/main/assets/plugins-mirror/**'
       - 'tests/browser-runtime/AppUpdate*.java'
       - 'tests/browser-runtime/PocketCoreFeaturesTest.java'
       - 'tests/browser-runtime/PluginSystemTest.java'
+      - 'tests/browser-runtime/AgeV1CodecTest.java'
+      - 'tests/browser-runtime/LumaLinkProtocolTest.java'
       - '.github/workflows/host-regression.yml'
   pull_request:
     paths:
@@ -94,11 +98,15 @@ on:
       - 'app/src/main/java/local/pocketchat/PluginStore.java'
       - 'app/src/main/java/local/pocketchat/CloudDriveResolver.java'
       - 'app/src/main/java/local/pocketchat/MediaLinkResolver.java'
+      - 'app/src/main/java/local/pocketchat/AgeV1Codec.java'
+      - 'app/src/main/java/local/pocketchat/LumaLinkProtocol.java'
       - 'plugins/**'
       - 'app/src/main/assets/plugins-mirror/**'
       - 'tests/browser-runtime/AppUpdate*.java'
       - 'tests/browser-runtime/PocketCoreFeaturesTest.java'
       - 'tests/browser-runtime/PluginSystemTest.java'
+      - 'tests/browser-runtime/AgeV1CodecTest.java'
+      - 'tests/browser-runtime/LumaLinkProtocolTest.java'
   workflow_dispatch:
 
 permissions:
@@ -165,12 +173,16 @@ jobs:
             app/src/main/java/local/pocketchat/PluginStore.java \
             app/src/main/java/local/pocketchat/CloudDriveResolver.java \
             app/src/main/java/local/pocketchat/MediaLinkResolver.java \
+            app/src/main/java/local/pocketchat/AgeV1Codec.java \
+            app/src/main/java/local/pocketchat/LumaLinkProtocol.java \
             tests/browser-runtime/AppUpdateTransferTest.java \
             tests/browser-runtime/AppUpdateParallelTest.java \
             tests/browser-runtime/AppUpdateZipReuseTest.java \
             tests/browser-runtime/PocketCoreFeaturesTest.java \
-            tests/browser-runtime/PluginSystemTest.java
-          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AppearanceColorsTest AppearancePaletteTest; do
+            tests/browser-runtime/PluginSystemTest.java \
+            tests/browser-runtime/AgeV1CodecTest.java \
+            tests/browser-runtime/LumaLinkProtocolTest.java
+          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest AppearanceColorsTest AppearancePaletteTest; do
             java -Dpocketchat.repo.root=. -cp "$OUT:$OUT/android-json.jar" "local.pocketchat.$test"
           done
           java -Dpocketchat.rust.lib="$OUT/missing.so" -cp "$OUT:$OUT/android-json.jar" local.pocketchat.PocketRustCoreJniTest fallback

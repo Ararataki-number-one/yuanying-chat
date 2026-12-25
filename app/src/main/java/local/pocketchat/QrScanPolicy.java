@@ -10,7 +10,7 @@ final class QrScanPolicy {
 
   private QrScanPolicy() {}
 
-  enum Kind { EMPTY, URL, TOTP, TEXT }
+  enum Kind { EMPTY, URL, TOTP, LUMA_PAIR, TEXT }
 
   static final class Result {
     final Kind kind;
@@ -40,7 +40,17 @@ final class QrScanPolicy {
 
     String lower = trimmed.toLowerCase(Locale.ROOT);
 
-    // 1. RFC 6238 otpauth://totp/... -> route directly into the current environment's 2FA vault.
+    // 1. LumaBrowse × PocketChat pairing URI -> lumapocket://pair/v2?...
+    if (LumaLinkProtocol.looksLikePairingUri(trimmed)) {
+      try {
+        LumaLinkProtocol.PairingUri pair = LumaLinkProtocol.parsePairingUri(trimmed);
+        return new Result(Kind.LUMA_PAIR, trimmed, "", pair.name, pair.nodeId, "");
+      } catch (java.io.IOException invalid) {
+        return new Result(Kind.TEXT, trimmed, "", "", "", "检测到设备互联二维码，但参数不完整，已按文本展示");
+      }
+    }
+
+    // 2. RFC 6238 otpauth://totp/... -> route directly into the current environment's 2FA vault.
     if (lower.startsWith("otpauth://totp/")) {
       try {
         TotpGenerator.Spec spec = TotpGenerator.parse(trimmed);

@@ -12,6 +12,8 @@ import java.util.*;
 /** Native environment workspace. Metadata management never needs an account session. */
 public class WindowHomeActivity extends ThemedActivity {
   public static final String EXTRA_HUB_TAB="hubTab",EXTRA_NETWORK_SLOT="networkSlot";
+  static final String EXTRA_START_LUMA_QR="startLumaQr";
+  static final int REQUEST_LUMA_QR=0x2851;
   private HomeWorkbenchScreen screen;
   private boolean resumed;
   private SavedFileActions fileActions;
@@ -73,6 +75,7 @@ public class WindowHomeActivity extends ThemedActivity {
         :state.getInt(EXTRA_HUB_TAB,AppHub.ENVIRONMENTS);
     screen=new HomeWorkbenchScreen(this,validTab(initial));
     if(state==null)focusFrom(getIntent());
+    if(state==null)handleLumaIntent(getIntent());
     setContentView(screen.view());
     Context workspaceContext=Profiles.global(this);
     snapshotQueue=new EnvironmentRefreshQueue<>(snapshotWorker,task->handler.post(task),
@@ -179,9 +182,40 @@ public class WindowHomeActivity extends ThemedActivity {
   @Override protected void onPause(){
     resumed=false;updateVisibility();super.onPause();
   }
+  void switchToPcSyncTab(){
+    if(screen!=null){
+      selectTab(AppHub.ENVIRONMENTS);
+      screen.selectSpaceSection(1);
+    }
+  }
+  void startDeviceLinkQrScan(){
+    if(isFinishing()||isDestroyed())return;
+    try{
+      startActivityForResult(new Intent(this,QrScanActivity.class),REQUEST_LUMA_QR);
+    }catch(RuntimeException unavailable){
+      DeviceLinkComposeSheets.showPastePairUriSheet(this,"");
+    }
+  }
+  private void handleLumaIntent(Intent intent){
+    if(intent==null)return;
+    if(intent.getBooleanExtra(EXTRA_START_LUMA_QR,false)){
+      intent.removeExtra(EXTRA_START_LUMA_QR);
+      handler.post(this::startDeviceLinkQrScan);
+    }
+  }
   @Override protected void onActivityResult(int request,int result,Intent data){
     super.onActivityResult(request,result,data);
     if(request==SavedFileActions.EXPORT&&fileActions!=null)fileActions.result(result,data);
+    else if(request==REQUEST_LUMA_QR&&result==RESULT_OK&&data!=null){
+      String raw=data.getStringExtra(QrScanActivity.EXTRA_RESULT);
+      QrScanPolicy.Result parsed=QrScanPolicy.classify(raw);
+      if(parsed.kind==QrScanPolicy.Kind.LUMA_PAIR){
+        switchToPcSyncTab();
+        DeviceLinkComposeSheets.showPastePairUriSheet(this,parsed.rawText);
+      }else if(raw!=null&&!raw.trim().isEmpty()){
+        showProblem("未检测到 LumaBrowse 设备配对二维码");
+      }
+    }
   }
   @Override protected void onDestroy(){
     workspaceVisible=false;
@@ -198,6 +232,7 @@ public class WindowHomeActivity extends ThemedActivity {
     if(target!=screen.getTab())selectTab(target);
     else if(resumed)updateVisibility();
     focusFrom(intent);
+    handleLumaIntent(intent);
   }
   @Override protected void onAppearanceChanged(){renderCached();}
 

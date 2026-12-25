@@ -33,6 +33,7 @@ private data class SettingsUiSnapshot(
     val reminders: Boolean = false,
     val updateSummary: String = "",
     val memoryStatus: String = "",
+    val deviceLinkSummary: String = "",
 )
 
 /** Both the standalone activity and an environment owner display the same settings workspace. */
@@ -71,6 +72,8 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                 else Profiles.display(host, identity.slot) + " · " +
                     BrowserPreferences.homeLabel(Profiles.context(host, identity.slot))
             val updateSummary = AppUpdateManager.settingsSummary(host)
+            val linkPeers = LumaLinkStore.listTrustedPeers(host)
+            val linkSummary = if (linkPeers.isEmpty()) "" else linkPeers.first().name + " · " + SyncedEnvironmentCatalog.get(host).count() + " 环境"
             host.runOnUiThread {
                 if (ticket != refreshTicket.get() || host.isDestroyed) return@runOnUiThread
                 identityRef = identity
@@ -86,6 +89,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     reminders = reminders,
                     updateSummary = updateSummary,
                     memoryStatus = snapshot.memoryStatus,
+                    deviceLinkSummary = linkSummary,
                 )
                 if (!loaded || next != snapshot) {
                     loaded = true
@@ -273,9 +277,15 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
             PocketSectionTitle(s("数据与更新", "Data and updates"))
             GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                 Entry(
-                    "externaldrive.badge.icloud", s("环境备份与跨端迁移", "Backup and transfer"),
-                    s("PCENV.v2 跨端互传 · Android 加密备份", "PCENV.v2 transfer · Encrypted Android backup"),
+                    "desktopcomputer", s("设备互联", "Device Link"),
+                    ui.deviceLinkSummary.ifBlank {
+                        s("连接电脑 LumaBrowse · 跨端隧道与 2FA", "Pair with LumaBrowse PC · Tunnel & 2FA")
+                    },
                     first = true,
+                ) { DeviceLinkComposeSheets.showDeviceLinkSheet(host) }
+                Entry(
+                    "externaldrive.badge.icloud", s("环境备份与跨端迁移", "Backup and transfer"),
+                    s("跨端 age 加密包 · PCENV 互传与本地备份", "Cross-device age bundle · PCENV & local backup"),
                 ) { host.startActivity(Intent(host, EnvironmentConfigBackupActivity::class.java)) }
                 Entry("arrow.trianglehead.2.clockwise.rotate.90", s("检查更新", "Check for updates"), updateDetail) {
                     AppUpdates.open(host)

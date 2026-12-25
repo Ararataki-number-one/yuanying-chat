@@ -1,0 +1,500 @@
+package local.pocketchat;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Independent SQLite catalog + AndroidKeyStore SecretStore for unlimited desktop-synced environments.
+ *
+ * <p>Architectural isolation guarantee:
+ * <ul>
+ *   <li>Uses its own {@code synced-environments.db} — NEVER touches {@code environment-catalog.db} or local {@code slot 0..7}.</li>
+ *   <li>Sensitive payload fields (cookies, vault credentials, proxy credentials) are NEVER stored in SQLite;
+ *       they live encrypted in {@link SecretStore} under {@code pc-env-<hash>}.</li>
+ *   <li>Browser profiles use {@code profile-pc-<safeSyncUuid>} under Cefrium's data directory; cleanup never touches {@code env-*}.</li>
+ * </ul>
+ */
+final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
+  private static final String DB_NAME = "synced-environments.db";
+  private static final int DB_VERSION = 1;
+  private static final String TABLE = "synced_envs";
+  private static final int DEFAULT_LRU_CACHE_LIMIT = 24;
+
+  private static volatile SyncedEnvironmentCatalog instance;
+  private final Context appContext;
+  private final Object lock = new Object();
+
+  static final class Record {
+    final String syncUuid;
+    final String name;
+    final String groupName;
+    final String note;
+    final int color;
+    final boolean favorite;
+    final long revision;
+    final long updatedAtMs;
+    final long lastOpenedMs;
+    final boolean pinned;
+    final boolean preferPcTunnel;
+    final boolean pcRunning;
+    final String peerNodeId;
+    final String homeUrl;
+    final String countryCode;
+    final String city;
+    final String exitIp;
+    final int cookieCount;
+    final int vaultCount;
+    final int openTabCount;
+    final boolean handedOff;
+
+    Record(String syncUuid, String name, String groupName, String note, int color, boolean favorite,
+        long revision, long updatedAtMs, long lastOpenedMs, boolean pinned, boolean preferPcTunnel,
+        boolean pcRunning, String peerNodeId, String homeUrl, String countryCode, String city,
+        String exitIp, int cookieCount, int vaultCount, int openTabCount, boolean handedOff) {
+      this.syncUuid = syncUuid;
+      this.name = name;
+      this.groupName = groupName;
+      this.note = note;
+      this.color = color;
+      this.favorite = favorite;
+      this.revision = revision;
+      this.updatedAtMs = updatedAtMs;
+      this.lastOpenedMs = lastOpenedMs;
+      this.pinned = pinned;
+      this.preferPcTunnel = preferPcTunnel;
+      this.pcRunning = pcRunning;
+      this.peerNodeId = peerNodeId;
+      this.homeUrl = homeUrl;
+      this.countryCode = countryCode;
+      this.city = city;
+      this.exitIp = exitIp;
+      this.cookieCount = cookieCount;
+      this.vaultCount = vaultCount;
+      this.openTabCount = openTabCount;
+      this.handedOff = handedOff;
+    }
+
+    String cefriumProfileName() {
+      return profileNameFor(syncUuid);
+    }
+
+    String geoSummary() {
+      StringBuilder sb = new StringBuilder();
+      if (!countryCode.isEmpty()) sb.append(countryCode.toUpperCase(Locale.ROOT));
+      if (!city.isEmpty()) {
+        if (sb.length() > 0) sb.append(" · ");
+        sb.append(city);
+      }
+      if (!exitIp.isEmpty()) {
+        if (sb.length() > 0) sb.append(" · ");
+        sb.append(exitIp);
+      }
+      return sb.toString();
+    }
+  }
+
+  static SyncedEnvironmentCatalog get(Context context) {
+    SyncedEnvironmentCatalog cur = instance;
+    if (cur == null) {
+      synchronized (SyncedEnvironmentCatalog.class) {
+        cur = instance;
+        if (cur == null) {
+          cur = new SyncedEnvironmentCatalog(Profiles.global(context));
+          instance = cur;
+        }
+      }
+    }
+    return cur;
+  }
+
+  private SyncedEnvironmentCatalog(Context context) {
+    super(context, DB_NAME, null, DB_VERSION);
+    this.appContext = context.getApplicationContext();
+  }
+
+  @Override public void onCreate(SQLiteDatabase db) {
+    db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE + " ("
+        + "sync_uuid TEXT PRIMARY KEY NOT NULL,"
+        + "name TEXT NOT NULL,"
+        + "group_name TEXT NOT NULL DEFAULT '',"
+        + "note TEXT NOT NULL DEFAULT '',"
+        + "color INTEGER NOT NULL DEFAULT 1,"
+        + "favorite INTEGER NOT NULL DEFAULT 0,"
+        + "revision INTEGER NOT NULL DEFAULT 0,"
+        + "updated_at_ms INTEGER NOT NULL DEFAULT 0,"
+        + "last_opened_ms INTEGER NOT NULL DEFAULT 0,"
+        + "pinned INTEGER NOT NULL DEFAULT 0,"
+        + "prefer_pc_tunnel INTEGER NOT NULL DEFAULT 1,"
+        + "pc_running INTEGER NOT NULL DEFAULT 0,"
+        + "peer_node_id TEXT NOT NULL DEFAULT '',"
+        + "home_url TEXT NOT NULL DEFAULT '',"
+        + "country_code TEXT NOT NULL DEFAULT '',"
+        + "city TEXT NOT NULL DEFAULT '',"
+        + "exit_ip TEXT NOT NULL DEFAULT '',"
+        + "cookie_count INTEGER NOT NULL DEFAULT 0,"
+        + "vault_count INTEGER NOT NULL DEFAULT 0,"
+        + "open_tab_count INTEGER NOT NULL DEFAULT 0,"
+        + "handed_off INTEGER NOT NULL DEFAULT 0,"
+        + "public_meta_json TEXT NOT NULL DEFAULT '{}'"
+        + ")");
+  }
+
+  @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+    onCreate(db);
+  }
+
+  /** Returns a filesystem-safe Cefrium profile directory name strictly isolated under {@code profile-pc-*}. */
+  static String profileNameFor(String syncUuid) {
+    String clean = (syncUuid == null ? "" : syncUuid.trim()).replaceAll("[^A-Za-z0-9_-]", "");
+    if (clean.isEmpty()) clean = "default";
+    if (clean.length() > 48) clean = clean.substring(0, 48);
+    return "profile-pc-" + clean;
+  }
+
+  private static String secretSlotKey(String syncUuid) {
+    String hex = Sha256.hex((syncUuid == null ? "" : syncUuid).getBytes(StandardCharsets.UTF_8));
+    StringBuilder alpha = new StringBuilder(31);
+    alpha.append("pc-env-");
+    for (int i = 0; i < 24 && i < hex.length(); i++) {
+      char c = hex.charAt(i);
+      alpha.append(c >= '0' && c <= '9' ? (char) ('g' + (c - '0')) : c);
+    }
+    return alpha.toString();
+  }
+
+  private SecretStore secrets() {
+    return new SecretStore(appContext);
+  }
+
+  /** Lists all synced environments ordered by pinned/favorite first, then most recently updated/opened. */
+  List<Record> list() {
+    synchronized (lock) {
+      List<Record> out = new ArrayList<>();
+      try (Cursor c = getReadableDatabase().query(TABLE, null, null, null, null, null,
+          "pinned DESC, favorite DESC, pc_running DESC, updated_at_ms DESC, name COLLATE NOCASE ASC")) {
+        while (c.moveToNext()) out.add(fromCursor(c));
+      } catch (RuntimeException ignored) {}
+      return out;
+    }
+  }
+
+  Record find(String syncUuid) {
+    if (syncUuid == null || syncUuid.trim().isEmpty()) return null;
+    synchronized (lock) {
+      try (Cursor c = getReadableDatabase().query(TABLE, null, "sync_uuid=?",
+          new String[]{syncUuid.trim()}, null, null, null)) {
+        return c.moveToFirst() ? fromCursor(c) : null;
+      } catch (RuntimeException ignored) {
+        return null;
+      }
+    }
+  }
+
+  int count() {
+    synchronized (lock) {
+      try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM " + TABLE, null)) {
+        return c.moveToFirst() ? c.getInt(0) : 0;
+      } catch (RuntimeException ignored) {
+        return 0;
+      }
+    }
+  }
+
+  /** Updates metadata from a desktop {@code env.list} summary without clobbering locally cached encrypted payload. */
+  void upsertSummaryFromPc(String peerNodeId, JSONObject summary) {
+    if (summary == null) return;
+    String uuid = summary.optString("syncUuid", "").trim();
+    if (uuid.isEmpty()) return;
+    synchronized (lock) {
+      Record existing = find(uuid);
+      JSONObject geo = summary.optJSONObject("geoHint");
+      JSONArray urls = summary.optJSONArray("activeUrls");
+      ContentValues cv = new ContentValues();
+      cv.put("sync_uuid", uuid);
+      cv.put("name", summary.optString("name", existing != null ? existing.name : "电脑环境"));
+      cv.put("group_name", summary.optString("group", existing != null ? existing.groupName : ""));
+      cv.put("note", summary.optString("note", existing != null ? existing.note : ""));
+      cv.put("color", summary.optInt("color", existing != null ? existing.color : 1));
+      cv.put("favorite", summary.optBoolean("favorite", existing != null && existing.favorite) ? 1 : 0);
+      cv.put("revision", Math.max(summary.optLong("revision", 0L), existing != null ? existing.revision : 0L));
+      cv.put("updated_at_ms", summary.optLong("updatedAtMs", System.currentTimeMillis()));
+      cv.put("last_opened_ms", existing != null ? existing.lastOpenedMs : 0L);
+      cv.put("pinned", existing != null && existing.pinned ? 1 : 0);
+      cv.put("prefer_pc_tunnel", existing != null ? (existing.preferPcTunnel ? 1 : 0) : 1);
+      cv.put("pc_running", summary.optBoolean("running", false) ? 1 : 0);
+      cv.put("peer_node_id", peerNodeId == null ? "" : peerNodeId.trim());
+      cv.put("home_url", summary.optString("homeUrl", existing != null ? existing.homeUrl : BrowserAddressPolicy.home()));
+      cv.put("country_code", geo != null ? geo.optString("countryCode", "") : (existing != null ? existing.countryCode : ""));
+      cv.put("city", geo != null ? geo.optString("city", "") : (existing != null ? existing.city : ""));
+      cv.put("exit_ip", geo != null ? geo.optString("lastExitIp", "") : (existing != null ? existing.exitIp : ""));
+      cv.put("cookie_count", existing != null ? existing.cookieCount : 0);
+      cv.put("vault_count", existing != null ? existing.vaultCount : 0);
+      cv.put("open_tab_count", urls != null ? urls.length() : (existing != null ? existing.openTabCount : 0));
+      cv.put("handed_off", existing != null && existing.handedOff ? 1 : 0);
+      getWritableDatabase().insertWithOnConflict(TABLE, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+  }
+
+  /**
+   * Stores a complete {@code SyncedEnvPayload} (from RPC {@code env.pull} or offline {@code .lpenv} import).
+   * Preserves {@code fingerprints.desktop} verbatim and encrypts the full payload in {@link SecretStore}.
+   */
+  Record upsertPayload(JSONObject rawPayload, String peerNodeId, boolean pcRunning) throws IOException {
+    synchronized (lock) {
+      JSONObject existingPayload = loadPayload(rawPayload.optString("syncUuid", ""));
+      JSONObject normalized = LumaLinkProtocol.preserveDesktopFingerprint(existingPayload, rawPayload);
+      String uuid = normalized.optString("syncUuid", "").trim();
+      Record prev = find(uuid);
+
+      // Save full payload (including cookies, vault, proxy creds, desktop 46-item fingerprint) encrypted at rest.
+      byte[] payloadBytes = normalized.toString().getBytes(StandardCharsets.UTF_8);
+      try {
+        secrets().put(secretSlotKey(uuid), payloadBytes);
+      } catch (Exception e) {
+        throw new IOException("无法加密保存电脑同步环境", e);
+      } finally {
+        Arrays.fill(payloadBytes, (byte) 0);
+      }
+
+      // Sync embedded vault entries into SyncedVaultStore (conflict-preserving).
+      JSONArray vaultArr = normalized.optJSONArray("vault");
+      if (vaultArr != null && vaultArr.length() > 0) {
+        List<LumaLinkProtocol.SyncVaultEntry> incomingVault = new ArrayList<>(vaultArr.length());
+        for (int i = 0; i < vaultArr.length(); i++) {
+          LumaLinkProtocol.SyncVaultEntry e = LumaLinkProtocol.SyncVaultEntry.fromJson(vaultArr.optJSONObject(i));
+          if (e != null) incomingVault.add(e);
+        }
+        try {
+          SyncedVaultStore.mergeFromRemote(appContext, incomingVault);
+        } catch (Exception ignored) {}
+      }
+
+      JSONObject id = normalized.optJSONObject("identity");
+      JSONObject net = normalized.optJSONObject("network");
+      JSONObject geo = net != null ? net.optJSONObject("geoHint") : null;
+      JSONArray cookies = normalized.optJSONArray("cookies");
+      JSONObject tabs = normalized.optJSONObject("tabs");
+      JSONArray tabUrls = tabs != null ? tabs.optJSONArray("urls") : null;
+
+      ContentValues cv = new ContentValues();
+      cv.put("sync_uuid", uuid);
+      cv.put("name", id != null ? id.optString("name", "电脑环境") : "电脑环境");
+      cv.put("group_name", id != null ? id.optString("group", "") : "");
+      cv.put("note", id != null ? id.optString("note", "") : "");
+      cv.put("color", id != null ? id.optInt("color", 1) : 1);
+      cv.put("favorite", (id != null && id.optBoolean("favorite", false)) ? 1 : 0);
+      cv.put("revision", normalized.optLong("revision", 1L));
+      cv.put("updated_at_ms", normalized.optLong("updatedAtMs", System.currentTimeMillis()));
+      cv.put("last_opened_ms", prev != null ? prev.lastOpenedMs : 0L);
+      cv.put("pinned", prev != null && prev.pinned ? 1 : 0);
+      cv.put("prefer_pc_tunnel", (net == null || net.optBoolean("preferPcTunnel", true)) ? 1 : 0);
+      cv.put("pc_running", pcRunning ? 1 : 0);
+      cv.put("peer_node_id", (peerNodeId != null && !peerNodeId.isEmpty())
+          ? peerNodeId : (prev != null ? prev.peerNodeId : ""));
+      cv.put("home_url", id != null ? id.optString("homeUrl", BrowserAddressPolicy.home()) : BrowserAddressPolicy.home());
+      cv.put("country_code", geo != null ? geo.optString("countryCode", "") : "");
+      cv.put("city", geo != null ? geo.optString("city", "") : "");
+      cv.put("exit_ip", geo != null ? geo.optString("lastExitIp", "") : "");
+      cv.put("cookie_count", cookies != null ? cookies.length() : 0);
+      cv.put("vault_count", vaultArr != null ? vaultArr.length() : 0);
+      cv.put("open_tab_count", tabUrls != null ? tabUrls.length() : 0);
+      cv.put("handed_off", prev != null && prev.handedOff ? 1 : 0);
+      getWritableDatabase().insertWithOnConflict(TABLE, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+      pruneUnpinnedProfilesLocked(DEFAULT_LRU_CACHE_LIMIT);
+      return find(uuid);
+    }
+  }
+
+  /** Loads the decrypted full {@code SyncedEnvPayload} from SecretStore, or null if absent. */
+  JSONObject loadPayload(String syncUuid) {
+    if (syncUuid == null || syncUuid.trim().isEmpty()) return null;
+    synchronized (lock) {
+      byte[] raw = null;
+      try {
+        raw = secrets().get(secretSlotKey(syncUuid.trim()));
+        if (raw == null || raw.length == 0) return null;
+        return new JSONObject(new String(raw, StandardCharsets.UTF_8));
+      } catch (Exception ignored) {
+        return null;
+      } finally {
+        if (raw != null) Arrays.fill(raw, (byte) 0);
+      }
+    }
+  }
+
+  /** Returns all decrypted payloads for offline {@code .lpenv} batch export. */
+  List<JSONObject> loadAllPayloads() {
+    synchronized (lock) {
+      List<Record> recs = list();
+      List<JSONObject> out = new ArrayList<>(recs.size());
+      for (Record r : recs) {
+        JSONObject p = loadPayload(r.syncUuid);
+        if (p != null) out.add(p);
+      }
+      return out;
+    }
+  }
+
+  void setPreferPcTunnel(String syncUuid, boolean prefer) {
+    if (syncUuid == null || syncUuid.trim().isEmpty()) return;
+    synchronized (lock) {
+      ContentValues cv = new ContentValues();
+      cv.put("prefer_pc_tunnel", prefer ? 1 : 0);
+      getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
+      JSONObject payload = loadPayload(syncUuid);
+      if (payload != null) {
+        try {
+          JSONObject net = payload.optJSONObject("network");
+          if (net == null) {
+            net = new JSONObject();
+            payload.put("network", net);
+          }
+          net.put("preferPcTunnel", prefer);
+          byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+          try { secrets().put(secretSlotKey(syncUuid.trim()), bytes); } finally { Arrays.fill(bytes, (byte) 0); }
+        } catch (Exception ignored) {}
+      }
+    }
+  }
+
+  void setPinned(String syncUuid, boolean pinned) {
+    if (syncUuid == null || syncUuid.trim().isEmpty()) return;
+    synchronized (lock) {
+      ContentValues cv = new ContentValues();
+      cv.put("pinned", pinned ? 1 : 0);
+      getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
+    }
+  }
+
+  void markOpened(String syncUuid, boolean handedOff) {
+    if (syncUuid == null || syncUuid.trim().isEmpty()) return;
+    synchronized (lock) {
+      ContentValues cv = new ContentValues();
+      cv.put("last_opened_ms", System.currentTimeMillis());
+      cv.put("handed_off", handedOff ? 1 : 0);
+      if (handedOff) cv.put("pc_running", 0);
+      getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
+    }
+  }
+
+  /** Updates cached tabs and cookies in SecretStore without mutating {@code fingerprints.desktop}. */
+  void updateLiveBrowserState(String syncUuid, List<String> openUrls, int activeIndex,
+      List<BrowserCookieCodec.Entry> liveCookies) {
+    if (syncUuid == null || syncUuid.trim().isEmpty()) return;
+    synchronized (lock) {
+      JSONObject existing = loadPayload(syncUuid);
+      if (existing == null) return;
+      try {
+        JSONArray urlArr = new JSONArray();
+        if (openUrls != null) {
+          for (String u : openUrls) if (u != null && !u.trim().isEmpty()) urlArr.put(u.trim());
+        }
+        existing.put("tabs", J.obj("activeIndex", Math.max(0, activeIndex), "urls", urlArr));
+        if (liveCookies != null) {
+          existing.put("cookies", LumaLinkProtocol.entriesToSyncCookies(liveCookies));
+        }
+        existing.put("revision", existing.optLong("revision", 1L) + 1L);
+        existing.put("updatedAtMs", System.currentTimeMillis());
+        byte[] bytes = existing.toString().getBytes(StandardCharsets.UTF_8);
+        try { secrets().put(secretSlotKey(syncUuid.trim()), bytes); } finally { Arrays.fill(bytes, (byte) 0); }
+
+        ContentValues cv = new ContentValues();
+        cv.put("revision", existing.optLong("revision", 1L));
+        cv.put("updated_at_ms", existing.optLong("updatedAtMs", System.currentTimeMillis()));
+        cv.put("open_tab_count", urlArr.length());
+        if (liveCookies != null) cv.put("cookie_count", liveCookies.size());
+        getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
+      } catch (Exception ignored) {}
+    }
+  }
+
+  /** Deletes a synced environment record, its encrypted payload, and its isolated {@code profile-pc-*} directory ONLY. */
+  void delete(String syncUuid) {
+    if (syncUuid == null || syncUuid.trim().isEmpty()) return;
+    String key = syncUuid.trim();
+    synchronized (lock) {
+      getWritableDatabase().delete(TABLE, "sync_uuid=?", new String[]{key});
+      try { secrets().remove(secretSlotKey(key)); } catch (Exception ignored) {}
+      deleteProfileDirectorySafe(profileNameFor(key));
+    }
+  }
+
+  /** LRU cleanup of unpinned {@code profile-pc-*} Chromium data folders while preserving all metadata records. */
+  private void pruneUnpinnedProfilesLocked(int maxActiveProfiles) {
+    try {
+      File dataDir = ChromiumProfileCleanup.dataDirectory(appContext);
+      if (dataDir == null || !dataDir.isDirectory()) return;
+      List<Record> unpinned = new ArrayList<>();
+      for (Record r : list()) {
+        if (!r.pinned && r.lastOpenedMs > 0) unpinned.add(r);
+      }
+      if (unpinned.size() <= maxActiveProfiles) return;
+      unpinned.sort((a, b) -> Long.compare(a.lastOpenedMs, b.lastOpenedMs));
+      int toPrune = unpinned.size() - maxActiveProfiles;
+      for (int i = 0; i < toPrune; i++) {
+        deleteProfileDirectorySafe(unpinned.get(i).cefriumProfileName());
+      }
+    } catch (IOException | RuntimeException ignored) {}
+  }
+
+  private void deleteProfileDirectorySafe(String profileName) {
+    if (profileName == null || !profileName.startsWith("profile-pc-")) return;
+    try {
+      File dataDir = ChromiumProfileCleanup.dataDirectory(appContext);
+      if (dataDir == null) return;
+      File target = new File(dataDir, profileName);
+      if (target.exists() && target.getCanonicalPath().startsWith(dataDir.getCanonicalPath())) {
+        deleteRecursive(target);
+      }
+    } catch (IOException | RuntimeException ignored) {}
+  }
+
+  private static void deleteRecursive(File f) {
+    if (f == null || !f.exists()) return;
+    File[] children = f.listFiles();
+    if (children != null) {
+      for (File c : children) deleteRecursive(c);
+    }
+    //noinspection ResultOfMethodCallIgnored
+    f.delete();
+  }
+
+  private static Record fromCursor(Cursor c) {
+    return new Record(
+        c.getString(c.getColumnIndexOrThrow("sync_uuid")),
+        c.getString(c.getColumnIndexOrThrow("name")),
+        c.getString(c.getColumnIndexOrThrow("group_name")),
+        c.getString(c.getColumnIndexOrThrow("note")),
+        c.getInt(c.getColumnIndexOrThrow("color")),
+        c.getInt(c.getColumnIndexOrThrow("favorite")) != 0,
+        c.getLong(c.getColumnIndexOrThrow("revision")),
+        c.getLong(c.getColumnIndexOrThrow("updated_at_ms")),
+        c.getLong(c.getColumnIndexOrThrow("last_opened_ms")),
+        c.getInt(c.getColumnIndexOrThrow("pinned")) != 0,
+        c.getInt(c.getColumnIndexOrThrow("prefer_pc_tunnel")) != 0,
+        c.getInt(c.getColumnIndexOrThrow("pc_running")) != 0,
+        c.getString(c.getColumnIndexOrThrow("peer_node_id")),
+        c.getString(c.getColumnIndexOrThrow("home_url")),
+        c.getString(c.getColumnIndexOrThrow("country_code")),
+        c.getString(c.getColumnIndexOrThrow("city")),
+        c.getString(c.getColumnIndexOrThrow("exit_ip")),
+        c.getInt(c.getColumnIndexOrThrow("cookie_count")),
+        c.getInt(c.getColumnIndexOrThrow("vault_count")),
+        c.getInt(c.getColumnIndexOrThrow("open_tab_count")),
+        c.getInt(c.getColumnIndexOrThrow("handed_off")) != 0);
+  }
+}

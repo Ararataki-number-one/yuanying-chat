@@ -30,3 +30,13 @@
 -dontwarn org.chromium.chrome.browser.base.SplitChromeApplication
 -dontwarn org.chromium.chrome.modules.on_demand.OnDemandModule
 -dontwarn org.chromium.chrome.modules.stack_unwinder.StackUnwinderModule
+
+# JNA + UniFFI rules for computer.iroh:iroh-android:2.0.0 (no bundled consumer-rules.pro).
+-keep class com.sun.jna.** { *; }
+-keep class * extends com.sun.jna.Structure { *; }
+-keep class * extends com.sun.jna.Callback { *; }
+-keep class * implements com.sun.jna.Library { *; }
+-keep class * implements com.sun.jna.Callback { *; }
+-keep class computer.iroh.** { *; }
+-dontwarn java.awt.**
+-dontwarn com.sun.jna.platform.**

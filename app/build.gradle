@@ -28,8 +28,8 @@ android {
         applicationId 'local.pocketchat'
         minSdk 31
         targetSdk 35
-        versionCode 181
-        versionName '4.4.1'
+        versionCode 182
+        versionName '4.5.0'
         manifestPlaceholders = [
             releaseChannel: providers.gradleProperty('releaseChannel').orElse('stable').get(),
             candidateNumber: providers.gradleProperty('candidateNumber').orElse('0').get()
@@ -64,8 +64,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            // Keep Compose's native graphics helper in the same two splits as Cefrium.
-            excludes += ['**/armeabi-v7a/*.so', '**/x86/*.so']
+            // Keep Compose's native graphics helper and JNA in the same two splits as Cefrium.
+            excludes += ['**/armeabi-v7a/*.so', '**/x86/*.so', '**/armeabi/*.so', '**/mips/*.so', '**/mips64/*.so']
         }
     }
     splits {
@@ -183,6 +183,7 @@ dependencies {
     implementation 'io.github.neoruaa.glasmio:glasmio-scaffold:0.1.7'
     implementation 'io.github.neoruaa.glasmio:glasmio-preference:0.1.7'
     implementation 'io.github.kyant0:capsule:2.1.4'
+    implementation 'computer.iroh:iroh-android:2.0.0'
     cefriumNative 'com.cefrium:cefrium-native-libre-arm64-v8a:0.22.0'
     cefriumNative 'com.cefrium:cefrium-native-libre-x86_64:0.22.0'
 }

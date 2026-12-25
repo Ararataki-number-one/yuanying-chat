@@ -49,10 +49,10 @@ internal class BackupComposeScreen(private val host: EnvironmentConfigBackupActi
                     GlasmioPreferenceGroupTitle(s("导入", "Import"))
                     GlasmioGroupedList {
                         GlasmioListRow(
-                            title = s("从文件恢复", "Restore from file"),
+                            title = s("从文件恢复 / 导入跨端包", "Restore or import bundle"),
                             subtitle = s(
-                                "选择 .pcenv 或 .pocketcfg 文件，解密预览后创建新环境。",
-                                "Preview an encrypted .pcenv or .pocketcfg file and create a new space."
+                                "支持 Windows 跨端包（${LumaLinkProtocol.LPENV_EXTENSION} · 标准 age）及本地 .pcenv / .pocketcfg，解密后提供差异预览。",
+                                "Supports cross-device ${LumaLinkProtocol.LPENV_EXTENSION} (standard age), .pcenv and .pocketcfg with diff preview."
                             ),
                             systemName = "folder", showTopSeparator = false, onClick = host::chooseBackupFile
                         )
@@ -64,12 +64,20 @@ internal class BackupComposeScreen(private val host: EnvironmentConfigBackupActi
                     GlasmioPreferenceGroupTitle(s("导出加密文件", "Export encrypted files"))
                     GlasmioGroupedList {
                         ExportEntry(
+                            "desktopcomputer", s("跨端加密包（Windows LumaBrowse 互通）", "Cross-device bundle (LumaBrowse PC)"),
+                            s(
+                                "标准 age v1 格式（${LumaLinkProtocol.LPENV_EXTENSION}），完整携带 Cookie、2FA、书签与代理并原样保留桌面 46 项指纹。",
+                                "Standard age v1 (${LumaLinkProtocol.LPENV_EXTENSION}) with cookies, 2FA, bookmarks and lossless 46-field desktop fingerprint."
+                            ),
+                            "LPENV v2", "age scrypt", first = true, enabled = true
+                        ) { host.chooseLpenvExportSource() }
+                        ExportEntry(
                             "arrow.left.arrow.right", s("Android 与 iPad 互传", "Android and iPad transfer"),
                             if (portable) s(
                                 "迁移名称、地区标签、指纹配置和拦截白名单。恢复时生成新种子。",
                                 "Transfer the name, region, fingerprint settings and allowlist. Import creates a fresh seed."
                             ) else s("跨端迁移需要 Rust 内核。", "Cross-platform transfer requires Rust Core."),
-                            "PCENV.v2", "Argon2id", first = true, enabled = portable
+                            "PCENV.v2", "Argon2id", first = false, enabled = portable
                         ) { host.choosePcenvSource(true) }
                         ExportEntry(
                             "externaldrive", s("Android 全量备份", "Full Android backup"),
@@ -104,14 +112,15 @@ internal class BackupComposeScreen(private val host: EnvironmentConfigBackupActi
             description = summary,
             content = {
                 Text(
-                    "$kdf · AES-256-GCM", Modifier.padding(top = 4.dp),
+                    if (format == "LPENV v2") "$kdf · ChaCha20-Poly1305" else "$kdf · AES-256-GCM",
+                    Modifier.padding(top = 4.dp),
                     style = GlasmioTheme.textStyles.caption1, color = LocalGlassColors.current.secondaryContent
                 )
             },
             trailingContent = {
                 SemanticStatusPill(
                     label = format,
-                    tone = if (enabled && format == "PCENV.v2") StatusTone.POSITIVE else StatusTone.NEUTRAL,
+                    tone = if (enabled && (format == "LPENV v2" || format == "PCENV.v2")) StatusTone.POSITIVE else StatusTone.NEUTRAL,
                     onClick = if (enabled) action else null,
                 )
             },
