@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.3.0（175）
+## 最新正式版 4.3.1（176）
 
-全局字体字号统一与紧凑密度重构；设置页瘦身分层（9 项主控台）；首页「简洁 / 详细」双视图与可折叠管理；自定义启动落点与实色高对比打磨。
+下滑网页自动真收起顶栏；夸克风轻薄底栏与地址胶囊；智能剪贴板地址栏与当前页快捷条；默认 8 宫格且无限制自定义的网页工具；宫格 / 列表双模式多标签墙。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 4.3.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.3.0-chromium/PocketChat-4.3.0-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.3.0-chromium)
-- [4.3.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.3.0-chromium)
+- [下载 4.3.1 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.3.1-chromium/PocketChat-4.3.1-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.3.1-chromium)
+- [4.3.1 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.3.1-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
