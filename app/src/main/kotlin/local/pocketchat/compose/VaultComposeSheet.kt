@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -183,14 +184,14 @@ internal object VaultComposeSheet {
             LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
 
             val cardShape = remember { ContinuousRoundedRectangle(16.dp) }
-            val heroBorder = if (dark) Color(0xFF5EB0FF).copy(alpha = 0.45f)
-                else if (warm) Color(0xFF8C4918).copy(alpha = 0.35f)
-                else Color(0xFF0068D9).copy(alpha = 0.35f)
+            val heroBorder = if (dark) Color(0xFF5EB0FF).copy(alpha = 0.55f)
+                else if (warm) Color(0xFF8C4918).copy(alpha = 0.45f)
+                else Color(0xFF0062CC).copy(alpha = 0.45f)
+            val controlBorder = pocketControlBorder(colors)
             val hairline = if (dark) Color(0xFF3A3A40) else colors.subtleStroke.copy(alpha = 0.6f)
             val secondaryPillBg = if (dark) Color(0xFF28282E) else colors.groupedBackground
-            val secondaryPillBorder = if (dark) Color(0xFF3C3C42) else hairline
             val emblemBg = if (dark) Color(0xFF253244) else if (warm) Color(0xFFF2E5D5) else Color(0xFFE7F1FD)
-            val emblemTint = if (dark) Color(0xFF5EB0FF) else if (warm) Color(0xFF8C4918) else Color(0xFF0068D9)
+            val emblemTint = if (dark) Color(0xFF5EB0FF) else if (warm) Color(0xFF8C4918) else Color(0xFF0062CC)
 
             @Composable
             fun SecondaryActionPill(icon: String, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -199,7 +200,7 @@ internal object VaultComposeSheet {
                         .height(36.dp)
                         .clip(CircleShape)
                         .background(secondaryPillBg)
-                        .border(0.5.dp, secondaryPillBorder, CircleShape)
+                        .border(0.75.dp, controlBorder, CircleShape)
                         .clickable(role = Role.Button) {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             onClick()
@@ -265,7 +266,7 @@ internal object VaultComposeSheet {
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(secondaryPillBg)
-                                .border(0.5.dp, secondaryPillBorder, CircleShape)
+                                .border(0.75.dp, controlBorder, CircleShape)
                                 .clickable(role = Role.Button) {
                                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     editor(a, slot, e, cleanHost, "") { revision++ }
@@ -340,7 +341,7 @@ internal object VaultComposeSheet {
             }
 
             @Composable
-            fun SearchAndAddRow() {
+            fun SearchAndAddRow(showAddButton: Boolean = true) {
                 var active by remember { mutableStateOf(false) }
                 var field by remember { mutableStateOf(TextFieldValue(query)) }
                 LaunchedEffect(query) {
@@ -355,35 +356,44 @@ internal object VaultComposeSheet {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CompositionLocalProvider(LocalGlassColors provides searchColors) {
-                        GlasmioSearchBar(
-                            query = field,
-                            onQueryChange = { field = it; query = it.text },
-                            active = active,
-                            onActiveChange = { active = it },
-                            onClose = { active = false; focus.clearFocus(); field = TextFieldValue(""); query = "" },
-                            onSearch = { active = false; focus.clearFocus() },
-                            placeholder = "搜索网站或账号",
-                            closeContentDescription = "关闭搜索",
-                            controlHeight = 40.dp,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(
+                    Box(
                         Modifier
-                            .height(40.dp)
+                            .weight(1f)
                             .clip(CircleShape)
-                            .background(ctaBg)
-                            .clickable(role = Role.Button) {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                editor(a, slot, null, cleanHost, "") { revision++ }
-                            }
-                            .padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            .border(0.75.dp, controlBorder, CircleShape),
                     ) {
-                        SfIcon("plus", null, size = 13.dp, tint = ctaInk)
-                        Text("新增", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = ctaInk, maxLines = 1)
+                        CompositionLocalProvider(LocalGlassColors provides searchColors) {
+                            GlasmioSearchBar(
+                                query = field,
+                                onQueryChange = { field = it; query = it.text },
+                                active = active,
+                                onActiveChange = { active = it },
+                                onClose = { active = false; focus.clearFocus(); field = TextFieldValue(""); query = "" },
+                                onSearch = { active = false; focus.clearFocus() },
+                                placeholder = "搜索网站或账号",
+                                closeContentDescription = "关闭搜索",
+                                controlHeight = 40.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    if (showAddButton) {
+                        Row(
+                            Modifier
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(ctaBg)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    editor(a, slot, null, cleanHost, "") { revision++ }
+                                }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            SfIcon("plus", null, size = 13.dp, tint = ctaInk)
+                            Text("新增", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = ctaInk, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -410,6 +420,7 @@ internal object VaultComposeSheet {
                     }
                 } else {
                     val showHeroMatch = hasBrowserHost && matchedEntries.isNotEmpty()
+                    val showNoMatchPrompt = hasBrowserHost && matchedEntries.isEmpty() && trimmedQuery.isEmpty()
 
                     // CASE A: Hero Current-Site Matched Cards DEAD FIRST AT THE VERY TOP
                     if (showHeroMatch) {
@@ -440,20 +451,15 @@ internal object VaultComposeSheet {
                         }
                     }
 
-                    // Compact Single-Row [🔍 搜索网站或账号] + [+ 新增] Bar
-                    item("searchAdd", contentType = "searchAdd") {
-                        SearchAndAddRow()
-                    }
-
-                    // CASE B: Friendly Compact Prompt Card when Browser is on an Unmatched Host
-                    if (hasBrowserHost && matchedEntries.isEmpty() && trimmedQuery.isEmpty()) {
+                    // CASE B: Current-Site-First Friendly Prompt Card DEAD FIRST when Browser Host Has 0 Matches
+                    if (showNoMatchPrompt) {
                         item("noMatchPrompt", contentType = "noMatchPrompt") {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(cardShape)
                                     .background(colors.elevatedBackground)
-                                    .border(0.5.dp, hairline, cardShape)
+                                    .border(0.75.dp, controlBorder, cardShape)
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -503,6 +509,11 @@ internal object VaultComposeSheet {
                                 }
                             }
                         }
+                    }
+
+                    // Compact Single-Row [🔍 搜索网站或账号] (+ [+ 新增] when not duplicating empty-vault prompt CTA)
+                    item("searchAdd", contentType = "searchAdd") {
+                        SearchAndAddRow(showAddButton = !showNoMatchPrompt || allSorted.isNotEmpty())
                     }
 
                     // Other / All Entries List
@@ -589,16 +600,17 @@ internal object VaultComposeSheet {
         if (code == null) NetworkNote(a.getString(R.string.vault_totp_invalid), true)
         else {
             val expiring = code.remainingSec <= 5
+            val controlBorder = pocketControlBorder(colors)
             val warnInk = if (dark) Color(0xFFFFB340) else if (warm) Color(0xFF8A4708) else Color(0xFF9A4D06)
-            val progressColor = if (expiring) warnInk else if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF2E7D44) else Color(0xFF14965A)
+            val progressColor = if (expiring) warnInk
+                else if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF166534) else Color(0xFF117A47)
             val trackColor = when {
-                dark -> Color(0xFF34343B)
-                warm -> Color(0xFFE6DCCB)
-                else -> Color(0xFFE2E2E8)
+                dark -> Color(0xFF2C2C34)
+                warm -> Color(0xFFEAE1D2)
+                else -> Color(0xFFE4E4EA)
             }
             val wellBg = if (dark) Color(0xFF232328) else colors.groupedBackground
-            val wellBorder = if (dark) Color(0xFF383840) else colors.subtleStroke.copy(alpha = 0.55f)
-            val copyTint = if (dark) Color(0xFF5EB0FF) else if (warm) Color(0xFF8C4918) else Color(0xFF0068D9)
+            val copyTint = if (dark) Color(0xFF5EB0FF) else if (warm) Color(0xFF8C4918) else Color(0xFF0062CC)
             val copyBg = if (dark) Color(0xFF253244) else if (warm) Color(0xFFF2E5D5) else Color(0xFFE7F1FD)
             val shape = remember { ContinuousRoundedRectangle(14.dp) }
             Column(
@@ -606,7 +618,7 @@ internal object VaultComposeSheet {
                     .fillMaxWidth()
                     .clip(shape)
                     .background(wellBg)
-                    .border(0.5.dp, wellBorder, shape)
+                    .border(0.75.dp, controlBorder, shape)
                     .clickable(role = Role.Button) {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         runCatching { TotpGenerator.generate(secret, System.currentTimeMillis()) }.getOrNull()?.let {
@@ -648,28 +660,32 @@ internal object VaultComposeSheet {
                         Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(copyBg),
+                            .background(copyBg)
+                            .border(0.75.dp, controlBorder, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         SfIcon("doc.on.doc", "复制验证码", size = 15.dp, tint = copyTint)
                     }
                 }
-                // Read progress.value strictly inside DrawScope: 60fps smooth decay with 0 recompositions.
-                Canvas(
+                // Bordered 6dp gauge: >= 3.06:1 capsule outline + >= 3.80:1 fill-vs-track at 60fps.
+                Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
+                        .height(6.dp)
                         .clip(CircleShape)
-                        .background(trackColor),
+                        .background(trackColor)
+                        .border(1.dp, controlBorder, CircleShape),
                 ) {
-                    val fillWidth = size.width * progress.value.coerceIn(0f, 1f)
-                    if (fillWidth > 0f) {
-                        val radius = size.height / 2f
-                        drawRoundRect(
-                            color = progressColor,
-                            size = Size(fillWidth, size.height),
-                            cornerRadius = CornerRadius(radius, radius),
-                        )
+                    Canvas(Modifier.fillMaxSize().padding(1.dp).clip(CircleShape)) {
+                        val fillWidth = size.width * progress.value.coerceIn(0f, 1f)
+                        if (fillWidth > 0f) {
+                            val radius = size.height / 2f
+                            drawRoundRect(
+                                color = progressColor,
+                                size = Size(fillWidth, size.height),
+                                cornerRadius = CornerRadius(radius, radius),
+                            )
+                        }
                     }
                 }
             }
@@ -677,8 +693,15 @@ internal object VaultComposeSheet {
     }
 
     @JvmStatic fun editor(a: Activity, slot: Int, existing: Entry?, domain: String, seed: String, saved: Runnable) {
-        PocketGlasmioDialogs.sheet(a, if (existing == null) "新增凭据" else "编辑凭据") { close ->
+        PocketGlasmioDialogs.sheet(a, if (existing == null) "新增凭据" else "编辑凭据", bottomFade = false) { close ->
             SecureSheet(a)
+            val colors = LocalGlassColors.current
+            val warm = AppAppearance.warm()
+            val sheetCanvas = when {
+                warm -> colors.groupedBackground
+                colors.isDark -> Color(0xFF1C1C1E)
+                else -> Color(0xFFF5F5F4)
+            }
             val values = remember { mutableStateListOf(existing?.title.orEmpty(), existing?.domain ?: domain,
                 existing?.username.orEmpty(), existing?.password.orEmpty(), existing?.totpSecret ?: seed, existing?.note.orEmpty()) }
             var error by remember { mutableStateOf("") }
@@ -708,11 +731,38 @@ internal object VaultComposeSheet {
                 }
             }
             val sheetPadding = LocalGlasmioSheetContentPadding.current
+            val editorScroll = rememberScrollState()
+            val canScrollDown by remember(editorScroll) { derivedStateOf { editorScroll.canScrollForward } }
+            val reportBlur = LocalSheetScrollProgress.current
+            LaunchedEffect(editorScroll, reportBlur) {
+                snapshotFlow { (editorScroll.value / 24f).coerceIn(0f, 1f) }.collect {
+                    reportBlur?.invoke(it)
+                }
+            }
+            val footerFade = remember(sheetCanvas) {
+                Brush.verticalGradient(listOf(Color.Transparent, sheetCanvas))
+            }
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
-                    NetworkSheetBody {
-                        Column {
-                            PocketSheetGroupTitle("基本信息")
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(editorScroll)
+                            .padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = sheetPadding.calculateTopPadding() + 8.dp,
+                                bottom = 28.dp,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "基本信息",
+                                style = PocketType.sectionTitle,
+                                color = colors.secondaryContent,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
                             PocketSheetGroupedList {
                                 SecretField("名称", values[0], monospace = false, placeholder = "例如 ChatGPT 主账号") { values[0] = it }
                                 SecretField("网站域名", values[1], monospace = false, placeholder = "例如 example.com", keyboardType = KeyboardType.Uri) { values[1] = it }
@@ -720,8 +770,13 @@ internal object VaultComposeSheet {
                                 SecretField("备注", values[5], monospace = false, placeholder = "可选说明") { values[5] = it }
                             }
                         }
-                        Column {
-                            PocketSheetGroupTitle("安全凭据与 2FA")
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "安全凭据与 2FA",
+                                style = PocketType.sectionTitle,
+                                color = colors.secondaryContent,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
                             PocketSheetGroupedList {
                                 SecretField("密码", values[3], masked = !reveal, placeholder = "输入登录密码") { values[3] = it }
                                 SecretField("2FA 密钥或 otpauth URI", values[4], masked = !reveal, placeholder = "Base32 密钥或 otpauth://") { values[4] = it }
@@ -741,17 +796,26 @@ internal object VaultComposeSheet {
                         if (existing != null) GlasmioButton({
                             PocketGlasmioDialogs.alert(a, "删除凭据？", "同时删除账号、密码及 2FA 密钥。", "删除", true) { mutate(true) }
                         }, Modifier.fillMaxWidth(), destructive = true) { Text("删除凭据") }
-                        Spacer(Modifier.height(12.dp))
+                    }
+                    if (canScrollDown) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(28.dp)
+                                .background(footerFade),
+                        )
                     }
                 }
                 Column(
                     Modifier
                         .fillMaxWidth()
+                        .background(sheetCanvas)
                         .padding(
                             start = 16.dp,
                             end = 16.dp,
                             top = 10.dp,
-                            bottom = sheetPadding.calculateBottomPadding() + 18.dp,
+                            bottom = sheetPadding.calculateBottomPadding() + 14.dp,
                         ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

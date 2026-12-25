@@ -153,6 +153,7 @@ internal object PocketGlasmioDialogs {
         onDismiss: Runnable? = null,
         fitContent: Boolean = false,
         medium: Boolean = false,
+        bottomFade: Boolean = true,
         content: @Composable (close: () -> Unit) -> Unit,
     ): Runnable = present(activity, onDismiss) { shown, close ->
         val s = workspaceStrings()
@@ -210,7 +211,7 @@ internal object PocketGlasmioDialogs {
                 else Modifier.fillMaxWidth().weight(1f).imePadding()
                 Box(containerModifier, contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = 680.dp).fillMaxWidth()) { content(close) }
-                    if (!fitContent || canScrollForward) {
+                    if (bottomFade && (!fitContent || canScrollForward)) {
                         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         val bottomFade = remember(sheetCanvas) {
                             Brush.verticalGradient(

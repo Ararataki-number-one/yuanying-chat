@@ -193,7 +193,7 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
         warm -> Color(0xFF8C4918)
         dark && reduce -> Color(0xFF5CAEFE)
         dark -> Color(0xFF0A84FF)
-        else -> Color(0xFF007AFF)
+        else -> Color(0xFF0062CC)
     }
     val destructive = when {
         dark -> Color(0xFFFF453A)
@@ -537,10 +537,16 @@ internal fun disabledActionTextColor(colors: GlassColors): Color = when {
 internal fun pocketInputWellFill(colors: GlassColors): Color =
     if (colors.isDark) Color(0xFF141416) else colors.groupedBackground
 
+/** WCAG 1.4.11 non-text control/input outline guaranteeing >= 3.06:1 across Light, Warm Sand, and Dark. */
+internal fun pocketControlBorder(colors: GlassColors): Color = when {
+    colors.isDark -> Color(0xFF70707B)
+    AppAppearance.warm() -> Color(0xFF9B8470)
+    else -> Color(0xFF8A8A94)
+}
+
 internal fun pocketInputWellBorder(colors: GlassColors, focused: Boolean): Color = when {
-    focused -> colors.accent.copy(alpha = 0.65f)
-    colors.isDark -> Color(0xFF3A3A3C)
-    else -> colors.separator
+    focused -> colors.accent.copy(alpha = 0.85f)
+    else -> pocketControlBorder(colors)
 }
 
 /** Card container for modal sheets that preserves Warm Sand parchment fill inside GlasmioBottomSheet. */

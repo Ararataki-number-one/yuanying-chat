@@ -43,7 +43,10 @@ import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.*
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -317,6 +320,8 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             }
             val startOfToday = cal.timeInMillis
             val startOfWeek = startOfToday - 6L * 86_400_000L
+            val todayFmt = SimpleDateFormat("HH:mm", Locale.US)
+            val olderFmt = SimpleDateFormat("MM/dd HH:mm", Locale.US)
             val map = HashMap<String, JSONObject>(files.size)
             val models = files.map { row ->
                 val key = DownloadListPolicy.key(row)
@@ -337,7 +342,11 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                 }
                 val selectable = collecting && DownloadCollection.eligible(row)
                 val picked = selected.contains(DownloadCollection.key(row))
-                val time = result.times[key].orEmpty().removePrefix("保存于 ").removePrefix("开始于 ")
+                val time = when {
+                    timeMs >= startOfToday -> todayFmt.format(Date(timeMs))
+                    timeMs > 0L -> olderFmt.format(Date(timeMs))
+                    else -> result.times[key].orEmpty().removePrefix("保存于 ").removePrefix("开始于 ")
+                }
                 val detail = if (saved) DownloadTasks.amount(DownloadMetadataValues.bytes(row)) else taskLabel(s, row)
                 val metadata = listOf(detail, result.environmentLabels[key].orEmpty(), time)
                     .filter { it.isNotBlank() }.joinToString(" · ")
@@ -419,12 +428,25 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             window.total > files.size -> "${window.start + 1}–${window.start + files.size} / ${window.total}"
             else -> s("${window.total} 个项目", if (window.total == 1) "1 item" else "${window.total} items")
         }
+        val searchActive = searchOpen || query.text.isNotEmpty()
         val spec = PocketPage(
             host, AppHub.DOWNLOADS, s("下载", "Downloads"), subtitle = summary, listState = list,
             refreshing = refreshing, onRefresh = ::reload,
             actions = listOf(
-                headerIcon("magnifyingglass", s("搜索下载", "Search downloads")) {
-                    if (searchOpen && query.text.isEmpty()) searchOpen = false else searchOpen = true
+                GlasmioHeaderAction(
+                    key = "magnifyingglass",
+                    visualKey = if (searchActive) "magnifyingglass_active" else "magnifyingglass",
+                    contentDescription = s("搜索下载", "Search downloads"),
+                    onClick = {
+                        if (searchOpen && query.text.isEmpty()) searchOpen = false else searchOpen = true
+                    },
+                ) {
+                    val headerColors = LocalGlassColors.current
+                    SfIcon(
+                        "magnifyingglass",
+                        null,
+                        tint = if (searchActive) headerColors.accent else headerColors.content,
+                    )
                 },
                 headerIcon("folder", s("保存位置", "Folder")) { DesignDownloads.folder(host) },
                 headerIcon(if (collecting) "checkmark.circle.fill" else "checklist",
@@ -465,21 +487,28 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             if (result != null && window != null) {
                 if (window.total == 0) item("empty", contentType = "empty") {
                     val restricted = query.restricted() || filter != 0
-                    GlasmioContentUnavailableView(
-                        GlasmioContentUnavailableConfiguration.empty(
-                            if (restricted) s("没有匹配的下载", "No matching downloads") else s("还没有下载", "No downloads"),
-                            if (restricted) s("试试其他关键词或切换上方筛选标签", "Try another keyword or clear filters.")
-                            else s("在浏览器中下载的安装包、文档与图片会按时间自动归类", "Downloaded APKs, docs, and media appear here."),
-                            systemName = "arrow.down.circle"
-                        ).let { cfg ->
-                            if (restricted) cfg.copy(button = GlasmioContentUnavailableAction(s("清除筛选", "Reset filters")) {
-                                filter = 0
-                                searchOpen = false
-                                change(DownloadQuery.all())
-                            }) else cfg
-                        },
-                        Modifier.fillMaxWidth().heightIn(min = 240.dp)
-                    )
+                    Box(
+                        Modifier.fillMaxWidth().fillParentMaxHeight(0.72f),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.widthIn(max = 320.dp)) {
+                            GlasmioContentUnavailableView(
+                                GlasmioContentUnavailableConfiguration.empty(
+                                    if (restricted) s("没有匹配的下载", "No matching downloads") else s("还没有下载", "No downloads"),
+                                    if (restricted) s("试试其他关键词\n或切换上方筛选标签", "Try another keyword\nor clear filters.")
+                                    else s("在浏览器中下载的安装包、文档与图片\n会按时间自动归类", "Downloaded APKs, docs, and media\nare grouped by date automatically."),
+                                    systemName = "arrow.down.circle"
+                                ).let { cfg ->
+                                    if (restricted) cfg.copy(button = GlasmioContentUnavailableAction(s("清除筛选", "Reset filters")) {
+                                        filter = 0
+                                        searchOpen = false
+                                        change(DownloadQuery.all())
+                                    }) else cfg
+                                },
+                                Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 } else {
                     if (window.newer) item("first", contentType = "first") { SmallAction(s("回到第一条", "First")) { navigate() } }
                     items(groupedSections, key = { it.key }, contentType = { "downloadGroup" }) { group ->
@@ -521,6 +550,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         }
         val focus = LocalFocusManager.current
         val colors = LocalGlassColors.current
+        val controlBorder = pocketControlBorder(colors)
         val searchColors = if (!colors.isDark && !AppAppearance.warm()) {
             colors.copy(secondaryContent = Color(0xFF525258), tertiaryContent = Color(0xFF5C5C62))
         } else colors
@@ -534,22 +564,47 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             searchOpen = false
         }
         BackHandler(active, ::close)
-        CompositionLocalProvider(LocalGlassColors provides searchColors) {
-            GlasmioSearchBar(
-                query = text,
-                onQueryChange = {
-                    text = if (it.text.length <= 200) it else it.copy(text = it.text.take(200))
-                    if (text.text != query.text) change(query.text(text.text), debounce = true)
-                },
-                active = active,
-                onActiveChange = { active = it },
-                onClose = ::close,
-                onSearch = { active = false; focus.clearFocus() },
-                placeholder = s("搜索文件名、类型或环境", "Search files, types, or spaces"),
-                closeContentDescription = s("关闭搜索", "Close search"),
-                controlHeight = 42.dp,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .border(0.75.dp, controlBorder, CircleShape),
+            ) {
+                CompositionLocalProvider(LocalGlassColors provides searchColors) {
+                    GlasmioSearchBar(
+                        query = text,
+                        onQueryChange = {
+                            text = if (it.text.length <= 200) it else it.copy(text = it.text.take(200))
+                            if (text.text != query.text) change(query.text(text.text), debounce = true)
+                        },
+                        active = active,
+                        onActiveChange = { active = it },
+                        onClose = ::close,
+                        onSearch = { active = false; focus.clearFocus() },
+                        placeholder = s("搜索文件名、类型或环境", "Search files, types, or spaces"),
+                        closeContentDescription = s("关闭搜索", "Close search"),
+                        controlHeight = 42.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(colors.elevatedBackground)
+                    .border(0.75.dp, controlBorder, CircleShape)
+                    .clickable(role = Role.Button, onClick = ::close)
+                    .semantics { contentDescription = s("收起搜索", "Dismiss search") },
+                contentAlignment = Alignment.Center,
+            ) {
+                SfIcon("xmark", null, size = 14.dp, tint = colors.content)
+            }
         }
     }
 
@@ -840,7 +895,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                 trailing = {
                     if (!collecting || !model.saved) Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (model.saved) {
                             GlasmioIconButton(onClick = ::share, size = 34.dp) {
