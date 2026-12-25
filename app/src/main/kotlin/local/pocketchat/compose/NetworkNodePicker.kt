@@ -626,7 +626,7 @@ private fun NodeViewModeToggle(
     }
     val activeBorder = when {
         colors.isDark -> Color(0xFF4E4E56)
-        warm -> Color.Transparent
+        warm -> Color(0xFFD6C8B4)
         else -> Color(0xFFD1D1D6)
     }
     val activeIconTint = if (colors.isDark) Color(0xFF85C5FF) else colors.accent

@@ -321,7 +321,7 @@ internal class EnvironmentDashboardCompose(
                 CompactMetricTile("touchid", "指纹防护", fpMetricVal) {
                     guarded { back.run(); EnvironmentEditorUi.editTab(a, EnvironmentEditorUi.BROWSER) }
                 }
-                CompactMetricTile("lock.shield.fill", "隔离状态", sandboxMetricVal) {
+                CompactMetricTile("lock.shield", "隔离状态", sandboxMetricVal) {
                     inspectIdentity.run()
                 }
             }

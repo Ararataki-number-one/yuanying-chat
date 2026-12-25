@@ -6,25 +6,33 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
@@ -35,8 +43,13 @@ import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.*
+import java.util.Calendar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+
+private enum class DownloadTimeBucket { ACTIVE, TODAY, THIS_WEEK, EARLIER }
 
 @Immutable
 private data class DownloadRowUi(
@@ -45,6 +58,9 @@ private data class DownloadRowUi(
     val metadata: String,
     val state: String,
     val saved: Boolean,
+    val kind: Int,
+    val timeMs: Long,
+    val bucket: DownloadTimeBucket,
     val selectable: Boolean,
     val picked: Boolean,
     val iconSymbol: String,
@@ -58,6 +74,22 @@ private data class DownloadRowUi(
     val reason: String,
 )
 
+@Immutable
+private data class DownloadTimeGroup(
+    val key: String,
+    val title: String,
+    val rows: List<DownloadRowUi>,
+)
+
+private fun Modifier.fullBleedHorizontal(bleed: Dp): Modifier = this.layout { measurable, constraints ->
+    val bleedPx = bleed.roundToPx()
+    val expandedMax = if (constraints.hasBoundedWidth) constraints.maxWidth + bleedPx * 2 else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(minWidth = expandedMax, maxWidth = expandedMax))
+    layout(constraints.maxWidth, placeable.height) {
+        placeable.placeRelative(-bleedPx, 0)
+    }
+}
+
 /** One bounded display request per visible host. All library, verification and deletion I/O stays off main. */
 internal class DownloadsComposeScreen(private val host: ThemedActivity, private val actions: SavedFileActions, state: Bundle?) {
     private val prefs = Profiles.global(host).getSharedPreferences("download-discovery", 0)
@@ -66,6 +98,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         prefs.getInt("kind", 0), prefs.getInt("sort", 0)
     ))
     private var filter by mutableIntStateOf((state?.getInt("filter") ?: 0).coerceIn(0, 3))
+    private var searchOpen by mutableStateOf(query.text.isNotEmpty())
     private var anchor = state?.getString("downloadAnchor").orEmpty()
     private var viewed = ""
     private var page by mutableStateOf<DownloadDisplayCache.Page?>(null)
@@ -262,6 +295,12 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         val s = workspaceStrings()
         val result = page
         val window = result?.window
+        var activeCount by remember { mutableIntStateOf(0) }
+        LaunchedEffect(result?.revision) {
+            activeCount = withContext(Dispatchers.IO) {
+                runCatching { DownloadLibrary.get(host).activeCount() }.getOrDefault(0)
+            }
+        }
         val files = remember(window) {
             if (window == null) emptyList() else (0 until window.rows.length())
                 .mapNotNull { window.rows.optJSONObject(it) }.distinctBy(DownloadListPolicy::key)
@@ -269,27 +308,50 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         val (rowModels, rowByKey) = remember(result, files, s, collecting, selected) {
             if (result == null) return@remember emptyList<DownloadRowUi>() to emptyMap<String, JSONObject>()
             val now = System.currentTimeMillis()
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = now
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val startOfToday = cal.timeInMillis
+            val startOfWeek = startOfToday - 6L * 86_400_000L
             val map = HashMap<String, JSONObject>(files.size)
-            val list = files.map { row ->
+            val models = files.map { row ->
                 val key = DownloadListPolicy.key(row)
                 map[key] = row
                 val state = row.optString("state")
                 val saved = state == "saved"
+                val kind = DownloadQuery.kind(row)
+                val timeMs = row.optLong("time").takeIf { it > 0L }
+                    ?: row.optLong("updated").takeIf { it > 0L }
+                    ?: row.optLong("savedAt").takeIf { it > 0L }
+                    ?: row.optLong("created")
+                val isBusyState = DownloadListPolicy.busy(state)
+                val bucket = when {
+                    !saved && isBusyState -> DownloadTimeBucket.ACTIVE
+                    timeMs >= startOfToday -> DownloadTimeBucket.TODAY
+                    timeMs >= startOfWeek -> DownloadTimeBucket.THIS_WEEK
+                    else -> DownloadTimeBucket.EARLIER
+                }
                 val selectable = collecting && DownloadCollection.eligible(row)
                 val picked = selected.contains(DownloadCollection.key(row))
                 val time = result.times[key].orEmpty().removePrefix("保存于 ").removePrefix("开始于 ")
                 val detail = if (saved) DownloadTasks.amount(DownloadMetadataValues.bytes(row)) else taskLabel(s, row)
-                val metadata = listOf(result.environmentLabels[key].orEmpty(), detail, time)
+                val metadata = listOf(detail, result.environmentLabels[key].orEmpty(), time)
                     .filter { it.isNotBlank() }.joinToString(" · ")
-                val iconSymbol = if (!saved) "arrow.down.circle.fill" else when (DownloadQuery.kind(row)) {
-                    2 -> "photo.fill"
-                    3 -> "film.fill"
-                    4 -> "archivebox.fill"
-                    5 -> "app.badge"
+                val iconSymbol = when {
+                    !saved && isBusyState -> "arrow.down.circle.fill"
+                    !saved -> "xmark.circle"
+                    kind == 2 -> "photo.fill"
+                    kind == 3 -> "film.fill"
+                    kind == 4 -> "archivebox.fill"
+                    kind == 5 -> "app.badge"
                     else -> "text.document.fill"
                 }
                 val paused = row.optBoolean("paused")
-                val busy = DownloadListPolicy.busy(state) && !paused
+                val busy = isBusyState && !paused
                 val updated = row.optLong("updated")
                 val stale = busy && updated > 0 && now - updated > 15000
                 val speed = row.optLong("speed")
@@ -300,6 +362,9 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                     metadata = metadata,
                     state = state,
                     saved = saved,
+                    kind = kind,
+                    timeMs = timeMs,
+                    bucket = bucket,
                     selectable = selectable,
                     picked = picked,
                     iconSymbol = iconSymbol,
@@ -313,11 +378,32 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                     reason = if (saved) "" else row.optString("reason"),
                 )
             }
-            list to map
+            models to map
+        }
+        val groupedSections = remember(rowModels, query.sort, s) {
+            if (rowModels.isEmpty()) emptyList()
+            else if (query.sort >= 2) {
+                listOf(DownloadTimeGroup("sorted", "", rowModels))
+            } else {
+                val buckets = LinkedHashMap<DownloadTimeBucket, MutableList<DownloadRowUi>>()
+                for (row in rowModels) {
+                    buckets.getOrPut(row.bucket) { mutableListOf() }.add(row)
+                }
+                buckets.map { (bucket, items) ->
+                    val title = when (bucket) {
+                        DownloadTimeBucket.ACTIVE -> s("正在下载", "Active")
+                        DownloadTimeBucket.TODAY -> s("今天", "Today")
+                        DownloadTimeBucket.THIS_WEEK -> s("本周", "This week")
+                        DownloadTimeBucket.EARLIER -> s("更早", "Earlier")
+                    }
+                    DownloadTimeGroup("group:${bucket.name}", title, items)
+                }
+            }
         }
         val swipe = rememberGlasmioSwipeActionsState()
         var review by remember { mutableStateOf(false) }
         BackHandler(enabled = collecting) { clearSelection() }
+        BackHandler(enabled = !collecting && searchOpen && query.text.isEmpty()) { searchOpen = false }
         LaunchedEffect(navigation) {
             if (navigation > 0) { list.requestScrollToItem(0); navigation = 0 }
         }
@@ -337,14 +423,26 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             host, AppHub.DOWNLOADS, s("下载", "Downloads"), subtitle = summary, listState = list,
             refreshing = refreshing, onRefresh = ::reload,
             actions = listOf(
+                headerIcon("magnifyingglass", s("搜索下载", "Search downloads")) {
+                    if (searchOpen && query.text.isEmpty()) searchOpen = false else searchOpen = true
+                },
                 headerIcon("folder", s("保存位置", "Folder")) { DesignDownloads.folder(host) },
                 headerIcon(if (collecting) "checkmark.circle.fill" else "checklist",
                     if (collecting) s("完成", "Done") else s("多选", "Select")) {
                     if (collecting) clearSelection() else collecting = true
                 }
             )
-        ) {
-            item("search", contentType = "search") { Search(s, result) }
+        ) { wide ->
+            // 1. Expandable Inline Search Bar (hidden by default with zero phantom spacing)
+            if (searchOpen || query.text.isNotEmpty()) {
+                item("inlineSearch", contentType = "inlineSearch") {
+                    InlineSearchBar(s)
+                }
+            }
+            // 2. Single-Row Edge-to-Edge Quick File-Type & Status Filter Chips
+            item("filterStrip", contentType = "filterStrip") {
+                QuickFilterStrip(s, result, activeCount, wide)
+            }
             if (collecting) item("selectionBar", contentType = "selectionBar") { SelectionBar(s, files) { review = true } }
             if (notice.isNotEmpty()) item("notice", contentType = "notice") {
                 GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
@@ -370,14 +468,32 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                     GlasmioContentUnavailableView(
                         GlasmioContentUnavailableConfiguration.empty(
                             if (restricted) s("没有匹配的下载", "No matching downloads") else s("还没有下载", "No downloads"),
-                            if (restricted) s("试试其他关键词或清除筛选", "Try another search or clear filters.")
-                            else s("下载的文件会显示在这里", "Your downloads will appear here."),
+                            if (restricted) s("试试其他关键词或切换上方筛选标签", "Try another keyword or clear filters.")
+                            else s("在浏览器中下载的安装包、文档与图片会按时间自动归类", "Downloaded APKs, docs, and media appear here."),
                             systemName = "arrow.down.circle"
-                        ), Modifier.fillMaxWidth().heightIn(min = 224.dp)
+                        ).let { cfg ->
+                            if (restricted) cfg.copy(button = GlasmioContentUnavailableAction(s("清除筛选", "Reset filters")) {
+                                filter = 0
+                                searchOpen = false
+                                change(DownloadQuery.all())
+                            }) else cfg
+                        },
+                        Modifier.fillMaxWidth().heightIn(min = 240.dp)
                     )
                 } else {
                     if (window.newer) item("first", contentType = "first") { SmallAction(s("回到第一条", "First")) { navigate() } }
-                    items(rowModels, key = { it.key }, contentType = { "downloadRow" }) { model -> FileRow(s, model, rowByKey, swipe) }
+                    items(groupedSections, key = { it.key }, contentType = { "downloadGroup" }) { group ->
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (group.title.isNotBlank()) {
+                                PocketSectionTitle(group.title)
+                            }
+                            GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
+                                group.rows.forEachIndexed { idx, model ->
+                                    FileRowItem(s, model, rowByKey, swipe, showTopSeparator = idx > 0)
+                                }
+                            }
+                        }
+                    }
                     if (window.previous.isNotEmpty() || window.next.isNotEmpty()) item("pager", contentType = "pager") {
                         ScrollingActions {
                             if (window.previous.isNotEmpty()) SmallAction(s("上一页", "Previous")) { navigate(window.previous) }
@@ -394,6 +510,190 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         SelectionReview(s, review) { review = false }
         Confirmations(s)
         return spec
+    }
+
+    @Composable
+    private fun InlineSearchBar(s: WorkspaceStrings) {
+        var active by remember { mutableStateOf(false) }
+        var text by remember { mutableStateOf(TextFieldValue(query.text)) }
+        LaunchedEffect(query.text) {
+            if (query.text != text.text) text = TextFieldValue(query.text)
+        }
+        val focus = LocalFocusManager.current
+        val colors = LocalGlassColors.current
+        val searchColors = if (!colors.isDark && !AppAppearance.warm()) {
+            colors.copy(secondaryContent = Color(0xFF525258), tertiaryContent = Color(0xFF5C5C62))
+        } else colors
+        fun close() {
+            active = false
+            focus.clearFocus()
+            if (text.text.isNotEmpty()) {
+                text = TextFieldValue()
+                change(query.text(""))
+            }
+            searchOpen = false
+        }
+        BackHandler(active, ::close)
+        CompositionLocalProvider(LocalGlassColors provides searchColors) {
+            GlasmioSearchBar(
+                query = text,
+                onQueryChange = {
+                    text = if (it.text.length <= 200) it else it.copy(text = it.text.take(200))
+                    if (text.text != query.text) change(query.text(text.text), debounce = true)
+                },
+                active = active,
+                onActiveChange = { active = it },
+                onClose = ::close,
+                onSearch = { active = false; focus.clearFocus() },
+                placeholder = s("搜索文件名、类型或环境", "Search files, types, or spaces"),
+                closeContentDescription = s("关闭搜索", "Close search"),
+                controlHeight = 42.dp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    @Composable
+    private fun QuickFilterStrip(
+        s: WorkspaceStrings,
+        result: DownloadDisplayCache.Page?,
+        activeCount: Int,
+        wide: Boolean,
+    ) {
+        val colors = LocalGlassColors.current
+        val dark = colors.isDark
+        val haptics = LocalHapticFeedback.current
+        val (activeBg, activeInk) = pocketPrimaryCtaColors()
+        val inactiveBg = if (dark) Color(0xFF252529) else colors.elevatedBackground
+        val hairline = if (dark) Color(0xFF3A3A40) else colors.subtleStroke.copy(alpha = 0.6f)
+        var filterMenuOpen by remember { mutableStateOf(false) }
+        val anchor = rememberGlasmioMenuAnchorState()
+        val extraFilterActive = query.owner.isNotEmpty() || query.sort != 0 || query.kind == 6
+
+        fun selectPreset(nextFilter: Int, nextKind: Int) {
+            if (filter == nextFilter && query.kind == nextKind) return
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            filter = nextFilter
+            if (query.kind != nextKind) change(query.kind(nextKind)) else navigate()
+        }
+
+        val rowModifier = if (!wide) {
+            Modifier.fillMaxWidth().fullBleedHorizontal(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+        } else {
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        }
+
+        Row(
+            rowModifier,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            @Composable
+            fun QuickChip(
+                label: String,
+                selected: Boolean,
+                leadingIcon: String? = null,
+                modifier: Modifier = Modifier,
+                onClick: () -> Unit,
+            ) {
+                Row(
+                    modifier
+                        .height(34.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) activeBg else inactiveBg)
+                        .border(0.5.dp, if (selected) Color.Transparent else hairline, CircleShape)
+                        .clickable(role = Role.Tab, onClick = onClick)
+                        .semantics { this.selected = selected }
+                        .padding(horizontal = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (leadingIcon != null) {
+                        SfIcon(
+                            leadingIcon,
+                            null,
+                            size = 12.5.dp,
+                            tint = if (selected) activeInk else colors.content,
+                        )
+                    }
+                    Text(
+                        label,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) activeInk else colors.content,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            QuickChip(s("全部", "All"), filter == 0 && query.kind == 0) { selectPreset(0, 0) }
+            QuickChip(
+                label = if (activeCount > 0) s("进行中 ($activeCount)", "Active ($activeCount)") else s("进行中", "Active"),
+                selected = filter == 1,
+            ) { selectPreset(1, 0) }
+            QuickChip(s("安装包", "APKs"), filter == 0 && query.kind == 5) { selectPreset(0, 5) }
+            QuickChip(s("图片", "Images"), filter == 0 && query.kind == 2) { selectPreset(0, 2) }
+            QuickChip(s("视频", "Videos"), filter == 0 && query.kind == 3) { selectPreset(0, 3) }
+            QuickChip(s("文档", "Docs"), filter == 0 && query.kind == 1) { selectPreset(0, 1) }
+            QuickChip(s("压缩包", "Archives"), filter == 0 && query.kind == 4) { selectPreset(0, 4) }
+            QuickChip(s("失败", "Failed"), filter == 3) { selectPreset(3, 0) }
+            QuickChip(
+                label = s("筛选/排序", "Sort"),
+                selected = extraFilterActive,
+                leadingIcon = "line.3.horizontal.decrease",
+                modifier = Modifier.glasmioMenuAnchor(anchor, onOpenMenu = { filterMenuOpen = true }),
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                filterMenuOpen = true
+            }
+        }
+
+        if (filterMenuOpen) {
+            val kinds = if (s.english) listOf("All types", "Documents", "Images", "Media", "Archives", "Apps", "Other")
+                else DownloadQuery.KINDS.toList()
+            val sorts = if (s.english) listOf("Active first", "Newest", "Oldest", "Largest", "Name")
+                else DownloadQuery.SORTS.toList()
+            val owners = result?.scopes.orEmpty().map { (key, name) ->
+                key to when (key) {
+                    "" -> s(name, "All environments")
+                    "historical" -> s(name, "Past environments")
+                    "unknown" -> s(name, "Unknown owner")
+                    else -> name
+                }
+            }
+            val restricted = query.restricted() || query.sort != 0 || filter != 0
+            GlasmioCascadingMenu(
+                anchorBounds = anchor.bounds,
+                menuAnchorState = anchor,
+                title = s("筛选与排序", "Filter and sort"),
+                expandedDescription = s("已展开", "Expanded"),
+                collapsedDescription = s("已收起", "Collapsed"),
+                onDismiss = { filterMenuOpen = false },
+                items = listOf(
+                    GlasmioCascadingMenuItem(s("环境", "Environment"), systemName = "square.stack.3d.up",
+                        enabled = owners.isNotEmpty(), children = owners.map { (key, name) ->
+                            GlasmioCascadingMenuItem(name, checked = query.owner == key, onClick = { change(query.owner(key)) })
+                        }),
+                    GlasmioCascadingMenuItem(s("排序", "Sort"), systemName = "arrow.up.arrow.down",
+                        children = sorts.mapIndexed { i, label ->
+                            GlasmioCascadingMenuItem(label, checked = query.sort == i, onClick = { change(query.sort(i)) })
+                        }),
+                    GlasmioCascadingMenuItem(s("全部类型", "All types"), systemName = "text.document",
+                        children = kinds.mapIndexed { i, label ->
+                            GlasmioCascadingMenuItem(label, checked = query.kind == i, onClick = {
+                                filter = 0
+                                change(query.kind(i))
+                            })
+                        }),
+                    GlasmioCascadingMenuItem(s("清除搜索与筛选", "Reset search and filters"), systemName = "arrow.counterclockwise",
+                        enabled = restricted, separatorBefore = true, onClick = {
+                            filter = 0
+                            searchOpen = false
+                            change(DownloadQuery.all())
+                        }),
+                ),
+            )
+        }
     }
 
     @Composable
@@ -474,159 +774,127 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
     }
 
     @Composable
-    private fun Search(s: WorkspaceStrings, result: DownloadDisplayCache.Page?) {
-        var active by remember { mutableStateOf(false) }
-        var text by remember { mutableStateOf(TextFieldValue(query.text)) }
-        val focus = LocalFocusManager.current
-        fun close() {
-            active = false
-            focus.clearFocus()
-        }
-        BackHandler(active, ::close)
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val labels = if (s.english) listOf("All", "Active", "Saved", "Failed") else listOf("全部", "进行中", "已完成", "失败")
-            PocketSegmentedControl(labels.mapIndexed { i, label -> i to label }, filter, {
-                filter = it
-                navigate()
-            }, Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlasmioSearchBar(
-                    query = text,
-                    onQueryChange = {
-                        text = if (it.text.length <= 200) it else it.copy(text = it.text.take(200))
-                        if (text.text != query.text) change(query.text(text.text), debounce = true)
-                    },
-                    active = active, onActiveChange = { active = it }, onClose = ::close, onSearch = { close() },
-                    placeholder = s("搜索文件或环境", "Search files or spaces"),
-                    closeContentDescription = s("关闭搜索", "Close search"),
-                    controlHeight = 44.dp,
-                    modifier = Modifier.weight(1f)
-                )
-                Filters(s, result) {
-                    text = TextFieldValue()
-                    filter = 0
-                    close()
-                    change(DownloadQuery.all())
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun Filters(s: WorkspaceStrings, result: DownloadDisplayCache.Page?, reset: () -> Unit) {
-        var expanded by remember { mutableStateOf(false) }
-        val anchor = rememberGlasmioMenuAnchorState()
-        val title = s("筛选与排序", "Filter and sort")
-        val restricted = query.restricted() || query.sort != 0 || filter != 0
-        GlasmioIconButton(
-            onClick = { expanded = true },
-            size = 44.dp,
-            modifier = Modifier.glasmioMenuAnchor(anchor, onOpenMenu = { expanded = true })
-        ) {
-            SfIcon(
-                "line.3.horizontal.decrease",
-                title,
-                tint = if (restricted) LocalGlassColors.current.accent else LocalGlassColors.current.content,
-            )
-        }
-        if (!expanded) return
-        val kinds = if (s.english) listOf("All types", "Documents", "Images", "Media", "Archives", "Apps", "Other")
-            else DownloadQuery.KINDS.toList()
-        val sorts = if (s.english) listOf("Active first", "Newest", "Oldest", "Largest", "Name")
-            else DownloadQuery.SORTS.toList()
-        val owners = result?.scopes.orEmpty().map { (key, name) ->
-            key to when (key) {
-                "" -> s(name, "All environments")
-                "historical" -> s(name, "Past environments")
-                "unknown" -> s(name, "Unknown owner")
-                else -> name
-            }
-        }
-        GlasmioCascadingMenu(
-            anchorBounds = anchor.bounds, menuAnchorState = anchor, title = title,
-            expandedDescription = s("已展开", "Expanded"), collapsedDescription = s("已收起", "Collapsed"),
-            onDismiss = { expanded = false },
-            items = listOf(
-                GlasmioCascadingMenuItem(s("文件类型", "File type"), systemName = "text.document",
-                    children = kinds.mapIndexed { i, label ->
-                        GlasmioCascadingMenuItem(label, checked = query.kind == i, onClick = { change(query.kind(i)) })
-                    }),
-                GlasmioCascadingMenuItem(s("环境", "Environment"), systemName = "square.stack.3d.up",
-                    enabled = owners.isNotEmpty(), children = owners.map { (key, name) ->
-                        GlasmioCascadingMenuItem(name, checked = query.owner == key, onClick = { change(query.owner(key)) })
-                    }),
-                GlasmioCascadingMenuItem(s("排序", "Sort"), systemName = "arrow.up.arrow.down",
-                    children = sorts.mapIndexed { i, label ->
-                        GlasmioCascadingMenuItem(label, checked = query.sort == i, onClick = { change(query.sort(i)) })
-                    }),
-                GlasmioCascadingMenuItem(s("清除搜索与筛选", "Reset search and filters"), systemName = "arrow.counterclockwise",
-                    enabled = restricted, separatorBefore = true, onClick = reset)
-            )
-        )
-    }
-
-    @Composable
-    private fun FileRow(
+    private fun FileRowItem(
         s: WorkspaceStrings,
         model: DownloadRowUi,
         rowByKey: Map<String, JSONObject>,
         swipe: GlasmioSwipeActionsState,
+        showTopSeparator: Boolean,
     ) {
-        val colors = GlasmioTheme.colors
+        val colors = LocalGlassColors.current
+        val haptics = LocalHapticFeedback.current
         fun currentRow(): JSONObject? = rowByKey[model.key]
         fun share() { currentRow()?.let { row -> useFile(row) { SavedFileActions.share(host, it) } } }
         fun remove() { currentRow()?.let { row -> useFile(row) { deletion = listOf(it) } } }
         fun open() { currentRow()?.let { row -> useFile(row) { SavedFileActions.open(host, it) } } }
-        GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
-            GlasmioListSwipeActions(
-                state = swipe, enabled = model.saved && !collecting,
-                trailingSwipeActions = GlasmioSwipeActionsConfiguration(
-                    listOf(
-                        GlasmioContextualAction(style = GlasmioContextualActionStyle.Destructive,
-                            systemName = "trash", contentDescription = s("删除", "Delete"), handler = ::remove),
-                        GlasmioContextualAction(systemName = "square.and.arrow.up", backgroundColor = colors.accent,
-                            contentDescription = s("分享", "Share"), handler = ::share)
-                    ), performsFirstActionWithFullSwipe = false
-                )
-            ) {
-                GlasmioListRow(
-                    titleContent = { Filename(model.name) },
-                    subtitleContent = {
-                        Text(model.metadata, color = colors.secondaryContent, style = PocketType.rowSubtitle,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    },
-                    leading = {
-                        if (model.selectable) SfIcon(if (model.picked) "checkmark.circle.fill" else "circle", null,
-                            size = 26.dp, tint = if (model.picked) colors.accent else colors.tertiaryContent)
-                        else FileIcon(model.iconSymbol, model.saved)
-                    },
-                    modifier = Modifier.semantics { if (model.selectable) this.selected = model.picked },
-                    showDisclosure = false, showTopSeparator = false,
-                    onClick = {
-                        val row = currentRow() ?: return@GlasmioListRow
-                        when {
-                            model.selectable -> toggle(row)
-                            model.saved -> open()
-                            else -> DesignDownloads.open(host, row, actions)
-                        }
-                    },
-                    trailing = {
-                        if (!collecting || !model.saved) Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (model.saved) SmallAction(s("打开", "Open"), click = ::open)
-                            FileMenu(s, model, ::currentRow, ::share, ::remove)
-                        }
-                    }
+        fun togglePause() {
+            currentRow()?.let { row ->
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                DownloadTaskControls.send(
+                    host,
+                    row,
+                    if (model.paused) DownloadTaskControls.RESUME else DownloadTaskControls.PAUSE,
                 )
             }
-            if (!model.saved) TaskProgress(s, model)
         }
+
+        GlasmioListSwipeActions(
+            state = swipe, enabled = model.saved && !collecting,
+            trailingSwipeActions = GlasmioSwipeActionsConfiguration(
+                listOf(
+                    GlasmioContextualAction(style = GlasmioContextualActionStyle.Destructive,
+                        systemName = "trash", contentDescription = s("删除", "Delete"), handler = ::remove),
+                    GlasmioContextualAction(systemName = "square.and.arrow.up", backgroundColor = colors.accent,
+                        contentDescription = s("分享", "Share"), handler = ::share)
+                ), performsFirstActionWithFullSwipe = false
+            )
+        ) {
+            GlasmioListRow(
+                titleContent = { Filename(model.name) },
+                subtitleContent = {
+                    Text(
+                        model.metadata,
+                        modifier = Modifier.padding(end = 8.dp),
+                        color = colors.secondaryContent,
+                        style = PocketType.rowSubtitle,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leading = {
+                    if (model.selectable) SfIcon(if (model.picked) "checkmark.circle.fill" else "circle", null,
+                        size = 26.dp, tint = if (model.picked) colors.accent else colors.secondaryContent)
+                    else FileTypeBadge(model)
+                },
+                modifier = Modifier.semantics { if (model.selectable) this.selected = model.picked },
+                showDisclosure = false,
+                showTopSeparator = showTopSeparator,
+                onClick = {
+                    val row = currentRow() ?: return@GlasmioListRow
+                    when {
+                        model.selectable -> toggle(row)
+                        model.saved -> open()
+                        else -> DesignDownloads.open(host, row, actions)
+                    }
+                },
+                trailing = {
+                    if (!collecting || !model.saved) Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (model.saved) {
+                            GlasmioIconButton(onClick = ::share, size = 34.dp) {
+                                SfIcon(
+                                    "square.and.arrow.up",
+                                    s("分享 ", "Share ") + model.name,
+                                    size = 16.dp,
+                                    tint = colors.content,
+                                )
+                            }
+                        } else if (model.controllable) {
+                            GlasmioIconButton(onClick = ::togglePause, size = 34.dp) {
+                                SfIcon(
+                                    if (model.paused) "play.fill" else "pause.fill",
+                                    if (model.paused) s("继续下载", "Resume") else s("暂停", "Pause"),
+                                    size = 15.dp,
+                                    tint = if (colors.isDark) Color(0xFF5EB0FF) else colors.accent,
+                                )
+                            }
+                        }
+                        FileMenu(s, model, ::currentRow, ::share, ::remove)
+                    }
+                }
+            )
+        }
+        if (!model.saved) TaskProgress(s, model)
     }
 
     @Composable
-    private fun FileIcon(symbol: String, saved: Boolean) {
-        val tint = if (saved) GlasmioTheme.colors.accent else cobalt
-        Box(Modifier.size(34.dp).clip(ContinuousRoundedRectangle(10.dp)).background(tint.copy(alpha = .12f)),
-            contentAlignment = Alignment.Center) { SfIcon(symbol, null, size = 19.dp, tint = tint) }
+    private fun FileTypeBadge(model: DownloadRowUi) {
+        val colors = LocalGlassColors.current
+        val dark = colors.isDark
+        val warm = AppAppearance.warm()
+        val isBusyState = DownloadListPolicy.busy(model.state)
+        val tint = when {
+            !model.saved && isBusyState -> if (dark) Color(0xFF5EB0FF) else Color(0xFF0068D9)
+            !model.saved -> if (dark) Color(0xFFFF6961) else if (warm) Color(0xFFB41E17) else Color(0xFFC41C14)
+            model.kind == 5 -> if (dark) Color(0xFF34D38B) else Color(0xFF15803D) // APK Emerald
+            model.kind == 2 -> if (dark) Color(0xFFFFB340) else Color(0xFFB45309) // Image Amber
+            model.kind == 3 -> if (dark) Color(0xFFBF5AF2) else Color(0xFF7C3AED) // Video Purple
+            model.kind == 4 -> if (dark) Color(0xFFFF9F0A) else Color(0xFF8C4918) // Archive Terracotta
+            model.kind == 1 -> if (dark) Color(0xFF5EB0FF) else Color(0xFF0068D9) // Document Cobalt
+            else -> if (dark) Color(0xFFA8A8B0) else if (warm) Color(0xFF5D4D3F) else Color(0xFF525258)
+        }
+        val bgAlpha = if (dark) 0.22f else 0.14f
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(ContinuousRoundedRectangle(12.dp))
+                .background(tint.copy(alpha = bgAlpha)),
+            contentAlignment = Alignment.Center,
+        ) {
+            SfIcon(model.iconSymbol, null, size = 20.dp, tint = tint)
+        }
     }
 
     // Android only supports middle ellipsis on a single line. Measure a two-line
@@ -635,7 +903,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
     private fun Filename(name: String) {
         val measurer = rememberTextMeasurer()
         val style = PocketType.rowTitle
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(end = 8.dp)) {
             val width = constraints.maxWidth
             val visible = remember(name, style, width, measurer) {
                 fun fits(text: String) = !measurer.measure(text, style, maxLines = 2,
@@ -658,7 +926,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                     best
                 }
             }
-            Text(visible, style = style, color = GlasmioTheme.colors.content, maxLines = 2,
+            Text(visible, style = style, color = LocalGlassColors.current.content, maxLines = 2,
                 modifier = Modifier.clearAndSetSemantics { contentDescription = name })
         }
     }
@@ -671,13 +939,14 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         share: () -> Unit,
         remove: () -> Unit,
     ) {
+        val colors = LocalGlassColors.current
         var expanded by remember { mutableStateOf(false) }
         GlasmioMenu(
             expanded = expanded, onExpandedChange = { expanded = it },
             itemCount = if (model.saved) 4 else if (model.controllable) 3 else 1,
             anchor = { open ->
-                GlasmioIconButton(open, size = 36.dp) {
-                    SfIcon("ellipsis", s("管理 ", "Manage ") + model.name, size = 17.dp)
+                GlasmioIconButton(open, size = 34.dp) {
+                    SfIcon("ellipsis", s("管理 ", "Manage ") + model.name, size = 16.dp, tint = colors.content)
                 }
             }
         ) { backdrop, close ->
@@ -719,24 +988,24 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         })
     }
 
-    private val cobalt = Color(0xFF3478F6)
+    private val cobalt = Color(0xFF0068D9)
 
     @Composable
     private fun TaskProgress(s: WorkspaceStrings, model: DownloadRowUi) {
-        val colors = GlasmioTheme.colors
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val colors = LocalGlassColors.current
+        val barTint = if (colors.isDark) Color(0xFF5EB0FF) else cobalt
+        Column(Modifier.fillMaxWidth().padding(start = 68.dp, end = 16.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (model.total > 0) {
                 val progress = (model.received.toFloat() / model.total).coerceIn(0f, 1f)
-                GlasmioProgressView(progress, Modifier.fillMaxWidth(), progressTintColor = cobalt)
+                GlasmioProgressView(progress, Modifier.fillMaxWidth(), progressTintColor = barTint)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (model.total <= 0 && model.busy) GlasmioProgressIndicator(color = cobalt, size = 16.dp)
-                Text(model.progressText, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
-                    color = colors.secondaryContent)
+                if (model.total <= 0 && model.busy) GlasmioProgressIndicator(color = barTint, size = 14.dp)
+                Text(model.progressText, style = PocketType.rowSubtitle, color = colors.secondaryContent)
             }
-            if (model.reason.isNotEmpty()) Text(model.reason, color = colors.destructive, style = IosTypography.footnote)
-            if (model.stale) Text(s("进度暂未更新", "Waiting for progress"), color = colors.secondaryContent, style = IosTypography.footnote)
+            if (model.reason.isNotEmpty()) Text(model.reason, color = colors.destructive, style = PocketType.rowSubtitle)
+            if (model.stale) Text(s("进度暂未更新", "Waiting for progress"), color = colors.secondaryContent, style = PocketType.rowSubtitle)
         }
     }
 

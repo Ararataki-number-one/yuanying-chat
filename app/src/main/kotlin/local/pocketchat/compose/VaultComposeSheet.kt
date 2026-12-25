@@ -23,10 +23,17 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -66,6 +73,13 @@ import local.pocketchat.EnvironmentVaultCodec.Entry
     change: (String) -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val dark = colors.isDark
+    val warm = AppAppearance.warm()
+    val placeholderInk = when {
+        dark -> Color(0xFFA8A8B0)
+        warm -> Color(0xFF6E5D4E)
+        else -> Color(0xFF5C5C62)
+    }
     var focused by remember { mutableStateOf(false) }
     val shape = remember { ContinuousRoundedRectangle(12.dp) }
     val stroke = pocketInputWellBorder(colors, focused)
@@ -76,7 +90,7 @@ import local.pocketchat.EnvironmentVaultCodec.Entry
         else -> KeyboardType.Text
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        NetworkNote(label)
+        Text(label, style = PocketType.sectionTitle, color = colors.secondaryContent)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -104,7 +118,7 @@ import local.pocketchat.EnvironmentVaultCodec.Entry
                         if (value.isEmpty()) Text(
                             placeholder,
                             style = GlasmioTheme.textStyles.body.copy(fontFamily = family),
-                            color = colors.tertiaryContent,
+                            color = placeholderInk,
                         )
                         field()
                     }
@@ -121,6 +135,11 @@ internal object VaultComposeSheet {
         val name = Profiles.display(a, slot)
         PocketGlasmioDialogs.sheet(a, "密码本 / 2FA") { close ->
             SecureSheet(a)
+            val colors = LocalGlassColors.current
+            val dark = colors.isDark
+            val warm = AppAppearance.warm()
+            val haptics = LocalHapticFeedback.current
+            val (ctaBg, ctaInk) = pocketPrimaryCtaColors()
             var query by remember { mutableStateOf("") }
             var revision by remember { mutableIntStateOf(0) }
             val result by produceState<EnvironmentVaultStore.LoadResult?>(null, revision) {
@@ -128,16 +147,247 @@ internal object VaultComposeSheet {
                 value = withContext(io) { EnvironmentVaultStore.loadStrict(a.applicationContext, slot) }
             }
             val loaded = result
-            val entries = remember(loaded, query) {
-                EnvironmentVaultCodec.sortForHost(loaded?.entries.orEmpty(), host).filter { e ->
-                    listOf(e.title, e.domain, e.username, e.note).any { it.contains(query.trim(), true) }
+            val cleanHost = host.trim()
+            val hasBrowserHost = browser != null && cleanHost.isNotEmpty()
+            fun strictAutofill(e: Entry): Boolean =
+                browser != null && target != null && target.httpsOrigin.isNotEmpty() &&
+                    EnvironmentVaultCodec.isStrictAutofillMatch(e.domain, target.url)
+
+            val allSorted = remember(loaded, cleanHost) {
+                EnvironmentVaultCodec.sortForHost(loaded?.entries.orEmpty(), cleanHost)
+            }
+            val (matchedEntries, otherAll) = remember(allSorted, hasBrowserHost, cleanHost, target) {
+                if (!hasBrowserHost) emptyList<Entry>() to allSorted
+                else allSorted.partition { e ->
+                    strictAutofill(e) || EnvironmentVaultCodec.matchesHost(e.domain, cleanHost)
                 }
             }
+            val trimmedQuery = query.trim()
+            val filteredOthers = remember(otherAll, trimmedQuery) {
+                if (trimmedQuery.isEmpty()) otherAll
+                else otherAll.filter { e ->
+                    listOf(e.title, e.domain, e.username, e.note).any { it.contains(trimmedQuery, true) }
+                }
+            }
+            val filteredMatched = remember(matchedEntries, trimmedQuery) {
+                if (trimmedQuery.isEmpty()) matchedEntries
+                else matchedEntries.filter { e ->
+                    listOf(e.title, e.domain, e.username, e.note).any { it.contains(trimmedQuery, true) }
+                }
+            }
+
             val sheetPadding = LocalGlasmioSheetContentPadding.current
             val listState = rememberLazyListState()
             val edge = rememberSheetLazyBlurProgress(listState)
             val reportBlur = LocalSheetScrollProgress.current
             LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
+
+            val cardShape = remember { ContinuousRoundedRectangle(16.dp) }
+            val heroBorder = if (dark) Color(0xFF5EB0FF).copy(alpha = 0.45f)
+                else if (warm) Color(0xFF8C4918).copy(alpha = 0.35f)
+                else Color(0xFF0068D9).copy(alpha = 0.35f)
+            val hairline = if (dark) Color(0xFF3A3A40) else colors.subtleStroke.copy(alpha = 0.6f)
+            val secondaryPillBg = if (dark) Color(0xFF28282E) else colors.groupedBackground
+            val secondaryPillBorder = if (dark) Color(0xFF3C3C42) else hairline
+            val emblemBg = if (dark) Color(0xFF253244) else if (warm) Color(0xFFF2E5D5) else Color(0xFFE7F1FD)
+            val emblemTint = if (dark) Color(0xFF5EB0FF) else if (warm) Color(0xFF8C4918) else Color(0xFF0068D9)
+
+            @Composable
+            fun SecondaryActionPill(icon: String, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+                Row(
+                    modifier
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(secondaryPillBg)
+                        .border(0.5.dp, secondaryPillBorder, CircleShape)
+                        .clickable(role = Role.Button) {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onClick()
+                        }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                ) {
+                    SfIcon(icon, null, size = 13.dp, tint = colors.content)
+                    Text(label, style = PocketType.chip, color = colors.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            @Composable
+            fun VaultEntryCard(e: Entry, isHero: Boolean) {
+                val canFill = strictAutofill(e)
+                val sub = listOf(e.username, if (!isHero) e.domain else "").filter(String::isNotBlank).joinToString(" · ")
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(colors.elevatedBackground)
+                        .border(if (isHero) 1.dp else 0.5.dp, if (isHero) heroBorder else hairline, cardShape)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                ) {
+                    // Header: Key Emblem + Title & Account + Compact Edit Pencil
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(ContinuousRoundedRectangle(11.dp))
+                                .background(emblemBg),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SfIcon("key.fill", null, size = 18.dp, tint = emblemTint)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                e.displayTitle(),
+                                fontSize = if (isHero) 16.sp else 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.content,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (sub.isNotBlank()) {
+                                Text(
+                                    sub,
+                                    style = PocketType.rowSubtitle,
+                                    color = colors.secondaryContent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(secondaryPillBg)
+                                .border(0.5.dp, secondaryPillBorder, CircleShape)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    editor(a, slot, e, cleanHost, "") { revision++ }
+                                }
+                                .semantics { contentDescription = "编辑 ${e.displayTitle()}" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SfIcon("pencil", null, size = 14.dp, tint = colors.content)
+                        }
+                    }
+
+                    // Prominent Large 6-Digit Tabular 2FA Code Card (1-tap anywhere to copy)
+                    if (e.hasTotp()) {
+                        Code(a, e.totpSecret, hero = isHero)
+                    }
+
+                    // Primary 1-Tap Autofill CTA (for strict HTTPS origin match)
+                    if (canFill && browser != null && target != null) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .clip(CircleShape)
+                                .background(ctaBg)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    EnvironmentVaultUi.fill(browser, target, e, close)
+                                }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+                        ) {
+                            SfIcon("checkmark.shield.fill", null, size = 15.dp, tint = ctaInk)
+                            Text(
+                                "一键填入账密",
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ctaInk,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    // Sleek Secondary Action Pill Row
+                    val hasPass = e.password.isNotEmpty()
+                    val hasOtp = e.hasTotp()
+                    val hasUser = e.username.isNotEmpty()
+                    if (hasPass || hasOtp || hasUser) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (hasPass) {
+                                SecondaryActionPill("doc.on.doc", "复制密码", Modifier.weight(1f)) {
+                                    EnvironmentVaultUi.copyText(a, "密码", e.password)
+                                }
+                            }
+                            if (hasOtp) {
+                                SecondaryActionPill("lock.shield", "复制验证码", Modifier.weight(1f)) {
+                                    runCatching { TotpGenerator.generate(e.totpSecret, System.currentTimeMillis()) }
+                                        .getOrNull()?.let { EnvironmentVaultUi.copyText(a, "2FA 验证码", it.code) }
+                                }
+                            } else if (hasUser) {
+                                SecondaryActionPill("person.fill", "复制账号", Modifier.weight(1f)) {
+                                    EnvironmentVaultUi.copyText(a, "账号", e.username)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            @Composable
+            fun SearchAndAddRow() {
+                var active by remember { mutableStateOf(false) }
+                var field by remember { mutableStateOf(TextFieldValue(query)) }
+                LaunchedEffect(query) {
+                    if (query != field.text) field = TextFieldValue(query)
+                }
+                val focus = LocalFocusManager.current
+                val searchColors = if (!dark && !warm) {
+                    colors.copy(secondaryContent = Color(0xFF525258), tertiaryContent = Color(0xFF5C5C62))
+                } else colors
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CompositionLocalProvider(LocalGlassColors provides searchColors) {
+                        GlasmioSearchBar(
+                            query = field,
+                            onQueryChange = { field = it; query = it.text },
+                            active = active,
+                            onActiveChange = { active = it },
+                            onClose = { active = false; focus.clearFocus(); field = TextFieldValue(""); query = "" },
+                            onSearch = { active = false; focus.clearFocus() },
+                            placeholder = "搜索网站或账号",
+                            closeContentDescription = "关闭搜索",
+                            controlHeight = 40.dp,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        Modifier
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .background(ctaBg)
+                            .clickable(role = Role.Button) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                editor(a, slot, null, cleanHost, "") { revision++ }
+                            }
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        SfIcon("plus", null, size = 13.dp, tint = ctaInk)
+                        Text("新增", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = ctaInk, maxLines = 1)
+                    }
+                }
+            }
+
             LazyColumn(
                 Modifier.fillMaxWidth(),
                 state = listState,
@@ -147,67 +397,169 @@ internal object VaultComposeSheet {
                     top = sheetPadding.calculateTopPadding() + 8.dp,
                     bottom = sheetPadding.calculateBottomPadding() + 28.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item("note", contentType = "note") { NetworkNote("$name · AES-256 · 当前站点优先") }
-                if (loaded == null) item("loading", contentType = "loading") { NetworkNote("正在解锁…") }
-                else if (loaded.status == EnvironmentVaultStore.LoadStatus.READ_ERROR) item("error", contentType = "error") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        NetworkNote("读取失败，已锁定写入以保护原库。" + loaded.error, true)
-                        NetworkSubmit("重试读取") { revision++ }
+                if (loaded == null) {
+                    item("loading", contentType = "loading") { NetworkNote("正在解锁端侧隔离密码本…") }
+                } else if (loaded.status == EnvironmentVaultStore.LoadStatus.READ_ERROR) {
+                    item("error", contentType = "error") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            NetworkNote("读取失败，已锁定写入以保护原库。" + loaded.error, true)
+                            NetworkSubmit("重试读取") { revision++ }
+                        }
                     }
                 } else {
-                    item("search", contentType = "search") { BrowserSearch(query, "搜索网站或账号") { query = it } }
-                    item("add", contentType = "add") { NetworkSubmit("新增账号与 2FA") { editor(a, slot, null, host, "") { revision++ } } }
-                    if (entries.isEmpty()) item("empty", contentType = "empty") {
-                        val hasQuery = query.isNotBlank()
-                        GlasmioContentUnavailableView(
-                            if (hasQuery) GlasmioContentUnavailableConfiguration.search(
-                                "没有匹配的凭据",
-                                "换个网站域名或账号关键词试试。",
-                            ) else GlasmioContentUnavailableConfiguration.empty(
-                                "还没有保存凭据",
-                                "加密保存账号密码与 2FA 密钥\n按当前站点自动优先排序",
-                                systemName = "key",
-                            ),
-                            Modifier.fillMaxWidth().heightIn(min = 210.dp),
-                        )
-                    }
-                    items(entries, key = { it.id }, contentType = { "entry" }) { e ->
-                        PocketSheetGroupedList {
-                            GlasmioListRow(
-                                e.displayTitle(),
-                                subtitle = listOf(e.domain, e.username).filter(String::isNotBlank).joinToString(" · "),
-                                systemName = "key",
-                                showTopSeparator = false,
-                                onClick = { editor(a, slot, e, host, "") { revision++ } },
-                            )
-                            if (e.hasTotp()) Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                                Code(a, e.totpSecret)
-                            }
+                    val showHeroMatch = hasBrowserHost && matchedEntries.isNotEmpty()
+
+                    // CASE A: Hero Current-Site Matched Cards DEAD FIRST AT THE VERY TOP
+                    if (showHeroMatch) {
+                        item("heroHeader", contentType = "heroHeader") {
+                            val anyStrict = matchedEntries.any(::strictAutofill)
                             Row(
-                                Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                if (browser != null && target != null && target.httpsOrigin.isNotEmpty() &&
-                                    EnvironmentVaultCodec.isStrictAutofillMatch(e.domain, target.url)) {
-                                    GlasmioButton({ EnvironmentVaultUi.fill(browser, target, e, close) },
-                                        size = GlasmioButtonSize.Medium, emphasis = GlassEmphasis.Prominent) { Text("一键填入") }
-                                }
-                                if (e.password.isNotEmpty()) GlasmioButton({ EnvironmentVaultUi.copyText(a, "密码", e.password) },
-                                    size = GlasmioButtonSize.Medium) { Text("复制密码") }
-                                GlasmioButton({ editor(a, slot, e, host, "") { revision++ } },
-                                    size = GlasmioButtonSize.Medium) { Text("编辑") }
+                                Text(
+                                    "当前网站 · $cleanHost",
+                                    style = PocketType.sectionTitle,
+                                    color = colors.secondaryContent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
+                                SemanticStatusPill(
+                                    label = if (anyStrict) "安全同源" else "关联域名",
+                                    tone = if (anyStrict) StatusTone.POSITIVE else StatusTone.WARNING,
+                                )
                             }
                         }
+                        items(filteredMatched.ifEmpty { if (trimmedQuery.isEmpty()) matchedEntries else emptyList() },
+                            key = { "hero:" + it.id }, contentType = { "heroEntry" }) { e ->
+                            VaultEntryCard(e, isHero = true)
+                        }
+                    }
+
+                    // Compact Single-Row [🔍 搜索网站或账号] + [+ 新增] Bar
+                    item("searchAdd", contentType = "searchAdd") {
+                        SearchAndAddRow()
+                    }
+
+                    // CASE B: Friendly Compact Prompt Card when Browser is on an Unmatched Host
+                    if (hasBrowserHost && matchedEntries.isEmpty() && trimmedQuery.isEmpty()) {
+                        item("noMatchPrompt", contentType = "noMatchPrompt") {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(cardShape)
+                                    .background(colors.elevatedBackground)
+                                    .border(0.5.dp, hairline, cardShape)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(36.dp).clip(ContinuousRoundedRectangle(11.dp)).background(emblemBg),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        SfIcon("globe", null, size = 17.dp, tint = emblemTint)
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "当前网站 $cleanHost 暂无凭据",
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.content,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "保存此站点的账号密码或 2FA，下次打开一键填入",
+                                            style = PocketType.rowSubtitle,
+                                            color = colors.secondaryContent,
+                                            maxLines = 2,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(42.dp)
+                                        .clip(CircleShape)
+                                        .background(ctaBg)
+                                        .clickable(role = Role.Button) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                            editor(a, slot, null, cleanHost, "") { revision++ }
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                ) {
+                                    SfIcon("plus", null, size = 14.dp, tint = ctaInk)
+                                    Text("为当前网站新增账号 / 2FA", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = ctaInk)
+                                }
+                            }
+                        }
+                    }
+
+                    // Other / All Entries List
+                    val showOtherHeader = filteredOthers.isNotEmpty()
+                    if (showOtherHeader) {
+                        item("otherHeader", contentType = "otherHeader") {
+                            Text(
+                                if (showHeroMatch) "其他凭据 (${filteredOthers.size})" else "全部凭据 (${filteredOthers.size})",
+                                style = PocketType.sectionTitle,
+                                color = colors.secondaryContent,
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                            )
+                        }
+                        items(filteredOthers, key = { "other:" + it.id }, contentType = { "entry" }) { e ->
+                            VaultEntryCard(e, isHero = false)
+                        }
+                    } else if (trimmedQuery.isNotEmpty() && filteredMatched.isEmpty()) {
+                        item("emptySearch", contentType = "empty") {
+                            GlasmioContentUnavailableView(
+                                GlasmioContentUnavailableConfiguration.search(
+                                    "没有匹配的凭据",
+                                    "换个网站域名或账号关键词试试。",
+                                ),
+                                Modifier.fillMaxWidth().heightIn(min = 180.dp),
+                            )
+                        }
+                    } else if (!hasBrowserHost && allSorted.isEmpty()) {
+                        item("emptyVault", contentType = "empty") {
+                            GlasmioContentUnavailableView(
+                                GlasmioContentUnavailableConfiguration.empty(
+                                    "还没有保存凭据",
+                                    "加密保存账号密码与 2FA 密钥\n在浏览器打开对应站点时自动置顶一键填入",
+                                    systemName = "key",
+                                ),
+                                Modifier.fillMaxWidth().heightIn(min = 200.dp),
+                            )
+                        }
+                    }
+
+                    item("footerNote", contentType = "footerNote") {
+                        Text(
+                            "$name · AES-256 端侧隔离加密",
+                            style = PocketType.rowSubtitle,
+                            color = colors.secondaryContent,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
                     }
                 }
             }
         }
     }
 
-    @Composable fun Code(a: Activity, secret: String) {
+    @Composable fun Code(a: Activity, secret: String, hero: Boolean = false) {
         val colors = LocalGlassColors.current
+        val dark = colors.isDark
+        val warm = AppAppearance.warm()
+        val haptics = LocalHapticFeedback.current
         var epochSecond by remember(secret) { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
         val progress = remember(secret) {
             Animatable((1f - (System.currentTimeMillis() % 30_000L) / 30_000f).coerceIn(0f, 1f))
@@ -237,54 +589,69 @@ internal object VaultComposeSheet {
         if (code == null) NetworkNote(a.getString(R.string.vault_totp_invalid), true)
         else {
             val expiring = code.remainingSec <= 5
-            val warnColor = if (colors.isDark) Color(0xFFFF9F0A) else Color(0xFFD97706)
-            val progressColor = if (expiring) warnColor else colors.accent
-            val trackColor = if (colors.isDark) Color.White.copy(alpha = 0.14f) else colors.separator.copy(alpha = 0.55f)
+            val warnInk = if (dark) Color(0xFFFFB340) else if (warm) Color(0xFF8A4708) else Color(0xFF9A4D06)
+            val progressColor = if (expiring) warnInk else if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF2E7D44) else Color(0xFF14965A)
+            val trackColor = when {
+                dark -> Color(0xFF34343B)
+                warm -> Color(0xFFE6DCCB)
+                else -> Color(0xFFE2E2E8)
+            }
+            val wellBg = if (dark) Color(0xFF232328) else colors.groupedBackground
+            val wellBorder = if (dark) Color(0xFF383840) else colors.subtleStroke.copy(alpha = 0.55f)
+            val copyTint = if (dark) Color(0xFF5EB0FF) else if (warm) Color(0xFF8C4918) else Color(0xFF0068D9)
+            val copyBg = if (dark) Color(0xFF253244) else if (warm) Color(0xFFF2E5D5) else Color(0xFFE7F1FD)
             val shape = remember { ContinuousRoundedRectangle(14.dp) }
             Column(
                 Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(colors.groupedBackground)
-                    .clickable {
+                    .background(wellBg)
+                    .border(0.5.dp, wellBorder, shape)
+                    .clickable(role = Role.Button) {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         runCatching { TotpGenerator.generate(secret, System.currentTimeMillis()) }.getOrNull()?.let {
                             EnvironmentVaultUi.copyText(a, "2FA 验证码", it.code)
                         }
                     }
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        code.formattedCode,
-                        Modifier.weight(1f),
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (expiring) warnColor else colors.content,
-                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            "动态验证码 · 轻点复制",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                        )
+                        Text(
+                            code.formattedCode,
+                            fontSize = if (hero) 28.sp else 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 2.sp,
+                            fontFamily = FontFamily.Monospace,
+                            style = IosTypography.largeTitle.copy(fontFeatureSettings = "tnum"),
+                            color = if (expiring) warnInk else colors.content,
+                            maxLines = 1,
+                        )
+                    }
                     SemanticStatusPill(
                         label = a.getString(R.string.vault_totp_seconds, code.remainingSec),
                         tone = if (expiring) StatusTone.WARNING else StatusTone.POSITIVE,
                     )
                     Box(
                         Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
-                            .background(colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.10f)),
+                            .background(copyBg),
                         contentAlignment = Alignment.Center,
                     ) {
-                        SfIcon(
-                            "doc.on.doc",
-                            "复制验证码",
-                            size = 16.dp,
-                            tint = if (colors.isDark) Color(0xFF409CFF) else colors.accent,
-                        )
+                        SfIcon("doc.on.doc", "复制验证码", size = 15.dp, tint = copyTint)
                     }
                 }
                 // Read progress.value strictly inside DrawScope: 60fps smooth decay with 0 recompositions.
@@ -340,39 +707,57 @@ internal object VaultComposeSheet {
                     }
                 }
             }
-            NetworkSheetBody {
-                Column {
-                    PocketSheetGroupTitle("基本信息")
-                    PocketSheetGroupedList {
-                        SecretField("名称", values[0], monospace = false, placeholder = "例如 ChatGPT 主账号") { values[0] = it }
-                        SecretField("网站域名", values[1], monospace = false, placeholder = "例如 example.com", keyboardType = KeyboardType.Uri) { values[1] = it }
-                        SecretField("账号 / 邮箱", values[2], monospace = false, placeholder = "name@example.com", keyboardType = KeyboardType.Email) { values[2] = it }
-                        SecretField("备注", values[5], monospace = false, placeholder = "可选说明") { values[5] = it }
-                    }
-                }
-                Column {
-                    PocketSheetGroupTitle("安全凭据与 2FA")
-                    PocketSheetGroupedList {
-                        SecretField("密码", values[3], masked = !reveal, placeholder = "输入登录密码") { values[3] = it }
-                        SecretField("2FA 密钥或 otpauth URI", values[4], masked = !reveal, placeholder = "Base32 密钥或 otpauth://") { values[4] = it }
-                        GlasmioListRow(
-                            if (reveal) "隐藏密码与密钥" else "显示密码与密钥",
-                            systemName = if (reveal) "eye.slash" else "eye",
-                            showTopSeparator = false,
-                            showDisclosure = false,
-                            onClick = { reveal = !reveal },
-                        )
-                        if (values[4].isNotBlank()) Box(Modifier.padding(12.dp)) { Code(a, values[4]) }
-                        else Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            NetworkNote(a.getString(R.string.vault_totp_hint))
+            val sheetPadding = LocalGlasmioSheetContentPadding.current
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) {
+                    NetworkSheetBody {
+                        Column {
+                            PocketSheetGroupTitle("基本信息")
+                            PocketSheetGroupedList {
+                                SecretField("名称", values[0], monospace = false, placeholder = "例如 ChatGPT 主账号") { values[0] = it }
+                                SecretField("网站域名", values[1], monospace = false, placeholder = "例如 example.com", keyboardType = KeyboardType.Uri) { values[1] = it }
+                                SecretField("账号 / 邮箱", values[2], monospace = false, placeholder = "name@example.com", keyboardType = KeyboardType.Email) { values[2] = it }
+                                SecretField("备注", values[5], monospace = false, placeholder = "可选说明") { values[5] = it }
+                            }
                         }
+                        Column {
+                            PocketSheetGroupTitle("安全凭据与 2FA")
+                            PocketSheetGroupedList {
+                                SecretField("密码", values[3], masked = !reveal, placeholder = "输入登录密码") { values[3] = it }
+                                SecretField("2FA 密钥或 otpauth URI", values[4], masked = !reveal, placeholder = "Base32 密钥或 otpauth://") { values[4] = it }
+                                GlasmioListRow(
+                                    if (reveal) "隐藏密码与密钥" else "显示密码与密钥",
+                                    systemName = if (reveal) "eye.slash" else "eye",
+                                    showTopSeparator = false,
+                                    showDisclosure = false,
+                                    onClick = { reveal = !reveal },
+                                )
+                                if (values[4].isNotBlank()) Box(Modifier.padding(12.dp)) { Code(a, values[4], hero = true) }
+                                else Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    NetworkNote(a.getString(R.string.vault_totp_hint))
+                                }
+                            }
+                        }
+                        if (existing != null) GlasmioButton({
+                            PocketGlasmioDialogs.alert(a, "删除凭据？", "同时删除账号、密码及 2FA 密钥。", "删除", true) { mutate(true) }
+                        }, Modifier.fillMaxWidth(), destructive = true) { Text("删除凭据") }
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
-                if (error.isNotBlank()) NetworkNote(error, true)
-                NetworkSubmit("保存凭据", busy) { mutate(false) }
-                if (existing != null) GlasmioButton({
-                    PocketGlasmioDialogs.alert(a, "删除凭据？", "同时删除账号、密码及 2FA 密钥。", "删除", true) { mutate(true) }
-                }, Modifier.fillMaxWidth(), destructive = true) { Text("删除凭据") }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 10.dp,
+                            bottom = sheetPadding.calculateBottomPadding() + 18.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (error.isNotBlank()) NetworkNote(error, true)
+                    NetworkSubmit("保存凭据", busy) { mutate(false) }
+                }
             }
         }
     }
