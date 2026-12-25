@@ -35,7 +35,7 @@ internal class BackupComposeScreen(private val host: EnvironmentConfigBackupActi
         PocketGlasmioScaffold(
             host, AppHub.SETTINGS, s("备份与迁移", "Backup and transfer"), back = host::finish
         ) {
-            if (notice.isNotEmpty()) item("progress") {
+            if (notice.isNotEmpty()) item("progress", contentType = "progress") {
                 GlasmioCard(Modifier.fillMaxWidth()) {
                     Text(
                         notice,
@@ -44,7 +44,7 @@ internal class BackupComposeScreen(private val host: EnvironmentConfigBackupActi
                     )
                 }
             }
-            item("restore") {
+            item("restore", contentType = "group") {
                 Column {
                     GlasmioPreferenceGroupTitle(s("导入", "Import"))
                     GlasmioGroupedList {
@@ -59,7 +59,7 @@ internal class BackupComposeScreen(private val host: EnvironmentConfigBackupActi
                     }
                 }
             }
-            item("export") {
+            item("export", contentType = "group") {
                 Column {
                     GlasmioPreferenceGroupTitle(s("导出加密文件", "Export encrypted files"))
                     GlasmioGroupedList {

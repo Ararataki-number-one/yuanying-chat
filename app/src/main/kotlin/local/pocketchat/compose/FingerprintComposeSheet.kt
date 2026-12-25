@@ -41,8 +41,8 @@ internal object FingerprintComposeSheet {
                 }
                 NetworkSubmit("检测当前网页", observing) { close(); callback.observe() }
                 PocketSheetGroupedList {
-                    if (hasReport) GlasmioListRow("查看上次实时检测报告", onClick = { close(); callback.viewLastReport() })
-                    GlasmioListRow("对齐出口地区", onClick = {
+                    if (hasReport) GlasmioListRow("查看上次实时检测报告", showTopSeparator = false, onClick = { close(); callback.viewLastReport() })
+                    GlasmioListRow("对齐出口地区", showTopSeparator = hasReport, onClick = {
                         val aligned = current.spec().put("timezoneMode", "auto").put("localeMode", "auto").put("hardwareMode", "auto")
                         apply("时区、语言和硬件并发恢复自动选择？", aligned, false)
                     })
@@ -75,7 +75,7 @@ internal object FingerprintComposeSheet {
                         GlasmioProgressView(report.score / 100f, Modifier.fillMaxWidth())
                     }
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlasmioButton({ copyBrowserText(a, "脱敏报告", report.toPlainText()) }) { Text("复制报告") }
                     GlasmioButton({
                         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")

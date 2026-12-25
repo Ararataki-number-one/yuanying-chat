@@ -450,7 +450,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
                         bottom = padding.calculateBottomPadding() + 16.dp)
                 ) {
-                    items(selected.toList(), key = { it }) { key ->
+                    items(selected.toList(), key = { it }, contentType = { "selectedFile" }) { key ->
                         collection.selected[key]?.let { row ->
                             PocketSheetGroupedList {
                                 GlasmioListRow(

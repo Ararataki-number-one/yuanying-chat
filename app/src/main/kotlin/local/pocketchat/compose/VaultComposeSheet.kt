@@ -192,12 +192,12 @@ internal object VaultComposeSheet {
                                 if (browser != null && target != null && target.httpsOrigin.isNotEmpty() &&
                                     EnvironmentVaultCodec.isStrictAutofillMatch(e.domain, target.url)) {
                                     GlasmioButton({ EnvironmentVaultUi.fill(browser, target, e, close) },
-                                        size = GlasmioButtonSize.Small, emphasis = GlassEmphasis.Prominent) { Text("一键填入") }
+                                        size = GlasmioButtonSize.Medium, emphasis = GlassEmphasis.Prominent) { Text("一键填入") }
                                 }
                                 if (e.password.isNotEmpty()) GlasmioButton({ EnvironmentVaultUi.copyText(a, "密码", e.password) },
-                                    size = GlasmioButtonSize.Small) { Text("复制密码") }
+                                    size = GlasmioButtonSize.Medium) { Text("复制密码") }
                                 GlasmioButton({ editor(a, slot, e, host, "") { revision++ } },
-                                    size = GlasmioButtonSize.Small) { Text("编辑") }
+                                    size = GlasmioButtonSize.Medium) { Text("编辑") }
                             }
                         }
                     }

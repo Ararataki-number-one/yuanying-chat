@@ -14,7 +14,9 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
@@ -204,12 +206,25 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
             }
         }
         if (matches.isNotEmpty()) item("commands", contentType = "commands") {
+            val secondary = LocalGlassColors.current.secondaryContent
             Column {
                 PocketSheetGroupTitle(t("快捷命令", "Commands"))
                 PocketSheetGroupedList {
                     matches.forEachIndexed { index, action ->
-                        GlasmioListRow(action.label, subtitle = action.detail, systemName = commandSymbol(action.id),
-                            showTopSeparator = index > 0, onClick = { execute(action) })
+                        GlasmioListRow(
+                            titleContent = {
+                                Text(action.label, style = IosTypography.body.copy(fontWeight = FontWeight.Medium),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            subtitleContent = action.detail.takeIf { it.isNotEmpty() }?.let { detail ->
+                                {
+                                    Text(detail, style = IosTypography.footnote, color = secondary,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            },
+                            systemName = commandSymbol(action.id),
+                            showTopSeparator = index > 0, onClick = { execute(action) },
+                        )
                     }
                 }
             }
@@ -221,6 +236,7 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
             GlasmioContentUnavailableView(GlasmioContentUnavailableConfiguration.search(
                 t("没有匹配的记录", "No results"), t("换个关键词试试", "Try another search.")))
         } else if (results.isNotEmpty()) item("memoryResults", contentType = "memoryResults") {
+            val secondary = LocalGlassColors.current.secondaryContent
             Column {
                 PocketSheetGroupTitle(t("记忆与记录", "Memory & records"))
                 PocketSheetGroupedList {
@@ -231,8 +247,20 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
                             "note" -> "text.pad.header"
                             else -> "square.3.layers.3d"
                         }
-                        GlasmioListRow(hit.title, subtitle = hit.detail.ifEmpty { null }, systemName = symbol,
-                            showTopSeparator = index > 0, onClick = { open(hit) })
+                        GlasmioListRow(
+                            titleContent = {
+                                Text(hit.title, style = IosTypography.body.copy(fontWeight = FontWeight.Medium),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            subtitleContent = hit.detail.takeIf { it.isNotEmpty() }?.let { detail ->
+                                {
+                                    Text(detail, style = IosTypography.footnote, color = secondary,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            },
+                            systemName = symbol,
+                            showTopSeparator = index > 0, onClick = { open(hit) },
+                        )
                     }
                 }
             }

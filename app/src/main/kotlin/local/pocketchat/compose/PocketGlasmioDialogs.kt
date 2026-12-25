@@ -192,19 +192,20 @@ internal object PocketGlasmioDialogs {
                     Box(Modifier.widthIn(max = 680.dp).fillMaxWidth()) { content(close) }
                     if (!fitContent) {
                         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        val bottomFade = remember(sheetCanvas) {
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.40f to sheetCanvas.copy(alpha = 0.85f),
+                                0.60f to sheetCanvas,
+                                1.0f to sheetCanvas,
+                            )
+                        }
                         Box(
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .height(navBottom + 36.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.0f to Color.Transparent,
-                                        0.40f to sheetCanvas.copy(alpha = 0.85f),
-                                        0.60f to sheetCanvas,
-                                        1.0f to sheetCanvas,
-                                    )
-                                )
+                                .background(bottomFade)
                         )
                     }
                 }

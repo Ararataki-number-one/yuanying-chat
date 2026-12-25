@@ -90,7 +90,7 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
             host, AppHub.NETWORK, s("导入网络配置", "Import network"),
             back = host::finish
         ) {
-            if (problem.isNotEmpty()) item("error") {
+            if (problem.isNotEmpty()) item("error", contentType = "error") {
                 GlasmioCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                         Text(if (complete) s("已保存，暂时无法读取环境", "Saved. Spaces unavailable")
@@ -99,7 +99,7 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                     }
                 }
             }
-            if (saving) item("progress") {
+            if (saving) item("progress", contentType = "progress") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     GlasmioCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -115,7 +115,7 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                     GlasmioButton(onClick = host::finish, modifier = Modifier.fillMaxWidth()) { Text(s("取消", "Cancel")) }
                 }
             } else if (complete) {
-                item("saved") {
+                item("saved", contentType = "saved") {
                     GlasmioGroupedList {
                         GlasmioListRow(s("已保存到网络库", "Saved to library"), systemName = "checkmark.circle.fill",
                             subtitle = s("入口 $savedEntries 个 · 出口 $savedExits 个。选择环境后确认线路再应用。",
@@ -123,7 +123,7 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                             showTopSeparator = false, showDisclosure = false)
                     }
                 }
-                item("spaces") {
+                item("spaces", contentType = "spaces") {
                     if (items == null) Primary(s("选择环境", "Choose a space"), action = host::chooseEnvironment)
                     else if (items.length() == 0) PocketGroupedFooter(
                         s("请先创建环境，再从网络库选择这些节点。", "Create a space before assigning nodes."))
@@ -137,9 +137,9 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                         }
                     }
                 }
-                item { GlasmioButton(onClick = host::finish, modifier = Modifier.fillMaxWidth()) { Text(s("完成", "Done")) } }
+                item("done", contentType = "done") { GlasmioButton(onClick = host::finish, modifier = Modifier.fillMaxWidth()) { Text(s("完成", "Done")) } }
             } else if (review != null) {
-                item("summary") {
+                item("summary", contentType = "summary") {
                     val local = review.local
                     val bundle = review.bundle
                     val name = if (local == null) bundle.name else NetworkWorkspaceUi.nodeName(local.names.optString(0))
@@ -156,7 +156,7 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                             else s("仅保存到网络库。应用到环境前可再次检查线路。", "Review the route before applying it to a space."))
                     }
                 }
-                item("actions") {
+                item("actions", contentType = "actions") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Primary(s("保存并选择环境", "Save and choose space")) { host.save(true) }
                         GlasmioButton(onClick = { host.save(false) }, modifier = Modifier.fillMaxWidth()) {
@@ -166,17 +166,17 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                     }
                 }
             } else {
-                item("source") {
+                item("source", contentType = "source") {
                     GlasmioGroupedList {
                         GlasmioListRow(s("选择文件", "Choose file"), systemName = "folder",
                             detail = ".pocketnet · YAML", showTopSeparator = false, onClick = host::pick)
                         GlasmioListRow(s("扫码导入", "Scan QR code"), systemName = "qrcode.viewfinder", onClick = host::scan)
                     }
                 }
-                item("paste") {
+                item("paste", contentType = "paste") {
                     val hint = s("粘贴订阅链接、分享配置、代理 URI、Clash YAML 或 Base64", "Paste a subscription URL, shared configuration, proxy URI, Clash YAML or Base64")
                     var pasteFocused by remember { mutableStateOf(false) }
-                    val wellShape = ContinuousRoundedRectangle(12.dp)
+                    val wellShape = remember { ContinuousRoundedRectangle(12.dp) }
                     Column {
                         GlasmioPreferenceGroupTitle(s("粘贴配置", "Paste configuration"))
                         GlasmioCard(Modifier.fillMaxWidth()) {
@@ -219,9 +219,9 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                             "Only local nodes use this choice. URLs import as entry subscriptions. Shared routes retain their roles. Fixed exits require SOCKS5."))
                     }
                 }
-                item("check") { Primary(s("预览配置", "Preview"), enabled = input.text.isNotBlank()) { host.parse(input.text.toString()) } }
+                item("check", contentType = "check") { Primary(s("预览配置", "Preview"), enabled = input.text.isNotBlank()) { host.parse(input.text.toString()) } }
             }
-            item("ime") { Spacer(Modifier.imePadding()) }
+            item("ime", contentType = "ime") { Spacer(Modifier.imePadding()) }
         }
     }
 

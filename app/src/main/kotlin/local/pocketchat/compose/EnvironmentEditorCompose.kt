@@ -354,7 +354,7 @@ internal class EnvironmentEditorCompose(
     if (!state.desktop) profiles[DeviceProfileCatalog.PROFILE_GENERIC] = "通用 Android"
     profiles[DeviceProfileCatalog.PROFILE_AUTO] = "按环境自动"
     val screen = state.effectiveScreen()
-    GlasmioCard(Modifier.fillMaxWidth()) {
+    PocketSheetCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -378,8 +378,8 @@ internal class EnvironmentEditorCompose(
         }
     }
     Column {
-        GlasmioPreferenceGroupTitle("设备与硬件")
-        GlasmioGroupedList {
+        PocketSheetGroupTitle("设备与硬件")
+        PocketSheetGroupedList {
             choice("操作系统", state.osFamily, arrayOf(DeviceProfileCatalog.OS_WINDOWS, DeviceProfileCatalog.OS_ANDROID),
                 arrayOf("Windows 电脑端", "Android 手机端"), first = true, set = state::selectOs)
             choice("设备与显卡", state.deviceProfile, profiles.keys.toTypedArray(), profiles.values.toTypedArray()) { state.deviceProfile = it }
@@ -392,8 +392,8 @@ internal class EnvironmentEditorCompose(
         }
     }
     Column {
-        GlasmioPreferenceGroupTitle("区域与语言")
-        GlasmioGroupedList {
+        PocketSheetGroupTitle("区域与语言")
+        PocketSheetGroupedList {
             choice("时区", state.timezoneMode, Form.TZ_VALUES, Form.TZ_LABELS, first = true) { state.timezoneMode = it }
             GlasmioListRow("自定义时区", onClick = { custom("IANA 时区", state.timezoneMode, Policy::isValidIanaTimezone) { state.timezoneMode = it } })
             GlasmioListRow("网页语言", subtitle = state.localeMode, onClick = {
@@ -404,8 +404,8 @@ internal class EnvironmentEditorCompose(
         }
     }
     Column {
-        GlasmioPreferenceGroupTitle("指纹与防护")
-        GlasmioGroupedList {
+        PocketSheetGroupTitle("指纹与防护")
+        PocketSheetGroupedList {
             choice("WebGL", state.webglMode, Form.WEBGL_VALUES, Form.WEBGL_LABELS, first = true) { state.webglMode = it }
             choice("WebRTC", state.webrtcMode, Form.WEBRTC_VALUES, Form.WEBRTC_LABELS) { state.webrtcMode = it }
             choice("Worker", state.workers, Form.WORKER_VALUES, Form.WORKER_LABELS) { state.workers = it }

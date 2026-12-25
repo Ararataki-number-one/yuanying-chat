@@ -348,8 +348,12 @@ internal fun PocketGlasmioScaffold(
                 ) { header ->
                     CompositionLocalProvider(LocalBlurBackdrop provides modal) {
                         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                        val targetTop = if (wide && adaptive.sidebarExpanded) statusTop + 20.dp else header.calculateTopPadding()
-                        val animatedTop by animateDpAsState(targetValue = targetTop, label = "wide sidebar top")
+                        val animatedTop = if (wide) {
+                            val targetTop = if (adaptive.sidebarExpanded) statusTop + 20.dp else header.calculateTopPadding()
+                            animateDpAsState(targetValue = targetTop, label = "wide sidebar top").value
+                        } else {
+                            header.calculateTopPadding()
+                        }
                         val startPad by animateDpAsState(
                             targetValue = if (wide && adaptive.sidebarExpanded) 24.dp else 16.dp,
                             label = "wide sidebar start",

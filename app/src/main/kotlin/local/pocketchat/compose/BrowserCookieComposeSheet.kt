@@ -35,7 +35,7 @@ internal object BrowserCookieComposeSheet {
                 NetworkNote("$env · " + if (loaded == null) "读取中…" else "${all.size} 条 Cookie · ${groups.size} 个域名")
                 NetworkNote("导出内容含登录态和 HttpOnly 凭据，仅在可信设备间传输。")
                 if (all.isNotEmpty()) PocketSheetGroupedList {
-                    GlasmioListRow("复制全部 JSON", onClick = { copy(BrowserCookieCodec.toJson(all)) })
+                    GlasmioListRow("复制全部 JSON", showTopSeparator = false, onClick = { copy(BrowserCookieCodec.toJson(all)) })
                     if (site.isNotEmpty()) GlasmioListRow("复制当前站点 · $host", onClick = { copy(BrowserCookieCodec.toJson(site)) })
                     GlasmioListRow("复制 Netscape 格式", onClick = { copy(BrowserCookieCodec.toNetscape(all)) })
                     GlasmioListRow("分享 JSON", onClick = {
@@ -56,10 +56,17 @@ internal object BrowserCookieComposeSheet {
                 }, raw.isNotBlank() && parsed.isEmpty())
                 NetworkSubmit("导入并刷新网页", enabled = parsed.isNotEmpty()) { BrowserCookieUi.applyImport(a, parsed, close) }
                 BrowserSearch(query, "筛选域名") { query = it }
-                PocketSheetGroupedList {
-                    groups.filterKeys { it.contains(query, true) }.forEach { (domain, entries) ->
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(domain, Modifier.weight(1f))
+                val filteredGroups = remember(groups, query) {
+                    val needle = query.trim()
+                    if (needle.isEmpty()) groups.entries.toList()
+                    else groups.entries.filter { it.key.contains(needle, true) }
+                }
+                if (filteredGroups.isNotEmpty()) PocketSheetGroupedList {
+                    val colors = LocalGlassColors.current
+                    filteredGroups.forEachIndexed { index, (domain, entries) ->
+                        if (index > 0) Spacer(Modifier.fillMaxWidth().padding(start = 14.dp).height(0.5.dp).background(colors.separator))
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(domain, Modifier.weight(1f), style = IosTypography.body)
                             SemanticStatusPill("${entries.size} 条", StatusTone.NEUTRAL, onClick = { copy(BrowserCookieCodec.toJson(entries)) })
                         }
                     }
@@ -69,7 +76,7 @@ internal object BrowserCookieComposeSheet {
                         close()
                         BrowserCookieUi.clearAll(a)
                     }
-                }) { Text("清空 Cookie", color = LocalGlassColors.current.destructive) }
+                }, destructive = true, modifier = Modifier.fillMaxWidth()) { Text("清空 Cookie") }
             }
         }
         BrowserCookieUi.fetchAllCookies(a, web) { if (live && !a.destroyed) loaded = it }

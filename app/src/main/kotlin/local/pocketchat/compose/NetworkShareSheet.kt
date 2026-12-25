@@ -129,45 +129,45 @@ internal class NetworkShareSheet(private val activity: Activity, private val tit
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (loading.isNotEmpty()) item {
+                if (loading.isNotEmpty()) item("loading", contentType = "loading") {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         GlasmioProgressIndicator(color = colors.accent, size = 20.dp)
                         Text(loading, style = IosTypography.body)
                     }
                 }
-                if (failure.isNotEmpty()) item {
+                if (failure.isNotEmpty()) item("failure", contentType = "failure") {
                     Text(failure, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         style = IosTypography.subheadline, color = colors.destructive)
                 }
-                if (notes.isNotEmpty()) item {
+                if (notes.isNotEmpty()) item("notes", contentType = "notes") {
                     PocketSheetCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             notes.forEach { Text(it, style = IosTypography.subheadline) }
                         }
                     }
                 }
-                scope?.let { render -> item { Column { render() } } }
-                if (address.isNotEmpty()) item {
+                scope?.let { render -> item("scope", contentType = "scope") { Column { render() } } }
+                if (address.isNotEmpty()) item("address", contentType = "address") {
                     PocketSheetCard(Modifier.fillMaxWidth()) {
                         Text(address, Modifier.padding(16.dp), style = IosTypography.footnote.copy(
                             fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"))
                     }
                 }
-                if (actions.size <= 8 && actions.isNotEmpty()) item {
+                if (actions.size <= 8 && actions.isNotEmpty()) item("actionsGroup", contentType = "actionsGroup") {
                     PocketSheetGroupedList {
                         actions.forEachIndexed { index, action -> ActionRow(action, index > 0) }
                     }
-                } else itemsIndexed(actions) { _, action ->
+                } else itemsIndexed(actions, key = { idx, action -> "$idx:${action.label}" }, contentType = { _, _ -> "actionRow" }) { _, action ->
                     PocketSheetGroupedList { ActionRow(action, false) }
                 }
                 submit?.let { button ->
-                    item {
+                    item("submit", contentType = "submit") {
                         GlasmioButton(onClick = { if (isShowing() && active) button.run.run() },
                             modifier = Modifier.fillMaxWidth(), enabled = active,
                             size = GlasmioButtonSize.Large, emphasis = GlassEmphasis.Prominent) { Text(button.label) }
                     }
                 }
-                item {
+                item("cancel", contentType = "cancel") {
                     GlasmioButton(onClick = cancel, modifier = Modifier.fillMaxWidth()) {
                         Text(if (submit == null && loading.isEmpty()) "关闭" else "取消")
                     }

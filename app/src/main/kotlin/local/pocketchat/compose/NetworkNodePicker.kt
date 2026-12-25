@@ -10,15 +10,29 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.util.Random
+
+@Immutable
+private data class NetworkNodeRowUi(
+    val rawName: String,
+    val displayName: String,
+    val subtitle: String?,
+    val regionCode: String,
+    val flag: String,
+    val badge: String,
+    val chosen: Boolean,
+)
 
 /** One searchable lazy list serves read-only previews, detached drafts and the browser's live pool. */
 @Composable
@@ -29,27 +43,54 @@ internal fun NetworkNodeList(
     protocol: ((String) -> String)? = null, controls: @Composable () -> Unit = {},
 ) {
     var query by remember { mutableStateOf(TextFieldValue()) }
+    var debouncedQuery by remember { mutableStateOf("") }
+    LaunchedEffect(query.text) {
+        val trimmed = query.text.trim()
+        if (trimmed.isNotEmpty()) delay(50L)
+        debouncedQuery = trimmed
+    }
     var active by remember { mutableStateOf(false) }
     var region by remember { mutableStateOf("") }
     var latency by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
+    val haptics = LocalHapticFeedback.current
     fun clear() { focus.clearFocus(); active = false }
     val regions = remember(names) { names.associateWith { NetworkCountryHint.code(it) } }
     val grouped = remember(regions) { regions.values.filter { it.isNotBlank() }.distinct().sorted() }
-    val matches = remember(query.text, region, latency, names, samples) {
-        val result = names.filter { name ->
-            (region.isEmpty() || regions[name] == region) &&
-                (name.contains(query.text.trim(), true) || regions[name].orEmpty().contains(query.text.trim(), true))
-        }
-        if (latency) result.sortedBy {
-            val sample = samples.optJSONObject(it)
-            val ms = sample?.optInt("delay", -1) ?: -1
-            when {
-                sample == null || sample.optInt("samples") == 0 -> Int.MAX_VALUE - 1
-                ms > 0 -> ms
-                else -> Int.MAX_VALUE
+    val rows by remember(debouncedQuery, region, latency, names, samples, detail, protocol, chosen) {
+        derivedStateOf {
+            val filtered = names.filter { name ->
+                (region.isEmpty() || regions[name] == region) &&
+                    (debouncedQuery.isEmpty() || name.contains(debouncedQuery, true) ||
+                        regions[name].orEmpty().contains(debouncedQuery, true))
             }
-        } else result
+            val ordered = if (latency) filtered.sortedBy {
+                val sample = samples.optJSONObject(it)
+                val ms = sample?.optInt("delay", -1) ?: -1
+                when {
+                    sample == null || sample.optInt("samples") == 0 -> Int.MAX_VALUE - 1
+                    ms > 0 -> ms
+                    else -> Int.MAX_VALUE
+                }
+            } else filtered
+            ordered.map { name ->
+                val sample = samples.optJSONObject(name)
+                val code = regions[name].orEmpty()
+                val badge = protocol?.invoke(name) ?: EntryLatencyPolicy.badgeText(
+                    sample?.optInt("samples") ?: 0,
+                    sample?.optInt("delay", -1) ?: -1,
+                )
+                NetworkNodeRowUi(
+                    rawName = name,
+                    displayName = NetworkWorkspaceUi.nodeName(name),
+                    subtitle = detail(name).ifBlank { null },
+                    regionCode = code,
+                    flag = if (code.isNotBlank()) networkFlag(code) else "",
+                    badge = badge,
+                    chosen = chosen(name),
+                )
+            }
+        }
     }
     val sheetPadding = LocalGlasmioSheetContentPadding.current
     val listState = rememberLazyListState()
@@ -66,48 +107,53 @@ internal fun NetworkNodeList(
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item {
+        item("search", contentType = "search") {
             GlasmioSearchBar(query = query, onQueryChange = { query = it }, active = active,
                 onActiveChange = { active = it }, onClose = ::clear, onSearch = { clear() },
                 placeholder = "搜索节点或地区", closeContentDescription = "关闭搜索", modifier = Modifier.fillMaxWidth())
         }
-        item {
+        item("filters", contentType = "filters") {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlasmioButton(onClick = { latency = !latency }, size = GlasmioButtonSize.Small) {
+                GlasmioButton(onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    latency = !latency
+                }, size = GlasmioButtonSize.Small) {
                     Text(if (latency) "延迟 ↑" else "按延迟")
                 }
                 (listOf("") + grouped).forEach { code ->
-                    GlasmioButton(onClick = { region = code }, size = GlasmioButtonSize.Small,
+                    GlasmioButton(onClick = {
+                        if (region != code) {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            region = code
+                        }
+                    }, size = GlasmioButtonSize.Small,
                         emphasis = if (region == code) GlassEmphasis.Prominent else GlassEmphasis.Regular) {
                         Text(if (code.isBlank()) "全部" else networkFlag(code) + code)
                     }
                 }
             }
         }
-        item { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { controls() } }
-        if (matches.isEmpty()) item { NetworkNote("没有匹配的节点") }
-        items(matches, key = { it }) { name ->
-            val sample = samples.optJSONObject(name)
-            val badge = protocol?.invoke(name) ?: EntryLatencyPolicy.badgeText(sample?.optInt("samples") ?: 0, sample?.optInt("delay", -1) ?: -1)
+        item("controls", contentType = "controls") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { controls() } }
+        if (rows.isEmpty()) item("empty", contentType = "empty") { NetworkNote("没有匹配的节点") }
+        items(rows, key = { it.rawName }, contentType = { "node" }) { row ->
             PocketSheetGroupedList {
-                GlasmioListRow(NetworkWorkspaceUi.nodeName(name), subtitle = detail(name).ifBlank { null },
+                GlasmioListRow(row.displayName, subtitle = row.subtitle,
                     showTopSeparator = false, showDisclosure = false, enabled = enabled,
                     leading = {
-                        val code = regions[name].orEmpty()
                         when {
-                            chosen(name) -> SfIcon("checkmark.circle.fill", "已选择", tint = LocalGlassColors.current.accent)
-                            code.isNotBlank() -> Text(networkFlag(code))
+                            row.chosen -> SfIcon("checkmark.circle.fill", "已选择", tint = LocalGlassColors.current.accent)
+                            row.flag.isNotBlank() -> Text(row.flag)
                             else -> SfIcon("network", null)
                         }
                     },
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            SemanticStatusPill(badge, StatusTone.NEUTRAL, enabled = enabled, onClick = { select(name) })
-                            if (share != null) GlasmioIconButton({ share(name) }) {
+                            SemanticStatusPill(row.badge, StatusTone.NEUTRAL, enabled = enabled, onClick = { select(row.rawName) })
+                            if (share != null) GlasmioIconButton({ share(row.rawName) }) {
                                 SfIcon("square.and.arrow.up", "分享节点")
                             }
                         }
-                    }, onClick = { select(name) })
+                    }, onClick = { select(row.rawName) })
             }
         }
     }

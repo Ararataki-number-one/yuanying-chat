@@ -45,7 +45,9 @@ internal object DnsLeakComposeSheet {
                             report?.verdict == Policy.VERDICT_LEAK -> "发现直连风险"
                             else -> report?.headline ?: Profiles.display(a, slot)
                         }, style = IosTypography.headline)
-                        NetworkNote(route.routeLabel + " · " + ip.orEmpty() + " " + country.orEmpty(), mono = true)
+                        val routeMeta = listOf(route.routeLabel, listOfNotNull(ip?.takeIf { it.isNotBlank() }, country?.takeIf { it.isNotBlank() }).joinToString(" "))
+                            .filter(String::isNotBlank).joinToString(" · ")
+                        if (routeMeta.isNotBlank()) NetworkNote(routeMeta, mono = true)
                         if (!route.ready) NetworkNote(route.blockReason, true)
                         if (testing) GlasmioProgressIndicator(size = 22.dp)
                         report?.let {
@@ -84,7 +86,8 @@ internal object DnsLeakComposeSheet {
                 }
                 PocketSheetGroupedList {
                     PocketSwitchPreference(title = { Text("强制代理远端解析") }, checked = remote,
-                        onCheckedChange = { remote = it; report = null }, switchContentDescription = "远端解析", isEnabled = !testing && !saving)
+                        onCheckedChange = { remote = it; report = null }, switchContentDescription = "远端解析",
+                        isEnabled = !testing && !saving, showTopSeparator = false)
                     listOf(Policy.MODE_AUTO, Policy.MODE_CLOUDFLARE, Policy.MODE_GOOGLE, Policy.MODE_QUAD9, Policy.MODE_CUSTOM).forEach { id ->
                         GlasmioListRow(Policy.modeLabel(id), systemName = if (mode == id) "checkmark" else "circle",
                             onClick = { if (!testing && !saving) { mode = id; report = null } })
@@ -93,7 +96,8 @@ internal object DnsLeakComposeSheet {
                         enabled = !testing && !saving, placeholder = "公网 HTTPS DoH 地址", modifier = Modifier.fillMaxWidth().padding(12.dp))
                 }
                 if (!route.internalCore) NetworkNote("外部 VPN 或系统 DNS 不受内置 DoH 设置控制。")
-                NetworkNote(if (valid) error else "请输入有效的公网 HTTPS 地址", true)
+                val errMsg = if (valid) error else "请输入有效的公网 HTTPS 地址"
+                if (errMsg.isNotBlank()) NetworkNote(errMsg, true)
                 NetworkSubmit("保存 DNS 设置", saving, valid && !testing) {
                     saving = true
                     val config = Triple(mode, custom, remote)

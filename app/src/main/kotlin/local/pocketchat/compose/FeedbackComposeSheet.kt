@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import androidx.core.net.toUri
 import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,11 +17,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.preference.*
 import io.github.neoruaa.glasmio.ui.*
@@ -70,7 +75,7 @@ internal object FeedbackComposeSheet {
                     "Your app version is included. Omit passwords, subscription links and other private information."))
                 PocketSheetGroupTitle(s("随附信息", "Include with feedback"))
                 PocketSheetGroupedList {
-                    SettingsToggle(s("设备与系统", "Device and OS"), draft.device, draft.deviceName) { draft.device = it }
+                    SettingsToggle(s("设备与系统", "Device and OS"), draft.device, draft.deviceName, first = true) { draft.device = it }
                     SettingsToggle(s("脱敏诊断摘要", "Redacted diagnostics"), draft.diagnostics, draft.summary) { draft.diagnostics = it }
                 }
                 SettingsNotice(error, true)
@@ -126,26 +131,43 @@ internal object FeedbackComposeSheet {
                 FieldHeading(details, draft.details.length, FeedbackReport.DETAIL_LIMIT)
                 // GlasmioTextField is single-line. Keep multiline editing and selection for the body.
                 LaunchedEffect(draft.details) { edited() }
-                BasicTextField(
-                    state = draft.detailsField,
-                    inputTransformation = InputTransformation {
-                        if (length > FeedbackReport.DETAIL_LIMIT) replace(FeedbackReport.DETAIL_LIMIT, length, "")
-                    },
-                    textStyle = IosTypography.body.copy(color = colors.content), cursorBrush = SolidColor(colors.accent),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = details },
-                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 8),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    decorator = { field ->
-                        Box {
-                            if (draft.details.isEmpty()) Text(
-                                if (draft.suggestion) s("描述使用场景和希望改善的体验…", "Describe the use case and improvement…")
-                                else s("描述操作步骤、预期结果与实际结果…", "Describe the steps, expected result and actual result…"),
-                                color = colors.secondaryContent, style = IosTypography.body
-                            )
-                            field()
+                var bodyFocused by remember { mutableStateOf(false) }
+                val wellShape = remember { ContinuousRoundedRectangle(12.dp) }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(wellShape)
+                        .background(colors.groupedBackground)
+                        .border(
+                            if (bodyFocused) 1.dp else 0.5.dp,
+                            if (bodyFocused) colors.accent.copy(alpha = 0.65f) else colors.separator,
+                            wellShape,
+                        )
+                        .padding(12.dp),
+                ) {
+                    BasicTextField(
+                        state = draft.detailsField,
+                        inputTransformation = InputTransformation {
+                            if (length > FeedbackReport.DETAIL_LIMIT) replace(FeedbackReport.DETAIL_LIMIT, length, "")
+                        },
+                        textStyle = IosTypography.body.copy(color = colors.content), cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.fillMaxWidth()
+                            .onFocusChanged { bodyFocused = it.isFocused }
+                            .semantics { contentDescription = details },
+                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 8),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        decorator = { field ->
+                            Box {
+                                if (draft.details.isEmpty()) Text(
+                                    if (draft.suggestion) s("描述使用场景和希望改善的体验…", "Describe the use case and improvement…")
+                                    else s("描述操作步骤、预期结果与实际结果…", "Describe the steps, expected result and actual result…"),
+                                    color = colors.secondaryContent, style = IosTypography.body
+                                )
+                                field()
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
     }

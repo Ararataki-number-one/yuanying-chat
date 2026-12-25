@@ -26,6 +26,7 @@ import java.util.Locale
 
 /** A view of provider state. Neither the composables nor the history browser initiate network I/O. */
 internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
+    @Immutable
     private data class Status(
         val phase: String, val message: String, val issue: String, val verifying: Boolean,
         val channel: String, val checked: Long, val latest: String, val latestTag: String,
@@ -40,7 +41,9 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
         val ready = phase == "ready" && !verifying
     }
 
+    @Immutable
     private data class Progress(val received: Long, val total: Long, val reused: Long, val speed: Long, val eta: Long)
+    @Immutable
     private data class Confirmation(
         val title: String, val message: String, val cancel: String, val confirm: String,
         val destructive: Boolean, val action: () -> Unit
@@ -86,8 +89,10 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
         }
     }
 
-    private fun date(time: Long) = DateFormat.getDateFormat(host).format(Date(time)) + " " +
-        DateFormat.getTimeFormat(host).format(Date(time))
+    private fun formatDateTime(dateFmt: java.text.DateFormat, timeFmt: java.text.DateFormat, time: Long): String {
+        val value = Date(time)
+        return dateFmt.format(value) + " " + timeFmt.format(value)
+    }
 
     private fun mb(bytes: Long) = "%.1f".format(Locale.ROOT, bytes / 1048576.0)
     private fun channel(s: WorkspaceStrings, value: String) = s(AppUpdatePolicy.channelName(value), when (value) {
@@ -103,9 +108,12 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
         val history = historyStatus
         val expanded = historyExpanded
         val limit = historyVisible
+        val dateFmt = remember(host) { DateFormat.getDateFormat(host) }
+        val timeFmt = remember(host) { DateFormat.getTimeFormat(host) }
         val entries = remember(expanded, history, current.latest) {
             if (expanded) host.history.visible(100, current.latest) else emptyList()
         }
+        val visibleEntries = remember(entries, limit) { entries.take(limit) }
         var openTag by rememberSaveable { mutableStateOf("") }
         val check = s("检查更新", "Check for updates")
         PocketGlasmioScaffold(
@@ -114,31 +122,31 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                 host.action("check")
             }),
         ) { wide ->
-            if (wide) item("overview") {
+            if (wide) item("overview", contentType = "overview") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Hero(current, s)
+                        Hero(current, s, dateFmt, timeFmt)
                         Transfer(current, s)
                     }
                     Column(Modifier.weight(1f)) { Preferences(current, s) }
                 }
             } else {
-                item("status") { Hero(current, s) }
-                item("transfer") { Transfer(current, s) }
+                item("status", contentType = "status") { Hero(current, s, dateFmt, timeFmt) }
+                item("transfer", contentType = "transfer") { Transfer(current, s) }
             }
-            if (current.latest.isNotBlank()) item("notes") {
+            if (current.latest.isNotBlank()) item("notes", contentType = "notes") {
                 Column {
                     GlasmioPreferenceGroupTitle(s("更新说明", "What’s new"))
                     Notes(current.notes, ReleaseHistoryPolicy.WEB + "/tag/" + current.latestTag, s)
                 }
             }
-            if (!wide) item("preferences") { Preferences(current, s) }
-            item("history") {
+            if (!wide) item("preferences", contentType = "preferences") { Preferences(current, s) }
+            item("history", contentType = "historyToggle") {
                 GlasmioGroupedList {
                     val fetched = history.getLong("fetchedAt")
                     GlasmioListRow(
                         title = if (expanded) s("收起历史版本", "Hide history") else s("历史版本", "Release history"),
-                        subtitle = if (fetched > 0) s("上次获取 ", "Last fetched ") + date(fetched) else null,
+                        subtitle = if (fetched > 0) s("上次获取 ", "Last fetched ") + formatDateTime(dateFmt, timeFmt, fetched) else null,
                         showTopSeparator = false, systemName = "clock", onClick = host::toggleHistory
                     )
                 }
@@ -146,23 +154,23 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
             if (expanded) {
                 val loading = history.getBoolean("loading")
                 val error = history.getString("error", "")
-                if (error.isNotBlank()) item("historyError") {
+                if (error.isNotBlank()) item("historyError", contentType = "historyError") {
                     Text(error, color = LocalGlassColors.current.destructive, style = IosTypography.footnote)
                 }
-                items(entries.take(limit), key = { "history/" + it.tag }) { entry ->
+                items(visibleEntries, key = { "history/" + it.tag }, contentType = { "historyEntry" }) { entry ->
                     val open = entry.tag == openTag
                     Column {
                         GlasmioGroupedList {
                             GlasmioListRow(
                                 title = entry.version + if (installed == entry.version) s(" · 当前版本", " · Installed") else "",
-                                detail = if (entry.published > 0) DateFormat.getDateFormat(host).format(Date(entry.published)) else null,
+                                detail = if (entry.published > 0) dateFmt.format(Date(entry.published)) else null,
                                 showTopSeparator = false, onClick = { openTag = if (open) "" else entry.tag }
                             )
                         }
                         if (open) Notes(entry.notes, entry.url, s)
                     }
                 }
-                item("historyFooter") {
+                item("historyFooter", contentType = "historyFooter") {
                     if (loading) GlasmioProgressIndicator(size = 20.dp, color = LocalGlassColors.current.accent)
                     else Column {
                         if (entries.isEmpty()) PocketGroupedFooter(s("暂无历史版本", "No history available."))
@@ -181,7 +189,10 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
     }
 
     @Composable
-    private fun Hero(status: Status, s: WorkspaceStrings) {
+    private fun Hero(
+        status: Status, s: WorkspaceStrings,
+        dateFmt: java.text.DateFormat, timeFmt: java.text.DateFormat,
+    ) {
         val colors = LocalGlassColors.current
         val phase = if (status.verifying) "verifying" else status.phase
         val title = when (phase) {
@@ -242,7 +253,7 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                         )
                     }
                 }
-                if (checked > 0) Text(s("上次检查 ", "Last checked ") + date(checked),
+                if (checked > 0) Text(s("上次检查 ", "Last checked ") + formatDateTime(dateFmt, timeFmt, checked),
                     style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"), color = colors.secondaryContent)
                 if (status.message.isNotBlank() && status.message != title) Text(status.message,
                     style = IosTypography.subheadline,
