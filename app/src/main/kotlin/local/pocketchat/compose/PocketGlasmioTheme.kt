@@ -108,7 +108,11 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
         dark -> Color(0xFF0A84FF)
         else -> Color(0xFF007AFF)
     }
-    val destructive = if (dark) Color(0xFFFF453A) else Color(0xFFFF3B30)
+    val destructive = when {
+        dark -> Color(0xFFFF453A)
+        warm -> Color(0xFFC62820)
+        else -> Color(0xFFD1261E)
+    }
     val canvas = Color(0xFFF4EFE6)
     val card = Color(0xFFFBF8F2)
     val warmLow = Color(0xFFF7F2EA)
@@ -119,7 +123,7 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     val warmOutline = Color(0x4D6A482D)
     val warmSecondary = Color(0xFF5D4D3F)
     val warmTertiary = Color(0xFF6E5D4E)
-    val darkTertiary = Color(0xFF98989F)
+    val darkTertiary = Color(0xFFA8A8B0)
     val scheme = remember(warm, dark) {
         if (warm) glasmioColorScheme(false, accent).copy(
             error = destructive,

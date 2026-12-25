@@ -279,7 +279,12 @@ internal object VaultComposeSheet {
                             .background(colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.10f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        SfIcon("doc.on.doc", "复制验证码", size = 16.dp, tint = colors.accent)
+                        SfIcon(
+                            "doc.on.doc",
+                            "复制验证码",
+                            size = 16.dp,
+                            tint = if (colors.isDark) Color(0xFF409CFF) else colors.accent,
+                        )
                     }
                 }
                 // Read progress.value strictly inside DrawScope: 60fps smooth decay with 0 recompositions.

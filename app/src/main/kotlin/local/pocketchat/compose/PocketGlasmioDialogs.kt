@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -154,6 +157,21 @@ internal object PocketGlasmioDialogs {
             GlasmioSheetTopToolbar(title, actions = { PocketSheetCloseButton(closeLabel, close) })
         }
         val body: @Composable ColumnScope.() -> Unit = {
+            val sheetView = LocalView.current
+            val dark = palette.isDark
+            LaunchedEffect(sheetView, dark) {
+                val sheetWindow = generateSequence(sheetView.parent) { it.parent }
+                    .filterIsInstance<DialogWindowProvider>()
+                    .firstOrNull()
+                    ?.window
+                if (sheetWindow != null) {
+                    WindowCompat.getInsetsController(sheetWindow, sheetView).apply {
+                        isAppearanceLightNavigationBars = !dark
+                        isAppearanceLightStatusBars = !dark
+                    }
+                    sheetWindow.isNavigationBarContrastEnforced = false
+                }
+            }
             // Do not pad the outer host with LocalGlasmioSheetContentPadding; let scrollable
             // children consume it internally so rows slide beneath the progressive-blur header.
             // GlasmioSheetSurface overrides LocalGlassColors to cold light sheet defaults;

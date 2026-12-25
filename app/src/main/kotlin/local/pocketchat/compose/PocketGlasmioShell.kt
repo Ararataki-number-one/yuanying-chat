@@ -3,6 +3,8 @@ package local.pocketchat
 import android.content.SharedPreferences
 import android.database.ContentObserver
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -152,25 +154,31 @@ internal fun PocketDock(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    val density = LocalDensity.current
+    val dockDensity = remember(density) {
+        Density(density.density, fontScale = density.fontScale.coerceAtMost(1.06f))
+    }
     GlasmioBackdropProvider(backdrop) {
-        key(resumeTick) {
-            GlasmioNavigationBarWithTrailingItem(
-                items = items,
-                trailingItem = extensions(t),
-                selectedKey = page,
-                onSelected = select,
-                onReselect = select,
-                onExpand = navigation::expand,
-                compactProgress = navigation.compactProgress,
-                style = style,
-                detachTrailingItem = true,
-                backdrop = backdrop,
-                modifier = modifier.fillMaxWidth()
-                    .padding(horizontal = margin)
-                    .padding(bottom = glasmioNavigationBarBottomMargin(insets))
-                    .glasmioNavigationScrollHint(navigation.scrollHintProgress)
-                    .windowInsetsPadding(insets),
-            )
+        CompositionLocalProvider(LocalDensity provides dockDensity) {
+            key(resumeTick) {
+                GlasmioNavigationBarWithTrailingItem(
+                    items = items,
+                    trailingItem = extensions(t),
+                    selectedKey = page,
+                    onSelected = select,
+                    onReselect = select,
+                    onExpand = navigation::expand,
+                    compactProgress = navigation.compactProgress,
+                    style = style,
+                    detachTrailingItem = true,
+                    backdrop = backdrop,
+                    modifier = modifier.fillMaxWidth()
+                        .padding(horizontal = margin)
+                        .padding(bottom = glasmioNavigationBarBottomMargin(insets))
+                        .glasmioNavigationScrollHint(navigation.scrollHintProgress)
+                        .windowInsetsPadding(insets),
+                )
+            }
         }
     }
 }
