@@ -184,11 +184,21 @@ internal object PocketGlasmioDialogs {
             // Do not pad the outer host with LocalGlasmioSheetContentPadding; let scrollable
             // children consume it internally so rows slide beneath the progressive-blur header.
             // GlasmioSheetSurface overrides LocalGlassColors to cold light sheet defaults;
-            // restore Warm Sand's GlassColors so sheet cards and separators stay warm parchment.
+            // restore Warm Sand's full GlassColors and preserve AA secondary/tertiary ink across Light/Dark sheets.
+            val sheetColors = LocalGlassColors.current
             val providers = buildList {
                 add(LocalSheetScrollProgress provides { topBlur = it })
                 add(LocalSheetCanScrollForward provides { canScrollForward = it })
-                if (warm) add(LocalGlassColors provides palette)
+                if (warm) {
+                    add(LocalGlassColors provides palette)
+                } else {
+                    add(
+                        LocalGlassColors provides sheetColors.copy(
+                            secondaryContent = palette.secondaryContent,
+                            tertiaryContent = palette.tertiaryContent,
+                        )
+                    )
+                }
             }.toTypedArray()
             val sheetCanvas = when {
                 warm -> palette.groupedBackground

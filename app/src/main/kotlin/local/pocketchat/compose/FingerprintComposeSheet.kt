@@ -97,7 +97,7 @@ private fun buildFingerprintMetrics(spec: ChromiumFingerprintSpec, receipt: JSON
 
     return listOf(
         FingerprintMetricCardData("desktopcomputer", "平台与硬件", profileLabel, hwSub),
-        FingerprintMetricCardData("display", "图形与 WebGL", webglTitle, graphicsSub),
+        FingerprintMetricCardData("square.3.layers.3d", "图形与 WebGL", webglTitle, graphicsSub),
         FingerprintMetricCardData("globe", "地区与语言", regionPrimary, regionSub),
         FingerprintMetricCardData("lock.shield.fill", "进程与防泄漏", webrtcTitle, workerSub),
     )
@@ -379,6 +379,11 @@ internal object FingerprintComposeSheet {
             val insetShape = remember { ContinuousRoundedRectangle(10.dp) }
             val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.55f)
             val insetBg = if (dark) Color(0xFF1A1A1E) else colors.groupedBackground
+            val trackBg = when {
+                dark -> Color(0xFF2C2C32)
+                AppAppearance.warm() -> Color(0xFFE6DCCB)
+                else -> Color(0xFFE5E5EA)
+            }
             val scoreTone = when {
                 report.score >= 85 && report.failCount == 0 -> StatusTone.POSITIVE
                 report.score >= 60 -> StatusTone.WARNING
@@ -396,7 +401,7 @@ internal object FingerprintComposeSheet {
                     Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Bottom,
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -424,7 +429,7 @@ internal object FingerprintComposeSheet {
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(CircleShape)
-                                .background(insetBg),
+                                .background(trackBg),
                         ) {
                             Box(
                                 Modifier
@@ -448,7 +453,13 @@ internal object FingerprintComposeSheet {
                                     Text(caption, style = PocketType.rowSubtitle, color = colors.secondaryContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 if (report.exitSummary.isNotBlank()) {
-                                    Text(report.exitSummary, style = PocketType.rowSubtitle, color = colors.secondaryContent, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        report.exitSummary.replace("） ·", "）·"),
+                                        style = PocketType.rowSubtitle,
+                                        color = colors.secondaryContent,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -581,18 +592,19 @@ internal object FingerprintComposeSheet {
                                         ) {
                                             Text(
                                                 tag,
-                                                fontSize = 11.sp,
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 18.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = colors.secondaryContent,
-                                                modifier = Modifier.width(30.dp),
+                                                modifier = Modifier.width(30.dp).alignByBaseline(),
                                             )
                                             Text(
                                                 value,
                                                 fontSize = 11.5.sp,
-                                                lineHeight = 16.sp,
+                                                lineHeight = 18.sp,
                                                 fontFamily = FontFamily.Monospace,
                                                 color = colors.content,
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f).alignByBaseline(),
                                                 maxLines = 3,
                                                 overflow = TextOverflow.Ellipsis,
                                             )

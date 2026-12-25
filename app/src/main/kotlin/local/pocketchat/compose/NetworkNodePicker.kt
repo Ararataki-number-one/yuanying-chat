@@ -197,6 +197,11 @@ internal fun NetworkNodeList(
     LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
 
     val starGold = if (dark) Color(0xFFFFB340) else if (warm) Color(0xFFB86B14) else Color(0xFFD97706)
+    val searchColors = if (!dark && !warm) {
+        colors.copy(secondaryContent = Color(0xFF525258), tertiaryContent = Color(0xFF5C5C62))
+    } else colors
+    val unselectedStarTint = if (!dark && !warm) Color(0xFF5C5C62) else colors.secondaryContent
+    val protocolTagInk = if (!dark && !warm) Color(0xFF525258) else colors.secondaryContent
     val chipBg = if (dark) Color(0xFF252529) else colors.elevatedBackground
     val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.55f)
     val (activeChipBg, activeChipInk) = pocketPrimaryCtaColors()
@@ -207,7 +212,6 @@ internal fun NetworkNodeList(
         Modifier.fillMaxWidth(),
         state = listState,
         contentPadding = PaddingValues(
-            start = 16.dp, end = 16.dp,
             top = sheetPadding.calculateTopPadding() + 8.dp,
             bottom = 14.dp,
         ),
@@ -216,21 +220,23 @@ internal fun NetworkNodeList(
         // 1. Search Bar + Persisted 宫格 | 列表 Toggle
         item("search_bar", contentType = "search") {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                GlasmioSearchBar(
-                    query = query,
-                    onQueryChange = { query = it },
-                    active = active,
-                    onActiveChange = { active = it },
-                    onClose = ::clearSearch,
-                    onSearch = { clearSearch() },
-                    placeholder = "搜索节点或地区",
-                    closeContentDescription = "关闭搜索",
-                    modifier = Modifier.weight(1f),
-                )
+                CompositionLocalProvider(LocalGlassColors provides searchColors) {
+                    GlasmioSearchBar(
+                        query = query,
+                        onQueryChange = { query = it },
+                        active = active,
+                        onActiveChange = { active = it },
+                        onClose = ::clearSearch,
+                        onSearch = { clearSearch() },
+                        placeholder = "搜索节点或地区",
+                        closeContentDescription = "关闭搜索",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 NodeViewModeToggle(
                     isListMode = isListMode,
                     onGrid = { setMode(AppSettings.NODE_VIEW_GRID) },
@@ -242,7 +248,7 @@ internal fun NetworkNodeList(
         // 2. Clean FlClash Action Bar: 全部测速 | 按延迟排序 | 自动选最快
         item("action_bar", contentType = "action_bar") {
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -296,10 +302,13 @@ internal fun NetworkNodeList(
             }
         }
 
-        // 3. Region + ★ 收藏 Filter Strip
+        // 3. Region + ★ 收藏 Filter Strip (full edge-to-edge scroll viewport)
         item("region_filters", contentType = "filters") {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -355,7 +364,7 @@ internal fun NetworkNodeList(
 
         // 4. Optional Picker Mode Controls
         item("controls", contentType = "controls") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { controls() }
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { controls() }
         }
 
         if (rows.isEmpty()) {
@@ -363,6 +372,7 @@ internal fun NetworkNodeList(
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                         .clip(cardShape)
                         .background(chipBg)
                         .border(0.5.dp, hairline, cardShape)
@@ -381,7 +391,7 @@ internal fun NetworkNodeList(
             // 2-Column FlClash Compact Card Grid
             items(cardRows, key = { pair -> "grid:" + pair.joinToString("|") { it.rawName } }, contentType = { "node_grid_row" }) { pair ->
                 Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     pair.forEach { row ->
@@ -427,7 +437,7 @@ internal fun NetworkNodeList(
                                         row.protocolTag,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = colors.secondaryContent,
+                                        color = protocolTagInk,
                                         modifier = Modifier
                                             .clip(tagShape)
                                             .background(tagBg)
@@ -450,7 +460,7 @@ internal fun NetworkNodeList(
                                         if (row.favorite) "star.fill" else "star",
                                         null,
                                         size = 14.dp,
-                                        tint = if (row.favorite) starGold else colors.tertiaryContent,
+                                        tint = if (row.favorite) starGold else unselectedStarTint,
                                     )
                                 }
                             }
@@ -507,6 +517,7 @@ internal fun NetworkNodeList(
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                         .clip(cardShape)
                         .background(rowBg)
                         .border(
@@ -545,7 +556,7 @@ internal fun NetworkNodeList(
                                     row.protocolTag,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = colors.secondaryContent,
+                                    color = protocolTagInk,
                                     modifier = Modifier
                                         .clip(tagShape)
                                         .background(tagBg)
@@ -578,7 +589,7 @@ internal fun NetworkNodeList(
                             if (row.favorite) "star.fill" else "star",
                             null,
                             size = 15.dp,
-                            tint = if (row.favorite) starGold else colors.tertiaryContent,
+                            tint = if (row.favorite) starGold else unselectedStarTint,
                         )
                     }
                     if (share != null) {
@@ -606,8 +617,18 @@ private fun NodeViewModeToggle(
     onList: () -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val warm = AppAppearance.warm()
     val bg = if (colors.isDark) Color(0xFF242428) else colors.elevatedBackground
-    val activeBg = if (colors.isDark) Color(0xFF3A3A40) else colors.groupedBackground
+    val activeBg = when {
+        colors.isDark -> Color(0xFF3A3A40)
+        warm -> colors.groupedBackground
+        else -> Color(0xFFEAEAEF)
+    }
+    val activeBorder = when {
+        colors.isDark -> Color(0xFF4E4E56)
+        warm -> Color.Transparent
+        else -> Color(0xFFD1D1D6)
+    }
     val activeIconTint = if (colors.isDark) Color(0xFF85C5FF) else colors.accent
     val hairline = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.6f)
     Row(
@@ -625,6 +646,7 @@ private fun NodeViewModeToggle(
                 .size(width = 32.dp, height = 30.dp)
                 .clip(CircleShape)
                 .background(if (!isListMode) activeBg else Color.Transparent)
+                .then(if (!isListMode && activeBorder != Color.Transparent) Modifier.border(0.5.dp, activeBorder, CircleShape) else Modifier)
                 .clickable(role = Role.Tab, onClick = onGrid)
                 .semantics { contentDescription = "宫格视图"; selected = !isListMode },
             contentAlignment = Alignment.Center,
@@ -636,6 +658,7 @@ private fun NodeViewModeToggle(
                 .size(width = 32.dp, height = 30.dp)
                 .clip(CircleShape)
                 .background(if (isListMode) activeBg else Color.Transparent)
+                .then(if (isListMode && activeBorder != Color.Transparent) Modifier.border(0.5.dp, activeBorder, CircleShape) else Modifier)
                 .clickable(role = Role.Tab, onClick = onList)
                 .semantics { contentDescription = "列表视图"; selected = isListMode },
             contentAlignment = Alignment.Center,

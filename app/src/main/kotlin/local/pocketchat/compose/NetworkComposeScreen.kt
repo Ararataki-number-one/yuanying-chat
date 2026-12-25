@@ -437,7 +437,10 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         val haptics = LocalHapticFeedback.current
         val dark = colors.isDark
         val insetShape = remember { ContinuousRoundedRectangle(12.dp) }
-        val insetBg = if (dark) Color(0xFF1A1A1E) else colors.groupedBackground
+        val insetBg = if (dark) Color(0xFF26262B) else colors.groupedBackground
+        val insetBorder = if (dark) Color(0xFF3A3A40) else Color.Transparent
+        val actionBg = if (dark) Color(0xFF28282E) else colors.groupedBackground
+        val actionBorder = if (dark) Color(0xFF3C3C42) else Color.Transparent
         val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.separator.copy(alpha = 0.55f)
         val measure: () -> Unit = { windowByKey[model.key]?.second?.let { sheets.operate(it, "measure") } ?: Unit }
         val edit: () -> Unit = { windowByKey[model.key]?.first?.let(ui::edit) }
@@ -501,6 +504,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                         .fillMaxWidth()
                         .clip(insetShape)
                         .background(insetBg)
+                        .then(if (dark) Modifier.border(0.5.dp, insetBorder, insetShape) else Modifier)
                         .padding(horizontal = 11.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -538,7 +542,8 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                                 .weight(1f)
                                 .height(32.dp)
                                 .clip(CircleShape)
-                                .background(insetBg)
+                                .background(actionBg)
+                                .then(if (dark) Modifier.border(0.5.dp, actionBorder, CircleShape) else Modifier)
                                 .clickable(role = Role.Button) {
                                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     onClick()

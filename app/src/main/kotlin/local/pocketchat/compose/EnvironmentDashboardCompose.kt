@@ -166,8 +166,14 @@ internal class EnvironmentDashboardCompose(
             .filter { it.isNotBlank() && it != "尚未观测" }.joinToString(" · ")
         val checkSubtitle = remember(v.browser, v.agent) { compactSelfCheckSubtitle(v.browser, v.agent) }
         val networkMetricVal = rowLabels.networkMode.substringBefore(" ·").ifBlank { "待配置" }
-        val fpMetricVal = v.language.takeIf { it.isNotBlank() && it != "尚未观测" } ?: "防护已启用"
+        val fpMetricVal = v.language
+            .takeIf { it.isNotBlank() && it != "尚未观测" }
+            ?.removePrefix("独立 ")
+            ?.trim()
+            ?.ifBlank { "默认防护" }
+            ?: "防护已启用"
         val sandboxMetricVal = if (active) "独立进程运行" else "独立沙箱就绪"
+        val metricIconTint = if (dark) Color(0xFF5EB0FF) else colors.accent
 
         Column(
             Modifier
@@ -288,7 +294,7 @@ internal class EnvironmentDashboardCompose(
                                 Modifier.size(22.dp).background(iconWellBg, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                SfIcon(icon, null, size = 11.5.dp, tint = colors.accent)
+                                SfIcon(icon, null, size = 11.5.dp, tint = metricIconTint)
                             }
                             Text(
                                 label,
@@ -301,7 +307,7 @@ internal class EnvironmentDashboardCompose(
                         }
                         Text(
                             value,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.content,
                             maxLines = 1,

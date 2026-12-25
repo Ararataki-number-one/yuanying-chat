@@ -211,6 +211,8 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     val warmSecondary = Color(0xFF5D4D3F)
     val warmTertiary = Color(0xFF6E5D4E)
     val darkTertiary = Color(0xFFA8A8B0)
+    val lightSecondary = Color(0xFF525258)
+    val lightTertiary = Color(0xFF5C5C62)
     val scheme = remember(warm, dark, reduce) {
         if (warm) glasmioColorScheme(false, accent).copy(
             error = destructive,
@@ -251,6 +253,8 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
             destructive = destructive,
             container = if (reduce) Color(0xFFFFFFFF) else defaultGlassColors(false, accent).container,
             subtleStroke = if (reduce) Color(0xFFC2C2CA) else defaultGlassColors(false, accent).subtleStroke,
+            secondaryContent = lightSecondary,
+            tertiaryContent = lightTertiary,
         )
     }
     val view = LocalView.current
@@ -327,7 +331,7 @@ internal fun SemanticStatusPill(
         StatusTone.WARNING -> Triple(
             if (dark) Color(0x26FF9F0A) else if (warm) Color(0xFFF8ECD9) else Color(0xFFFEF3E2),
             if (dark) Color(0xFFFFB340) else if (warm) Color(0xFF8A4708) else Color(0xFF9A4D06),
-            if (dark) Color(0xFFFF9F0A) else if (warm) Color(0xFFC66A0B) else Color(0xFFD97706),
+            if (dark) Color(0xFFFF9F0A) else if (warm) Color(0xFFC66A0B) else Color(0xFFB45309),
         )
         StatusTone.DANGER -> Triple(
             if (dark) Color(0xFF341C1C) else if (warm) Color(0xFFF9EBE7) else Color(0xFFFDECEB),
