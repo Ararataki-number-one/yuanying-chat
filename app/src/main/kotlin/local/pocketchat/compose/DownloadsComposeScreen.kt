@@ -347,7 +347,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             item("search", contentType = "search") { Search(s, result) }
             if (collecting) item("selectionBar", contentType = "selectionBar") { SelectionBar(s, files) { review = true } }
             if (notice.isNotEmpty()) item("notice", contentType = "notice") {
-                GlasmioGroupedList {
+                GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                     GlasmioListRow(notice, titleColor = GlasmioTheme.colors.destructive,
                         onClick = { notice = "" }, showTopSeparator = false, showDisclosure = false)
                 }
@@ -357,7 +357,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             }
             val stored = result?.update?.getLong("packageStoredBytes") ?: 0L
             if (stored > 0 || result?.update?.getBoolean("packageDeleteRetry") == true) item("updatePackage", contentType = "updatePackage") {
-                GlasmioGroupedList {
+                GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                     GlasmioListRow(
                         s("管理更新安装包", "Manage update package"), systemName = "app.badge",
                         detail = DownloadTasks.amount(stored), showTopSeparator = false, onClick = { AppUpdates.open(host) }
@@ -497,7 +497,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                         if (text.text != query.text) change(query.text(text.text), debounce = true)
                     },
                     active = active, onActiveChange = { active = it }, onClose = ::close, onSearch = { close() },
-                    placeholder = s("搜索文件或环境", "Search files or environments"),
+                    placeholder = s("搜索文件或环境", "Search files or spaces"),
                     closeContentDescription = s("关闭搜索", "Close search"),
                     controlHeight = 44.dp,
                     modifier = Modifier.weight(1f)
@@ -577,7 +577,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         fun share() { currentRow()?.let { row -> useFile(row) { SavedFileActions.share(host, it) } } }
         fun remove() { currentRow()?.let { row -> useFile(row) { deletion = listOf(it) } } }
         fun open() { currentRow()?.let { row -> useFile(row) { SavedFileActions.open(host, it) } } }
-        GlasmioGroupedList {
+        GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
             GlasmioListSwipeActions(
                 state = swipe, enabled = model.saved && !collecting,
                 trailingSwipeActions = GlasmioSwipeActionsConfiguration(
@@ -592,7 +592,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                 GlasmioListRow(
                     titleContent = { Filename(model.name) },
                     subtitleContent = {
-                        Text(model.metadata, color = colors.secondaryContent, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
+                        Text(model.metadata, color = colors.secondaryContent, style = PocketType.rowSubtitle,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     },
                     leading = {
@@ -634,7 +634,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
     @Composable
     private fun Filename(name: String) {
         val measurer = rememberTextMeasurer()
-        val style = IosTypography.headline.copy(fontSize = 16.sp)
+        val style = PocketType.rowTitle
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val width = constraints.maxWidth
             val visible = remember(name, style, width, measurer) {

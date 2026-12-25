@@ -220,12 +220,143 @@ internal fun SettingsNotice(message: String, error: Boolean = false) {
 @Composable
 internal fun SettingsToggle(label: String, value: Boolean, detail: String, first: Boolean = false, change: (Boolean) -> Unit) {
     PocketSwitchPreference(
-        title = { Text(label) }, checked = value, description = detail,
+        title = { Text(label, style = PocketType.rowTitle) }, checked = value, description = detail,
         showTopSeparator = !first, switchContentDescription = label, onCheckedChange = change
     )
 }
 
 internal object SettingsComposeSheets {
+    @JvmStatic
+    fun advancedAndAbout(
+        a: Activity,
+        version: String,
+        initialReminders: Boolean,
+        initialMemoryStatus: String,
+        refresh: Runnable,
+    ) {
+        val s = a.settingsStrings()
+        PocketGlasmioDialogs.sheet(a, s("高级与关于", "Advanced and about")) {
+            var reminders by remember { mutableStateOf(initialReminders) }
+            var memoryStatus by remember { mutableStateOf(initialMemoryStatus) }
+            var rebuilding by remember { mutableStateOf(false) }
+            var showNotes by remember { mutableStateOf(false) }
+            val colors = LocalGlassColors.current
+            LaunchedEffect(Unit) {
+                PocketMemoryStore.status(a) { text ->
+                    if (!a.isDestroyed) memoryStatus = text.substringAfterLast('\n')
+                }
+            }
+            val indexDetail = when {
+                rebuilding -> s("正在重建索引…", "Rebuilding index…")
+                memoryStatus.isEmpty() -> s("正在读取索引…", "Checking index…")
+                else -> memoryStatus.substringAfter(" · ", s("暂不可用", "Unavailable")).let {
+                    s(it, it.replace("已索引 ", "").replace(" 条", " items indexed"))
+                } + s(" · 轻点重建", " · Tap to rebuild")
+            }
+            SettingsSheetBody {
+                PocketSheetCard(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        WorkspaceVectorGlyph("brand", colors.accent, Modifier.size(44.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                s("元婴期院士", "PocketChat") + if (version.isNotBlank()) " $version" else "",
+                                style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Text(
+                                remember { BrowserActivity.providerVersion() },
+                                color = colors.secondaryContent,
+                                style = PocketType.rowSubtitle,
+                            )
+                        }
+                    }
+                }
+                PocketSheetGroupTitle(s("引擎与通知", "Engine and notifications"))
+                PocketSheetGroupedList {
+                    GlasmioPreferenceEntry(
+                        title = { Text(s("全局记忆索引", "Global memory index"), style = PocketType.rowTitle) },
+                        description = indexDetail,
+                        icon = { SfIcon("magnifyingglass", null, size = 21.dp, tint = colors.accent) },
+                        trailingContent = { SfIcon("chevron.right", null, size = 12.dp, tint = colors.tertiaryContent) },
+                        showTopSeparator = false,
+                        isEnabled = !rebuilding,
+                        onClick = {
+                            if (!rebuilding) {
+                                rebuilding = true
+                                PocketMemoryStore.rebuild(a) {
+                                    rebuilding = false
+                                    if (!a.isDestroyed && !a.isFinishing) {
+                                        PocketMemoryStore.status(a) { text ->
+                                            if (!a.isDestroyed) memoryStatus = text.substringAfterLast('\n')
+                                        }
+                                        refresh.run()
+                                    }
+                                }
+                            }
+                        }
+                    )
+                    val reminderTitle = s("下载完成提醒", "Download notifications")
+                    PocketSwitchPreference(
+                        title = { Text(reminderTitle, style = PocketType.rowTitle) },
+                        icon = { SfIcon("arrow.down.circle", null, size = 21.dp, tint = colors.accent) },
+                        switchContentDescription = reminderTitle,
+                        checked = reminders,
+                        onCheckedChange = { enabled ->
+                            reminders = enabled
+                            DesignSettingsUi.setCompletionReminders(a, enabled, refresh)
+                        }
+                    )
+                    GlasmioPreferenceEntry(
+                        title = { Text(s("通知与电池设置", "Notifications and battery"), style = PocketType.rowTitle) },
+                        icon = { SfIcon("bell.badge", null, size = 21.dp, tint = colors.accent) },
+                        trailingContent = { SfIcon("chevron.right", null, size = 12.dp, tint = colors.tertiaryContent) },
+                        onClick = { FeatureDialogs.backgroundSettings(a) }
+                    )
+                }
+                PocketSheetGroupTitle(s("诊断与信息", "Diagnostics and info"))
+                PocketSheetGroupedList {
+                    GlasmioPreferenceEntry(
+                        title = { Text(s("导出脱敏诊断报告", "Export redacted diagnostics"), style = PocketType.rowTitle) },
+                        icon = { SfIcon("text.page.badge.magnifyingglass", null, size = 21.dp, tint = colors.accent) },
+                        trailingContent = { SfIcon("chevron.right", null, size = 12.dp, tint = colors.tertiaryContent) },
+                        showTopSeparator = false,
+                        onClick = { DiagnosticReport.show(a) }
+                    )
+                    GlasmioPreferenceEntry(
+                        title = { Text(s("版本说明", "Release notes"), style = PocketType.rowTitle) },
+                        description = version.ifBlank { null },
+                        icon = { SfIcon("sparkles", null, size = 21.dp, tint = colors.accent) },
+                        trailingContent = { SfIcon("chevron.right", null, size = 12.dp, tint = colors.tertiaryContent) },
+                        onClick = { showNotes = true }
+                    )
+                    GlasmioPreferenceEntry(
+                        title = { Text(s("问题与建议", "Feedback"), style = PocketType.rowTitle) },
+                        icon = { SfIcon("exclamationmark.bubble", null, size = 21.dp, tint = colors.accent) },
+                        trailingContent = { SfIcon("chevron.right", null, size = 12.dp, tint = colors.tertiaryContent) },
+                        onClick = { FeedbackUi.open(a) }
+                    )
+                    GlasmioPreferenceEntry(
+                        title = { Text(s("功能支持范围", "Supported features"), style = PocketType.rowTitle) },
+                        icon = { SfIcon("info.circle", null, size = 21.dp, tint = colors.accent) },
+                        trailingContent = { SfIcon("chevron.right", null, size = 12.dp, tint = colors.tertiaryContent) },
+                        onClick = { DesignSettingsUi.capabilities(a) }
+                    )
+                }
+            }
+            GlasmioAlertDialog(
+                visible = showNotes,
+                onDismissRequest = { showNotes = false },
+                title = "PocketChat $version",
+                message = s(
+                    "首页支持「简洁 / 详细」双视图切换，可一键直达网络、概览与密码本；设置页精简为常用、隐私、数据三层主控台。\n\n在「启动与默认环境」中可自由选择打开环境列表、恢复上次环境或直进默认环境。",
+                    "Switch between compact and detailed space cards on Home for quick network, overview and vault actions. Settings is organized into General, Privacy and Data.\n\nChoose whether to launch into Spaces, your last browser space or the default space."
+                ),
+                buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
+            )
+        }
+    }
     @JvmStatic
     fun about(a: Activity) {
         val s = a.settingsStrings()
@@ -296,7 +427,7 @@ internal object SettingsComposeSheets {
     @JvmStatic
     fun startup(a: Activity, refresh: Runnable) {
         val s = a.settingsStrings()
-        val title = s("默认环境与启动入口", "Default space and startup")
+        val title = s("启动与默认环境", "Startup and default space")
         val rows = ProfileCatalog.get(a).list()
         val choices = (0 until rows.length()).mapNotNull { index ->
             val row = rows.optJSONObject(index)?.takeIf(AppSettings::selectable) ?: return@mapNotNull null
@@ -310,40 +441,67 @@ internal object SettingsComposeSheets {
             return
         }
         val current = AppSettings.defaultSlot(a)
-        PocketGlasmioDialogs.sheet(a, title) { close ->
+        val initialLanding = AppSettings.startupLanding(a)
+        PocketGlasmioDialogs.sheet(a, title, fitContent = true) { close ->
             var choice by remember { mutableStateOf(choices.find { it.identity.slot == current } ?: choices.first()) }
-            var direct by remember { mutableStateOf(AppSettings.bool(a, "startupDirect", true)) }
+            var landing by remember { mutableStateOf(initialLanding) }
             var error by remember { mutableStateOf("") }
+            val colors = LocalGlassColors.current
+            val landingHint = when (landing) {
+                AppSettings.LANDING_LIST -> s(
+                    "打开应用时直接进入「环境」列表，按需选择要打开的环境。",
+                    "Start on the Spaces list so you can pick a space each time."
+                )
+                AppSettings.LANDING_LAST_BROWSER -> s(
+                    "自动恢复上次使用的浏览器环境；无记录时回退下方默认环境。",
+                    "Reopen the last used browser space, falling back to the default space."
+                )
+                else -> s(
+                    "启动后直接打开下方选定的默认环境浏览器。",
+                    "Launch straight into the default browser space selected below."
+                )
+            }
             SettingsSheetBody {
+                PocketSheetGroupTitle(s("启动时进入", "On launch"))
+                PocketSheetCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PocketSegmentedControl(
+                            items = listOf(
+                                AppSettings.LANDING_LIST to s("环境列表", "Spaces"),
+                                AppSettings.LANDING_LAST_BROWSER to s("上次环境", "Last used"),
+                                AppSettings.LANDING_DEFAULT_BROWSER to s("默认环境", "Default"),
+                            ),
+                            selected = landing,
+                            onSelected = { landing = it; error = "" },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(landingHint, style = PocketType.rowSubtitle, color = colors.secondaryContent)
+                    }
+                }
                 PocketSheetGroupTitle(s("默认环境", "Default space"))
                 PocketSheetGroupedList {
                     choices.forEachIndexed { i, row ->
                         val slot = row.identity.slot
                         val checked = choice == row
                         GlasmioListRow(
-                            titleContent = { Text(row.name) },
+                            titleContent = { Text(row.name, style = PocketType.rowTitle) },
                             leading = {
                                 PocketThemeState.revision
                                 WorkspaceVectorGlyph(EnvironmentPresentation.glyph(slot),
                                     Color(EnvironmentWorkspaceStyle.emblemColor(slot)), Modifier.size(34.dp))
                             },
-                            trailing = { if (checked) SfIcon("checkmark", null, tint = LocalGlassColors.current.accent) },
+                            trailing = { if (checked) SfIcon("checkmark", null, tint = colors.accent) },
                             showDisclosure = false, showTopSeparator = i > 0,
                             modifier = Modifier.semantics { selected = checked },
                             onClick = { choice = row; error = "" }
                         )
                     }
                 }
-                PocketSheetGroupTitle(s("启动行为", "On launch"))
-                PocketSheetGroupedList {
-                    SettingsToggle(s("打开默认环境", "Open the default space"), direct,
-                        s("关闭后先进入环境管理。", "When off, start in Spaces.")) { direct = it }
-                }
                 SettingsNotice(error, true)
                 SettingsPrimary(s("保存", "Save")) {
                     val id = choice.identity
                     val saved = try {
-                        AppSettings.saveStartup(a, id.slot, id.generation, id.environmentId, direct)
+                        AppSettings.saveStartup(a, id.slot, id.generation, id.environmentId, landing)
                     } catch (_: RuntimeException) { false }
                     if (saved) {
                         close()
@@ -379,13 +537,14 @@ internal object SettingsComposeSheets {
     @JvmStatic
     fun appearance(a: Activity) {
         val s = a.settingsStrings()
-        PocketGlasmioDialogs.sheet(a, s("外观与液态玻璃", "Appearance & Liquid Glass")) { close ->
+        PocketGlasmioDialogs.sheet(a, s("外观与显示", "Appearance & display")) { close ->
             PocketThemeState.revision
             val modes = listOf(
                 AppearanceColors.SYSTEM to s("自动", "Auto"), AppearanceColors.LIGHT to s("浅色", "Light"),
                 AppearanceColors.DARK to s("曜石", "Dark"), AppearanceColors.WARM to s("暖砂", "Warm")
             )
             val selectedMode = AppAppearance.mode()
+            val cardMode = AppSettings.homeCardMode(a)
             val syncTitle = s("网页跟随应用外观", "Match page colors to app")
             SettingsSheetBody {
                 PocketSheetGroupTitle(s("应用外观", "App appearance"))
@@ -393,7 +552,7 @@ internal object SettingsComposeSheets {
                     modes.forEachIndexed { i, (key, label) ->
                         val checked = selectedMode == key
                         GlasmioListRow(
-                            titleContent = { Text(label) },
+                            titleContent = { Text(label, style = PocketType.rowTitle) },
                             leading = { PaletteSample(key) },
                             trailing = { if (checked) SfIcon("checkmark", null, tint = LocalGlassColors.current.accent) },
                             modifier = Modifier.semantics { selected = checked }, showDisclosure = false,
@@ -402,21 +561,50 @@ internal object SettingsComposeSheets {
                     }
                 }
                 GlassPreferences(a, s)
+                PocketSheetGroupTitle(s("首页卡片视图", "Home space cards"))
+                PocketSheetCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PocketSegmentedControl(
+                            items = listOf(
+                                AppSettings.HOME_MODE_COMPACT to s("简洁模式", "Compact"),
+                                AppSettings.HOME_MODE_DETAILED to s("详细模式", "Detailed"),
+                            ),
+                            selected = cardMode,
+                            onSelected = { AppSettings.setHomeCardMode(a, it) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            if (cardMode == AppSettings.HOME_MODE_DETAILED) s(
+                                "展示节点线路摘要、延迟与快捷入口芯片，一步切换网络或查看密码本。",
+                                "Shows route details, latency and quick action chips for network, overview and passwords."
+                            ) else s(
+                                "单行紧凑列表，一屏容纳更多环境。",
+                                "Compact single-line rows fit more spaces on screen."
+                            ),
+                            style = PocketType.rowSubtitle,
+                            color = LocalGlassColors.current.secondaryContent,
+                        )
+                    }
+                }
                 PocketSheetGroupTitle(s("浏览器与启动", "Browser and startup"))
                 PocketSheetGroupedList {
                     PocketSwitchPreference(
-                        title = { Text(syncTitle) },
-                        icon = { SfIcon("safari", null, size = 22.dp, tint = LocalGlassColors.current.accent) },
+                        title = { Text(syncTitle, style = PocketType.rowTitle) },
+                        icon = { SfIcon("safari", null, size = 21.dp, tint = LocalGlassColors.current.accent) },
                         description = s("关闭后，深色网站将跟随系统外观", "When off, dark sites follow your device appearance"),
                         switchContentDescription = syncTitle,
                         checked = AppAppearance.syncWeb(),
                         onCheckedChange = { AppAppearance.syncWeb(a, it) },
                         showTopSeparator = false,
                     )
-                    GlasmioListRow(s("预览品牌启动页", "Preview launch screen"), systemName = "sparkles", onClick = {
-                        close()
-                        a.startActivity(Intent(a, BrandLaunchActivity::class.java).putExtra("previewBrand", true))
-                    })
+                    GlasmioListRow(
+                        titleContent = { Text(s("预览品牌启动页", "Preview launch screen"), style = PocketType.rowTitle) },
+                        leading = { SfIcon("sparkles", null, size = 21.dp, tint = LocalGlassColors.current.accent) },
+                        onClick = {
+                            close()
+                            a.startActivity(Intent(a, BrandLaunchActivity::class.java).putExtra("previewBrand", true))
+                        }
+                    )
                 }
             }
         }

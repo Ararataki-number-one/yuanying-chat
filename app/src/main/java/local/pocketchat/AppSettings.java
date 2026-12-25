@@ -3,7 +3,44 @@ import android.content.*;import android.database.*;import android.database.sqlit
 
 /** Global UI options in the shared catalog, never copied into account or network settings. */
 final class AppSettings {
+  static final String KEY_HOME_CARD_MODE="homeCardMode";
+  static final String HOME_MODE_COMPACT="compact";
+  static final String HOME_MODE_DETAILED="detailed";
+  static final String KEY_STARTUP_LANDING="startupLanding";
+  static final String LANDING_LIST="list";
+  static final String LANDING_LAST_BROWSER="last_browser";
+  static final String LANDING_DEFAULT_BROWSER="default_browser";
+  private static volatile String cachedHomeCardMode;
+
   static String get(Context c,String key,String fallback){UiPerfStats.catalogRead();try(Cursor row=ProfileCatalog.get(c).getReadableDatabase().query("app_settings",new String[]{"value"},"name=?",new String[]{key},null,null,null)){return row.moveToFirst()?row.getString(0):fallback;}}
+  static String homeCardMode(Map<String,String> map){
+    String raw=str(map,KEY_HOME_CARD_MODE,HOME_MODE_COMPACT);
+    return HOME_MODE_DETAILED.equals(raw)?HOME_MODE_DETAILED:HOME_MODE_COMPACT;
+  }
+  static String homeCardMode(Context c){
+    String cached=cachedHomeCardMode;
+    if(cached!=null)return cached;
+    String raw=get(c,KEY_HOME_CARD_MODE,HOME_MODE_COMPACT);
+    String normalized=HOME_MODE_DETAILED.equals(raw)?HOME_MODE_DETAILED:HOME_MODE_COMPACT;
+    cachedHomeCardMode=normalized;
+    return normalized;
+  }
+  static void setHomeCardMode(Context c,String mode){
+    String normalized=HOME_MODE_DETAILED.equals(mode)?HOME_MODE_DETAILED:HOME_MODE_COMPACT;
+    cachedHomeCardMode=normalized;
+    put(c,KEY_HOME_CARD_MODE,normalized);
+    PocketThemeState.changed();
+  }
+  static String normalizeStartupLanding(String value,boolean fallbackDirect){
+    if(LANDING_LIST.equals(value)||LANDING_LAST_BROWSER.equals(value)||LANDING_DEFAULT_BROWSER.equals(value))return value;
+    return fallbackDirect?LANDING_DEFAULT_BROWSER:LANDING_LIST;
+  }
+  static String startupLanding(Map<String,String> map){
+    return normalizeStartupLanding(str(map,KEY_STARTUP_LANDING,""),bool(map,"startupDirect",true));
+  }
+  static String startupLanding(Context c){
+    return startupLanding(all(c));
+  }
   static Map<String,String> all(Context c){
     UiPerfStats.catalogRead();
     Map<String,String> out=new HashMap<>(16);
@@ -52,13 +89,19 @@ final class AppSettings {
     }finally{db.endTransaction();}
   }
   static boolean saveStartup(Context c,int slot,int generation,String environmentId,boolean direct){
+    return saveStartup(c,slot,generation,environmentId,direct?LANDING_DEFAULT_BROWSER:LANDING_LIST);
+  }
+  static boolean saveStartup(Context c,int slot,int generation,String environmentId,String landing){
+    String normalized=normalizeStartupLanding(landing,true);
+    boolean direct=!LANDING_LIST.equals(normalized);
     ProfileCatalog catalog=ProfileCatalog.get(c);SQLiteDatabase db=catalog.getWritableDatabase();
     db.beginTransaction();
     try{
       org.json.JSONObject row=catalog.item(slot);
       if(!selectable(row)||generation<0||row.optInt("generation",-1)!=generation
           ||environmentId==null||environmentId.isEmpty()||!environmentId.equals(row.optString("environmentId")))return false;
-      if(!writeDefault(db,slot)||!writeSetting(db,"startupDirect",String.valueOf(direct)))return false;
+      if(!writeDefault(db,slot)||!writeSetting(db,"startupDirect",String.valueOf(direct))
+          ||!writeSetting(db,KEY_STARTUP_LANDING,normalized))return false;
       db.setTransactionSuccessful();return true;
     }finally{db.endTransaction();}
   }

@@ -2,14 +2,15 @@ package local.pocketchat
 
 import android.content.Intent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
@@ -24,6 +25,7 @@ private data class SettingsUiSnapshot(
     val version: String = "",
     val defaultSlot: Int = -1,
     val defaultSpaceName: String = "",
+    val startupLanding: String = AppSettings.LANDING_DEFAULT_BROWSER,
     val language: String = "zh-CN",
     val adblock: Boolean = false,
     val lockSummary: String = "",
@@ -46,7 +48,6 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
     private var snapshot by mutableStateOf(SettingsUiSnapshot(version = cachedVersion.orEmpty()))
     private var identityRef: EnvironmentSpec.Identity? = null
     private var loaded = false
-    private var rebuilding by mutableStateOf(false)
 
     fun view() = ComposeView(host).apply {
         setContent { PocketGlasmioTheme { PocketGlasmioScaffold(page(rememberLazyListState())) } }
@@ -56,17 +57,19 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
         val ticket = refreshTicket.incrementAndGet()
         worker.execute {
             val version = cachedVersion ?: AppVersion.name(host).also { cachedVersion = it }
+            val all = AppSettings.all(host)
             val defaultSlot = AppSettings.defaultSlot(host)
             val defaultSpaceName = if (defaultSlot >= 0) Profiles.display(host, defaultSlot) else ""
-            val language = AppSettings.get(host, AppLanguage.SETTING, "zh-CN")
-            val adblock = AppSettings.bool(host, BrowserPreferences.DEFAULT_AD_BLOCK, false)
+            val startupLanding = AppSettings.startupLanding(all)
+            val language = AppSettings.str(all, AppLanguage.SETTING, "zh-CN")
+            val adblock = AppSettings.bool(all, BrowserPreferences.DEFAULT_AD_BLOCK, false)
+            val reminders = AppSettings.bool(all, "backgroundCompletionNotice", false)
             val lockSummary = AppLockManager.settingsSummary(host)
             val identity = if (host is AppSettingsActivity) host.workspaceIdentity()
                 else BrowserSettingsUi.workspaceIdentity(host)
             val browserDetail = if (identity == null) ""
                 else Profiles.display(host, identity.slot) + " · " +
                     BrowserPreferences.homeLabel(Profiles.context(host, identity.slot))
-            val reminders = AppSettings.backgroundCompletionNotice(host)
             val updateSummary = AppUpdateManager.settingsSummary(host)
             host.runOnUiThread {
                 if (ticket != refreshTicket.get() || host.isDestroyed) return@runOnUiThread
@@ -75,6 +78,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     version = version,
                     defaultSlot = defaultSlot,
                     defaultSpaceName = defaultSpaceName,
+                    startupLanding = startupLanding,
                     language = language,
                     adblock = adblock,
                     lockSummary = lockSummary,
@@ -100,15 +104,6 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
         }
     }
 
-    private fun rebuildIndex() {
-        if (rebuilding) return
-        rebuilding = true
-        PocketMemoryStore.rebuild(host) {
-            rebuilding = false
-            if (!host.isDestroyed && !host.isFinishing) refresh()
-        }
-    }
-
     @Composable
     fun page(list: LazyListState): PocketPage {
         LaunchedEffect(Unit) {
@@ -117,49 +112,13 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
         val s = workspaceStrings()
         val ui = snapshot
         val version = ui.version
-        var showNotes by remember { mutableStateOf(false) }
         val hub = (host as? MainActivity)?.hub
-        val spec = PocketPage(host, AppHub.SETTINGS, s("设置", "Settings"), listState = list, select = hub?.let { it::select }) {
+        return PocketPage(host, AppHub.SETTINGS, s("设置", "Settings"), listState = list, select = hub?.let { it::select }) {
             item("identity", contentType = "identity") { Identity(s, version) }
-            item("startup", contentType = "group") { StartupPreferences(s, ui) }
-            item("services", contentType = "group") { ServicePreferences(s, ui) }
-            item("help", contentType = "group") {
-                Column {
-                    GlasmioPreferenceGroupTitle(s("帮助与更新", "Help and updates"))
-                    GlasmioGroupedList {
-                        val updateDetail = if (!s.english) ui.updateSummary else when {
-                            ui.updateSummary.startsWith("当前版本 ") -> "Installed " + ui.updateSummary.removePrefix("当前版本 ")
-                            ui.updateSummary.startsWith("发现新版本 ") -> "Update available " + ui.updateSummary.removePrefix("发现新版本 ")
-                            ui.updateSummary.contains("待安装") -> "Ready to install"
-                            ui.updateSummary.contains("正在下载") -> "Downloading update…"
-                            ui.updateSummary.contains("已暂停") -> "Download paused"
-                            ui.updateSummary.contains("已是最新") -> "Up to date"
-                            else -> ui.updateSummary.ifBlank { "Installed $version" }
-                        }
-                        Entry("arrow.trianglehead.2.clockwise.rotate.90", s("检查更新", "Check for updates"), updateDetail, first = true) {
-                            AppUpdates.open(host)
-                        }
-                        Entry("text.page.badge.magnifyingglass", s("导出脱敏诊断报告", "Export redacted diagnostics")) {
-                            DiagnosticReport.show(host)
-                        }
-                        Entry("sparkles", s("版本说明", "Release notes"), version) { showNotes = true }
-                        Entry("exclamationmark.bubble", s("问题与建议", "Feedback")) { FeedbackUi.open(host) }
-                        Entry("info.circle", s("功能支持范围", "Supported features")) { DesignSettingsUi.capabilities(host) }
-                    }
-                }
-            }
+            item("general", contentType = "group") { GeneralPreferences(s, ui) }
+            item("privacy", contentType = "group") { PrivacyPreferences(s, ui) }
+            item("data", contentType = "group") { DataAndUpdatePreferences(s, ui, version) }
         }
-        GlasmioAlertDialog(
-            visible = showNotes,
-            onDismissRequest = { showNotes = false },
-            title = "PocketChat $version",
-            message = s(
-                "从首页右上角搜索环境、书签、历史记录和速记，或按 Ctrl+K 快速查找。\n\n左右轻扫环境可收藏、配置网络或编辑。平板横屏时可在侧边栏切换页面。\n\n在设置顶部切换外观，或跟随系统。",
-                "Search spaces, bookmarks, history and notes from the top-right search button or Ctrl+K.\n\nSwipe a space to favorite it or edit its network and settings. Landscape tablets also have a sidebar.\n\nChoose a theme in Settings or follow the system."
-            ),
-            buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
-        )
-        return spec
     }
 
     @Composable
@@ -167,20 +126,27 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
         PocketThemeState.revision
         val colors = LocalGlassColors.current
         val about = remember(host) { { DesignSettingsUi.about(host) } }
-        GlasmioCard(Modifier.fillMaxWidth()) {
+        GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
             Column {
                 Row(
-                    Modifier.fillMaxWidth().clickable(onClick = about).padding(16.dp),
+                    Modifier.fillMaxWidth().clickable(onClick = about).padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    WorkspaceVectorGlyph("brand", colors.accent, Modifier.size(44.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(s("元婴期院士", "PocketChat"), style = IosTypography.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    WorkspaceVectorGlyph("brand", colors.accent, Modifier.size(40.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            s("元婴期院士", "PocketChat"),
+                            style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Text(
                             s("Chromium 158 · 多环境隔离", "Chromium 158 · Isolated spaces"),
-                            style = IosTypography.caption1, color = colors.secondaryContent,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                            style = PocketType.rowSubtitle,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (version.isNotEmpty()) SemanticStatusPill(version, StatusTone.NEUTRAL, onClick = about)
@@ -195,24 +161,42 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     ),
                     selected = AppAppearance.mode(),
                     onSelected = { AppAppearance.choose(host, it) },
-                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                 )
             }
         }
     }
 
     @Composable
-    private fun StartupPreferences(s: WorkspaceStrings, ui: SettingsUiSnapshot) {
+    private fun GeneralPreferences(s: WorkspaceStrings, ui: SettingsUiSnapshot) {
         PocketThemeState.revision
-        val blockTitle = s("默认拦截广告与追踪", "Block ads and trackers by default")
+        val landingLabel = when (ui.startupLanding) {
+            AppSettings.LANDING_LIST -> s("打开环境列表", "Spaces list")
+            AppSettings.LANDING_LAST_BROWSER -> s("恢复上次环境", "Last space")
+            else -> s("直进默认环境", "Default space")
+        }
+        val startupDetail = if (ui.defaultSlot >= 0) "$landingLabel · ${ui.defaultSpaceName}" else landingLabel
+        val cardModeLabel = if (AppSettings.HOME_MODE_DETAILED == AppSettings.homeCardMode(host)) {
+            s("详细卡片", "Detailed cards")
+        } else {
+            s("简洁卡片", "Compact cards")
+        }
+        val displayDetail = (if (AppAppearance.reduceTransparency()) s("降低透明度", "Opaque")
+            else s("液态玻璃 · ", "Liquid Glass · ") + glassLevel(s)) + " · " + cardModeLabel
+        val browserDetail = ui.browserDetail.ifEmpty { s("暂时不可用", "Unavailable") }
+
         Column {
-            GlasmioPreferenceGroupTitle(s("启动、显示与安全", "Startup, display and security"))
-            GlasmioGroupedList {
-                Entry(
-                    "square.stack.3d.up", s("默认环境与启动入口", "Default space and startup"),
-                    if (ui.defaultSlot >= 0) ui.defaultSpaceName else s("暂无可用环境", "No space available"),
-                    first = true
-                ) { DesignSettingsUi.defaultEntry(host, ::refresh) }
+            PocketSectionTitle(s("常用设置", "General"))
+            GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
+                Entry("square.stack.3d.up", s("启动与默认环境", "Startup and default space"), startupDetail, first = true) {
+                    DesignSettingsUi.defaultEntry(host, ::refresh)
+                }
+                Entry("sun.max", s("外观与显示", "Appearance & display"), displayDetail) {
+                    DesignSettingsUi.appearance(host)
+                }
+                Entry("safari", s("浏览器与网页", "Browser and pages"), browserDetail) {
+                    BrowserSettingsUi.openWorkspace(host, identityRef, ::refresh)
+                }
                 PocketMenuPickerRow(
                     title = s("应用语言", "Language"),
                     icon = { SettingIcon("globe") },
@@ -232,24 +216,30 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                         }
                     },
                 )
-                Entry("sun.max", s("外观与液态玻璃", "Appearance & Liquid Glass"),
-                    if (AppAppearance.reduceTransparency()) s("降低透明度 · 实色高对比", "Reduce transparency · Opaque")
-                    else s("液态玻璃 · ", "Liquid Glass · ") + glassLevel(s)) {
-                    DesignSettingsUi.appearance(host)
-                }
-                val lockDetail = if (!s.english) ui.lockSummary else when {
-                    ui.lockSummary.startsWith("应用锁已开启") && ui.lockSummary.contains("防截屏") -> "App lock on · Screen privacy on"
-                    ui.lockSummary.startsWith("应用锁已开启") -> "App lock on"
-                    ui.lockSummary.contains("已开启防截屏") -> "Screen privacy & blur on"
-                    else -> "Off · Biometrics & screen privacy"
-                }
-                Entry("lock.shield", s("应用锁与隐私防窥", "App lock and privacy"), lockDetail) {
+            }
+        }
+    }
+
+    @Composable
+    private fun PrivacyPreferences(s: WorkspaceStrings, ui: SettingsUiSnapshot) {
+        PocketThemeState.revision
+        val blockTitle = s("默认拦截广告与追踪", "Block ads and trackers")
+        val lockDetail = if (!s.english) ui.lockSummary else when {
+            ui.lockSummary.startsWith("应用锁已开启") && ui.lockSummary.contains("防截屏") -> "App lock on · Screen privacy on"
+            ui.lockSummary.startsWith("应用锁已开启") -> "App lock on"
+            ui.lockSummary.contains("已开启防截屏") -> "Screen privacy & blur on"
+            else -> "Off · Biometrics & screen privacy"
+        }
+        Column {
+            PocketSectionTitle(s("隐私与安全", "Privacy and security"))
+            GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
+                Entry("lock.shield", s("应用锁与隐私防窥", "App lock and privacy"), lockDetail, first = true) {
                     AppLockManager.showSettingsSheet(host, ::refresh)
                 }
                 PocketSwitchPreference(
-                    title = { Text(blockTitle) },
+                    title = { Text(blockTitle, style = PocketType.rowTitle) },
                     icon = { SettingIcon("shield.lefthalf.filled") },
-                    description = s("新会话生效 · 保留各环境单独设置", "Applies to new sessions · Per-space overrides kept"),
+                    description = s("新会话生效 · 保留各环境单独设置", "New sessions · Per-space overrides kept"),
                     switchContentDescription = blockTitle,
                     checked = ui.adblock,
                     onCheckedChange = { enabled ->
@@ -263,41 +253,33 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
     }
 
     @Composable
-    private fun ServicePreferences(s: WorkspaceStrings, ui: SettingsUiSnapshot) {
-        val browserDetail = ui.browserDetail.ifEmpty { s("暂时不可用", "Unavailable") }
-        val reminderTitle = s("下载完成提醒", "Download notifications")
-        val indexDetail = when {
-            rebuilding -> s("正在重建索引…", "Rebuilding index…")
-            ui.memoryStatus.isEmpty() -> s("正在读取索引…", "Checking index…")
-            else -> ui.memoryStatus.substringAfter(" · ", s("暂不可用", "Unavailable")).let {
-                s(it, it.replace("已索引 ", "").replace(" 条", " items indexed"))
-            } + s(" · 轻点重建", " · Tap to rebuild")
+    private fun DataAndUpdatePreferences(s: WorkspaceStrings, ui: SettingsUiSnapshot, version: String) {
+        val updateDetail = if (!s.english) ui.updateSummary else when {
+            ui.updateSummary.startsWith("当前版本 ") -> "Installed " + ui.updateSummary.removePrefix("当前版本 ")
+            ui.updateSummary.startsWith("发现新版本 ") -> "Update available " + ui.updateSummary.removePrefix("发现新版本 ")
+            ui.updateSummary.contains("待安装") -> "Ready to install"
+            ui.updateSummary.contains("正在下载") -> "Downloading update…"
+            ui.updateSummary.contains("已暂停") -> "Download paused"
+            ui.updateSummary.contains("已是最新") -> "Up to date"
+            else -> ui.updateSummary.ifBlank { "Installed $version" }
         }
         Column {
-            GlasmioPreferenceGroupTitle(s("环境、搜索与备份", "Spaces, search and backups"))
-            GlasmioGroupedList {
-                Entry("safari", s("浏览器与网页设置", "Browser and pages"), browserDetail, first = true) {
-                    BrowserSettingsUi.openWorkspace(host, identityRef, ::refresh)
-                }
-                Entry("magnifyingglass", s("全局记忆索引", "Global memory index"), indexDetail, enabled = !rebuilding) {
-                    rebuildIndex()
-                }
+            PocketSectionTitle(s("数据与更新", "Data and updates"))
+            GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                 Entry(
                     "externaldrive.badge.icloud", s("环境备份与跨端迁移", "Backup and transfer"),
-                    s("PCENV.v2 跨端互传 · Android 加密备份", "PCENV.v2 transfer · Encrypted Android backup")
+                    s("PCENV.v2 跨端互传 · Android 加密备份", "PCENV.v2 transfer · Encrypted Android backup"),
+                    first = true,
                 ) { host.startActivity(Intent(host, EnvironmentConfigBackupActivity::class.java)) }
-                PocketSwitchPreference(
-                    title = { Text(reminderTitle) },
-                    icon = { SettingIcon("arrow.down.circle") },
-                    switchContentDescription = reminderTitle,
-                    checked = ui.reminders,
-                    onCheckedChange = { enabled ->
-                        snapshot = snapshot.copy(reminders = enabled)
-                        DesignSettingsUi.setCompletionReminders(host, enabled, ::refresh)
-                    }
-                )
-                Entry("bell.badge", s("通知与电池设置", "Notifications and battery")) {
-                    FeatureDialogs.backgroundSettings(host)
+                Entry("arrow.trianglehead.2.clockwise.rotate.90", s("检查更新", "Check for updates"), updateDetail) {
+                    AppUpdates.open(host)
+                }
+                Entry(
+                    "ellipsis.circle",
+                    s("高级与关于", "Advanced and about"),
+                    s("记忆索引、通知、诊断与版本信息", "Memory index, alerts, diagnostics & about"),
+                ) {
+                    SettingsComposeSheets.advancedAndAbout(host, version, ui.reminders, ui.memoryStatus, ::refresh)
                 }
             }
         }
@@ -305,7 +287,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
 
     @Composable
     private fun SettingIcon(name: String) {
-        SfIcon(name, null, size = 22.dp, tint = LocalGlassColors.current.accent)
+        SfIcon(name, null, size = 21.dp, tint = LocalGlassColors.current.accent)
     }
 
     @Composable
@@ -314,7 +296,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
         enabled: Boolean = true, action: () -> Unit
     ) {
         GlasmioPreferenceEntry(
-            title = { Text(title) },
+            title = { Text(title, style = PocketType.rowTitle) },
             description = detail,
             icon = { SettingIcon(symbol) },
             trailingContent = {

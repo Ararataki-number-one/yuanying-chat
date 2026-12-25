@@ -275,7 +275,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             readFailure.isNotEmpty() -> s("网络库读取失败", "Library unavailable")
             catalog == null -> s("正在读取网络信息", "Loading network settings")
             else -> s("$configured 个已配置环境 · ${entries.size} 个入口订阅 · $exitCount 个出口节点",
-                "$configured configured · ${entries.size} sources · $exitCount exits")
+                "$configured configured · ${entries.size} entries · $exitCount exits")
         }
         val swipes = rememberGlasmioSwipeActionsState()
         val add = rememberGlasmioMenuAnchorState()
@@ -319,7 +319,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                 }
             }
             if (readFailure.isNotBlank()) item("issue", contentType = "issue") {
-                GlasmioGroupedList {
+                GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                     GlasmioListRow(s("重新读取", "Retry"), subtitle = readFailure, systemName = "arrow.clockwise",
                         showTopSeparator = false, titleColor = GlasmioTheme.colors.destructive, onClick = ui::reload)
                 }
@@ -334,7 +334,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                         if (ui.filter != 0) ui.select(0) else WorkspaceNavigation.selectPage(activity, AppHub.NETWORK, AppHub.ENVIRONMENTS)
                     }
                 } else item("routes", contentType = "routes") {
-                    GlasmioGroupedList {
+                    GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                         windowModels.forEachIndexed { idx, model ->
                             key(model.key) {
                                 Window(model, windowByKey, swipes, s, focused, separator = idx > 0)
@@ -345,7 +345,8 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             } else if (catalog != null && readFailure.isEmpty()) {
                 val empty = sourceModels.isEmpty() && (tab == 1 || exitModels.isEmpty())
                 if (empty) item("empty", contentType = "empty") {
-                    if (tab == 1) Empty(s("暂无入口订阅", "No entry subscriptions"), "支持 Clash、Mihomo 与本地节点",
+                    if (tab == 1) Empty(s("暂无入口订阅", "No entry subscriptions"),
+                        s("支持 Clash、Mihomo 与本地节点", "Supports Clash, Mihomo and local nodes"),
                         s("＋ 导入订阅", "＋ Import")) { import() }
                     else Empty(s("暂无固定出口", "No fixed exits"), s("仅入口线路无需指定固定出口", "Single-hop routes need no exit"),
                         s("＋ 添加固定出口", "＋ Add exit")) { sheets.addExit() }
@@ -444,7 +445,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         val action = if (model.local) null else GlasmioSwipeActionsConfiguration(listOf(
             GlasmioContextualAction(title = s("刷新", "Refresh"), systemName = "arrow.clockwise",
                 backgroundColor = LocalGlassColors.current.accent, handler = refreshOne)))
-        GlasmioGroupedList {
+        GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
             GlasmioListSwipeActions(state = swipes, leadingSwipeActions = action,
                 trailingSwipeActions = GlasmioSwipeActionsConfiguration(buildList {
                     if (!model.local) add(GlasmioContextualAction(title = s("编辑", "Edit"), systemName = "slider.horizontal.3") {
@@ -490,7 +491,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                 sheets.testExit(exit) { probes[model.fingerprint] = it }
             }
         }
-        GlasmioGroupedList {
+        GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
             GlasmioListSwipeActions(state = swipes,
                 leadingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
                     GlasmioContextualAction(title = s("测试", "Test"), systemName = "network", backgroundColor = LocalGlassColors.current.accent, handler = test),
@@ -518,12 +519,12 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
 
     @Composable
     private fun Name(name: String) {
-        Text(name, style = IosTypography.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, style = PocketType.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 
     @Composable
     private fun Caption(text: String, mono: Boolean = false) {
-        Text(text, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum",
+        Text(text, style = PocketType.rowSubtitle.copy(
             fontFamily = if (mono) FontFamily.Monospace else null), color = LocalGlassColors.current.secondaryContent,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }

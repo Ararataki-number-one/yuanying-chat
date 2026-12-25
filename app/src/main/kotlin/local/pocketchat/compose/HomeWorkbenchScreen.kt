@@ -2,11 +2,13 @@ package local.pocketchat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -22,9 +25,9 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -38,7 +41,10 @@ private data class SpaceRowUi(
     val slot: Int,
     val name: String,
     val favorite: Boolean,
+    val isDefault: Boolean,
+    val group: String,
     val metadata: String,
+    val detailLine: String,
     val liveLabel: String?,
     val hasProblem: Boolean,
     val checked: Boolean,
@@ -123,9 +129,12 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             t("${model.total} / ${Profiles.MAX} 个环境 · ${model.activeCount} 个运行中",
                 "${model.total} / ${Profiles.MAX} spaces · ${model.activeCount} running")
         val wide = wideWorkbench()
-        val (spaceRows, rowByKey) = remember(revision, t, selecting, wide) {
+        PocketThemeState.revision
+        val detailed = AppSettings.HOME_MODE_DETAILED == AppSettings.homeCardMode(host)
+        val (spaceRows, rowByKey) = remember(revision, t, selecting, wide, detailed) {
             val now = System.currentTimeMillis()
             val defaultSlot = host.snapshot?.defaultSlot ?: -1
+            val summaries = host.snapshot?.networkSummaries.orEmpty()
             val rawRows = host.shown.toList()
             val byKey = HashMap<String, JSONObject>(rawRows.size)
             val uiList = rawRows.map { row ->
@@ -134,18 +143,35 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                 val slot = row.optInt("slot")
                 val problem = row.optString("problem").isNotBlank()
                 val checked = if (selecting) slot in host.selectedIds else wide && row === model.inspected
+                val isDefault = defaultSlot == slot
+                val group = row.optString("group").trim()
+                val recentText = recentUse(row, t, now)
                 val meta = listOfNotNull(
-                    if (defaultSlot == slot) t("默认", "Default") else null,
-                    row.optString("group").ifBlank { null },
+                    if (isDefault) t("默认", "Default") else null,
+                    group.ifBlank { null },
                     network(row, t),
-                    recentUse(row, t, now),
+                    recentText,
+                ).joinToString(" · ")
+                val summary = summaries[slot]
+                val routeText = if (summary != null) {
+                    networkFlag(summary.regionCode) + (if (t.english) summary.routeEn else summary.routeZh)
+                } else {
+                    network(row, t)
+                }
+                val detailLine = listOfNotNull(
+                    routeText.ifBlank { null },
+                    summary?.latencyText?.ifBlank { null },
+                    recentText.ifBlank { null },
                 ).joinToString(" · ")
                 SpaceRowUi(
                     key = rowKey,
                     slot = slot,
                     name = row.optString("name"),
                     favorite = row.optBoolean("favorite"),
+                    isDefault = isDefault,
+                    group = group,
                     metadata = meta,
+                    detailLine = detailLine,
                     liveLabel = status(row, t),
                     hasProblem = problem,
                     checked = checked,
@@ -182,6 +208,15 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             refreshing = refreshing,
             onRefresh = { refreshing = true; host.refresh() },
             listState = list,
+            subtitleTrailing = if (!selecting && !wide && spaceRows.isNotEmpty()) ({
+                CardModeToggle(detailed, t) { nextDetailed ->
+                    AppSettings.setHomeCardMode(
+                        host,
+                        if (nextDetailed) AppSettings.HOME_MODE_DETAILED else AppSettings.HOME_MODE_COMPACT
+                    )
+                    if (nextDetailed) host.requestSnapshot()
+                }
+            }) else null,
             inspector = if (!selecting && inspected != null) ({ Inspector(inspected, t) }) else null,
         ) { tablet ->
             if (selecting) item("selection", contentType = "selection") { SelectionTools(t) }
@@ -197,7 +232,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             items(taskRows, key = { "task" + it.key }, contentType = { "task" }) { task ->
                 val action = if (task.deleting) t("继续清理", "Resume deletion")
                     else t("继续重置", "Resume reset")
-                GlasmioGroupedList {
+                GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                     GlasmioListRow(action, subtitle = task.name, showTopSeparator = false,
                         onClick = { taskByKey[task.key]?.let(host::renderMaintenance) })
                 }
@@ -213,8 +248,8 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     pair.forEach { uiRow ->
                                         key(uiRow.key) {
-                                            GlasmioCard(Modifier.weight(1f)) {
-                                                Space(uiRow, rowByKey, true, false, selecting, swipes, t)
+                                            GlasmioCard(Modifier.weight(1f).pocketReduceBorder(PocketCardShape)) {
+                                                Space(uiRow, rowByKey, true, false, false, selecting, swipes, t)
                                             }
                                         }
                                     }
@@ -224,19 +259,25 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                         } else {
                             spaceRows.forEach { uiRow ->
                                 key(uiRow.key) {
-                                    GlasmioCard(Modifier.fillMaxWidth()) {
-                                        Space(uiRow, rowByKey, true, false, selecting, swipes, t)
+                                    GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
+                                        Space(uiRow, rowByKey, true, false, false, selecting, swipes, t)
                                     }
                                 }
                             }
                         }
                     }
                 }
+            } else if (spaceRows.isNotEmpty() && detailed) {
+                items(spaceRows, key = { it.key }, contentType = { "detailedSpace" }) { uiRow ->
+                    GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
+                        Space(uiRow, rowByKey, false, true, false, selecting, swipes, t)
+                    }
+                }
             } else if (spaceRows.isNotEmpty()) item("environments", contentType = "environments") {
                 // At most Profiles.MAX rows. One group keeps the inset hairlines and swipe corners continuous.
-                GlasmioGroupedList {
+                GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                     spaceRows.forEachIndexed { index, uiRow ->
-                        key(uiRow.key) { Space(uiRow, rowByKey, false, index > 0, selecting, swipes, t) }
+                        key(uiRow.key) { Space(uiRow, rowByKey, false, false, index > 0, selecting, swipes, t) }
                     }
                 }
             }
@@ -346,24 +387,118 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
     }
 
     @Composable
+    private fun CardModeToggle(detailed: Boolean, t: WorkspaceStrings, onSelect: (Boolean) -> Unit) {
+        PocketThemeState.revision
+        val colors = LocalGlassColors.current
+        val haptics = LocalHapticFeedback.current
+        val trackBg = when {
+            colors.isDark -> Color(0xFF1F1F23)
+            AppAppearance.warm() -> Color(0xFFE6DCCB)
+            else -> Color(0xFFE5E5EA)
+        }
+        val thumbBg = when {
+            colors.isDark -> Color(0xFF3A3A3F)
+            AppAppearance.warm() -> Color(0xFFFFFDF6)
+            else -> Color.White
+        }
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(trackBg)
+                .pocketReduceBorder(CircleShape)
+                .padding(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            listOf(false to t("简洁", "Compact"), true to t("详细", "Detailed")).forEach { (isDet, label) ->
+                val active = isDet == detailed
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .then(if (active) Modifier.background(thumbBg) else Modifier)
+                        .semantics {
+                            role = Role.Tab
+                            selected = active
+                        }
+                        .clickable {
+                            if (!active) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onSelect(isDet)
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = PocketType.pill.copy(
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = if (active) colors.content else colors.secondaryContent,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun QuickActionChip(symbol: String, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+        PocketThemeState.revision
+        val colors = LocalGlassColors.current
+        val chipBg = when {
+            colors.isDark -> Color(0xFF28282C)
+            AppAppearance.warm() -> Color(0xFFEEE7DA)
+            else -> Color(0xFFF0F0F5)
+        }
+        Row(
+            modifier = modifier
+                .heightIn(min = 34.dp)
+                .clip(CircleShape)
+                .background(chipBg)
+                .pocketReduceBorder(CircleShape)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        ) {
+            SfIcon(symbol, null, size = 13.5.dp, tint = colors.accent)
+            Text(
+                label,
+                style = PocketType.chip,
+                color = colors.content,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+
+    @Composable
     private fun Space(
-        ui: SpaceRowUi, rowByKey: Map<String, JSONObject>, tablet: Boolean, separator: Boolean, selecting: Boolean,
+        ui: SpaceRowUi, rowByKey: Map<String, JSONObject>, tablet: Boolean, detailed: Boolean, separator: Boolean, selecting: Boolean,
         swipes: GlasmioSwipeActionsState, t: WorkspaceStrings,
     ) {
         val colors = LocalGlassColors.current
         fun currentRow(): JSONObject? = rowByKey[ui.key]
         val title: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (ui.favorite) {
                     SfIcon("star.fill", t("已收藏", "Favorite"), size = 13.dp, tint = colors.accent)
-                    Spacer(Modifier.width(4.dp))
                 }
-                Text(ui.name, style = IosTypography.headline, color = colors.content, fontSize = 16.sp,
+                Text(ui.name, style = PocketType.rowTitle, color = colors.content,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (detailed && ui.isDefault) {
+                    Text(
+                        t("默认", "Default"),
+                        style = PocketType.pill,
+                        color = colors.accent,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         val subtitle: @Composable () -> Unit = {
-            Text(ui.metadata, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
+            Text(if (detailed) ui.detailLine else ui.metadata, style = PocketType.rowSubtitle,
                 color = colors.secondaryContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val menu: @Composable () -> Unit = {
@@ -421,6 +556,42 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     if (ui.liveLabel != null && !selecting) {
                         Box(Modifier.padding(top = 4.dp), contentAlignment = Alignment.CenterStart) {
                             StatusPill(ui.hasProblem, ui.liveLabel, ::currentRow)
+                        }
+                    }
+                }
+            } else if (detailed) {
+                Column(modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Emblem(ui.slot)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            title()
+                            subtitle()
+                        }
+                        if (!selecting) {
+                            if (ui.liveLabel != null) {
+                                StatusPill(ui.hasProblem, ui.liveLabel, ::currentRow)
+                            } else {
+                                SemanticStatusPill(t("未运行", "Idle"), StatusTone.NEUTRAL, muted = true)
+                            }
+                        }
+                        menu()
+                    }
+                    if (!selecting) {
+                        Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator.copy(alpha = 0.7f)))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QuickActionChip("network", t("切换网络", "Network"), Modifier.weight(1f)) {
+                                currentRow()?.let { host.openExpected(it, "network", false) }
+                            }
+                            QuickActionChip("info.circle", t("环境概览", "Overview"), Modifier.weight(1f)) {
+                                currentRow()?.let { host.openExpected(it, "overview", true) }
+                            }
+                            QuickActionChip("lock.shield", t("密码本", "Vault"), Modifier.weight(1f)) {
+                                currentRow()?.let { vault(it, t) }
+                            }
                         }
                     }
                 }
@@ -506,7 +677,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val score = if (model.score >= 0) " · ${model.score} / 100" else ""
         val route = if (model.verified) t("内置网络 · 已核验", "Built-in network · Verified") else network(row, t)
         val scroll = rememberScrollState()
-        GlasmioCard(Modifier.fillMaxWidth()) {
+        GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

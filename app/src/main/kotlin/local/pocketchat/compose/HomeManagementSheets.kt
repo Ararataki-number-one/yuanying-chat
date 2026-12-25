@@ -1,5 +1,6 @@
 package local.pocketchat
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -14,11 +15,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
 import java.util.function.BiPredicate
 import java.util.function.Consumer
@@ -70,58 +74,139 @@ internal object HomeManagementSheets {
         val primary = slot == AppSettings.defaultSlot(a)
         val name = row.optString("name")
         val home = BrowserHomePresets.label(BrowserPreferences.home(Profiles.context(a, slot)), a.cachedCustomHomes)
-        PocketGlasmioDialogs.sheet(a, name) { close ->
+        PocketGlasmioDialogs.sheet(a, name, fitContent = true) { close ->
             val s = workspaceStrings()
             val colors = LocalGlassColors.current
+            val haptics = LocalHapticFeedback.current
+            var moreExpanded by remember { mutableStateOf(false) }
             fun perform(action: () -> Unit) {
                 close()
                 if (EnvironmentWorkspacePolicy.sameIdentity(row, catalog.item(slot))) action()
                 else a.showProblem(s("环境已变化，请刷新后重新选择", "Space changed. Refresh and select it again."))
             }
-            GlasmioSheetScrollColumn(spacing = 0.dp) {
+            @Composable
+            fun rowItem(
+                label: String,
+                symbol: String? = null,
+                detail: String? = null,
+                subtitle: String? = null,
+                destructive: Boolean = false,
+                first: Boolean = false,
+                trailing: (@Composable () -> Unit)? = null,
+                onClick: () -> Unit,
+            ) {
+                GlasmioListRow(
+                    titleContent = {
+                        Text(
+                            label,
+                            style = PocketType.rowTitle,
+                            color = if (destructive) colors.destructive else colors.content,
+                        )
+                    },
+                    subtitleContent = subtitle?.let { sub ->
+                        { Text(sub, style = PocketType.rowSubtitle, color = colors.secondaryContent) }
+                    },
+                    leading = symbol?.let { sym ->
+                        { SfIcon(sym, null, size = 21.dp, tint = if (destructive) colors.destructive else colors.accent) }
+                    },
+                    trailing = trailing ?: detail?.let { det ->
+                        { Text(det, style = PocketType.rowSubtitle, color = colors.secondaryContent) }
+                    },
+                    showTopSeparator = !first,
+                    showDisclosure = trailing == null && !destructive,
+                    onClick = onClick,
+                )
+            }
+            GlasmioSheetScrollColumn(spacing = 10.dp) {
                 val meta = listOfNotNull(
                     s("环境 ${slot + 1}", "Space ${slot + 1}"), row.optString("group").ifBlank { null },
                     if (primary) s("默认启动", "Default") else null
                 ).joinToString(" · ")
-                PocketSheetGroupTitle(meta)
-                PocketSheetGroupedList {
-                    GlasmioListRow(s("网络配置", "Network"), systemName = "network", showTopSeparator = false,
-                        onClick = { perform { a.openExpected(row, "network", false) } })
-                    GlasmioListRow(s("编辑环境", "Edit space"), systemName = "slider.horizontal.3",
-                        onClick = { perform { a.openExpected(row, "edit", false) } })
-                    GlasmioListRow(s("密码本与 2FA", "Passwords and 2FA"), systemName = "lock.shield",
-                        onClick = { perform { EnvironmentVaultUi.showForEnvironment(a, slot) } })
-                    GlasmioListRow(s("默认主页", "Home page"), detail = home, systemName = "safari",
-                        onClick = { perform { BrowserSettingsUi.showForEnvironment(a, shown, a::refresh) } })
-                    GlasmioListRow(s("分组与备注", "Group and notes"), systemName = "text.pad.header",
-                        onClick = { perform { a.metadata(row) } })
-                    GlasmioListRow(if (favorite) s("取消收藏", "Unfavorite") else s("收藏环境", "Favorite"),
-                        systemName = "star", onClick = { perform { a.saveMenuChoice(catalog, shown) { catalog.favorite(slot, !favorite) } } })
-                    if (!primary) GlasmioListRow(s("设为默认启动环境", "Set as default space"),
-                        systemName = "checkmark.circle", onClick = { perform { a.saveMenuChoice(catalog, shown) { AppSettings.defaultSlot(a, slot) } } })
-                    GlasmioListRow(s("环境详情", "Space details"), systemName = "info.circle",
-                        onClick = { perform { a.openExpected(row, "overview", true) } })
-                }
-                PocketSheetGroupTitle(s("迁移与快捷方式", "Transfer and shortcuts"))
-                PocketSheetGroupedList {
-                    GlasmioListRow(s("打包迁移", "Export space"), systemName = "arrow.up.document", detail = ".pcenv",
-                        showTopSeparator = false, onClick = { perform { a.workbench.exportBundle(row) } })
-                    GlasmioListRow(s("复制环境配置", "Copy space settings"), systemName = "square.stack.3d.up",
-                        onClick = { perform { a.copyEnvironment(row) } })
-                    GlasmioListRow(s("固定到手机桌面", "Add to Home Screen"), systemName = "plus", onClick = {
-                        perform {
-                            val ok = EnvironmentShortcutHelper.pinEnvironmentShortcut(a, slot)
-                            a.showNotice(if (ok) s("已请求添加「$name」快捷方式", "Requested a shortcut for $name")
-                                else s("当前桌面不支持固定快捷方式", "Your launcher does not support pinned shortcuts."), !ok)
+                Column(Modifier.fillMaxWidth()) {
+                    PocketSheetGroupTitle(meta)
+                    PocketSheetGroupedList {
+                        rowItem(s("网络配置", "Network"), symbol = "network", first = true) {
+                            perform { a.openExpected(row, "network", false) }
                         }
-                    })
+                        rowItem(s("密码本与 2FA", "Passwords and 2FA"), symbol = "lock.shield") {
+                            perform { EnvironmentVaultUi.showForEnvironment(a, slot) }
+                        }
+                        rowItem(s("编辑环境", "Edit space"), symbol = "slider.horizontal.3") {
+                            perform { a.openExpected(row, "edit", false) }
+                        }
+                        rowItem(
+                            if (favorite) s("取消收藏", "Unfavorite") else s("收藏环境", "Favorite"),
+                            symbol = if (favorite) "star.fill" else "star",
+                        ) {
+                            perform { a.saveMenuChoice(catalog, shown) { catalog.favorite(slot, !favorite) } }
+                        }
+                        rowItem(s("环境概览", "Space overview"), symbol = "info.circle") {
+                            perform { a.openExpected(row, "overview", true) }
+                        }
+                    }
                 }
-                PocketSheetGroupTitle(s("维护", "Maintenance"))
-                PocketSheetGroupedList {
-                    GlasmioListRow(s("重置登录数据", "Reset sign-in"), titleColor = colors.destructive,
-                        showTopSeparator = false, onClick = { perform(reset::run) })
-                    GlasmioListRow(s("删除环境", "Delete space"), titleColor = colors.destructive,
-                        onClick = { perform(delete::run) })
+                Column(Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PocketSheetGroupedList {
+                        rowItem(
+                            s("更多管理与维护", "More management & maintenance"),
+                            symbol = "ellipsis.circle",
+                            subtitle = if (moreExpanded) null else s("默认主页、分组备注、迁移与重置", "Home page, notes, export & reset"),
+                            first = true,
+                            trailing = {
+                                SfIcon(
+                                    if (moreExpanded) "chevron.up" else "chevron.down",
+                                    null,
+                                    size = 13.dp,
+                                    tint = colors.secondaryContent,
+                                )
+                            },
+                        ) {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            moreExpanded = !moreExpanded
+                        }
+                    }
+                    if (moreExpanded) {
+                        Column(Modifier.fillMaxWidth()) {
+                            PocketSheetGroupTitle(s("配置与迁移", "Config and transfer"))
+                            PocketSheetGroupedList {
+                                rowItem(s("默认主页", "Home page"), symbol = "safari", detail = home, first = true) {
+                                    perform { BrowserSettingsUi.showForEnvironment(a, shown, a::refresh) }
+                                }
+                                rowItem(s("分组与备注", "Group and notes"), symbol = "text.pad.header") {
+                                    perform { a.metadata(row) }
+                                }
+                                if (!primary) {
+                                    rowItem(s("设为默认启动环境", "Set as default space"), symbol = "checkmark.circle") {
+                                        perform { a.saveMenuChoice(catalog, shown) { AppSettings.defaultSlot(a, slot) } }
+                                    }
+                                }
+                                rowItem(s("打包迁移", "Export space"), symbol = "arrow.up.document", detail = ".pcenv") {
+                                    perform { a.workbench.exportBundle(row) }
+                                }
+                                rowItem(s("复制环境配置", "Copy space settings"), symbol = "square.stack.3d.up") {
+                                    perform { a.copyEnvironment(row) }
+                                }
+                                rowItem(s("固定到手机桌面", "Add to Home Screen"), symbol = "plus") {
+                                    perform {
+                                        val ok = EnvironmentShortcutHelper.pinEnvironmentShortcut(a, slot)
+                                        a.showNotice(if (ok) s("已请求添加「$name」快捷方式", "Requested a shortcut for $name")
+                                            else s("当前桌面不支持固定快捷方式", "Your launcher does not support pinned shortcuts."), !ok)
+                                    }
+                                }
+                            }
+                        }
+                        Column(Modifier.fillMaxWidth()) {
+                            PocketSheetGroupTitle(s("维护", "Maintenance"))
+                            PocketSheetGroupedList {
+                                rowItem(s("重置登录数据", "Reset sign-in"), destructive = true, first = true) {
+                                    perform(reset::run)
+                                }
+                                rowItem(s("删除环境", "Delete space"), destructive = true) {
+                                    perform(delete::run)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

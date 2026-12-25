@@ -12,12 +12,27 @@ public class BrandLaunchActivity extends ThemedActivity {
   void route() {
     AppUpdates.schedule(this);
     AppSettings.put(this, "brandSeen", "true");
-    int id = AppSettings.defaultSlot(this);
-    if (AppSettings.bool(this, "startupDirect", true) && id >= 0 && ProfileCatalog.get(this).available(id)) {
-      ProfileCatalog.get(this).opened(id);
-      startActivity(EnvironmentOverviewUi.opening(this, id).putExtra("forceWebMode", true));
-    } else {
+    String landing = AppSettings.startupLanding(this);
+    ProfileCatalog catalog = ProfileCatalog.get(this);
+    if (AppSettings.LANDING_LIST.equals(landing)) {
       startActivity(new Intent(this, WindowHomeActivity.class));
+    } else if (AppSettings.LANDING_LAST_BROWSER.equals(landing)) {
+      int id = AppSettings.recentSlot(this);
+      if (id < 0 || !catalog.available(id)) id = AppSettings.defaultSlot(this);
+      if (id >= 0 && catalog.available(id)) {
+        catalog.opened(id);
+        startActivity(EnvironmentOverviewUi.opening(this, id).putExtra("forceWebMode", true));
+      } else {
+        startActivity(new Intent(this, WindowHomeActivity.class));
+      }
+    } else {
+      int id = AppSettings.defaultSlot(this);
+      if (id >= 0 && catalog.available(id)) {
+        catalog.opened(id);
+        startActivity(EnvironmentOverviewUi.opening(this, id).putExtra("forceWebMode", true));
+      } else {
+        startActivity(new Intent(this, WindowHomeActivity.class));
+      }
     }
     finish();
   }

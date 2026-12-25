@@ -267,6 +267,7 @@ internal class PocketPage(
     val actions: List<GlasmioHeaderAction> = emptyList(), val select: ((Int) -> Unit)? = null,
     val refreshing: Boolean = false, val onRefresh: (() -> Unit)? = null,
     val inspector: (@Composable () -> Unit)? = null, val listState: LazyListState,
+    val subtitleTrailing: (@Composable () -> Unit)? = null,
     val content: LazyListScope.(wide: Boolean) -> Unit,
 )
 
@@ -275,7 +276,8 @@ internal fun PocketGlasmioScaffold(spec: PocketPage, motion: GlasmioNavHeaderMot
     PocketGlasmioScaffold(
         spec.host, spec.page, spec.title, spec.subtitle, spec.actions, select = spec.select,
         refreshing = spec.refreshing, onRefresh = spec.onRefresh, inspector = spec.inspector,
-        listState = spec.listState, headerMotion = motion, content = spec.content,
+        listState = spec.listState, headerMotion = motion, subtitleTrailing = spec.subtitleTrailing,
+        content = spec.content,
     )
 }
 
@@ -286,6 +288,7 @@ internal fun PocketGlasmioScaffold(
     select: ((Int) -> Unit)? = null, refreshing: Boolean = false, onRefresh: (() -> Unit)? = null,
     inspector: (@Composable () -> Unit)? = null, listState: LazyListState = rememberLazyListState(),
     headerMotion: GlasmioNavHeaderMotion? = null,
+    subtitleTrailing: (@Composable () -> Unit)? = null,
     content: LazyListScope.(wide: Boolean) -> Unit,
 ) {
     val t = workspaceStrings()
@@ -388,9 +391,9 @@ internal fun PocketGlasmioScaffold(
                                                             state = listState, flingBehavior = rememberGlasmioFlingBehavior(),
                                                             modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
                                                             contentPadding = glasmioHorizontalContentPadding(padding),
-                                                            verticalArrangement = Arrangement.spacedBy(GlasmioTheme.spacing.section),
+                                                            verticalArrangement = Arrangement.spacedBy(12.dp),
                                                         ) {
-                                                            item(key = "pageTitle", contentType = "pageTitle") { LargeTitle(title, subtitle, collapse) }
+                                                            item(key = "pageTitle", contentType = "pageTitle") { LargeTitle(title, subtitle, subtitleTrailing, collapse) }
                                                             content(wide)
                                                         }
                                                     }
@@ -410,21 +413,32 @@ internal fun PocketGlasmioScaffold(
                                         }
                                     }
                                     if (!wide) {
+                                        PocketThemeState.revision
+                                        val reduce = AppAppearance.reduceTransparency()
                                         val canvas = LocalGlassColors.current.groupedBackground
-                                        val bottomScrim = remember(canvas) {
-                                            Brush.verticalGradient(
-                                                0.0f to Color.Transparent,
-                                                0.36f to canvas.copy(alpha = 0.64f),
-                                                0.64f to canvas.copy(alpha = 0.95f),
-                                                0.76f to canvas,
-                                                1.0f to canvas,
-                                            )
+                                        val bottomScrim = remember(canvas, reduce) {
+                                            if (reduce) {
+                                                Brush.verticalGradient(
+                                                    0.0f to Color.Transparent,
+                                                    0.28f to canvas.copy(alpha = 0.88f),
+                                                    0.50f to canvas,
+                                                    1.0f to canvas,
+                                                )
+                                            } else {
+                                                Brush.verticalGradient(
+                                                    0.0f to Color.Transparent,
+                                                    0.36f to canvas.copy(alpha = 0.64f),
+                                                    0.64f to canvas.copy(alpha = 0.95f),
+                                                    0.76f to canvas,
+                                                    1.0f to canvas,
+                                                )
+                                            }
                                         }
                                         Box(
                                             Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .height(clearance + 12.dp)
+                                                .height(clearance + if (reduce) 28.dp else 12.dp)
                                                 .background(bottomScrim)
                                         )
                                     }
@@ -508,7 +522,12 @@ private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeadi
 }
 
 @Composable
-private fun LargeTitle(title: String, subtitle: String?, collapse: State<Float>) {
+private fun LargeTitle(
+    title: String,
+    subtitle: String?,
+    subtitleTrailing: (@Composable () -> Unit)?,
+    collapse: State<Float>,
+) {
     Column(Modifier.fillMaxWidth().graphicsLayer {
         val progress = collapse.value.coerceIn(0f, 1f)
         alpha = 1f - progress
@@ -516,8 +535,25 @@ private fun LargeTitle(title: String, subtitle: String?, collapse: State<Float>)
         scaleY = scaleX
         transformOrigin = TransformOrigin(0f, .5f)
     }.padding(horizontal = 4.dp)) {
-        Text(title, style = IosTypography.largeTitle, fontWeight = FontWeight.Bold)
-        if (!subtitle.isNullOrBlank()) Text(subtitle, style = IosTypography.footnote.copy(fontFeatureSettings = "tnum"),
-            color = LocalGlassColors.current.secondaryContent)
+        Text(title, style = PocketType.pageTitle)
+        if (!subtitle.isNullOrBlank() || subtitleTrailing != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        subtitle,
+                        Modifier.weight(1f),
+                        style = PocketType.pageSubtitle,
+                        color = LocalGlassColors.current.secondaryContent,
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                subtitleTrailing?.invoke()
+            }
+        }
     }
 }

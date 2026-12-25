@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -58,6 +60,89 @@ import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioTextSelectionHost
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip
 import kotlin.math.roundToInt
+
+/** Unified typography hierarchy across all primary pages and modal sheets. */
+internal object PocketType {
+    val pageTitle: TextStyle
+        @Composable get() = IosTypography.largeTitle.copy(
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    val pageSubtitle: TextStyle
+        @Composable get() = IosTypography.footnote.copy(
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Normal,
+            fontFeatureSettings = "tnum",
+        )
+    val sectionTitle: TextStyle
+        @Composable get() = IosTypography.footnote.copy(
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    val rowTitle: TextStyle
+        @Composable get() = IosTypography.body.copy(
+            fontSize = 15.5.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    val rowSubtitle: TextStyle
+        @Composable get() = IosTypography.footnote.copy(
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Normal,
+            fontFeatureSettings = "tnum",
+        )
+    val pill: TextStyle
+        @Composable get() = IosTypography.footnote.copy(
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.Medium,
+            fontFeatureSettings = "tnum",
+        )
+    val chip: TextStyle
+        @Composable get() = IosTypography.footnote.copy(
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Medium,
+        )
+}
+
+internal val PocketGroupedShape = ContinuousRoundedRectangle(26.dp)
+internal val PocketCardShape = ContinuousRoundedRectangle(22.dp)
+
+/** Crisp 1dp high-contrast outline exclusively when Reduce Transparency (opaque mode) is enabled. */
+@Composable
+internal fun Modifier.pocketReduceBorder(shape: Shape): Modifier {
+    PocketThemeState.revision
+    if (!AppAppearance.reduceTransparency()) return this
+    val colors = LocalGlassColors.current
+    val stroke = when {
+        colors.isDark -> Color(0xFF3E3E44)
+        AppAppearance.warm() -> Color(0xFFC8BAA4)
+        else -> Color(0xFFCECED6)
+    }
+    return this.border(1.dp, stroke, shape)
+}
+
+/** Compact, uniform section header for main pages and grouped settings. */
+@Composable
+internal fun PocketSectionTitle(title: String, modifier: Modifier = Modifier) {
+    PocketThemeState.revision
+    Text(
+        title,
+        style = PocketType.sectionTitle,
+        color = LocalGlassColors.current.secondaryContent,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .padding(top = 6.dp, bottom = 4.dp),
+    )
+}
 
 /** AppAppearance resolves system night mode in each process before invalidating Compose. */
 object PocketThemeState {
@@ -103,6 +188,7 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     PocketThemeState.revision
     val dark = AppAppearance.dark()
     val warm = AppAppearance.warm()
+    val reduce = AppAppearance.reduceTransparency()
     val accent = when {
         warm -> Color(0xFF8C4918)
         dark -> Color(0xFF0A84FF)
@@ -141,21 +227,30 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
             onSurfaceVariant = warmSecondary,
         ) else glasmioColorScheme(dark, accent).copy(error = destructive)
     }
-    val glass = remember(warm, dark) {
+    val glass = remember(warm, dark, reduce) {
         if (warm) defaultGlassColors(false, accent).copy(
             destructive = destructive,
             groupedBackground = canvas,
             elevatedBackground = card,
             container = warmContainer,
-            subtleStroke = warmStroke,
+            prominentContainer = warmProminent,
+            subtleStroke = if (reduce) Color(0xFFB5A68E) else warmStroke,
             separator = separator,
             content = scheme.onSurface,
             secondaryContent = warmSecondary,
             tertiaryContent = warmTertiary,
         ) else if (dark) defaultGlassColors(true, accent).copy(
             destructive = destructive,
+            container = if (reduce) Color(0xFF2C2C30) else defaultGlassColors(true, accent).container,
+            prominentContainer = if (reduce) Color(0xFF3A3A3F) else defaultGlassColors(true, accent).prominentContainer,
+            subtleStroke = if (reduce) Color(0xFF525258) else defaultGlassColors(true, accent).subtleStroke,
+            separator = if (reduce) Color(0xFF424246) else defaultGlassColors(true, accent).separator,
             tertiaryContent = darkTertiary,
-        ) else defaultGlassColors(false, accent).copy(destructive = destructive)
+        ) else defaultGlassColors(false, accent).copy(
+            destructive = destructive,
+            container = if (reduce) Color(0xFFFFFFFF) else defaultGlassColors(false, accent).container,
+            subtleStroke = if (reduce) Color(0xFFC2C2CA) else defaultGlassColors(false, accent).subtleStroke,
+        )
     }
     val view = LocalView.current
     val hostWindow = (view.context as? Activity)?.window
@@ -217,8 +312,9 @@ internal fun SemanticStatusPill(
             .alpha(if (enabled) 1f else 0.5f)
             .clip(CircleShape)
             .background(bg)
+            .pocketReduceBorder(CircleShape)
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -226,10 +322,8 @@ internal fun SemanticStatusPill(
         Text(
             label,
             color = fg,
-            style = IosTypography.footnote.copy(
-                fontSize = 12.sp,
+            style = PocketType.pill.copy(
                 fontWeight = if (tone == StatusTone.NEUTRAL) FontWeight.Medium else FontWeight.SemiBold,
-                fontFeatureSettings = "tnum",
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -253,11 +347,12 @@ internal fun PocketSheetGroupedList(
             modifier = modifier
                 .fillMaxWidth()
                 .glasmioGroupedListClip()
-                .background(LocalGlassColors.current.elevatedBackground),
+                .background(LocalGlassColors.current.elevatedBackground)
+                .pocketReduceBorder(PocketGroupedShape),
             content = content,
         )
     } else {
-        GlasmioGroupedList(modifier = modifier, content = content)
+        GlasmioGroupedList(modifier = modifier.pocketReduceBorder(PocketGroupedShape), content = content)
     }
 }
 
@@ -284,7 +379,7 @@ internal fun <T> PocketSegmentedControl(
                     onSelected(value)
                 }
             },
-            modifier = modifier,
+            modifier = modifier.pocketReduceBorder(CircleShape),
         )
         return
     }
@@ -293,12 +388,13 @@ internal fun <T> PocketSegmentedControl(
     val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val innerPad = 3.dp
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
-    val trackHeight = (38f + (fontScale - 1f) * 14f).dp
+    val trackHeight = (36f + (fontScale - 1f) * 14f).dp
     BoxWithConstraints(
         modifier = modifier
             .height(trackHeight)
             .clip(CircleShape)
-            .background(Color(0xFFE6DCCB)),
+            .background(Color(0xFFE6DCCB))
+            .pocketReduceBorder(CircleShape),
     ) {
         val segmentWidth = ((maxWidth - innerPad * 2) / items.size).coerceAtLeast(1.dp)
         val indicatorOffset by animateDpAsState(
@@ -368,14 +464,14 @@ internal fun PocketSheetGroupTitle(title: String, modifier: Modifier = Modifier)
     PocketThemeState.revision
     Text(
         title,
-        style = IosTypography.body.copy(fontWeight = FontWeight(590)),
+        style = PocketType.sectionTitle,
         color = LocalGlassColors.current.secondaryContent,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(top = 8.dp, bottom = 6.dp),
+            .padding(horizontal = 18.dp)
+            .padding(top = 6.dp, bottom = 4.dp),
     )
 }
 
@@ -419,16 +515,16 @@ internal fun PocketSheetCard(
 ) {
     PocketThemeState.revision
     if (AppAppearance.warm()) {
-        val shape = ContinuousRoundedRectangle(22.dp)
         Box(
             modifier = modifier
-                .clip(shape)
+                .clip(PocketCardShape)
                 .background(LocalGlassColors.current.elevatedBackground)
+                .pocketReduceBorder(PocketCardShape)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             content = content,
         )
     } else {
-        GlasmioCard(modifier = modifier, onClick = onClick, content = content)
+        GlasmioCard(modifier = modifier.pocketReduceBorder(PocketCardShape), onClick = onClick, content = content)
     }
 }
 
@@ -554,7 +650,7 @@ internal fun <T> PocketMenuPickerRow(
     val selectedLabel = valueText(selectedValue)
     val menuBackdrop = rememberCanvasBackdrop(colors.groupedBackground)
     GlasmioPreferenceEntry(
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(title, style = PocketType.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         icon = icon,
         modifier = modifier,
         showTopSeparator = showTopSeparator,
@@ -579,7 +675,7 @@ internal fun <T> PocketMenuPickerRow(
                     ) {
                         Text(
                             selectedLabel,
-                            style = GlasmioTheme.textStyles.subheadline,
+                            style = PocketType.rowSubtitle.copy(fontSize = 13.5.sp),
                             color = colors.secondaryContent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
