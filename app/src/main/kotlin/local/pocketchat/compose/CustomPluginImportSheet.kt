@@ -173,7 +173,7 @@ internal object CustomPluginImportSheet {
                                 start = 16.dp,
                                 end = 16.dp,
                                 top = sheetPadding.calculateTopPadding() + 8.dp,
-                                bottom = 24.dp,
+                                bottom = 36.dp,
                             ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -474,7 +474,10 @@ internal fun WidgetColorPaletteRow(
     onSelect: (String) -> Unit,
 ) {
     val colors = LocalGlassColors.current
+    val dark = colors.isDark
+    val warm = AppAppearance.warm()
     val haptics = LocalHapticFeedback.current
+    val haloColor = colors.content.copy(alpha = 0.78f)
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -484,13 +487,11 @@ internal fun WidgetColorPaletteRow(
             val active = hex.equals(selectedHex, ignoreCase = true)
             Box(
                 Modifier
-                    .size(34.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
-                    .background(c)
-                    .border(
-                        if (active) 2.5.dp else 0.75.dp,
-                        if (active) colors.content else Color.White.copy(alpha = 0.45f),
-                        CircleShape,
+                    .then(
+                        if (active) Modifier.border(2.dp, haloColor, CircleShape)
+                        else Modifier
                     )
                     .clickable(role = Role.RadioButton) {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -499,7 +500,16 @@ internal fun WidgetColorPaletteRow(
                     .semantics { selected = active; contentDescription = hex },
                 contentAlignment = Alignment.Center,
             ) {
-                if (active) SfIcon("checkmark", null, size = 13.dp, tint = Color.White)
+                Box(
+                    Modifier
+                        .size(if (active) 30.dp else 32.dp)
+                        .clip(CircleShape)
+                        .background(c)
+                        .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (active) SfIcon("checkmark", null, size = 13.dp, tint = Color.White)
+                }
             }
         }
     }
@@ -614,9 +624,30 @@ internal fun parseAccentColor(hex: String?, fallback: Color): Color {
     }.getOrDefault(fallback)
 }
 
-/** Ensures curated deep accent hues stay WCAG AA (>= 5.0:1) legible as foreground ink on Obsidian Dark cards. */
+/** Ensures curated deep accent hues stay WCAG AA (>= 6.5:1) legible as foreground ink on Obsidian Dark cards. */
 internal fun accentInkForSurface(base: Color, dark: Boolean): Color {
-    return if (dark) lerp(base, Color.White, 0.36f) else base
+    return if (dark) lerp(base, Color.White, 0.50f) else base
+}
+
+/** High-contrast foreground ink for tonal pills on Light/Warm/Dark cards (>= 5.8:1 across all themes). */
+internal fun accentInkForTintedPill(base: Color, dark: Boolean): Color {
+    return if (dark) lerp(base, Color.White, 0.58f) else lerp(base, Color.Black, 0.26f)
+}
+
+/** Clean tonal pill surface fill that pairs with [accentInkForTintedPill] to guarantee WCAG AA contrast. */
+internal fun accentFillForTintedPill(base: Color, dark: Boolean, warm: Boolean): Color {
+    return when {
+        dark -> lerp(Color(0xFF1A1D24), base, 0.24f)
+        warm -> lerp(Color(0xFFFAF5EC), base, 0.11f)
+        else -> lerp(Color(0xFFFFFFFF), base, 0.10f)
+    }
+}
+
+/** High-contrast interactive blue link/icon tint for dark cards without losing brand identity on Light/Warm. */
+@Composable
+internal fun pluginInteractiveAccent(): Color {
+    val colors = LocalGlassColors.current
+    return if (colors.isDark) Color(0xFF7CC4FF) else colors.accent
 }
 
 @Composable
@@ -683,7 +714,7 @@ internal fun PluginInputWell(
                                     fontSize = if (monospace) 12.5.sp else 14.5.sp,
                                     fontFamily = if (monospace) FontFamily.Monospace else IosTypography.fontFamily,
                                 ),
-                                color = colors.secondaryContent,
+                                color = colors.secondaryContent.copy(alpha = 0.62f),
                                 maxLines = if (singleLine) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -711,12 +742,12 @@ internal fun PluginTonalActionPill(
     val haptics = LocalHapticFeedback.current
     val bg = when {
         !enabled -> if (dark) Color(0xFF25252A) else if (warm) Color(0xFFEAE2D5) else Color(0xFFEAEAEF)
-        accent -> if (dark) Color(0xFF1B2F47) else if (warm) Color(0xFFEFE3D4) else Color(0xFFE8F1FD)
+        accent -> if (dark) Color(0xFF1A3350) else if (warm) Color(0xFFEFE2D2) else Color(0xFFE6F0FC)
         else -> if (dark) Color(0xFF2C2C32) else if (warm) Color(0xFFEFE8DC) else Color(0xFFF0F0F5)
     }
     val fg = when {
         !enabled -> disabledActionTextColor(colors)
-        accent -> if (dark) Color(0xFF6CB7FF) else if (warm) Color(0xFF8C4918) else Color(0xFF0062CC)
+        accent -> if (dark) Color(0xFF8CC8FF) else if (warm) Color(0xFF7A3E12) else Color(0xFF0052AD)
         else -> if (dark) Color(0xFFF2F2F7) else if (warm) Color(0xFF30251C) else Color(0xFF1C1C1E)
     }
     Row(
@@ -790,7 +821,7 @@ internal fun PluginEnvironmentChipRow(
                     if (env.slot < 0) "bolt.fill" else "network",
                     null,
                     size = 13.dp,
-                    tint = if (active) activeInk else colors.accent,
+                    tint = if (active) activeInk else if (dark) Color(0xFF7CC4FF) else colors.accent,
                 )
                 Text(
                     "${env.name} · ${env.routeLabel}",

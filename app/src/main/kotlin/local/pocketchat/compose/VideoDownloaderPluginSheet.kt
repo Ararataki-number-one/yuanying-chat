@@ -4,7 +4,6 @@ import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * HLS sequential merging, gallery batch download, and transactional saving to Downloads.
  */
 internal object VideoDownloaderPluginSheet {
+    @OptIn(ExperimentalLayoutApi::class)
     @JvmStatic
     fun show(
         a: Activity,
@@ -456,10 +456,11 @@ internal object VideoDownloaderPluginSheet {
                         }
 
                         // Collapsible Cookie / UA
+                        val linkAccent = pluginInteractiveAccent()
                         PocketSheetGroupedList {
                             GlasmioListRow(
                                 s("高级：附加站点 Cookie 解锁高画质", "Advanced: Site Cookie & User-Agent"),
-                                systemName = "slider.horizontal.3",
+                                leading = { SfIcon("slider.horizontal.3", null, size = 20.dp, tint = linkAccent) },
                                 showTopSeparator = false,
                                 showDisclosure = false,
                                 trailing = {
@@ -572,11 +573,12 @@ internal object VideoDownloaderPluginSheet {
                                             color = colors.secondaryContent,
                                         )
                                         val (activeBg, activeInk) = pocketPrimaryCtaColors()
-                                        val inactiveBg = if (dark) Color(0xFF26262C) else pocketInputWellFill(colors)
-                                        val controlBorder = pocketControlBorder(colors)
-                                        Row(
-                                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        val inactiveBg = if (dark) Color(0xFF282930) else pocketInputWellFill(colors)
+                                        val controlBorder = if (dark) Color(0xFF484952) else pocketControlBorder(colors)
+                                        FlowRow(
+                                            Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             res.streams.forEach { st ->
                                                 val active = st.id == selectedStreamId || (selectedStreamId.isEmpty() && st == res.streams.first())
@@ -586,7 +588,7 @@ internal object VideoDownloaderPluginSheet {
                                                         .clip(CircleShape)
                                                         .background(if (active) activeBg else inactiveBg)
                                                         .then(
-                                                            if (!active) Modifier.border(0.75.dp, controlBorder.copy(alpha = 0.6f), CircleShape)
+                                                            if (!active) Modifier.border(0.75.dp, controlBorder.copy(alpha = 0.72f), CircleShape)
                                                             else Modifier
                                                         )
                                                         .clickable(role = Role.RadioButton) {
@@ -602,7 +604,7 @@ internal object VideoDownloaderPluginSheet {
                                                         if (st.isAudioOnly) "music.note" else "film",
                                                         null,
                                                         size = 12.5.dp,
-                                                        tint = if (active) activeInk else colors.accent,
+                                                        tint = if (active) activeInk else linkAccent,
                                                     )
                                                     val sizeHint = if (st.sizeBytes > 0) " · ${PluginManifest.formatBytes(st.sizeBytes)}" else ""
                                                     Text(
@@ -639,7 +641,7 @@ internal object VideoDownloaderPluginSheet {
                                             Text(
                                                 if (allPicked) s("取消全选", "Clear") else s("全选", "Select all"),
                                                 style = PocketType.chip.copy(fontWeight = FontWeight.SemiBold),
-                                                color = colors.accent,
+                                                color = linkAccent,
                                                 modifier = Modifier
                                                     .clickable(role = Role.Button) {
                                                         selectedImageIds = if (allPicked) emptySet() else res.images.map { it.id }.toSet()
@@ -662,13 +664,13 @@ internal object VideoDownloaderPluginSheet {
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
-                                                    SfIcon("photo.fill", null, size = 16.dp, tint = colors.accent)
+                                                    SfIcon("photo.fill", null, size = 16.dp, tint = linkAccent)
                                                     Text(img.name, style = PocketType.rowSubtitle, color = colors.content, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     SfIcon(
                                                         if (picked) "checkmark.circle.fill" else "circle",
                                                         null,
                                                         size = 18.dp,
-                                                        tint = if (picked) colors.accent else colors.tertiaryContent,
+                                                        tint = if (picked) linkAccent else colors.tertiaryContent,
                                                     )
                                                 }
                                             }

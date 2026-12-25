@@ -382,10 +382,11 @@ internal object CloudDrivePluginSheet {
                         }
 
                         // Collapsible Advanced Cookie / Login helper
+                        val linkAccent = pluginInteractiveAccent()
                         PocketSheetGroupedList {
                             GlasmioListRow(
                                 s("高级：附加网盘 Cookie / User-Agent", "Advanced: Cookie & User-Agent"),
-                                systemName = "slider.horizontal.3",
+                                leading = { SfIcon("slider.horizontal.3", null, size = 20.dp, tint = linkAccent) },
                                 showTopSeparator = false,
                                 showDisclosure = false,
                                 trailing = {
@@ -442,42 +443,44 @@ internal object CloudDrivePluginSheet {
                             }
                         }
 
-                        // Resolved Files List
+                        // Resolved Files List (2-row header so release titles never truncate!)
                         val res = result
                         if (res != null) {
-                            Row(
+                            Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Row(
-                                    Modifier.weight(1f),
+                                    Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    SemanticStatusPill(res.provider.label(s.english), if (res.files.isNotEmpty()) StatusTone.POSITIVE else StatusTone.WARNING)
-                                    Text(
-                                        res.shareTitle.ifBlank { s("解析结果", "Resolved files") },
-                                        style = PocketType.sectionTitle,
-                                        color = colors.content,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                    SemanticStatusPill(
+                                        res.provider.label(s.english),
+                                        if (res.files.isNotEmpty()) StatusTone.POSITIVE else StatusTone.WARNING,
                                     )
+                                    val selectableIds = res.files.filter { !it.requiresWebFallback }.map { it.id }.toSet()
+                                    if (selectableIds.size > 1) {
+                                        val allSelected = selectedIds.containsAll(selectableIds)
+                                        Text(
+                                            if (allSelected) s("取消全选", "Clear") else s("全选", "Select all"),
+                                            style = PocketType.chip.copy(fontWeight = FontWeight.SemiBold),
+                                            color = linkAccent,
+                                            modifier = Modifier
+                                                .clickable(role = Role.Button) {
+                                                    selectedIds = if (allSelected) emptySet() else selectableIds
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
                                 }
-                                val selectableIds = res.files.filter { !it.requiresWebFallback }.map { it.id }.toSet()
-                                if (selectableIds.size > 1) {
-                                    val allSelected = selectedIds.containsAll(selectableIds)
-                                    Text(
-                                        if (allSelected) s("取消全选", "Clear") else s("全选", "Select all"),
-                                        style = PocketType.chip.copy(fontWeight = FontWeight.SemiBold),
-                                        color = colors.accent,
-                                        modifier = Modifier
-                                            .clickable(role = Role.Button) {
-                                                selectedIds = if (allSelected) emptySet() else selectableIds
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
+                                Text(
+                                    res.shareTitle.ifBlank { s("解析结果", "Resolved files") },
+                                    style = PocketType.rowTitle.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                                    color = colors.content,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
 
                             if (res.notice.isNotBlank()) {
@@ -546,7 +549,7 @@ internal object CloudDrivePluginSheet {
                                                     if (picked) "checkmark.circle.fill" else "circle",
                                                     null,
                                                     size = 22.dp,
-                                                    tint = if (picked) colors.accent else colors.tertiaryContent,
+                                                    tint = if (picked) linkAccent else colors.tertiaryContent,
                                                 )
                                             }
                                         }

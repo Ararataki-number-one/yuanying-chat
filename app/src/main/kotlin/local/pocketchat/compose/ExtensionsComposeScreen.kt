@@ -346,7 +346,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                 start = 16.dp,
                                 end = 16.dp,
                                 top = sheetPadding.calculateTopPadding() + 8.dp,
-                                bottom = 24.dp,
+                                bottom = 36.dp,
                             ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -711,7 +711,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                 start = 16.dp,
                                 end = 16.dp,
                                 top = sheetPadding.calculateTopPadding() + 8.dp,
-                                bottom = 24.dp,
+                                bottom = 36.dp,
                             ),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -903,10 +903,15 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
 
         BackHandler(editMode) { editMode = false }
 
+        // Keep top header consistently anchored at scroll=0 when entering Edit Mode
+        LaunchedEffect(editMode) {
+            if (editMode) list.scrollToItem(0)
+        }
+
         val workspaceTitle = header.title.ifBlank { s("工作台", "Workspace") }
         val subtitle = if (activeTab == 0) {
             header.subtitle.ifBlank {
-                if (installed.isEmpty()) s("自由拼装你的个人模块空间", "Craft your personal modular canvas")
+                if (installed.isEmpty()) s("0 预装 · 按需下载", "0 preinstalled · On demand")
                 else s("已拼装 ${installed.size} 个模块 · 自由调节大小与配色", "${installed.size} modules · Bento canvas")
             }
         } else {
@@ -992,16 +997,17 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                 } else {
                     if (editMode) {
                         item("editBanner", contentType = "editBanner") {
+                            val linkAccent = pluginInteractiveAccent()
                             Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(ContinuousRoundedRectangle(16.dp))
-                                    .background(if (dark) Color(0xFF1F2A38) else if (warm) Color(0xFFEFE3D4) else Color(0xFFE8F1FD))
+                                    .background(if (dark) Color(0xFF1B2B40) else if (warm) Color(0xFFEFE3D4) else Color(0xFFE8F1FD))
                                     .padding(horizontal = 13.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                SfIcon("slider.horizontal.3", null, size = 15.dp, tint = colors.accent)
+                                SfIcon("slider.horizontal.3", null, size = 15.dp, tint = linkAccent)
                                 Text(
                                     s("编辑桌面布局", "Edit Desktop Layout"),
                                     style = PocketType.rowTitle.copy(fontSize = 14.sp),
@@ -1064,7 +1070,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                         if (!editMode) {
                                             DashedAddModuleSlot(s) { activeTab = 1 }
                                         } else {
-                                            Spacer(Modifier.height(198.dp))
+                                            Spacer(Modifier.height(206.dp))
                                         }
                                     }
                                 }
@@ -1095,6 +1101,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                         }
                     } else {
                         item("canvasFooter", contentType = "footer") {
+                            val linkAccent = pluginInteractiveAccent()
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1110,7 +1117,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    SfIcon("square.grid.2x2", null, size = 16.dp, tint = colors.accent)
+                                    SfIcon("square.grid.2x2", null, size = 16.dp, tint = linkAccent)
                                     Text(
                                         s("添加官方模块", "Add Module"),
                                         style = PocketType.rowTitle.copy(fontSize = 13.5.sp),
@@ -1135,7 +1142,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    SfIcon("plus", null, size = 16.dp, tint = colors.accent)
+                                    SfIcon("plus", null, size = 16.dp, tint = linkAccent)
                                     Text(
                                         s("自定义卡片", "Custom Card"),
                                         style = PocketType.rowTitle.copy(fontSize = 13.5.sp),
@@ -1469,7 +1476,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         DashedBlueprintBox(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(156.dp)
+                .height(164.dp)
                 .clickable(role = Role.Button, onClick = onClick),
             fill = fill,
             dashColor = dashColor,
@@ -1533,11 +1540,11 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             .fillMaxWidth()
             .then(
                 when {
-                    isSquare && editMode -> Modifier.height(198.dp)
-                    isSquare -> Modifier.height(156.dp)
-                    isBanner && editMode -> Modifier.defaultMinSize(minHeight = 132.dp)
+                    isSquare && editMode -> Modifier.height(206.dp)
+                    isSquare -> Modifier.height(164.dp)
+                    isBanner && editMode -> Modifier.defaultMinSize(minHeight = 136.dp)
                     isBanner -> Modifier.defaultMinSize(minHeight = 92.dp)
-                    editMode -> Modifier.defaultMinSize(minHeight = 224.dp)
+                    editMode -> Modifier.defaultMinSize(minHeight = 230.dp)
                     else -> Modifier.defaultMinSize(minHeight = 186.dp)
                 }
             )
@@ -1565,11 +1572,17 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                 Modifier
                     .fillMaxWidth()
                     .then(if (isSquare) Modifier.fillMaxHeight() else Modifier)
-                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                    .padding(
+                        horizontal = if (isSquare && editMode) 12.dp else 14.dp,
+                        vertical = if (isSquare && editMode) 12.dp else 13.dp,
+                    ),
                 verticalArrangement = if (isSquare) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
             ) {
                 // Main widget content area
-                Box(if (isSquare) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth()) {
+                Box(
+                    if (isSquare) Modifier.weight(1f).fillMaxWidth().padding(bottom = if (editMode) 8.dp else 0.dp)
+                    else Modifier.fillMaxWidth()
+                ) {
                     when (plugin.manifest.kind) {
                         PluginManifest.KIND_CLOUD_DRIVE -> CloudDriveWidgetBody(
                             s = s,
@@ -1662,8 +1675,8 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(24.dp)
+                        .padding(top = 7.dp, end = 7.dp)
+                        .size(22.dp)
                         .clip(CircleShape)
                         .background(Color(0xFFDC2626))
                         .clickable(role = Role.Button) {
@@ -1673,7 +1686,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                         .semantics { contentDescription = removeDesc },
                     contentAlignment = Alignment.Center,
                 ) {
-                    SfIcon("minus", null, size = 12.dp, tint = Color.White)
+                    SfIcon("minus", null, size = 11.dp, tint = Color.White)
                 }
             }
         }
@@ -1695,29 +1708,35 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         val colors = LocalGlassColors.current
         val dark = colors.isDark
         val haptics = LocalHapticFeedback.current
+        val iconBoxSize = when {
+            compact && editMode -> 30.dp
+            compact -> 34.dp
+            else -> 40.dp
+        }
         Row(
-            Modifier.fillMaxWidth().padding(end = if (editMode) 28.dp else 0.dp),
+            Modifier.fillMaxWidth().padding(end = if (editMode) (if (compact) 22.dp else 28.dp) else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact && editMode) 7.dp else if (compact) 8.dp else 10.dp),
         ) {
             Box(
                 Modifier
-                    .size(if (compact) 34.dp else 40.dp)
+                    .size(iconBoxSize)
                     .clip(BENTO_EMBLEM_SHAPE)
                     .background(baseAccent.copy(alpha = if (dark) 0.24f else 0.13f)),
                 contentAlignment = Alignment.Center,
             ) {
-                SfIcon(plugin.effectiveIconSymbol(), null, size = if (compact) 17.dp else 20.dp, tint = accentInk)
+                SfIcon(plugin.effectiveIconSymbol(), null, size = if (compact && editMode) 15.dp else if (compact) 17.dp else 20.dp, tint = accentInk)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     title,
                     style = PocketType.rowTitle.copy(
-                        fontSize = if (compact) 14.sp else 15.5.sp,
+                        fontSize = if (compact && editMode) 13.5.sp else if (compact) 14.sp else 15.5.sp,
+                        lineHeight = if (compact) 17.5.sp else 20.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
                     color = colors.content,
-                    maxLines = 1,
+                    maxLines = if (compact) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
@@ -1770,17 +1789,23 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             PluginManifest.SIZE_1X1 -> {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                     WidgetTopBar(plugin, title, null, baseAccent, accentInk, true, editMode, coordsHolder, onOpenMenu)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            s("蓝奏 · 123 · 夸克 · 直链", "Lanzou · 123 · Direct"),
-                            style = PocketType.rowSubtitle.copy(fontSize = 12.sp),
-                            color = colors.secondaryContent,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!editMode) {
-                            WidgetMiniChip(s("粘贴解析", "Resolve"), baseAccent, accentInk, dark)
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            WidgetTagPill(s("蓝奏·123", "Lanzou"))
+                            WidgetTagPill(s("夸克·直链", "Direct"))
                         }
+                        if (!editMode) {
+                            Text(
+                                s("多网盘直存下载中心", "Save to Downloads"),
+                                style = PocketType.rowSubtitle.copy(fontSize = 11.5.sp),
+                                color = colors.secondaryContent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (!editMode) {
+                        WidgetFullWidthActionPill(s("粘贴解析", "Paste & Parse"), "magnifyingglass", baseAccent)
                     }
                 }
             }
@@ -1883,17 +1908,23 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             PluginManifest.SIZE_1X1 -> {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                     WidgetTopBar(plugin, title, null, baseAccent, accentInk, true, editMode, coordsHolder, onOpenMenu)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            s("B站 · 小红书 · 抖音 · HLS", "Bilibili · XHS · HLS"),
-                            style = PocketType.rowSubtitle.copy(fontSize = 12.sp),
-                            color = colors.secondaryContent,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!editMode) {
-                            WidgetMiniChip(s("粘贴解析", "Resolve"), baseAccent, accentInk, dark)
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            WidgetTagPill(s("B站·抖音", "Bilibili"))
+                            WidgetTagPill(s("小红书·HLS", "HLS"))
                         }
+                        if (!editMode) {
+                            Text(
+                                s("原生 MediaMuxer 合流", "Native MP4 remux"),
+                                style = PocketType.rowSubtitle.copy(fontSize = 11.5.sp),
+                                color = colors.secondaryContent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (!editMode) {
+                        WidgetFullWidthActionPill(s("粘贴解析", "Paste & Parse"), "play.fill", baseAccent)
                     }
                 }
             }
@@ -2211,6 +2242,10 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             }
         }
 
+        val warm = AppAppearance.warm()
+        val pillBg = accentFillForTintedPill(baseAccent, dark, warm)
+        val pillInk = accentInkForTintedPill(baseAccent, dark)
+
         when (size) {
             PluginManifest.SIZE_1X1 -> {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -2235,9 +2270,9 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             Row(
                                 Modifier
                                     .weight(1f)
-                                    .height(30.dp)
+                                    .height(32.dp)
                                     .clip(CircleShape)
-                                    .background(if (running) baseAccent else baseAccent.copy(alpha = if (dark) 0.24f else 0.13f))
+                                    .background(if (running) baseAccent else pillBg)
                                     .clickable(role = Role.Button) { toggleRun() },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
@@ -2246,19 +2281,19 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                     if (running) "pause.fill" else "play.fill",
                                     null,
                                     size = 11.dp,
-                                    tint = if (running) Color.White else accentInk,
+                                    tint = if (running) Color.White else pillInk,
                                 )
                                 Text(
                                     if (running) s("暂停", "Pause") else s("开始", "Start"),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (running) Color.White else accentInk,
+                                    color = if (running) Color.White else pillInk,
                                     maxLines = 1,
                                 )
                             }
                             Box(
                                 Modifier
-                                    .size(30.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(pocketInputWellFill(colors))
                                     .clickable(role = Role.Button) { resetTimer() }
@@ -2322,18 +2357,18 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                 Modifier
                                     .height(34.dp)
                                     .clip(CircleShape)
-                                    .background(if (running) baseAccent else baseAccent.copy(alpha = if (dark) 0.24f else 0.14f))
+                                    .background(if (running) baseAccent else pillBg)
                                     .clickable(role = Role.Button) { toggleRun() }
                                     .padding(horizontal = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                SfIcon(if (running) "pause.fill" else "play.fill", null, size = 12.dp, tint = if (running) Color.White else accentInk)
+                                SfIcon(if (running) "pause.fill" else "play.fill", null, size = 12.dp, tint = if (running) Color.White else pillInk)
                                 Text(
                                     if (running) s("暂停", "Pause") else s("开始", "Start"),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (running) Color.White else accentInk,
+                                    color = if (running) Color.White else pillInk,
                                 )
                             }
                         }
@@ -2372,7 +2407,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                     .weight(1f)
                                     .height(30.dp)
                                     .clip(CircleShape)
-                                    .background(if (picked) baseAccent.copy(alpha = if (dark) 0.28f else 0.15f) else pocketInputWellFill(colors))
+                                    .background(if (picked) pillBg else pocketInputWellFill(colors))
                                     .clickable(enabled = !editMode, role = Role.RadioButton) { resetTimer(m) },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -2380,7 +2415,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                     "${m}m",
                                     fontSize = 12.sp,
                                     fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (picked) accentInk else colors.secondaryContent,
+                                    color = if (picked) pillInk else colors.secondaryContent,
                                 )
                             }
                         }
@@ -2392,17 +2427,17 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                     .weight(1f)
                                     .height(36.dp)
                                     .clip(CircleShape)
-                                    .background(if (running) baseAccent else baseAccent.copy(alpha = if (dark) 0.24f else 0.14f))
+                                    .background(if (running) baseAccent else pillBg)
                                     .clickable(role = Role.Button) { toggleRun() },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                             ) {
-                                SfIcon(if (running) "pause.fill" else "play.fill", null, size = 12.dp, tint = if (running) Color.White else accentInk)
+                                SfIcon(if (running) "pause.fill" else "play.fill", null, size = 12.dp, tint = if (running) Color.White else pillInk)
                                 Text(
                                     if (running) s("暂停专注", "Pause") else s("开始专注", "Start Focus"),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (running) Color.White else accentInk,
+                                    color = if (running) Color.White else pillInk,
                                 )
                             }
                             PluginTonalActionPill(s("重置", "Reset"), "arrow.counterclockwise") { resetTimer() }
@@ -2719,31 +2754,50 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     ) {
         val colors = LocalGlassColors.current
         val dark = colors.isDark
+        val warm = AppAppearance.warm()
         val (activeBg, activeInk) = pocketPrimaryCtaColors()
         val sizes = listOf(
             PluginManifest.SIZE_1X1 to "1×1",
             PluginManifest.SIZE_2X1 to "2×1",
             PluginManifest.SIZE_2X2 to "2×2",
         )
+        val styleBg = when {
+            dark -> Color(0xFF1A3350)
+            warm -> Color(0xFFEFE2D2)
+            else -> Color(0xFFE6F0FC)
+        }
+        val styleInk = when {
+            dark -> Color(0xFF8CC8FF)
+            warm -> Color(0xFF7A3E12)
+            else -> Color(0xFF0052AD)
+        }
 
+        // Unified segmented size selector capsule (eliminates cramped micro-gaps in 1x1 cards)
         @Composable
-        fun SizePillsRow(modifier: Modifier = Modifier) {
-            Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        fun SizeSegmentedCapsule(modifier: Modifier = Modifier) {
+            Row(
+                modifier
+                    .height(32.dp)
+                    .clip(CircleShape)
+                    .background(pocketInputWellFill(colors))
+                    .padding(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 sizes.forEach { (code, label) ->
                     val active = currentSize == code
                     Box(
                         Modifier
-                            .then(if (compact) Modifier.weight(1f) else Modifier)
-                            .height(26.dp)
+                            .then(if (compact) Modifier.weight(1f) else Modifier.widthIn(min = 42.dp))
+                            .fillMaxHeight()
                             .clip(CircleShape)
-                            .background(if (active) activeBg else pocketInputWellFill(colors))
+                            .background(if (active) activeBg else Color.Transparent)
                             .clickable(role = Role.RadioButton) { if (!active) onResize(code) }
-                            .padding(horizontal = if (compact) 4.dp else 9.dp),
+                            .padding(horizontal = if (compact) 2.dp else 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             label,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) activeInk else colors.secondaryContent,
                             maxLines = 1,
@@ -2757,27 +2811,26 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         fun MoveAndStyleRow(modifier: Modifier = Modifier) {
             Row(
                 modifier,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                EditIconPill("arrow.left", canMovePrev) { onMove(-1) }
-                EditIconPill("arrow.right", canMoveNext) { onMove(1) }
+                EditIconPill("arrow.left", canMovePrev, size = 34.dp) { onMove(-1) }
+                EditIconPill("arrow.right", canMoveNext, size = 34.dp) { onMove(1) }
                 Row(
                     Modifier
                         .then(if (compact) Modifier.weight(1f) else Modifier)
-                        .height(26.dp)
+                        .height(34.dp)
                         .clip(CircleShape)
-                        .background(if (dark) Color(0xFF1B2F47) else if (AppAppearance.warm()) Color(0xFFEFE3D4) else Color(0xFFE8F1FD))
+                        .background(styleBg)
                         .clickable(role = Role.Button, onClick = onCustomize)
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 ) {
-                    val styleInk = if (dark) Color(0xFF6CB7FF) else if (AppAppearance.warm()) Color(0xFF8C4918) else Color(0xFF0062CC)
-                    SfIcon("paintpalette", null, size = 11.5.dp, tint = styleInk)
+                    SfIcon("paintpalette", null, size = 12.5.dp, tint = styleInk)
                     Text(
                         s("外观", "Style"),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = styleInk,
                         maxLines = 1,
@@ -2786,10 +2839,10 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             }
         }
 
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator.copy(alpha = 0.45f)))
             if (compact) {
-                SizePillsRow(Modifier.fillMaxWidth())
+                SizeSegmentedCapsule(Modifier.fillMaxWidth())
                 MoveAndStyleRow(Modifier.fillMaxWidth())
             } else {
                 Row(
@@ -2797,7 +2850,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SizePillsRow()
+                    SizeSegmentedCapsule()
                     MoveAndStyleRow()
                 }
             }
@@ -2805,18 +2858,66 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     }
 
     @Composable
-    private fun EditIconPill(icon: String, enabled: Boolean, onClick: () -> Unit) {
+    private fun EditIconPill(icon: String, enabled: Boolean, size: Dp = 32.dp, onClick: () -> Unit) {
         val colors = LocalGlassColors.current
         Box(
             Modifier
-                .size(26.dp)
+                .size(size)
                 .clip(CircleShape)
                 .background(pocketInputWellFill(colors))
                 .alpha(if (enabled) 1f else 0.36f)
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            SfIcon(icon, null, size = 11.dp, tint = colors.content)
+            SfIcon(icon, null, size = 12.dp, tint = colors.content)
+        }
+    }
+
+    @Composable
+    private fun WidgetTagPill(label: String) {
+        val colors = LocalGlassColors.current
+        Text(
+            label,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.secondaryContent,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(pocketInputWellFill(colors))
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+
+    @Composable
+    private fun WidgetFullWidthActionPill(
+        label: String,
+        icon: String,
+        baseAccent: Color,
+    ) {
+        val colors = LocalGlassColors.current
+        val dark = colors.isDark
+        val warm = AppAppearance.warm()
+        val bg = accentFillForTintedPill(baseAccent, dark, warm)
+        val fg = accentInkForTintedPill(baseAccent, dark)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(CircleShape)
+                .background(bg),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        ) {
+            SfIcon(icon, null, size = 11.dp, tint = fg)
+            Text(
+                label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1,
+            )
         }
     }
 
@@ -2824,15 +2925,18 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     private fun WidgetMiniChip(
         label: String,
         baseAccent: Color,
-        accentInk: Color,
+        @Suppress("UNUSED_PARAMETER") accentInk: Color,
         dark: Boolean,
         onClick: (() -> Unit)? = null,
     ) {
+        val warm = AppAppearance.warm()
+        val bg = accentFillForTintedPill(baseAccent, dark, warm)
+        val fg = accentInkForTintedPill(baseAccent, dark)
         Box(
             Modifier
                 .height(26.dp)
                 .clip(CircleShape)
-                .background(baseAccent.copy(alpha = if (dark) 0.24f else 0.12f))
+                .background(bg)
                 .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center,
@@ -2841,7 +2945,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                 label,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = accentInk,
+                color = fg,
                 maxLines = 1,
             )
         }
@@ -2904,14 +3008,16 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        val badgeBg = accentFillForTintedPill(baseAccent, dark, warm)
+                        val badgeInk = accentInkForTintedPill(baseAccent, dark)
                         Text(
                             widgetSizeLabel(entry.defaultWidgetSize, s),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = accentInk,
+                            color = badgeInk,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(baseAccent.copy(alpha = if (dark) 0.22f else 0.11f))
+                                .background(badgeBg)
                                 .padding(horizontal = 7.dp, vertical = 2.dp),
                             maxLines = 1,
                         )
