@@ -12,8 +12,8 @@
 
 **PocketChat (Yuanying Chat)** is an open-source, multi-environment Android (12+) privacy & anti-detect browser powered by an **embedded standalone Chromium 158 (Cefrium 0.22.0)** engine, a **Rust Core 2.0 native layer**, and a **Jetpack Compose + Glasmio Liquid Glass** interface. Completely independent of Android System WebView, each of up to 8 environments runs with its own isolated `CefriumProfile` directory, per-environment Mihomo proxy/DoH routing, 18-item live fingerprint audit, 1Password-style quick Vault & live 2FA card, and time-grouped Downloads manager.
 
-- [Download 4.3.4 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.3.4-chromium/PocketChat-4.3.4-chromium-arm64.apk)
-- [Release Notes & Verification (`v4.3.4-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.3.4-chromium)
+- [Download 4.4.0 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.4.0-chromium/PocketChat-4.4.0-chromium-arm64.apk)
+- [Release Notes & Verification (`v4.4.0-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.4.0-chromium)
 - [In-App Update Feed (`app-updates/latest.json`)](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 - [Obtainium One-Click Tracking Config](docs/obtainium-config.json)
 
@@ -21,10 +21,14 @@
 
 ## Screenshots
 
-> Captured directly from Android 15 `4.3.x` builds audited under dual blind visual QA & WCAG AA contrast checks (zero personal IPs or real account credentials).
+> Captured directly from Android 15 `4.3.x` / `4.4.0` builds audited under dual blind visual QA & WCAG AA/AAA contrast checks (zero personal IPs or real account credentials).
 
 <table>
   <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/07-bento-workspace-warm.png" alt="4.4.0 Bento Modular Desktop Widget Workspace (Warm Sand)" width="240" /><br />
+      <sub><b>Bento Desktop Workspace (4.4.0 Warm)</b><br />0-preinstalled `.pcplugin` + 1×1/2×2 live widgets</sub>
+    </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/01-home-detailed.png" alt="Warm Sand Multi-Environment Hub & Floating Liquid Glass Dock" width="240" /><br />
       <sub><b>Spaces Hub (Warm Sand)</b><br />Compact / Detailed dual view + Floating Glass Dock</sub>
@@ -33,15 +37,11 @@
       <img src="docs/screenshots/02-browser-quark.png" alt="Quark-Style Browser with Auto-Hidden Top Bar" width="240" /><br />
       <sub><b>Quark-Style Immersive Browser</b><br />0px scroll auto-hide top bar + 46dp slim bottom bar</sub>
     </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/03-network-nodes.png" alt="FlClash-Grade 2-Column Color Latency Node Picker" width="240" /><br />
-      <sub><b>FlClash-Grade Node Picker</b><br />2-column grid / list + favorites + color latency pills</sub>
-    </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/04-fingerprint-audit.png" alt="18-Item Live Fingerprint Audit Score & Expected vs Observed Cards" width="240" /><br />
-      <sub><b>18-Item Live Fingerprint Audit</b><br />Score card + structured Expected / Observed comparisons</sub>
+      <img src="docs/screenshots/03-network-nodes.png" alt="FlClash-Grade 2-Column Color Latency Node Picker" width="240" /><br />
+      <sub><b>FlClash-Grade Node Picker</b><br />2-column grid / list + favorites + color latency pills</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/05-downloads-grouped.png" alt="120Hz Virtualized Downloads Manager with Folded-Paper Format Icons" width="240" /><br />
@@ -60,7 +60,8 @@
 
 | Area | Capabilities |
 | --- | --- |
-| **Liquid Glass Hub & 4 Themes** | Native **Jetpack Compose + Glasmio 0.1.7** 5-tab floating Liquid Glass Dock (`Browser / Spaces / Files / Network / Settings`) plus a dedicated trailing `Extensions` glass orb. Supports **Auto / Light / Obsidian Dark / Warm Sand**, adjustable glass diffusion, a **Reduce Transparency** `1dp` high-contrast solid mode, and adaptive tablet sidebar + dual-pane inspector. |
+| **Bento Desktop Widget Workspace & `.pcplugin` Ecosystem** | Modular personal desktop (`Workspace \| Marketplace`) decoupled from the Browser with **0 preinstalled modules**. Supports mixed `1×1 / 2×1 / 2×2` and section dividers, live size morphing, custom headers, 7 high-contrast accents, and 16 SF Symbols. Ships 6 lightweight `< 4 KB` SHA-256 verified official modules (**Cloud Drive Downloader**, **Video & Media Downloader** with Android-native `MediaMuxer` lossless MP4 remux and direct-by-default routing, interactive **Memo & Checklist**, live **Focus Timer**, **Clipboard Radar**, and **Section Divider**), plus custom tool & note cards. |
+| **Liquid Glass Hub & 4 Themes** | Native **Jetpack Compose + Glasmio 0.1.7** 5-tab floating Liquid Glass Dock (`Browser / Spaces / Files / Network / Settings`) plus a dedicated trailing `✨` Workspace glass orb. Supports **Auto / Light / Obsidian Dark / Warm Sand**, adjustable glass diffusion, a **Reduce Transparency** `1dp` high-contrast solid mode, and adaptive tablet sidebar + dual-pane inspector. |
 | **Multi-Environment Isolation & Custom Startup** | Embedded **Chromium 158** (zero System WebView dependency) with up to **8 multi-process isolated environments** (independent `CefriumProfile`, cookies, history, bookmarks, zoom, language, and encrypted network). Home offers **Compact / Detailed** dual views, 1-tap environment cloning, Android Home Screen shortcuts, customizable startup landing (`Spaces / Last Space / Default`), and local **Rust FTS5 global memory & command search**. |
 | **Quark-Style Browser Core** | Native Chromium `GestureListenerManager` drives true **`0px` scroll auto-hide top bar** (zero JS injection, zero fingerprint footprint); slim `46dp` frameless bottom bar retains horizontal swipe tab switching and swipe-up tab wall; smart clipboard address overlay; streamlined 8-tool quick sheet with **zero-restriction 21-tool drag/pin customization**; and **Grid / List** swipe-to-close tab switcher with batch delete. |
 | **FlClash-Grade Network & DNS Leak Shield** | Isolated Mihomo network process binding each environment fail-closed to proxy subscriptions, HTTP/SOCKS5 proxies, or system direct/VPN. Standalone **FlClash Route Cards** display flag, active node, IP, green/amber/red latency pills, and `Speed / Switch / Details` actions; **Node Picker** adds persisted **2-column grid / list** toggle, 1-tap favorite star pinning, edge-to-edge region chips, and `Scan All / Sort Latency / Auto Fastest`; plus **Live DNS Leak Test**, Force Remote Proxy DNS (`#FixedExit`), and per-env encrypted DoH. |
@@ -86,6 +87,7 @@ Tested directly on signed Android 15 Release builds:
 
 | Version | VersionCode | Highlights | Release Notes |
 | --- | --- | --- | --- |
+| **4.4.0** | 180 | Bento Modular Desktop Widget Workspace (`Workspace \| Marketplace`, browser-decoupled, 0 preinstalled, live `1×1/2×1/2×2` morphing & custom appearance); 6 lightweight `< 4 KB` SHA-256 verified `.pcplugin` modules (Cloud Drive Downloader, native `MediaMuxer` Video & Media Downloader, interactive Memo & Checklist, live Focus Timer, Clipboard Radar, Section Divider) + custom tool/note cards | [RELEASE-v4.4.0.md](docs/RELEASE-v4.4.0.md) |
 | **4.3.4** | 179 | 120Hz per-row virtualized Downloads overhaul with Apple Files-style folded-paper format icons, calm borderless `[Install / Open]` + `[···]` controls, and scroll-retracting top glass capsule; Feedback pinned unwashed CTA, IME auto-scroll & auto-labeled GitHub Issues; About Open Source GitHub links & untruncated Rust Core row | [RELEASE-v4.3.4.md](docs/RELEASE-v4.3.4.md) |
 | **4.3.3** | 178 | User-first Downloads overhaul (on-demand search, edge-to-edge filter chips, time grouping, vivid icons, 1-tap open); 1Password-style Quick Browser Vault & live 6-digit 2FA card (`FLAG_SECURE`); WCAG AA Light accent & 1.4.11 border polish | [RELEASE-v4.3.3.md](docs/RELEASE-v4.3.3.md) |
 | **4.3.2** | 177 | FlClash-style standalone Network Route Cards with color-coded latency pills; persisted 2-column grid / list Node Picker with favorites & region chips; 2×2 Fingerprint metric cards & `Expected / Observed` live audit report; Overview 3-metric status strip | [RELEASE-v4.3.2.md](docs/RELEASE-v4.3.2.md) |

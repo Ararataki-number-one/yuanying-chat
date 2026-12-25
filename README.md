@@ -1,14 +1,14 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.3.4（179）
+## 最新正式版 4.4.0（180）
 
-下载中心 120Hz 高刷架构重构（按行虚拟化分组列表、Apple Files 风格折角纸张格式图标、无描边柔和 `[打开]/[安装]` 与 `[···]` 操作、下拉自动收起右上角悬浮胶囊）；「问题与建议」固定底部提交栏、软键盘聚焦滚动定位与 GitHub Issues 自动标签同步；「关于与使用帮助」新增开源仓库直达入口并修复本地引擎截断。
+全新 **Bento 桌面小组件式自由模块化「工作台 | 组件市场」**（与浏览器完全解耦、默认 0 预装不增主包体积）：支持 `1×1 / 2×1 / 2×2` 与分区标题自由混排及实时变形、自定义空间名称、7 套高对比配色与 16 款 SF Symbols 图标；首批上线 6 款轻量化 `.pcplugin` 官方模块（全部 `< 4 KB`，强制 SHA-256 校验，GPL-3.0）——**网盘解析下载**、**视频与图文下载**（内置 Android 原生 `MediaExtractor` + `MediaMuxer` 无损合流 MP4，默认手机直连并可选环境代理）、**桌面便签与待办**、**专注计时器**、**剪贴板雷达**与**自定义分区标题**，并支持新建快捷工具与桌面灵感卡片。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 4.3.4 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.3.4-chromium/PocketChat-4.3.4-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.3.4-chromium)
-- [4.3.4 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.3.4-chromium)
+- [下载 4.4.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.4.0-chromium/PocketChat-4.4.0-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.4.0-chromium)
+- [4.4.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.4.0-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
@@ -29,10 +29,14 @@
 
 ## 实机界面展示
 
-> 以下截图均来自 **Android 15 实机 `4.3.x` 运行画面**（已全面通过双盲视觉与 WCAG AA 高对比度审查，无任何个人 IP 或真实账号隐私）。
+> 以下截图均来自 **Android 15 实机 `4.3.x` / `4.4.0` 运行画面**（已全面通过双盲视觉与 WCAG AA/AAA 高对比度审查，无任何个人 IP 或真实账号隐私）。
 
 <table>
   <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/07-bento-workspace-warm.png" alt="4.4.0 Bento 桌面小组件自由模块化工作台（暖砂）" width="240" /><br />
+      <sub><b>Bento 桌面小组件工作台（4.4.0 暖砂）</b><br />0 预装按需 `.pcplugin` + 1×1/2×2 混排 + 实时交互组件</sub>
+    </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/01-home-detailed.png" alt="暖砂多环境主页与悬浮液态玻璃底栏" width="240" /><br />
       <sub><b>多环境工作台（暖砂）</b><br />简洁 / 详细双视图 + 悬浮液态玻璃底栏</sub>
@@ -41,15 +45,11 @@
       <img src="docs/screenshots/02-browser-quark.png" alt="夸克风沉浸浏览器与自动收起顶栏" width="240" /><br />
       <sub><b>夸克风沉浸浏览器</b><br />下滑 0px 自动隐藏顶栏 + 46dp 轻盈底栏</sub>
     </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/03-network-nodes.png" alt="FlClash 级双列彩色延迟节点选择器" width="240" /><br />
-      <sub><b>FlClash 级节点选择器</b><br />双列宫格 / 列表 + 收藏置顶 + 三级延迟色标</sub>
-    </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/04-fingerprint-audit.png" alt="18 项实时指纹自检评分与预期实测卡片" width="240" /><br />
-      <sub><b>18 项实时指纹自检</b><br />评分主卡 + 预期 / 实测结构化对比</sub>
+      <img src="docs/screenshots/03-network-nodes.png" alt="FlClash 级双列彩色延迟节点选择器" width="240" /><br />
+      <sub><b>FlClash 级节点选择器</b><br />双列宫格 / 列表 + 收藏置顶 + 三级延迟色标</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/05-downloads-grouped.png" alt="按时间分组的 120Hz 下载管理中心与折角纸张格式图标" width="240" /><br />
@@ -66,7 +66,8 @@
 
 | 维度 | 能力概览 |
 | --- | --- |
-| **液态玻璃工作台与四套外观** | 基于 **Jetpack Compose + Glasmio 0.1.7** 打造五主入口悬浮液态玻璃底栏（`浏览器 / 环境 / 下载 / 网络 / 设置`）与右侧预留「扩展」玻璃圆球；支持 **自动 / 浅色 / 曜石深色 / 暖砂** 四套外观、三档液态玻璃质感与 **「降低透明度」高对比 1dp 实色模式**；支持横屏平板自适应侧边栏与双栏检查器。 |
+| **Bento 桌面小组件工作台与 `.pcplugin` 生态** | 独立于浏览器的个人自由模块化桌面（`工作台 \| 组件市场`），**默认 0 预装**；支持 `1×1 / 2×1 / 2×2` 与分区横栏混排、编辑态一体式尺寸变形与自定义名称/7 色板/16 图标；官方提供 6 款 `< 4 KB` SHA-256 校验规则包（**网盘解析下载**、**视频与图文下载**（内置原生 `MediaMuxer` 无损合流 MP4，默认手机直连并可选环境代理）、**桌面便签与待办**、**专注计时器**、**剪贴板雷达**、**自定义分区标题**），并支持新建自定义工具与桌面灵感卡片。 |
+| **液态玻璃工作台与四套外观** | 基于 **Jetpack Compose + Glasmio 0.1.7** 打造五主入口悬浮液态玻璃底栏（`浏览器 / 环境 / 下载 / 网络 / 设置`）与右侧独立 `✨` 工作台玻璃圆球；支持 **自动 / 浅色 / 曜石深色 / 暖砂** 四套外观、三档液态玻璃质感与 **「降低透明度」高对比 1dp 实色模式**；支持横屏平板自适应侧边栏与双栏检查器。 |
 | **多环境工作台与自由启动落点** | 内置独立 **Chromium 158**（零系统 WebView 依赖），支持最多 **8 个多进程隔离环境**（独立 `CefriumProfile`、Cookie、历史、收藏、缩放、语言与加密网络）；首页支持 **简洁 / 详细** 双视图一键切换与高频一步直达芯片；支持 **一键克隆环境**、**桌面独立快捷方式**、**自由设置启动页（环境列表 / 上次环境 / 默认环境）** 及本地 **Rust FTS5 全局记忆与命令搜索**。 |
 | **夸克风沉浸浏览器内核体验** | 基于原生 Chromium `GestureListenerManager` 实现 **下滑网页自动真收起顶栏至 `0px`**（无 JS 注入、零指纹污染）；`46dp` 轻盈无框底栏保留左右横滑切标签与上滑开标签墙；地址栏配备 **智能剪贴板条件横幅** 与当前页快捷条；**网页工具面板** 默认精简 8 宫格并支持 **21 项工具零限制自由置顶与排序**；多标签墙支持 **宫格 / 列表** 双视图、横滑秒关与批量删除。 |
 | **FlClash 级网络路由与 DNS 防泄漏** | 独立进程 Mihomo 网络服务，按环境 fail-closed 绑定订阅、HTTP/SOCKS5 代理或系统直连/VPN；「环境线路」升级为 **FlClash 风格独立状态卡片**（国旗、节点、IP 与绿/琥珀/珊瑚红三级延迟胶囊 + `测速 / 切换线路 / 详情` 直达）；节点选择器支持 **双列宫格 / 紧凑列表** 持久化切换、**星标收藏置顶**、边缘滚动地区筛选与 **一键测速 / 延迟排序 / 自动选最快**；内置 **出口 DNS 泄露检测**、强制代理远端 DNS（`#FixedExit`）与按环境自定义加密 DoH。 |
@@ -89,7 +90,8 @@
 ```text
 .
 ├── app/                   # Android 源码（Java 核心 + Kotlin Compose 液态玻璃界面）、Rust JNI 绑定与指纹脚本
-├── docs/                  # 架构文档、4.3.x 实机截图 (screenshots/)、构建指南与正式发布说明 (RELEASE-v*.md)
+├── plugins/               # 官方轻量化按需 .pcplugin 模块包与 SHA-256 组件市场目录 (catalog.json)
+├── docs/                  # 架构文档、实机截图 (screenshots/)、构建指南与正式发布说明 (RELEASE-v*.md)
 ├── fastlane/              # F-Droid / 应用商店双语简介与展示截图元数据
 ├── tests/                 # 纯 JVM 主机回归测试与 Rust Live JNI 验证套件
 ├── tools/                 # 一键核心冒烟 (run-core-smoke.ps1)、SF 图标校验与正式版发布流水线 (publish-chromium-release.ps1)
@@ -129,6 +131,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **4.4.0** | 180 | 全新 Bento 桌面小组件式自由模块化「工作台 \| 组件市场」（与浏览器完全解耦、0 预装按需下载、支持 `1×1/2×1/2×2` 变形与自定义外观）；首批上线 6 款 `< 4 KB` SHA-256 校验 `.pcplugin` 模块（网盘解析下载、原生 `MediaMuxer` 视频与图文下载、桌面便签与待办、专注计时器、剪贴板雷达、自定义分区标题）及自定义工具/灵感卡片 | [RELEASE-v4.4.0.md](docs/RELEASE-v4.4.0.md) |
 | **4.3.4** | 179 | 下载中心 120Hz 按行虚拟化流畅度重构、Apple Files 风格折角纸张格式图标、无描边 `[安装 / 打开]` 与 `[···]` 悬浮菜单及下拉自动收起顶栏胶囊；「问题与建议」底部固定提交栏、软键盘聚焦滚动定位与 GitHub Issues 自动标签；「关于与使用帮助」新增开源仓库直达入口并修复本地引擎截断 | [RELEASE-v4.3.4.md](docs/RELEASE-v4.3.4.md) |
 | **4.3.3** | 178 | 下载管理页彻底重构（顶栏按需搜索、单行边缘滚动筛选、`今天/本周/更早` 分组、彩色类型图标与点击直开）；1Password 风格快捷密码本与实时 6 位 2FA 卡片（当前站点置顶一键填入、描边倒计时与 `FLAG_SECURE`）；浅色主色与全三主题 WCAG AA/1.4.11 边界打磨 | [RELEASE-v4.3.3.md](docs/RELEASE-v4.3.3.md) |
 | **4.3.2** | 177 | FlClash 风格独立环境线路卡片与绿/琥珀/红三级延迟胶囊；双列宫格/列表持久化节点选择器、星标收藏置顶与边缘滚动地区筛选；指纹配置 2×2 核心指标卡与 `预期/实测` 评分自检报告；环境概览三联状态条 | [RELEASE-v4.3.2.md](docs/RELEASE-v4.3.2.md) |
