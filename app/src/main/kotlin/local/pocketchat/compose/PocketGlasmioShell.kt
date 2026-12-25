@@ -427,9 +427,9 @@ internal fun PocketGlasmioScaffold(
                                             } else {
                                                 Brush.verticalGradient(
                                                     0.0f to Color.Transparent,
-                                                    0.36f to canvas.copy(alpha = 0.64f),
-                                                    0.64f to canvas.copy(alpha = 0.95f),
-                                                    0.76f to canvas,
+                                                    0.28f to canvas.copy(alpha = 0.85f),
+                                                    0.48f to canvas.copy(alpha = 0.98f),
+                                                    0.55f to canvas,
                                                     1.0f to canvas,
                                                 )
                                             }
@@ -438,7 +438,7 @@ internal fun PocketGlasmioScaffold(
                                             Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .height(clearance + if (reduce) 28.dp else 12.dp)
+                                                .height(clearance + 28.dp)
                                                 .background(bottomScrim)
                                         )
                                     }

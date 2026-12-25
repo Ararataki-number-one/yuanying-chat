@@ -191,6 +191,7 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     val reduce = AppAppearance.reduceTransparency()
     val accent = when {
         warm -> Color(0xFF8C4918)
+        dark && reduce -> Color(0xFF409CFF)
         dark -> Color(0xFF0A84FF)
         else -> Color(0xFF007AFF)
     }
@@ -210,7 +211,7 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     val warmSecondary = Color(0xFF5D4D3F)
     val warmTertiary = Color(0xFF6E5D4E)
     val darkTertiary = Color(0xFFA8A8B0)
-    val scheme = remember(warm, dark) {
+    val scheme = remember(warm, dark, reduce) {
         if (warm) glasmioColorScheme(false, accent).copy(
             error = destructive,
             background = canvas,
@@ -303,7 +304,7 @@ internal fun SemanticStatusPill(
         )
         StatusTone.NEUTRAL -> Triple(
             if (warm) Color(0xFFE6DCCB) else if (dark) Color(if (muted) 0xFF323236 else 0xFF3A3A3C) else Color(0x14000000),
-            if (dark) Color(if (muted) 0xFF9E9EA6 else 0xFFE5E5EA) else colors.secondaryContent,
+            if (dark) Color(if (muted) 0xFFB8B8C0 else 0xFFE5E5EA) else colors.secondaryContent,
             null,
         )
     }
@@ -386,9 +387,9 @@ internal fun <T> PocketSegmentedControl(
     if (items.isEmpty()) return
     val colors = LocalGlassColors.current
     val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-    val innerPad = 3.dp
+    val innerPad = 2.5.dp
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
-    val trackHeight = (36f + (fontScale - 1f) * 14f).dp
+    val trackHeight = (32f + (fontScale - 1f) * 14f).dp
     BoxWithConstraints(
         modifier = modifier
             .height(trackHeight)
@@ -445,7 +446,7 @@ internal fun <T> PocketSegmentedControl(
                     Text(
                         label,
                         style = IosTypography.subheadline.copy(
-                            fontSize = 13.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         ),
                         color = if (active) colors.content else colors.secondaryContent,

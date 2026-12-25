@@ -5,8 +5,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
@@ -200,10 +205,38 @@ internal fun SettingsSheetBody(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun SettingsPrimary(label: String, enabled: Boolean = true, action: () -> Unit) {
-    GlasmioButton(
-        modifier = Modifier.fillMaxWidth(), emphasis = GlassEmphasis.Prominent,
-        size = GlasmioButtonSize.Large, enabled = enabled, onClick = action
-    ) { Text(label) }
+    PocketThemeState.revision
+    val colors = LocalGlassColors.current
+    if (AppAppearance.warm()) {
+        val fill = if (enabled) colors.accent else Color(0xFFE0D6C6)
+        val fg = if (enabled) Color(0xFFFFFDF9) else disabledActionTextColor(colors)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .clip(CircleShape)
+                .background(fill, CircleShape)
+                .pocketReduceBorder(CircleShape)
+                .clickable(enabled = enabled, role = Role.Button, onClick = action)
+                .padding(horizontal = 20.dp, vertical = 13.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    } else {
+        GlasmioButton(
+            modifier = Modifier.fillMaxWidth(), emphasis = GlassEmphasis.Prominent,
+            size = GlasmioButtonSize.Large, enabled = enabled, onClick = action
+        ) {
+            if (enabled) Text(label) else Text(label, color = disabledActionTextColor(colors))
+        }
+    }
 }
 
 @Composable

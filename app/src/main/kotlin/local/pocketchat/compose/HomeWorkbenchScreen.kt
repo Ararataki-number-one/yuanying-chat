@@ -146,18 +146,18 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                 val isDefault = defaultSlot == slot
                 val group = row.optString("group").trim()
                 val recentText = recentUse(row, t, now)
-                val meta = listOfNotNull(
-                    if (isDefault) t("默认", "Default") else null,
-                    group.ifBlank { null },
-                    network(row, t),
-                    recentText,
-                ).joinToString(" · ")
                 val summary = summaries[slot]
                 val routeText = if (summary != null) {
                     networkFlag(summary.regionCode) + (if (t.english) summary.routeEn else summary.routeZh)
                 } else {
                     network(row, t)
                 }
+                val meta = listOfNotNull(
+                    if (isDefault) t("默认", "Default") else null,
+                    group.ifBlank { null },
+                    routeText.ifBlank { null },
+                    recentText,
+                ).joinToString(" · ")
                 val detailLine = listOfNotNull(
                     routeText.ifBlank { null },
                     summary?.latencyText?.ifBlank { null },
@@ -491,7 +491,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     Text(
                         t("默认", "Default"),
                         style = PocketType.pill,
-                        color = colors.accent,
+                        color = if (colors.isDark) Color(0xFF409CFF) else colors.accent,
                         maxLines = 1,
                     )
                 }
@@ -560,11 +560,11 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     }
                 }
             } else if (detailed) {
-                Column(modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Emblem(ui.slot)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -581,7 +581,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                         menu()
                     }
                     if (!selecting) {
-                        Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator.copy(alpha = 0.7f)))
+                        Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             QuickActionChip("network", t("切换网络", "Network"), Modifier.weight(1f)) {
                                 currentRow()?.let { host.openExpected(it, "network", false) }

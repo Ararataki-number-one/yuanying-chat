@@ -175,7 +175,13 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
             AppSettings.LANDING_LAST_BROWSER -> s("恢复上次环境", "Last space")
             else -> s("直进默认环境", "Default space")
         }
-        val startupDetail = if (ui.defaultSlot >= 0) "$landingLabel · ${ui.defaultSpaceName}" else landingLabel
+        val startupDetail = when {
+            ui.defaultSlot < 0 -> landingLabel
+            ui.startupLanding == AppSettings.LANDING_DEFAULT_BROWSER ->
+                if (!s.english && ui.defaultSpaceName == "默认环境") "直进默认环境"
+                else s("直进 · ", "Direct · ") + ui.defaultSpaceName
+            else -> "$landingLabel · ${ui.defaultSpaceName}"
+        }
         val cardModeLabel = if (AppSettings.HOME_MODE_DETAILED == AppSettings.homeCardMode(host)) {
             s("详细卡片", "Detailed cards")
         } else {

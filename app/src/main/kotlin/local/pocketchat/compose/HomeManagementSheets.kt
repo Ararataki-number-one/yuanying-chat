@@ -117,7 +117,7 @@ internal object HomeManagementSheets {
                     onClick = onClick,
                 )
             }
-            GlasmioSheetScrollColumn(spacing = 10.dp) {
+            GlasmioSheetScrollColumn(spacing = 10.dp, extraBottom = 44.dp) {
                 val meta = listOfNotNull(
                     s("环境 ${slot + 1}", "Space ${slot + 1}"), row.optString("group").ifBlank { null },
                     if (primary) s("默认启动", "Default") else null
@@ -156,8 +156,8 @@ internal object HomeManagementSheets {
                                 SfIcon(
                                     if (moreExpanded) "chevron.up" else "chevron.down",
                                     null,
-                                    size = 13.dp,
-                                    tint = colors.secondaryContent,
+                                    size = 14.dp,
+                                    tint = colors.tertiaryContent,
                                 )
                             },
                         ) {

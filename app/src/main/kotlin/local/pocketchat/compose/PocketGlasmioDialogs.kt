@@ -41,6 +41,9 @@ import kotlinx.coroutines.delay
 /** Scrollable children report top-edge scroll progress [0f..1f] to activate native 10dp progressive blur. */
 internal val LocalSheetScrollProgress = staticCompositionLocalOf<((Float) -> Unit)?> { null }
 
+/** Scrollable children report whether more content lies below so fitContent sheets fade cleanly above the gesture bar. */
+internal val LocalSheetCanScrollForward = staticCompositionLocalOf<((Boolean) -> Unit)?> { null }
+
 /** Computes 0f..1f progressive-blur edge progress from a sheet's LazyListState. */
 @Composable
 internal fun rememberSheetLazyBlurProgress(state: LazyListState): Float {
@@ -65,11 +68,16 @@ internal fun GlasmioSheetScrollColumn(
     val scroll = rememberScrollState()
     val sheetPadding = LocalGlasmioSheetContentPadding.current
     val reportBlur = LocalSheetScrollProgress.current
+    val reportCanScrollForward = LocalSheetCanScrollForward.current
     val density = LocalDensity.current
     val edge by remember(scroll, density) {
         derivedStateOf { (scroll.value / with(density) { 28.dp.toPx() }).coerceIn(0f, 1f) }
     }
+    val canScrollForward by remember(scroll) {
+        derivedStateOf { scroll.canScrollForward }
+    }
     LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
+    LaunchedEffect(canScrollForward, reportCanScrollForward) { reportCanScrollForward?.invoke(canScrollForward) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -149,6 +157,7 @@ internal object PocketGlasmioDialogs {
     ): Runnable = present(activity, onDismiss) { shown, close ->
         val s = workspaceStrings()
         var topBlur by remember { mutableFloatStateOf(0f) }
+        var canScrollForward by remember { mutableStateOf(false) }
         PocketThemeState.revision
         val warm = AppAppearance.warm()
         val palette = LocalGlassColors.current
@@ -178,6 +187,7 @@ internal object PocketGlasmioDialogs {
             // restore Warm Sand's GlassColors so sheet cards and separators stay warm parchment.
             val providers = buildList {
                 add(LocalSheetScrollProgress provides { topBlur = it })
+                add(LocalSheetCanScrollForward provides { canScrollForward = it })
                 if (warm) add(LocalGlassColors provides palette)
             }.toTypedArray()
             val sheetCanvas = when {
@@ -190,13 +200,13 @@ internal object PocketGlasmioDialogs {
                 else Modifier.fillMaxWidth().weight(1f).imePadding()
                 Box(containerModifier, contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = 680.dp).fillMaxWidth()) { content(close) }
-                    if (!fitContent) {
+                    if (!fitContent || canScrollForward) {
                         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                         val bottomFade = remember(sheetCanvas) {
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.40f to sheetCanvas.copy(alpha = 0.85f),
-                                0.60f to sheetCanvas,
+                                0.35f to sheetCanvas.copy(alpha = 0.88f),
+                                0.58f to sheetCanvas,
                                 1.0f to sheetCanvas,
                             )
                         }
