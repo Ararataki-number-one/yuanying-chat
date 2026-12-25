@@ -1,51 +1,52 @@
 package local.pocketchat
 
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
-
-import androidx.core.net.toUri
-import androidx.core.view.isVisible
-import android.view.View
-import android.view.MotionEvent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sign
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.TextStyle
-import androidx.core.widget.doAfterTextChanged
 
 // Each host records only its own strip. The Chromium frame is a sibling, never a backdrop.
 internal class BrowserChromeCompose(private val a: BrowserActivity) {
@@ -68,7 +69,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     fun openMenu() { menuOpen = true }
     fun dismissMenu() { menuOpen = false }
 
-    private var compact by mutableStateOf(false)
+    private var hiddenTopBar = false
     private var tablet by mutableStateOf(false)
     private var expanded by mutableStateOf(false)
     private var telemetry by mutableStateOf("")
@@ -79,22 +80,38 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     private var tracking = false
     private var startY = 0f
     private var startX = 0f
+    private var lastTopBarToggleMono = 0L
     private val bounds = android.graphics.Rect()
 
-    // Observe direction without intercepting a single Chromium touch or resizing its surface.
+    fun setTopBarHidden(hidden: Boolean) {
+        hiddenTopBar = hidden
+    }
+
+    // Observe webpage scroll direction without intercepting Chromium touch events.
     fun observe(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 startX = event.rawX
                 startY = event.rawY
-                tracking = !a.fullscreenMode && a.content?.getGlobalVisibleRect(bounds) == true &&
+                tracking = !a.fullscreenMode && a.autoHideTopBarEnabled &&
+                    a.content?.getGlobalVisibleRect(bounds) == true &&
                     bounds.contains(startX.toInt(), startY.toInt())
             }
             MotionEvent.ACTION_MOVE -> if (tracking) {
-                val delta = event.rawY - startY
-                if (kotlin.math.abs(delta) > a.dp(32) && kotlin.math.abs(delta) > kotlin.math.abs(event.rawX - startX)) {
-                    compact = delta < 0
+                val dy = event.rawY - startY
+                val dx = event.rawX - startX
+                val absY = abs(dy)
+                val absX = abs(dx)
+                val threshold = if (dy < 0f) a.dp(32) else a.dp(28)
+                if (absY > threshold && absY > absX * 1.15f) {
+                    val now = SystemClock.elapsedRealtime()
+                    val wantHidden = dy < 0f
+                    if (wantHidden != hiddenTopBar && now - lastTopBarToggleMono >= 260L) {
+                        lastTopBarToggleMono = now
+                        a.setTopBarAutoHidden(wantHidden)
+                    }
                     startY = event.rawY
+                    startX = event.rawX
                 }
             }
             else -> tracking = false
@@ -109,6 +126,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         observing = pending
         blocked = count
     }
+
     fun inspector() = strip {
         NetworkSheetBody {
             Text(name, style = IosTypography.headline)
@@ -129,11 +147,13 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         this.statusColorArgb = statusColorArgb
         this.healthy = healthy
     }
+
     fun syncAppearance() { webDark = AppAppearance.webDark() }
+
     fun sync() {
         val tab = a.selected ?: return
         val url = tab.url.orEmpty()
-        if (loading != tab.loading && tab.loading) compact = false
+        if (loading != tab.loading && tab.loading) a.setTopBarAutoHidden(false)
         if (url != lastSyncedUrl) {
             lastSyncedUrl = url
             lastParsedHost = if (url.isEmpty()) null else url.toUri().host?.removePrefix("www.")
@@ -159,16 +179,38 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     }
 
     @Composable
+    private fun chromeBarSurface(): Color {
+        val colors = LocalGlassColors.current
+        return if (colors.isDark) Color(0xFF141416) else colors.elevatedBackground
+    }
+
+    @Composable
     fun Telemetry(modifier: Modifier = Modifier, alignment: Alignment.Horizontal = Alignment.End) {
         val colors = LocalGlassColors.current
-        Column(modifier, horizontalAlignment = alignment, verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)) {
-            Text(nodeLabel, style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-                fontFeatureSettings = "tnum"), color = colors.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(
+            modifier,
+            horizontalAlignment = alignment,
+            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+        ) {
+            Text(
+                nodeLabel,
+                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                color = colors.content,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(6.dp).background(Color(statusColorArgb), CircleShape)
-                    .semantics { contentDescription = if (healthy) "线路正常" else "线路待确认" })
-                Text(statusText, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium,
-                    fontFeatureSettings = "tnum"), color = colors.secondaryContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(
+                    Modifier.size(6.dp).background(Color(statusColorArgb), CircleShape)
+                        .semantics { contentDescription = if (healthy) "线路正常" else "线路待确认" }
+                )
+                Text(
+                    statusText,
+                    style = TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                    color = colors.secondaryContent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -177,31 +219,95 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         name = a.environmentName.text.toString()
         a.environmentName.doAfterTextChanged { name = it.toString() }
         return strip {
-            val scale by animateFloatAsState(if (compact) .88f else 1f, label = "browser header")
-            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp).graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassSurface(Modifier.widthIn(min = 88.dp, max = 168.dp).fillMaxHeight(), shape = CircleShape) {
-                    Row(Modifier.fillMaxHeight().clip(CircleShape)
-                        .combinedClickable(onClick = a::openEnvironmentsHome, onLongClick = { EnvironmentSwitcherUi.show(a) },
-                            onClickLabel = "回到环境页", onLongClickLabel = "切换环境")
-                        .padding(start = 7.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        BrowserEmblem(Profiles.slot(a), 24, circular = true)
-                        Text(name, Modifier.padding(start = 7.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+            val colors = LocalGlassColors.current
+            val barBg = chromeBarSurface()
+            val envBg = if (colors.isDark) Color(0xFF222226) else colors.groupedBackground
+            val envBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.6f)
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .background(barBg)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    Modifier
+                        .widthIn(min = 82.dp, max = 164.dp)
+                        .height(32.dp)
+                        .clip(CircleShape)
+                        .background(envBg)
+                        .border(0.5.dp, envBorder, CircleShape)
+                        .combinedClickable(
+                            onClick = a::openEnvironmentsHome,
+                            onLongClick = { EnvironmentSwitcherUi.show(a) },
+                            onClickLabel = "回到环境页",
+                            onLongClickLabel = "切换环境",
+                        )
+                        .padding(start = 6.dp, end = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BrowserEmblem(Profiles.slot(a), 20, circular = true)
+                    Text(
+                        name,
+                        Modifier.padding(start = 6.dp),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.content,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Telemetry(Modifier.weight(1f).fillMaxHeight().clickable { a.networkUi.show() })
-                if (tablet) GlasmioIconButton({ a.inspector.setOpen(!expanded) }, Modifier.size(34.dp)) {
-                    SfIcon("slider.horizontal.3", if (expanded) "收起检查器" else "展开检查器")
+                if (tablet) {
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .clickable { a.inspector.setOpen(!expanded) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SfIcon("slider.horizontal.3", if (expanded) "收起检查器" else "展开检查器",
+                            size = 17.dp, tint = colors.content)
+                    }
                 }
             }
         }
     }
 
-    @Composable private fun Windows() {
-        val ink = LocalGlassColors.current.content
+    @Composable
+    private fun QuarkBarIcon(
+        icon: String,
+        label: String,
+        onClick: () -> Unit,
+        onLongClick: (() -> Unit)? = null,
+        longClickLabel: String? = null,
+    ) {
+        val colors = LocalGlassColors.current
+        val mod = Modifier
+            .size(width = 40.dp, height = 42.dp)
+            .clip(CircleShape)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        role = Role.Button,
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                        onClickLabel = label,
+                        onLongClickLabel = longClickLabel,
+                    )
+                } else {
+                    Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+                }
+            )
+        Box(mod, contentAlignment = Alignment.Center) {
+            SfIcon(icon, label, size = 19.dp, tint = colors.content.copy(alpha = 0.88f))
+        }
+    }
+
+    @Composable
+    private fun QuarkWindowsButton() {
+        val ink = LocalGlassColors.current.content.copy(alpha = 0.88f)
         val bounce = remember { Animatable(1f) }
         var previous by remember { mutableIntStateOf(count) }
         LaunchedEffect(count) {
@@ -211,134 +317,210 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 bounce.animateTo(1f, spring(dampingRatio = .48f))
             }
         }
-        GlassSurface(Modifier.size(42.dp).semantics { contentDescription = "网页窗口，$count 个标签页" },
-            shape = CircleShape, onClick = a::showTabs) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(18.dp).graphicsLayer { scaleX = bounce.value; scaleY = scaleX }
-                    .border(1.6.dp, ink, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center) {
-                    Text(if (count >= 9) "9+" else count.coerceAtLeast(1).toString(), color = ink,
-                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"))
-                }
+        Box(
+            Modifier
+                .size(width = 40.dp, height = 42.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = a::showTabs)
+                .semantics { contentDescription = "网页窗口，$count 个标签页" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .graphicsLayer { scaleX = bounce.value; scaleY = scaleX }
+                    .border(1.6.dp, ink, RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (count >= 9) "9+" else count.coerceAtLeast(1).toString(),
+                    color = ink,
+                    style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                )
             }
         }
     }
 
     fun footer() = strip {
-        // One recognizer for the entire bar prevents the native parent and the pill firing twice.
+        // Unified drag recognizer across the slim Quark-style bar for tab swipe & upward tab wall.
         var pull by remember { mutableStateOf(Offset.Zero) }
         val x by animateFloatAsState(pull.x, spring(stiffness = 1600f), label = "tab swipe")
         val y by animateFloatAsState(pull.y, spring(stiffness = 1600f), label = "tab wall")
         val colors = LocalGlassColors.current
+        val warm = AppAppearance.warm()
         val density = LocalDensity.current
         val haptics = LocalHapticFeedback.current
+        val barBg = chromeBarSurface()
+        val hairline = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.separator.copy(alpha = 0.55f)
+        val pillBg = when {
+            colors.isDark -> Color(0xFF232327)
+            warm -> Color(0xFFEDE6DA)
+            else -> Color(0xFFF1F2F6)
+        }
+        val pillBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.55f)
         var barTop by remember { mutableFloatStateOf(0f) }
         var barRight by remember { mutableFloatStateOf(0f) }
         val menuViewport = if (barTop > 120f && barRight > 0f) {
             Rect(0f, 0f, barRight, (barTop - with(density) { 10.dp.toPx() }).coerceAtLeast(120f))
         } else null
-        Row(Modifier.fillMaxWidth().onGloballyPositioned { coords ->
-            val b = coords.boundsInWindow()
-            if (abs(b.top - barTop) >= 1f) barTop = b.top
-            if (abs(b.right - barRight) >= 1f) barRight = b.right
-        }.padding(horizontal = 12.dp, vertical = 4.dp).pointerInput(Unit) {
-            var distance = Offset.Zero
-            var fired = false
-            var address = false
-            fun damp(value: Float, limit: Int, curve: Int) =
-                sign(value) * limit.dp.toPx() * (1f - exp(-abs(value) / curve.dp.toPx()))
-            detectDragGestures(onDragStart = {
-                distance = Offset.Zero
-                fired = false
-                address = it.x in 96.dp.toPx()..(size.width - 96.dp.toPx())
-            }, onDragCancel = { pull = Offset.Zero }, onDragEnd = { pull = Offset.Zero }) { change, delta ->
-                if (fired) return@detectDragGestures
-                distance += delta
-                val dx = distance.x
-                val dy = distance.y
-                val horizontal = abs(dx) > abs(dy) * 1.2f
-                val upward = address && -dy > abs(dx) * 1.2f
-                pull = when {
-                    horizontal -> Offset(damp(dx, 16, 52), 0f)
-                    upward -> Offset(0f, damp(dy, 11, 42))
-                    else -> Offset.Zero
-                }
-                if ((horizontal && abs(dx) >= 42.dp.toPx()) || (upward && -dy >= 34.dp.toPx())) {
-                    change.consume()
-                    fired = true
-                    pull = Offset.Zero
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    if (upward) a.showTabs() else a.switchTabBy(if (dx < 0) 1 else -1, true)
-                }
-            }
-        }, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassSurface(Modifier.size(42.dp), shape = CircleShape) {
-                Box(Modifier.fillMaxSize().clip(CircleShape).combinedClickable(
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .background(barBg)
+                .onGloballyPositioned { coords ->
+                    val b = coords.boundsInWindow()
+                    if (abs(b.top - barTop) >= 1f) barTop = b.top
+                    if (abs(b.right - barRight) >= 1f) barRight = b.right
+                },
+        ) {
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 6.dp)
+                    .pointerInput(Unit) {
+                        var distance = Offset.Zero
+                        var fired = false
+                        var address = false
+                        fun damp(value: Float, limit: Int, curve: Int) =
+                            sign(value) * limit.dp.toPx() * (1f - exp(-abs(value) / curve.dp.toPx()))
+                        detectDragGestures(onDragStart = {
+                            distance = Offset.Zero
+                            fired = false
+                            address = it.x in 86.dp.toPx()..(size.width - 86.dp.toPx())
+                        }, onDragCancel = { pull = Offset.Zero }, onDragEnd = { pull = Offset.Zero }) { change, delta ->
+                            if (fired) return@detectDragGestures
+                            distance += delta
+                            val dx = distance.x
+                            val dy = distance.y
+                            val horizontal = abs(dx) > abs(dy) * 1.2f
+                            val upward = address && -dy > abs(dx) * 1.2f
+                            pull = when {
+                                horizontal -> Offset(damp(dx, 16, 52), 0f)
+                                upward -> Offset(0f, damp(dy, 11, 42))
+                                else -> Offset.Zero
+                            }
+                            if ((horizontal && abs(dx) >= 42.dp.toPx()) || (upward && -dy >= 34.dp.toPx())) {
+                                change.consume()
+                                fired = true
+                                pull = Offset.Zero
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                if (upward) a.showTabs() else a.switchTabBy(if (dx < 0) 1 else -1, true)
+                            }
+                        }
+                    },
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                QuarkBarIcon(
+                    icon = "house",
+                    label = "主页",
                     onClick = { a.go(BrowserPreferences.home(a)) },
-                    onLongClick = { BrowserSheetsUi.showHomeQuickSheet(a) }, onLongClickLabel = "主页与快捷入口"),
-                    contentAlignment = Alignment.Center) { SfIcon("house", "主页") }
-            }
-            Windows()
-            GlassSurface(Modifier.weight(1f).height(42.dp).graphicsLayer { translationX = x; translationY = y },
-                shape = CircleShape) {
-                Row(Modifier.fillMaxSize().combinedClickable(onClick = a::openAddressDialog,
-                    onLongClick = { BrowserSheetsUi.showAddressLongPress(a) }).padding(start = 12.dp, end = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    SfIcon(if (secure) "lock.fill" else "globe", if (secure) "HTTPS" else "HTTP",
-                        size = 13.dp, tint = colors.secondaryContent)
-                    Text(domain.ifBlank { "网址或搜索" }, Modifier.weight(1f).padding(horizontal = 6.dp),
-                        fontSize = 13.5.sp, color = colors.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Box(Modifier.size(32.dp).clip(CircleShape).clickable(onClick = a::reloadOrStop),
-                        contentAlignment = Alignment.Center) {
-                        SfIcon(if (loading) "xmark" else "arrow.clockwise", if (loading) "停止" else "刷新",
-                            size = 14.dp, tint = colors.secondaryContent)
+                    onLongClick = { BrowserSheetsUi.showHomeQuickSheet(a) },
+                    longClickLabel = "主页与快捷入口",
+                )
+                QuarkWindowsButton()
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
+                        .height(34.dp)
+                        .graphicsLayer { translationX = x; translationY = y }
+                        .clip(CircleShape)
+                        .background(pillBg)
+                        .border(0.5.dp, pillBorder, CircleShape)
+                        .combinedClickable(
+                            onClick = a::openAddressDialog,
+                            onLongClick = { BrowserSheetsUi.showAddressLongPress(a) },
+                            onClickLabel = "地址栏",
+                            onLongClickLabel = "地址快捷操作",
+                        )
+                        .padding(start = 11.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SfIcon(
+                        if (secure) "lock.fill" else "globe",
+                        if (secure) "HTTPS" else "HTTP",
+                        size = 12.dp,
+                        tint = colors.secondaryContent,
+                    )
+                    Text(
+                        domain.ifBlank { "网址或搜索" },
+                        Modifier.weight(1f).padding(horizontal = 6.dp),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.content,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = a::reloadOrStop),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SfIcon(
+                            if (loading) "xmark" else "arrow.clockwise",
+                            if (loading) "停止" else "刷新",
+                            size = 13.5.dp,
+                            tint = colors.secondaryContent,
+                        )
                     }
                 }
-            }
-            GlasmioIconButton(a::toolsSheet, Modifier.size(42.dp)) { SfIcon("square.grid.2x2", "网页工具") }
-            GlasmioMenu(
-                expanded = menuOpen,
-                onExpandedChange = { menuOpen = it },
-                itemCount = 9,
-                backdrop = rememberCanvasBackdrop(colors.groupedBackground),
-                keepAnchorVisible = true,
-                morphFromAnchor = false,
-                menuWidth = 216.dp,
-                expandFromAnchor = Alignment.End,
-                viewportBounds = menuViewport,
-                separatorCount = 2,
-                anchor = { open ->
-                    GlasmioIconButton(open, Modifier.size(42.dp)) { SfIcon("ellipsis", "浏览器菜单") }
-                },
-            ) { backdrop, close ->
-                val slot = Profiles.slot(a)
-                GlasmioMenuItem("切换环境", { close(); EnvironmentSwitcherUi.show(a) },
-                    systemName = "arrow.left.arrow.right", backdrop = backdrop)
-                GlasmioMenuItem("环境概览", {
-                    close()
-                    EnvironmentSwitcherUi.open(a, ProfileCatalog.get(a).item(slot), "overview", true)
-                }, systemName = "square.text.square", backdrop = backdrop)
-                GlasmioMenuItem(if (PocketRustCore.isNativeActive()) "导出 PCENV.v2" else "导出 PCENV.v1",
-                    { close(); a.showBundleExport() },
-                    systemName = "arrow.up.document", backdrop = backdrop)
-                GlasmioMenuItem("桌面快捷方式", { close(); a.pinCurrentEnvironmentShortcut() },
-                    systemName = "plus.app", backdrop = backdrop)
-                GlasmioMenuItem("环境管理", { close(); a.showEnvironments() },
-                    systemName = "square.3.layers.3d", backdrop = backdrop)
-                GlasmioMenuSeparator()
-                GlasmioMenuItem("应用设置", { close(); a.openWorkspace("settings") },
-                    systemName = "gearshape", backdrop = backdrop)
-                GlasmioMenuItem("内核信息", { close(); a.engineInfo() },
-                    systemName = "cpu", backdrop = backdrop)
-                GlasmioMenuItem("设为默认浏览器", { close(); a.defaultBrowser() },
-                    systemName = "safari", backdrop = backdrop)
-                GlasmioMenuSeparator()
-                GlasmioMenuItem("关闭浏览器", { close(); a.confirmCloseBrowser() },
-                    destructive = true, systemName = "xmark.circle", backdrop = backdrop)
+                QuarkBarIcon(
+                    icon = "square.grid.2x2",
+                    label = "网页工具",
+                    onClick = a::toolsSheet,
+                )
+                GlasmioMenu(
+                    expanded = menuOpen,
+                    onExpandedChange = { menuOpen = it },
+                    itemCount = 9,
+                    backdrop = rememberCanvasBackdrop(colors.groupedBackground),
+                    keepAnchorVisible = true,
+                    morphFromAnchor = false,
+                    menuWidth = 216.dp,
+                    expandFromAnchor = Alignment.End,
+                    viewportBounds = menuViewport,
+                    separatorCount = 2,
+                    anchor = { open ->
+                        QuarkBarIcon(icon = "ellipsis", label = "浏览器菜单", onClick = open)
+                    },
+                ) { backdrop, close ->
+                    val slot = Profiles.slot(a)
+                    GlasmioMenuItem("切换环境", { close(); EnvironmentSwitcherUi.show(a) },
+                        systemName = "arrow.left.arrow.right", backdrop = backdrop)
+                    GlasmioMenuItem("环境概览", {
+                        close()
+                        EnvironmentSwitcherUi.open(a, ProfileCatalog.get(a).item(slot), "overview", true)
+                    }, systemName = "square.text.square", backdrop = backdrop)
+                    GlasmioMenuItem(if (PocketRustCore.isNativeActive()) "导出 PCENV.v2" else "导出 PCENV.v1",
+                        { close(); a.showBundleExport() },
+                        systemName = "arrow.up.document", backdrop = backdrop)
+                    GlasmioMenuItem("桌面快捷方式", { close(); a.pinCurrentEnvironmentShortcut() },
+                        systemName = "plus.app", backdrop = backdrop)
+                    GlasmioMenuItem("环境管理", { close(); a.showEnvironments() },
+                        systemName = "square.3.layers.3d", backdrop = backdrop)
+                    GlasmioMenuSeparator()
+                    GlasmioMenuItem("应用设置", { close(); a.openWorkspace("settings") },
+                        systemName = "gearshape", backdrop = backdrop)
+                    GlasmioMenuItem("内核信息", { close(); a.engineInfo() },
+                        systemName = "cpu", backdrop = backdrop)
+                    GlasmioMenuItem("设为默认浏览器", { close(); a.defaultBrowser() },
+                        systemName = "safari", backdrop = backdrop)
+                    GlasmioMenuSeparator()
+                    GlasmioMenuItem("关闭浏览器", { close(); a.confirmCloseBrowser() },
+                        destructive = true, systemName = "xmark.circle", backdrop = backdrop)
+                }
             }
         }
     }
 
     fun showFind() {
+        a.setTopBarAutoHidden(false)
         ReferenceUi.animateSlideVisibility(a.findBar, true, -8f)
         findFocus++
     }

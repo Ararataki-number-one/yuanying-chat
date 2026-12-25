@@ -191,7 +191,7 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     val reduce = AppAppearance.reduceTransparency()
     val accent = when {
         warm -> Color(0xFF8C4918)
-        dark && reduce -> Color(0xFF409CFF)
+        dark && reduce -> Color(0xFF5CAEFE)
         dark -> Color(0xFF0A84FF)
         else -> Color(0xFF007AFF)
     }

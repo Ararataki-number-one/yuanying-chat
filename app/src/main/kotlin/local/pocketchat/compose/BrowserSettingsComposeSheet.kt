@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 private data class BrowserSettingsSnapshot(
     val home: String,
     val restore: Boolean,
+    val autoHideTopBar: Boolean,
     val favorites: List<BrowserHomePresets.CustomSite>,
     val spaceTitle: String,
     val engineVersion: String,
@@ -39,6 +40,7 @@ internal object BrowserSettingsComposeSheet {
             var favorites by remember { mutableStateOf<List<BrowserHomePresets.CustomSite>>(emptyList()) }
             var home by remember { mutableStateOf(BrowserHomePresets.CHATGPT.url) }
             var restore by remember { mutableStateOf(true) }
+            var autoHideTopBar by remember { mutableStateOf(true) }
             var manual by remember { mutableStateOf(false) }
             var saving by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf("") }
@@ -47,6 +49,7 @@ internal object BrowserSettingsComposeSheet {
                     BrowserSettingsSnapshot(
                         home = BrowserPreferences.home(profile),
                         restore = BrowserPreferences.restoreTabs(profile),
+                        autoHideTopBar = BrowserPreferences.autoHideTopBar(a),
                         favorites = BrowserPreferences.customHomeSites(a).toList(),
                         spaceTitle = Profiles.display(a, identity.slot),
                         engineVersion = BrowserActivity.providerVersion(),
@@ -55,6 +58,7 @@ internal object BrowserSettingsComposeSheet {
                 favorites = snap.favorites
                 home = snap.home
                 restore = snap.restore
+                autoHideTopBar = snap.autoHideTopBar
                 manual = presets.none { it.url == snap.home }
                 spaceTitle = snap.spaceTitle
                 engineVersion = snap.engineVersion
@@ -162,8 +166,14 @@ internal object BrowserSettingsComposeSheet {
                         }
                     }
                 }
-                PocketSheetGroupTitle(s("启动时", "On startup"))
+                PocketSheetGroupTitle(s("浏览与启动", "Browsing and startup"))
                 PocketSheetGroupedList {
+                    SettingsToggle(
+                        s("下滑网页自动收起顶栏", "Auto-hide top bar on scroll"),
+                        autoHideTopBar,
+                        s("向下滚动网页时自动隐藏顶部栏，释放完整阅读视野", "Hide the top bar while scrolling down for more reading space"),
+                        first = true,
+                    ) { if (loaded && !saving) autoHideTopBar = it }
                     SettingsToggle(s("恢复上次标签页", "Restore tabs"), restore,
                         s("仅应用于此环境", "Only for this space")) { if (loaded && !saving) restore = it }
                 }
@@ -177,6 +187,7 @@ internal object BrowserSettingsComposeSheet {
                         return@SettingsPrimary
                     }
                     val tabs = restore
+                    val autoHide = autoHideTopBar
                     saving = true
                     scope.launch {
                         val ok = try {
@@ -184,6 +195,7 @@ internal object BrowserSettingsComposeSheet {
                                 ProfileCatalog.get(a).withIdentity(identity) {
                                     val savedHome = BrowserPreferences.saveHome(profile, address)
                                     val savedTabs = BrowserPreferences.saveRestoreTabs(profile, tabs)
+                                    BrowserPreferences.saveAutoHideTopBar(a, autoHide)
                                     savedHome && savedTabs
                                 }
                             }
@@ -192,7 +204,10 @@ internal object BrowserSettingsComposeSheet {
                         } catch (_: Exception) { false }
                         saving = false
                         if (ok) {
-                            if (!tabs && a is BrowserActivity) a.library?.clearSavedTabs()
+                            if (a is BrowserActivity) {
+                                if (!tabs) a.library?.clearSavedTabs()
+                                a.syncAutoHideTopBar()
+                            }
                             close()
                             refresh?.run()
                         } else {

@@ -152,7 +152,7 @@ final class BrowserToolbarUi {
   static final class NavigationBar extends FrameLayout {
     NavigationBar(BrowserActivity activity){
       super(activity);
-      addView(activity.chrome.footer(),new FrameLayout.LayoutParams(-1,activity.dp(52)));
+      addView(activity.chrome.footer(),new FrameLayout.LayoutParams(-1,activity.dp(46)));
       setClipChildren(false);setClipToPadding(false);
       setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     }

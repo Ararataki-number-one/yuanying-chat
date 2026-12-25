@@ -27,6 +27,9 @@ public class BrowserActivity extends ThemedActivity {
   BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand,networkDivider;boolean keyboardVisible,fullscreenMode,routeReady;
   String orientationMode=BrowserOrientationPolicy.MODE_AUTO;
   boolean pullToRefreshEnabled=true;
+  boolean autoHideTopBarEnabled=true;
+  private boolean topBarAutoHidden;
+  private int expandedTopBarHeightPx;
   private Runnable hideGestureHudTask;
   private Runnable hideNoticeTask;
   private android.animation.ObjectAnimator progressAnimator;
@@ -70,7 +73,7 @@ public class BrowserActivity extends ThemedActivity {
     int lastDesktopW,lastDesktopH,crashRecoveryCount,bindingRetryCount;
     long lastCrashRecoveryMono;
     Tab openerTab;
-    boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied,googleAuthCompatActive,rendererUnresponsive,surfaceResumed;
+    boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied,googleAuthCompatActive,rendererUnresponsive,surfaceResumed,scrollListenerAttached;
     Boolean lastSyncedDarkMode;
     float lastAppliedZoom=Float.NaN;
     Runnable pendingThumbCapture,pendingThumbSettledCapture,pendingAuthTransition;
@@ -156,6 +159,7 @@ public class BrowserActivity extends ThemedActivity {
     adBlockWhitelist=BrowserPreferences.adBlockWhitelist(this);
     orientationMode=BrowserPreferences.orientationMode(this);
     pullToRefreshEnabled=BrowserPreferences.pullToRefresh(this);
+    autoHideTopBarEnabled=BrowserPreferences.autoHideTopBar(this);
     applyRequestedOrientation();
     viewport=new BrowserViewportController(this,fingerprintMain);
     buildUi();
@@ -276,7 +280,8 @@ public class BrowserActivity extends ThemedActivity {
     address.setPadding(dp(12),dp(8),dp(14),dp(8));
     GlassMotion.press(address,false);
     LinearLayout topHeader=DesignUi.column(this);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
-    int initBarH=dp(46+Math.round(Math.max(0f,getResources().getConfiguration().fontScale-1f)*28f));
+    int initBarH=dp(42+Math.round(Math.max(0f,getResources().getConfiguration().fontScale-1f)*28f));
+    expandedTopBarHeightPx=initBarH;
     topBar=DesignUi.row(this);topBar.setGravity(Gravity.CENTER_VERTICAL);topBar.setMinimumHeight(initBarH);topBar.setClipChildren(false);topBar.setClipToPadding(false);
     environmentName=ReferenceUi.text(this,Profiles.display(this,Profiles.slot(this)),14,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
     environmentName.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
@@ -502,9 +507,74 @@ public class BrowserActivity extends ThemedActivity {
     return new ReferenceUi.AdaptiveSurface(this,radiusDp,lightBg,0xf2171a21,lightStroke,0x24ffffff,Math.max(1,dp(1)));
   }
 
+  void syncAutoHideTopBar(){
+    autoHideTopBarEnabled=BrowserPreferences.autoHideTopBar(this);
+    if(!autoHideTopBarEnabled)setTopBarAutoHidden(false);
+  }
+
+  boolean isTopBarAutoHidden(){return topBarAutoHidden;}
+
+  void setTopBarAutoHidden(boolean hidden){
+    if(destroyed||identityHeader==null)return;
+    boolean target=hidden&&autoHideTopBarEnabled&&!fullscreenMode
+        &&(findBar==null||findBar.getVisibility()!=View.VISIBLE);
+    if(topBarAutoHidden==target)return;
+    topBarAutoHidden=target;
+    chrome.setTopBarHidden(target);
+    if(topBar!=null)topBar.animate().cancel();
+    if(networkDivider!=null)networkDivider.animate().cancel();
+    if(fullscreenMode){
+      identityHeader.setVisibility(View.GONE);
+      return;
+    }
+    if(target){
+      if(ReferenceUi.animationsEnabled()&&identityHeader.getVisibility()==View.VISIBLE){
+        if(topBar!=null){
+          topBar.animate().alpha(0f).translationY(-dp(12)).setDuration(145)
+              .setInterpolator(ReferenceUi.SPRING_OUT)
+              .withEndAction(()->{
+                if(!destroyed&&topBarAutoHidden&&identityHeader!=null){
+                  identityHeader.setVisibility(View.GONE);
+                  if(topBar!=null){topBar.setAlpha(1f);topBar.setTranslationY(0f);}
+                  if(networkDivider!=null)networkDivider.setAlpha(0.55f);
+                }
+              }).start();
+        }else{
+          identityHeader.setVisibility(View.GONE);
+        }
+        if(networkDivider!=null){
+          networkDivider.animate().alpha(0f).setDuration(120).start();
+        }
+      }else{
+        identityHeader.setVisibility(View.GONE);
+        if(topBar!=null){topBar.setAlpha(1f);topBar.setTranslationY(0f);}
+        if(networkDivider!=null)networkDivider.setAlpha(0.55f);
+      }
+    }else{
+      boolean wasGone=identityHeader.getVisibility()!=View.VISIBLE;
+      identityHeader.setVisibility(View.VISIBLE);
+      if(ReferenceUi.animationsEnabled()){
+        if(topBar!=null){
+          if(wasGone){topBar.setAlpha(0f);topBar.setTranslationY(-dp(12));}
+          topBar.animate().alpha(1f).translationY(0f).setDuration(190)
+              .setInterpolator(ReferenceUi.SPRING_OUT).start();
+        }
+        if(networkDivider!=null){
+          if(wasGone)networkDivider.setAlpha(0f);
+          networkDivider.animate().alpha(0.55f).setDuration(170).start();
+        }
+      }else{
+        if(topBar!=null){topBar.setAlpha(1f);topBar.setTranslationY(0f);}
+        if(networkDivider!=null)networkDivider.setAlpha(0.55f);
+      }
+    }
+  }
+
   void updateBrowserBar(){
     if(inspector!=null)inspector.layout();
     if(fullscreenMode){
+      if(topBar!=null)topBar.animate().cancel();
+      if(networkDivider!=null)networkDivider.animate().cancel();
       if(identityHeader!=null)identityHeader.setVisibility(View.GONE);
       if(networkBand!=null)networkBand.setVisibility(View.GONE);
       if(browserBar!=null)browserBar.setVisibility(View.GONE);
@@ -515,7 +585,7 @@ public class BrowserActivity extends ThemedActivity {
       if(progress!=null)progress.setVisibility(View.GONE);
       return;
     }
-    if(identityHeader!=null)identityHeader.setVisibility(View.VISIBLE);
+    if(identityHeader!=null)identityHeader.setVisibility(topBarAutoHidden?View.GONE:View.VISIBLE);
     if(networkBand!=null)networkBand.setVisibility(View.VISIBLE);
     if(noticePill!=null&&notice!=null&&notice.getText().length()>0&&noticePill.getVisibility()!=View.VISIBLE)ReferenceUi.animateSlideVisibility(noticePill,true,-8f);
     if(networkUi!=null)networkUi.renderCongestionBar();
@@ -841,7 +911,8 @@ public class BrowserActivity extends ThemedActivity {
       hDp=Math.round(getResources().getDisplayMetrics().heightPixels/d);
     }
     int fontExtra=Math.round(Math.max(0f,cfg.fontScale-1f)*28f);
-    int barH=dp(BrowserOrientationPolicy.topBarHeightDp(wDp,hDp)+fontExtra);
+    int barH=dp(Math.max(36,BrowserOrientationPolicy.topBarHeightDp(wDp,hDp)-4)+fontExtra);
+    expandedTopBarHeightPx=barH;
     if(topBar!=null){
       topBar.setMinimumHeight(barH);
       ViewGroup.LayoutParams lp=topBar.getLayoutParams();
@@ -886,7 +957,7 @@ public class BrowserActivity extends ThemedActivity {
   void go(String input){
     try{
       String url=BrowserAddressPolicy.normalizeInput(input==null||input.trim().isEmpty()?BrowserPreferences.home(this):input);
-      hideKeyboard();closeFind();
+      hideKeyboard();closeFind();setTopBarAutoHidden(false);
       Tab tab=selected;
       if(tab==null){newTab(url);return;}
       CefriumBrowser view=tab.web;
@@ -1200,7 +1271,7 @@ public class BrowserActivity extends ThemedActivity {
   void sitePermissions(){BrowserSheetsUi.showSitePermissions(this);}
   void defaultBrowser(){if(actionsUi!=null)actionsUi.defaultBrowser();}
   void external(String url){BrowserSheetsUi.showExternalLinkConfirm(this,url);}
-  void openAddressDialog(){if(actionsUi!=null)actionsUi.openAddressDialog();}
+  void openAddressDialog(){setTopBarAutoHidden(false);if(actionsUi!=null)actionsUi.openAddressDialog();}
   void dismissAddressDialog(){if(actionsUi!=null)actionsUi.dismissAddressDialog();}
   void share(){if(actionsUi!=null)actionsUi.share();}
   void focusAddress(){openAddressDialog();}
@@ -1233,6 +1304,10 @@ public class BrowserActivity extends ThemedActivity {
   void exitFullscreenMode(){
     if(!fullscreenMode)return;
     fullscreenMode=false;
+    topBarAutoHidden=false;
+    chrome.setTopBarHidden(false);
+    if(topBar!=null){topBar.animate().cancel();topBar.setAlpha(1f);topBar.setTranslationY(0f);}
+    if(networkDivider!=null){networkDivider.animate().cancel();networkDivider.setAlpha(0.55f);}
     if(web()!=null&&!web().isClosed())try{web().exitFullscreen();}catch(RuntimeException ignored){}
     applyImmersiveSystemBars(false);
     applyRequestedOrientation();
@@ -1275,6 +1350,7 @@ public class BrowserActivity extends ThemedActivity {
     }
     pausedAtMono=0;
     syncDarkMode();
+    syncAutoHideTopBar();
     refreshEnvironmentLabel();
     CefriumBrowser activeView=web();
     if(selected!=null&&activeView!=null&&!activeView.isClosed()&&surfaceBinder!=null){
@@ -1371,6 +1447,8 @@ public class BrowserActivity extends ThemedActivity {
     clearHeartbeat();destroyed=true;
     if(tabController!=null)tabController.cancelBackgroundTrim();
     if(progressAnimator!=null){progressAnimator.cancel();progressAnimator=null;}
+    if(topBar!=null)topBar.animate().cancel();
+    if(networkDivider!=null)networkDivider.animate().cancel();
     if(progress!=null)progress.animate().cancel();
     if(noticePill!=null)noticePill.animate().cancel();
     if(notice!=null)notice.animate().cancel();

@@ -20,6 +20,11 @@ import com.cefrium.CefriumResourceInterceptor;
 import com.cefrium.CefriumSslError;
 import java.util.ArrayList;
 import java.util.List;
+import org.chromium.cc.mojom.RootScrollOffsetUpdateFrequency;
+import org.chromium.components.embedder_support.view.ContentView;
+import org.chromium.content_public.browser.GestureListenerManager;
+import org.chromium.content_public.browser.GestureStateListener;
+import org.chromium.content_public.browser.WebContents;
 
 /**
  * Owns Chromium surface creation, fail-closed resource interception, navigation/chrome client wiring,
@@ -134,6 +139,86 @@ final class BrowserSurfaceBinder {
     }catch(RuntimeException ignored){}
   }
 
+  private static ContentView findContentView(View view){
+    if(view instanceof ContentView)return (ContentView)view;
+    if(view instanceof ViewGroup){
+      ViewGroup group=(ViewGroup)view;
+      for(int i=0;i<group.getChildCount();i++){
+        ContentView hit=findContentView(group.getChildAt(i));
+        if(hit!=null)return hit;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Attaches a native Chromium GestureStateListener to WebContents so top-bar auto-hide
+   * tracks real webpage scroll direction even on Android 15+ InputOnViz (where touch events
+   * transfer directly to ChromeInputSurfaceControl) with zero JS injection or CDP overhead.
+   */
+  void attachScrollObserver(BrowserActivity.Tab tab,CefriumBrowser view){
+    if(a.destroyed||tab==null||view==null||view.isClosed()||tab.scrollListenerAttached)return;
+    try{
+      ContentView contentView=findContentView(view.getSurfaceContainer());
+      if(contentView==null)return;
+      WebContents wc=contentView.getWebContents();
+      if(wc==null)return;
+      GestureListenerManager glm=GestureListenerManager.fromWebContents(wc);
+      if(glm==null)return;
+      final GestureStateListener listener=new GestureStateListener(){
+        private int lastScrollY=-1;
+        private int accumDy=0;
+        private long lastToggleMono=0L;
+
+        @Override public void onScrollStarted(int scrollOffsetY,int scrollExtentY,boolean isDirectionUp){
+          lastScrollY=scrollOffsetY;
+          accumDy=0;
+        }
+
+        @Override public void onScrollOffsetOrExtentChanged(int scrollOffsetY,int scrollExtentY){
+          if(!a.live(tab,view)||tab!=a.selected||!a.autoHideTopBarEnabled||a.fullscreenMode)return;
+          if(lastScrollY<0){
+            lastScrollY=scrollOffsetY;
+            return;
+          }
+          int dy=scrollOffsetY-lastScrollY;
+          lastScrollY=scrollOffsetY;
+          if(dy==0)return;
+          if(scrollOffsetY<=a.dp(10)){
+            accumDy=0;
+            if(a.isTopBarAutoHidden())a.setTopBarAutoHidden(false);
+            return;
+          }
+          if((dy>0&&accumDy<0)||(dy<0&&accumDy>0))accumDy=dy;
+          else accumDy+=dy;
+          long now=SystemClock.elapsedRealtime();
+          if(accumDy>=a.dp(24)&&scrollOffsetY>a.dp(24)){
+            if(!a.isTopBarAutoHidden()&&now-lastToggleMono>=200L){
+              lastToggleMono=now;
+              accumDy=0;
+              a.setTopBarAutoHidden(true);
+            }
+          }else if(accumDy<=-a.dp(20)){
+            if(a.isTopBarAutoHidden()&&now-lastToggleMono>=200L){
+              lastToggleMono=now;
+              accumDy=0;
+              a.setTopBarAutoHidden(false);
+            }
+          }
+        }
+
+        @Override public void onScrollEnded(int scrollOffsetY,int scrollExtentY){
+          lastScrollY=scrollOffsetY;
+          if(a.live(tab,view)&&tab==a.selected&&scrollOffsetY<=a.dp(10)&&a.isTopBarAutoHidden()){
+            a.setTopBarAutoHidden(false);
+          }
+        }
+      };
+      glm.addListener(listener,RootScrollOffsetUpdateFrequency.ALL_UPDATES);
+      tab.scrollListenerAttached=true;
+    }catch(Throwable ignored){}
+  }
+
   void resumeTabSurface(BrowserActivity.Tab tab,CefriumBrowser view){
     if(a.destroyed||tab==null||view==null||view.isClosed())return;
     try{
@@ -141,6 +226,7 @@ final class BrowserSurfaceBinder {
         tab.surfaceResumed=true;
         view.onResume();
       }
+      attachScrollObserver(tab,view);
       focusWebSurface(view);
       ChromiumFingerprintRuntime.nudgeSurfaceComposite(view);
     }catch(RuntimeException ignored){}
@@ -214,6 +300,7 @@ final class BrowserSurfaceBinder {
       }else{
         a.applyDesktopPresentation(tab,view,tab.desktop,true,false,null);
       }
+      attachScrollObserver(tab,view);
     }catch(Exception failure){a.failFingerprintSurface(tab,view,failure);return false;}
 
     view.setResourceInterceptor(new CefriumResourceInterceptor(){
@@ -318,11 +405,13 @@ final class BrowserSurfaceBinder {
           return;
         }
         a.ensureFingerprintBinding(tab);
+        attachScrollObserver(tab,source);
         a.syncDesktopViewport(tab,source,false);
         if(tab==a.selected){a.message("");a.updateChrome();}
       }
       @Override public void onDocumentAvailable(CefriumBrowser source){
         if(!a.live(tab,source))return;
+        attachScrollObserver(tab,source);
         String curUrl=BrowserActivity.safeUrl(source);
         if(BrowserAddressPolicy.allowed(curUrl)){
           if(!curUrl.equals(tab.url)){

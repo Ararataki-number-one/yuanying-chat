@@ -170,7 +170,7 @@ final class BrowserTabController {
 
   void select(BrowserActivity.Tab tab){
     if(a.selected==tab)return;
-    a.exitFullscreenMode();a.closeFind();a.invalidateFingerprintObservation();
+    a.exitFullscreenMode();a.closeFind();a.setTopBarAutoHidden(false);a.invalidateFingerprintObservation();
     a.lastProgressValue=-1;
     if(a.selected!=null){
       BrowserActivity.Tab leaving=a.selected;
@@ -831,7 +831,7 @@ final class BrowserTabController {
     }
     try{
       boolean canSerialize=!tab.loading&&!tab.failed&&tab.committedPage&&(tab.canGoBack||tab.canGoForward)&&BrowserAddressPolicy.allowed(BrowserActivity.safeUrl(view));
-      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.desktopMetricsApplied=false;tab.lastDesktopOrigin="";tab.rendererUnresponsive=false;tab.surfaceResumed=false;tab.bindingRetryCount=0;tab.lastSyncedDarkMode=null;tab.lastViewportSignature="";tab.lastZoomHost="";tab.generation++;
+      tab.web=null;tab.loading=false;tab.canGoBack=false;tab.canGoForward=false;tab.committedPage=false;tab.restoringNavigation=false;tab.desktopMetricsApplied=false;tab.lastDesktopOrigin="";tab.rendererUnresponsive=false;tab.surfaceResumed=false;tab.scrollListenerAttached=false;tab.bindingRetryCount=0;tab.lastSyncedDarkMode=null;tab.lastViewportSignature="";tab.lastZoomHost="";tab.generation++;
       a.files.unbind(view);a.permissions.onNavigation(view);
       if(!view.isClosed()){
         if(canSerialize){

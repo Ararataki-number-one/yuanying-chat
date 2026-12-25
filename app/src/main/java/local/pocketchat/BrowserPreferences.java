@@ -16,6 +16,12 @@ final class BrowserPreferences {
   static final String KEY_AD_BLOCK_WHITELIST="browserAdBlockWhitelist";
   static final String KEY_ORIENTATION_MODE="browserOrientationMode";
   static final String KEY_PULL_TO_REFRESH="browserPullToRefresh";
+  static final String KEY_AUTO_HIDE_TOP_BAR="browserAutoHideTopBar";
+  static final String KEY_TOOLS_PINNED="browserToolsPinned";
+  static final String KEY_TOOLS_SECONDARY="browserToolsSecondary";
+  static final String KEY_TABS_VIEW_MODE="browserTabsViewMode";
+  static final String TABS_MODE_GRID="grid";
+  static final String TABS_MODE_LIST="list";
   static final float ZOOM_MIN=0.50f,ZOOM_MAX=2.50f,ZOOM_DEFAULT=1.00f;
   private BrowserPreferences() {}
   private static SharedPreferences preferences(Context context){return context.getSharedPreferences("chat",Context.MODE_PRIVATE);}
@@ -71,6 +77,42 @@ final class BrowserPreferences {
   static boolean savePullToRefresh(Context context,boolean enabled){
     try{return preferences(context).edit().putBoolean(KEY_PULL_TO_REFRESH,enabled).commit();}
     catch(RuntimeException unavailable){return false;}
+  }
+  static boolean autoHideTopBar(Context context){
+    try{return AppSettings.bool(context,KEY_AUTO_HIDE_TOP_BAR,true);}
+    catch(RuntimeException ignored){return true;}
+  }
+  static void saveAutoHideTopBar(Context context,boolean enabled){
+    try{AppSettings.put(context,KEY_AUTO_HIDE_TOP_BAR,String.valueOf(enabled));}
+    catch(RuntimeException ignored){}
+  }
+  static String toolsPinnedRaw(Context context){
+    try{return AppSettings.get(context,KEY_TOOLS_PINNED,"");}
+    catch(RuntimeException ignored){return "";}
+  }
+  static String toolsSecondaryRaw(Context context){
+    try{return AppSettings.get(context,KEY_TOOLS_SECONDARY,"");}
+    catch(RuntimeException ignored){return "";}
+  }
+  static void saveToolsOrder(Context context,String pinnedCsv,String secondaryCsv){
+    try{
+      AppSettings.put(context,KEY_TOOLS_PINNED,pinnedCsv==null?"":pinnedCsv);
+      AppSettings.put(context,KEY_TOOLS_SECONDARY,secondaryCsv==null?"":secondaryCsv);
+    }catch(RuntimeException ignored){}
+  }
+  static void resetToolsOrder(Context context){
+    saveToolsOrder(context,"","");
+  }
+  static String tabsViewMode(Context context){
+    try{
+      String raw=AppSettings.get(context,KEY_TABS_VIEW_MODE,TABS_MODE_GRID);
+      return TABS_MODE_LIST.equals(raw)?TABS_MODE_LIST:TABS_MODE_GRID;
+    }catch(RuntimeException ignored){return TABS_MODE_GRID;}
+  }
+  static void saveTabsViewMode(Context context,String mode){
+    String normalized=TABS_MODE_LIST.equals(mode)?TABS_MODE_LIST:TABS_MODE_GRID;
+    try{AppSettings.put(context,KEY_TABS_VIEW_MODE,normalized);}
+    catch(RuntimeException ignored){}
   }
   static boolean restoreTabs(Context context){
     try{

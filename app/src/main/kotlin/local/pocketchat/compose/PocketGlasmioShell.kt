@@ -420,16 +420,15 @@ internal fun PocketGlasmioScaffold(
                                             if (reduce) {
                                                 Brush.verticalGradient(
                                                     0.0f to Color.Transparent,
-                                                    0.28f to canvas.copy(alpha = 0.88f),
-                                                    0.50f to canvas,
+                                                    0.24f to canvas.copy(alpha = 0.90f),
+                                                    0.44f to canvas,
                                                     1.0f to canvas,
                                                 )
                                             } else {
                                                 Brush.verticalGradient(
                                                     0.0f to Color.Transparent,
-                                                    0.28f to canvas.copy(alpha = 0.85f),
-                                                    0.48f to canvas.copy(alpha = 0.98f),
-                                                    0.55f to canvas,
+                                                    0.24f to canvas.copy(alpha = 0.88f),
+                                                    0.42f to canvas,
                                                     1.0f to canvas,
                                                 )
                                             }
@@ -438,7 +437,7 @@ internal fun PocketGlasmioScaffold(
                                             Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
-                                                .height(clearance + 28.dp)
+                                                .height(clearance + 44.dp)
                                                 .background(bottomScrim)
                                         )
                                     }
