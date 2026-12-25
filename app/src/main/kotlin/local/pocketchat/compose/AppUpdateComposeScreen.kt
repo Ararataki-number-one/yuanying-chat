@@ -275,23 +275,25 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                 if (status.bytes > 0) " · " + mb(status.bytes) + " MB" else ""
             else -> s("检查更新", "Check for updates")
         }
+        val primaryAction: () -> Unit = {
+            when {
+                status.receiving -> host.action("pause")
+                status.resume -> host.action("resume")
+                status.ready -> host.verifyForInstall(status.uri)
+                status.phase == "available" -> host.action("download")
+                else -> host.action("check")
+            }
+        }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (active || primary != null) GlasmioCard(Modifier.fillMaxWidth()) {
+            if (active) GlasmioCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (active) ProgressReadout(status, s)
+                    ProgressReadout(status, s)
                     if (primary != null) GlasmioButton(
-                        onClick = {
-                            when {
-                                status.receiving -> host.action("pause")
-                                status.resume -> host.action("resume")
-                                status.ready -> host.verifyForInstall(status.uri)
-                                status.phase == "available" -> host.action("download")
-                                else -> host.action("check")
-                            }
-                        }, emphasis = GlassEmphasis.Prominent, size = GlasmioButtonSize.Large,
+                        onClick = primaryAction,
+                        emphasis = GlassEmphasis.Prominent, size = GlasmioButtonSize.Large,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(primary) }
-                    if (active) GlasmioButton(onClick = {
+                    GlasmioButton(onClick = {
                         confirmation = Confirmation(
                             s("取消下载？", "Cancel download?"),
                             s("这会删除本次下载的临时文件。若想稍后继续，请选择暂停。", "This removes the partial download. Pause instead to keep it."),
@@ -299,6 +301,12 @@ internal class AppUpdateComposeScreen(private val host: AppUpdateActivity) {
                         ) { host.action("cancel") }
                     }, destructive = true, modifier = Modifier.fillMaxWidth()) { Text(s("取消下载", "Cancel download")) }
                 }
+            } else if (primary != null) {
+                GlasmioButton(
+                    onClick = primaryAction,
+                    emphasis = GlassEmphasis.Prominent, size = GlasmioButtonSize.Large,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(primary) }
             }
             RoutePreference(status, s)
         }

@@ -37,10 +37,12 @@ internal fun NetworkNote(text: String, problem: Boolean = false, mono: Boolean =
 
 @Composable
 internal fun NetworkSubmit(title: String, busy: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+    val active = !busy && enabled
+    val disabledColor = disabledActionTextColor(LocalGlassColors.current)
     GlasmioButton(onClick = action, modifier = Modifier.fillMaxWidth(), size = GlasmioButtonSize.Large,
-        enabled = !busy && enabled, emphasis = GlassEmphasis.Prominent) {
+        enabled = active, emphasis = GlassEmphasis.Prominent) {
         if (busy) GlasmioProgressIndicator(size = 18.dp)
-        Text(title)
+        if (active) Text(title) else Text(title, color = disabledColor)
     }
 }
 

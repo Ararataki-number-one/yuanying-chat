@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
 
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
@@ -84,21 +85,42 @@ internal object DnsLeakComposeSheet {
                         }
                     }
                 }
+                val colors = LocalGlassColors.current
                 PocketSheetGroupedList {
                     PocketSwitchPreference(title = { Text("强制代理远端解析") }, checked = remote,
                         onCheckedChange = { remote = it; report = null }, switchContentDescription = "远端解析",
                         isEnabled = !testing && !saving, showTopSeparator = false)
-                    listOf(Policy.MODE_AUTO, Policy.MODE_CLOUDFLARE, Policy.MODE_GOOGLE, Policy.MODE_QUAD9, Policy.MODE_CUSTOM).forEach { id ->
-                        GlasmioListRow(Policy.modeLabel(id), systemName = if (mode == id) "checkmark" else "circle",
-                            onClick = { if (!testing && !saving) { mode = id; report = null } })
+                }
+                Column {
+                    PocketSheetGroupTitle("加密 DNS（DoH）")
+                    PocketSheetGroupedList {
+                        listOf(Policy.MODE_AUTO, Policy.MODE_CLOUDFLARE, Policy.MODE_GOOGLE, Policy.MODE_QUAD9, Policy.MODE_CUSTOM)
+                            .forEachIndexed { idx, id ->
+                                val selected = mode == id
+                                GlasmioListRow(
+                                    Policy.modeLabel(id),
+                                    showTopSeparator = idx > 0,
+                                    showDisclosure = false,
+                                    leading = {
+                                        SfIcon(
+                                            if (selected) "checkmark.circle.fill" else "circle",
+                                            null,
+                                            size = 20.dp,
+                                            tint = if (selected) colors.accent else colors.tertiaryContent,
+                                        )
+                                    },
+                                    onClick = { if (!testing && !saving) { mode = id; report = null } },
+                                )
+                            }
+                        if (mode == Policy.MODE_CUSTOM) GlasmioTextField(custom, { custom = it.trim(); report = null },
+                            enabled = !testing && !saving, placeholder = "公网 HTTPS DoH 地址", modifier = Modifier.fillMaxWidth().padding(12.dp))
                     }
-                    if (mode == Policy.MODE_CUSTOM) GlasmioTextField(custom, { custom = it.trim(); report = null },
-                        enabled = !testing && !saving, placeholder = "公网 HTTPS DoH 地址", modifier = Modifier.fillMaxWidth().padding(12.dp))
                 }
                 if (!route.internalCore) NetworkNote("外部 VPN 或系统 DNS 不受内置 DoH 设置控制。")
                 val errMsg = if (valid) error else "请输入有效的公网 HTTPS 地址"
                 if (errMsg.isNotBlank()) NetworkNote(errMsg, true)
-                NetworkSubmit("保存 DNS 设置", saving, valid && !testing) {
+                val dirty = mode != initial.mode || custom != initial.customDoh || remote != initial.forceRemote
+                val saveAction: () -> Unit = {
                     saving = true
                     val config = Triple(mode, custom, remote)
                     DnsLeakUi.WORKER.execute {
@@ -109,6 +131,22 @@ internal object DnsLeakComposeSheet {
                                 if (ok) { close(); saved?.run() } else error = "DNS 设置保存失败"
                             }
                         }
+                    }
+                }
+                if (dirty) {
+                    NetworkSubmit("保存 DNS 设置", saving, valid && !testing, saveAction)
+                } else {
+                    val saveActive = !saving && valid && !testing
+                    val disabledColor = disabledActionTextColor(colors)
+                    GlasmioButton(
+                        onClick = saveAction,
+                        modifier = Modifier.fillMaxWidth(),
+                        size = GlasmioButtonSize.Large,
+                        enabled = saveActive,
+                        emphasis = GlassEmphasis.Regular,
+                    ) {
+                        if (saving) GlasmioProgressIndicator(size = 18.dp)
+                        if (saveActive) Text("保存 DNS 设置") else Text("保存 DNS 设置", color = disabledColor)
                     }
                 }
             }

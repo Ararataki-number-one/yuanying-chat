@@ -67,8 +67,8 @@ import local.pocketchat.EnvironmentVaultCodec.Entry
 ) {
     val colors = LocalGlassColors.current
     var focused by remember { mutableStateOf(false) }
-    val shape = ContinuousRoundedRectangle(12.dp)
-    val stroke = if (focused) colors.accent.copy(alpha = 0.65f) else colors.separator
+    val shape = remember { ContinuousRoundedRectangle(12.dp) }
+    val stroke = pocketInputWellBorder(colors, focused)
     val family = if (monospace) FontFamily.Monospace else null
     val resolvedKeyboard = keyboardType ?: when {
         masked -> KeyboardType.Password
@@ -81,7 +81,7 @@ import local.pocketchat.EnvironmentVaultCodec.Entry
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(colors.groupedBackground)
+                .background(pocketInputWellFill(colors))
                 .border(if (focused) 1.dp else 0.5.dp, stroke, shape)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {

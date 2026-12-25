@@ -71,7 +71,7 @@ internal object FeedbackComposeSheet {
                     draft.suggestion, { draft.suggestion = it }, Modifier.fillMaxWidth()
                 )
                 Fields(s, draft) { error = "" }
-                SettingsNotice(s("版本号将附在反馈中。请勿填写密码、订阅链接或其他私密信息。",
+                SettingsNotice(s("版本号将附在反馈中，请勿填写密码、订阅链接等私密信息。",
                     "Your app version is included. Omit passwords, subscription links and other private information."))
                 PocketSheetGroupTitle(s("随附信息", "Include with feedback"))
                 PocketSheetGroupedList {
@@ -121,26 +121,55 @@ internal object FeedbackComposeSheet {
         val details = s("详细说明", "Description")
         PocketSheetGroupedList {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                FieldHeading(subject, draft.title.length, FeedbackReport.TITLE_LIMIT)
-                GlasmioTextField(
-                    value = draft.title, onValueChange = { draft.title = it.take(FeedbackReport.TITLE_LIMIT); edited() },
-                    placeholder = if (draft.suggestion) s("你希望增加什么功能？", "What would you like to add?")
-                        else s("遇到了什么问题？", "What went wrong?"),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = subject }
-                )
-                FieldHeading(details, draft.details.length, FeedbackReport.DETAIL_LIMIT)
-                // GlasmioTextField is single-line. Keep multiline editing and selection for the body.
-                LaunchedEffect(draft.details) { edited() }
-                var bodyFocused by remember { mutableStateOf(false) }
                 val wellShape = remember { ContinuousRoundedRectangle(12.dp) }
+                var titleFocused by remember { mutableStateOf(false) }
+                FieldHeading(subject, draft.title.length, FeedbackReport.TITLE_LIMIT)
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .clip(wellShape)
-                        .background(colors.groupedBackground)
+                        .background(pocketInputWellFill(colors))
+                        .border(
+                            if (titleFocused) 1.dp else 0.5.dp,
+                            pocketInputWellBorder(colors, titleFocused),
+                            wellShape,
+                        )
+                        .padding(12.dp),
+                ) {
+                    BasicTextField(
+                        value = draft.title,
+                        onValueChange = { draft.title = it.take(FeedbackReport.TITLE_LIMIT); edited() },
+                        singleLine = true,
+                        textStyle = IosTypography.body.copy(color = colors.content),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.fillMaxWidth()
+                            .onFocusChanged { titleFocused = it.isFocused }
+                            .semantics { contentDescription = subject },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        decorationBox = { field ->
+                            Box {
+                                if (draft.title.isEmpty()) Text(
+                                    if (draft.suggestion) s("你希望增加什么功能？", "What would you like to add?")
+                                    else s("遇到了什么问题？", "What went wrong?"),
+                                    color = colors.secondaryContent, style = IosTypography.body
+                                )
+                                field()
+                            }
+                        }
+                    )
+                }
+                FieldHeading(details, draft.details.length, FeedbackReport.DETAIL_LIMIT)
+                // GlasmioTextField is single-line. Keep multiline editing and selection for the body.
+                LaunchedEffect(draft.details) { edited() }
+                var bodyFocused by remember { mutableStateOf(false) }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(wellShape)
+                        .background(pocketInputWellFill(colors))
                         .border(
                             if (bodyFocused) 1.dp else 0.5.dp,
-                            if (bodyFocused) colors.accent.copy(alpha = 0.65f) else colors.separator,
+                            pocketInputWellBorder(colors, bodyFocused),
                             wellShape,
                         )
                         .padding(12.dp),
@@ -154,7 +183,7 @@ internal object FeedbackComposeSheet {
                         modifier = Modifier.fillMaxWidth()
                             .onFocusChanged { bodyFocused = it.isFocused }
                             .semantics { contentDescription = details },
-                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 4, maxHeightInLines = 8),
+                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         decorator = { field ->
                             Box {

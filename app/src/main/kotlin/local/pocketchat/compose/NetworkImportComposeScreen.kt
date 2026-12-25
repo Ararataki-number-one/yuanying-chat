@@ -185,10 +185,10 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
                                     .fillMaxWidth()
                                     .padding(12.dp)
                                     .clip(wellShape)
-                                    .background(colors.groupedBackground)
+                                    .background(pocketInputWellFill(colors))
                                     .border(
                                         if (pasteFocused) 1.dp else 0.5.dp,
-                                        if (pasteFocused) colors.accent.copy(alpha = 0.65f) else colors.separator,
+                                        pocketInputWellBorder(colors, pasteFocused),
                                         wellShape,
                                     )
                                     .padding(12.dp),
@@ -227,7 +227,10 @@ internal class NetworkImportComposeScreen(private val host: NetworkImportActivit
 
     @Composable
     private fun Primary(label: String, enabled: Boolean = true, action: () -> Unit) {
+        val disabledColor = disabledActionTextColor(LocalGlassColors.current)
         GlasmioButton(onClick = action, enabled = enabled, size = GlasmioButtonSize.Large,
-            emphasis = GlassEmphasis.Prominent, modifier = Modifier.fillMaxWidth()) { Text(label) }
+            emphasis = GlassEmphasis.Prominent, modifier = Modifier.fillMaxWidth()) {
+            if (enabled) Text(label) else Text(label, color = disabledColor)
+        }
     }
 }

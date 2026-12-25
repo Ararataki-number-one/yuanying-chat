@@ -46,7 +46,7 @@ internal object BrowserCookieComposeSheet {
                     })
                 }
                 PocketSheetGroupedList {
-                    SecretField("导入 JSON / Netscape", raw, multiline = true) { raw = it }
+                    SecretField("导入 JSON / Netscape", raw, multiline = true, placeholder = "粘贴 JSON 数组或 Netscape Cookie 文本") { raw = it }
                     GlasmioListRow("从剪贴板粘贴", onClick = { raw = BrowserCookieUi.readClipboard(a) })
                 }
                 NetworkNote(when {
@@ -71,12 +71,16 @@ internal object BrowserCookieComposeSheet {
                         }
                     }
                 }
+                val canClear = all.isNotEmpty()
+                val disabledColor = disabledActionTextColor(LocalGlassColors.current)
                 GlasmioButton({
                     PocketGlasmioDialogs.alert(a, "清空此环境全部 Cookie？", "将退出「$env」内全部网站，其他环境不受影响。", "清空", true) {
                         close()
                         BrowserCookieUi.clearAll(a)
                     }
-                }, destructive = true, modifier = Modifier.fillMaxWidth()) { Text("清空 Cookie") }
+                }, enabled = canClear, destructive = true, modifier = Modifier.fillMaxWidth()) {
+                    if (canClear) Text("清空 Cookie") else Text("清空 Cookie", color = disabledColor)
+                }
             }
         }
         BrowserCookieUi.fetchAllCookies(a, web) { if (live && !a.destroyed) loaded = it }

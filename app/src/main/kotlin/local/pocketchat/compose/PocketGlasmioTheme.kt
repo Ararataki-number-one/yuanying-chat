@@ -395,6 +395,21 @@ internal fun PocketGroupedFooter(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+internal fun disabledActionTextColor(colors: GlassColors): Color = when {
+    colors.isDark -> Color(0xFF8E8E93)
+    AppAppearance.warm() -> Color(0xFF7B6B5C)
+    else -> Color(0xFF6E6E73)
+}
+
+internal fun pocketInputWellFill(colors: GlassColors): Color =
+    if (colors.isDark) Color(0xFF141416) else colors.groupedBackground
+
+internal fun pocketInputWellBorder(colors: GlassColors, focused: Boolean): Color = when {
+    focused -> colors.accent.copy(alpha = 0.65f)
+    colors.isDark -> Color(0xFF3A3A3C)
+    else -> colors.separator
+}
+
 /** Card container for modal sheets that preserves Warm Sand parchment fill inside GlasmioBottomSheet. */
 @Composable
 internal fun PocketSheetCard(
