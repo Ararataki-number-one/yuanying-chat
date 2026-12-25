@@ -502,7 +502,7 @@ internal object BrowserTabsComposeSheet {
         val colors = LocalGlassColors.current
         val bg = if (colors.isDark) Color(0xFF242428) else colors.elevatedBackground
         val activeBg = if (colors.isDark) Color(0xFF3A3A40) else colors.groupedBackground
-        val activeIconTint = if (colors.isDark) Color(0xFF5EB0FF) else colors.accent
+        val activeIconTint = if (colors.isDark) Color(0xFF85C5FF) else colors.accent
         val hairline = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.6f)
         Row(
             Modifier

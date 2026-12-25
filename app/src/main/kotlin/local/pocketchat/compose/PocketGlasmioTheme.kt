@@ -275,7 +275,34 @@ internal fun PocketGlassPalette(content: @Composable () -> Unit) {
     }
 }
 
-internal enum class StatusTone { POSITIVE, WARNING, NEUTRAL }
+internal enum class StatusTone { POSITIVE, WARNING, DANGER, NEUTRAL }
+
+internal fun latencyToneForMs(ms: Int, failed: Boolean = false): StatusTone = when {
+    failed -> StatusTone.DANGER
+    ms <= 0 -> StatusTone.NEUTRAL
+    ms < 150 -> StatusTone.POSITIVE
+    ms <= 400 -> StatusTone.WARNING
+    else -> StatusTone.DANGER
+}
+
+internal fun latencyToneForText(label: String, hasIssue: Boolean = false, connected: Boolean = false): StatusTone {
+    if (hasIssue || label.contains("超时") || label.contains("未通过") || label.contains("失败") ||
+        label.contains("异常") || label.contains("需检查")) return StatusTone.DANGER
+    val msMatch = Regex("(\\d+)\\s*ms", RegexOption.IGNORE_CASE).find(label)
+    if (msMatch != null) {
+        val ms = msMatch.groupValues[1].toIntOrNull() ?: -1
+        return latencyToneForMs(ms, failed = false)
+    }
+    return if (connected) StatusTone.POSITIVE else StatusTone.NEUTRAL
+}
+
+/** High-contrast primary button fill & ink guaranteeing >= 5.3:1 WCAG AA across Light, Warm Sand, and Dark. */
+@Composable
+internal fun pocketPrimaryCtaColors(): Pair<Color, Color> {
+    PocketThemeState.revision
+    return if (AppAppearance.warm()) Color(0xFF8C4918) to Color(0xFFFFFDF9)
+    else Color(0xFF0068D9) to Color.White
+}
 
 /** High-contrast semantic status capsule used consistently across Home, Overview, and Network. */
 @Composable
@@ -293,14 +320,19 @@ internal fun SemanticStatusPill(
     val warm = AppAppearance.warm()
     val (bg, fg, dot) = when (tone) {
         StatusTone.POSITIVE -> Triple(
-            if (dark) Color(0x2634D38B) else if (warm) Color(0x223E7A4B) else Color(0x1614965A),
-            if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF286639) else Color(0xFF0F7344),
+            if (dark) Color(0x2634D38B) else if (warm) Color(0xFFE6F1E6) else Color(0xFFE6F6EE),
+            if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF235C32) else Color(0xFF0D693E),
             if (dark) Color(0xFF34D38B) else if (warm) Color(0xFF2E7D44) else Color(0xFF14965A),
         )
         StatusTone.WARNING -> Triple(
-            if (dark) Color(0x26FF9F0A) else Color(0x18D97706),
-            if (dark) Color(0xFFFFB340) else Color(0xFFB45309),
-            if (dark) Color(0xFFFF9F0A) else Color(0xFFD97706),
+            if (dark) Color(0x26FF9F0A) else if (warm) Color(0xFFF8ECD9) else Color(0xFFFEF3E2),
+            if (dark) Color(0xFFFFB340) else if (warm) Color(0xFF8A4708) else Color(0xFF9A4D06),
+            if (dark) Color(0xFFFF9F0A) else if (warm) Color(0xFFC66A0B) else Color(0xFFD97706),
+        )
+        StatusTone.DANGER -> Triple(
+            if (dark) Color(0xFF341C1C) else if (warm) Color(0xFFF9EBE7) else Color(0xFFFDECEB),
+            if (dark) Color(0xFFFF6961) else if (warm) Color(0xFFB41E17) else Color(0xFFC41C14),
+            if (dark) Color(0xFFFF453A) else if (warm) Color(0xFFC62820) else Color(0xFFD1261E),
         )
         StatusTone.NEUTRAL -> Triple(
             if (warm) Color(0xFFE6DCCB) else if (dark) Color(if (muted) 0xFF323236 else 0xFF3A3A3C) else Color(0x14000000),

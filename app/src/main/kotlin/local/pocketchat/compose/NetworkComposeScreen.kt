@@ -2,21 +2,31 @@ package local.pocketchat
 
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -61,6 +71,23 @@ internal fun networkRoute(window: WindowNetworkState, item: JSONObject, s: Works
         else "$entry → " + NetworkWorkspaceUi.displayExit(route)
 }
 
+private fun connectionTypeLabel(window: WindowNetworkState, item: JSONObject, s: WorkspaceStrings): String {
+    if (item.optBoolean("pendingNetwork")) return s("待切换生效", "Pending switch")
+    if (NetworkWorkspaceUi.setupOnly(window, item)) return s("尚未配置线路", "Not configured")
+    val live = NetworkWorkspaceUi.runningConfiguration(window)
+    val meta = NetworkWorkspaceUi.metadata(item)
+    val internal = (live ?: meta).optString("mode") == "internal"
+    val route = live ?: if (internal) window.config else meta.optJSONObject("externalConfig") ?: JSONObject()
+    return if (internal) {
+        if (NetworkRoutePolicy.isEntryOnlyExit(route.optString("exitSource"))) s("内置代理 · 单跳", "Built-in · Direct hop")
+        else s("内置代理 · 双跳", "Built-in · Two hops")
+    } else when {
+        NetworkWorkspaceUi.externalName(route) == "应用专用代理" -> s("应用专用代理", "App proxy")
+        route.optBoolean("requireExternalVpn", window.runtime.optBoolean("requireExternalVpn", true)) -> s("手机 VPN 保护", "Device VPN")
+        else -> s("系统网络直连", "System direct")
+    }
+}
+
 private fun localizeNetworkState(state: String, s: WorkspaceStrings): String =
     if (!s.english) state else when (state) {
         "未连接" -> "Disconnected"
@@ -70,6 +97,8 @@ private fun localizeNetworkState(state: String, s: WorkspaceStrings): String =
         "待确认" -> "Unverified"
         "已停止" -> "Stopped"
         "需检查" -> "Review"
+        "未运行" -> "Idle"
+        "正常" -> "Ready"
         else -> state
     }
 
@@ -78,8 +107,9 @@ private data class NetworkWindowUi(
     val key: String,
     val slot: Int,
     val name: String,
-    val route: String,
-    val ip: String,
+    val modeLabel: String,
+    val routeHeadline: String,
+    val ipLine: String,
     val latency: String,
     val latencyTone: StatusTone,
     val focused: Boolean,
@@ -191,43 +221,52 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         val multipleWindows = ui.windows.length() > 1
         val (windowModels, windowByKey) = remember(visible, s, focus, multipleWindows) {
             val map = HashMap<String, Pair<JSONObject, WindowNetworkState>>(visible.size)
-            val list = visible.map { pair ->
+            val models = visible.map { pair ->
                 val (item, state) = pair
                 val key = "w:" + state.environmentId + ":" + state.slot
                 map[key] = pair
-                val hasIssue = state.latency.contains("未通过") || state.runtime.optString("issue").isNotEmpty()
-                val latency = when {
-                    state.latency.contains("ms") -> state.latency.replace(" ms", "ms")
+                val hasIssue = state.latency.contains("未通过") || state.runtime.optString("issue").isNotEmpty() ||
+                    state.state == "出口异常" || state.state == "离线"
+                val rawLatency = when {
+                    state.latency.contains("ms", ignoreCase = true) -> state.latency.replace(" ms", "ms")
                     hasIssue -> s("需检查", "Review")
                     state.connected && !state.internal && !state.runtime.optBoolean("proxy") &&
                         !state.runtime.optBoolean("requireExternalVpn", true) -> s("直连", "Direct")
                     else -> localizeNetworkState(state.state, s)
                 }
-                val latencyTone = when {
-                    hasIssue -> StatusTone.WARNING
-                    state.latency.contains("ms") || state.connected -> StatusTone.POSITIVE
-                    else -> StatusTone.NEUTRAL
+                val tone = latencyToneForText(rawLatency, hasIssue = hasIssue, connected = state.connected)
+                val countryCode = NetworkCountryHint.code(state.region.ifBlank { state.entry })
+                val flag = networkFlag(countryCode)
+                val baseRoute = networkRoute(state, item, s)
+                val routeHeadline = if (flag.isNotBlank() && !baseRoute.startsWith(flag.trim())) flag + baseRoute else baseRoute
+                val ipLine = buildString {
+                    if (state.ip.isNotBlank()) {
+                        if (!state.connected) append(s("上次 ", "Last "))
+                        append(state.ip)
+                        if (state.region.isNotBlank()) append(" · ").append(state.region)
+                    } else if (state.region.isNotBlank()) {
+                        append(state.region)
+                    }
                 }
-                val ip = if (state.ip.isBlank()) "" else (if (state.connected) "" else s("上次 ", "Last ")) +
-                    networkFlag(NetworkCountryHint.code(state.region)) + state.ip
                 NetworkWindowUi(
                     key = key,
                     slot = state.slot,
                     name = state.name,
-                    route = networkRoute(state, item, s),
-                    ip = ip,
-                    latency = latency,
-                    latencyTone = latencyTone,
+                    modeLabel = connectionTypeLabel(state, item, s),
+                    routeHeadline = routeHeadline,
+                    ipLine = ipLine,
+                    latency = rawLatency,
+                    latencyTone = tone,
                     focused = state.slot == focus,
                     highlightFocus = state.slot == focus && multipleWindows,
                 )
             }
-            list to map
+            models to map
         }
         val activeSources = if (tab == 1) entries else exits
         val (sourceModels, sourceByKey) = remember(activeSources, tab, s) {
             val map = HashMap<String, JSONObject>(activeSources.size)
-            val list = activeSources.map { source ->
+            val models = activeSources.map { source ->
                 val id = source.optString("id")
                 val key = "source:$tab:$id"
                 map[key] = source
@@ -254,11 +293,11 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     badge = if (role == NetworkCatalog.EXIT && !type.isNullOrBlank()) type else s("$nodeCount 节点", "$nodeCount nodes"),
                 )
             }
-            list to map
+            models to map
         }
         val (exitModels, exitByKey) = remember(manual) {
             val map = HashMap<String, JSONObject>(manual.size)
-            val list = manual.map { exit ->
+            val models = manual.map { exit ->
                 val key = "exit:" + exit.optString("id")
                 map[key] = exit
                 NetworkExitUi(
@@ -268,7 +307,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     endpoint = exit.optString("host") + ":" + exit.optInt("port"),
                 )
             }
-            list to map
+            models to map
         }
         val readFailure = ui.readFailure.ifBlank { catalog?.readError().orEmpty() }
         val subtitle = when {
@@ -282,7 +321,6 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         val more = rememberGlasmioMenuAnchorState()
         var adding by remember { mutableStateOf(false) }
         var options by remember { mutableStateOf(false) }
-        // All routes share one grouped list item. Reveal the actual row, not a lazy-list index.
         val focused = remember { BringIntoViewRequester() }
         val pending = ui.focusPending && tab == 0 && visible.any { it.second.slot == focus }
         LaunchedEffect(pending, focus) {
@@ -333,13 +371,9 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                         if (ui.filter != 0) s("清除筛选", "Reset filter") else s("查看环境", "Spaces")) {
                         if (ui.filter != 0) ui.select(0) else WorkspaceNavigation.selectPage(activity, AppHub.NETWORK, AppHub.ENVIRONMENTS)
                     }
-                } else item("routes", contentType = "routes") {
-                    GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
-                        windowModels.forEachIndexed { idx, model ->
-                            key(model.key) {
-                                Window(model, windowByKey, swipes, s, focused, separator = idx > 0)
-                            }
-                        }
+                } else {
+                    items(windowModels, key = { it.key }, contentType = { "window_card" }) { model ->
+                        RouteCard(model, windowByKey, s, focused)
                     }
                 }
             } else if (catalog != null && readFailure.isEmpty()) {
@@ -393,43 +427,141 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
     }
 
     @Composable
-    private fun Window(
+    private fun RouteCard(
         model: NetworkWindowUi,
         windowByKey: Map<String, Pair<JSONObject, WindowNetworkState>>,
-        swipes: GlasmioSwipeActionsState,
         s: WorkspaceStrings,
         focused: BringIntoViewRequester,
-        separator: Boolean,
     ) {
         val colors = LocalGlassColors.current
-        val measure = { windowByKey[model.key]?.second?.let { sheets.operate(it, "measure") } ?: Unit }
+        val haptics = LocalHapticFeedback.current
+        val dark = colors.isDark
+        val insetShape = remember { ContinuousRoundedRectangle(12.dp) }
+        val insetBg = if (dark) Color(0xFF1A1A1E) else colors.groupedBackground
+        val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.separator.copy(alpha = 0.55f)
+        val measure: () -> Unit = { windowByKey[model.key]?.second?.let { sheets.operate(it, "measure") } ?: Unit }
         val edit: () -> Unit = { windowByKey[model.key]?.first?.let(ui::edit) }
-        GlasmioListSwipeActions(state = swipes,
-            leadingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
-                GlasmioContextualAction(title = s("测速", "Test"), systemName = "network",
-                    backgroundColor = colors.accent, handler = measure))),
-            trailingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
-                GlasmioContextualAction(title = s("切换线路", "Change"), systemName = "slider.horizontal.3", handler = edit))),
+        val details: () -> Unit = { windowByKey[model.key]?.first?.let(sheets::details) }
+
+        GlasmioCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (model.focused) Modifier.bringIntoViewRequester(focused) else Modifier)
+                .then(
+                    if (model.highlightFocus) Modifier.border(1.5.dp, colors.accent.copy(alpha = 0.7f), PocketCardShape)
+                    else Modifier.pocketReduceBorder(PocketCardShape)
+                ),
+            onClick = edit,
         ) {
-            GlasmioListRow(
-                titleContent = { Name(model.name) },
-                subtitleContent = {
-                    Column {
-                        Caption(model.route)
-                        if (model.ip.isNotBlank()) Caption(model.ip, true)
-                    }
-                },
-                modifier = if (model.focused) Modifier.bringIntoViewRequester(focused)
-                    .then(if (model.highlightFocus) Modifier.background(colors.accent.copy(alpha = .08f)) else Modifier)
-                    else Modifier,
-                leading = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // Top Row: Emblem + Environment Name & Connection Type + Color-Coded Latency Pill
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     PocketThemeState.revision
-                    WorkspaceVectorGlyph(EnvironmentPresentation.glyph(model.slot),
-                        Color(EnvironmentWorkspaceStyle.emblemColor(model.slot)), Modifier.size(40.dp))
-                },
-                trailing = { SemanticStatusPill(model.latency, model.latencyTone, onClick = { windowByKey[model.key]?.first?.let(sheets::details) }) },
-                showDisclosure = false, showTopSeparator = separator, onClick = edit,
-            )
+                    WorkspaceVectorGlyph(
+                        EnvironmentPresentation.glyph(model.slot),
+                        Color(EnvironmentWorkspaceStyle.emblemColor(model.slot)),
+                        Modifier.size(38.dp),
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            model.name,
+                            style = PocketType.rowTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            model.modeLabel,
+                            style = PocketType.rowSubtitle,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    SemanticStatusPill(
+                        label = model.latency,
+                        tone = model.latencyTone,
+                        onClick = details,
+                    )
+                }
+
+                // Middle Inset Strip: Active Node / Country Flag + Monospace Exit IP
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(insetShape)
+                        .background(insetBg)
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        model.routeHeadline,
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.content,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (model.ipLine.isNotBlank()) {
+                        Text(
+                            model.ipLine,
+                            style = PocketType.rowSubtitle.copy(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp),
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // Bottom Inline Action Strip: 测速 | 切换线路 | 详情
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(hairline))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    @Composable
+                    fun ActionChip(icon: String, label: String, onClick: () -> Unit) {
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .height(32.dp)
+                                .clip(CircleShape)
+                                .background(insetBg)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    onClick()
+                                }
+                                .padding(horizontal = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SfIcon(icon, null, size = 13.dp, tint = colors.content)
+                            Text(
+                                label,
+                                style = PocketType.chip,
+                                color = colors.content,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    ActionChip("speedometer", s("测速", "Speed"), measure)
+                    ActionChip("arrow.left.arrow.right", s("切换线路", "Switch"), edit)
+                    ActionChip("info.circle", s("详情", "Details"), details)
+                }
+            }
         }
     }
 
@@ -491,6 +623,9 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                 sheets.testExit(exit) { probes[model.fingerprint] = it }
             }
         }
+        val probeLabel = probes[model.fingerprint] ?: "SOCKS5"
+        val probeTone = if (probeLabel == "SOCKS5" || probeLabel == testingLabel) StatusTone.NEUTRAL
+            else latencyToneForText(probeLabel)
         GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
             GlasmioListSwipeActions(state = swipes,
                 leadingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
@@ -511,7 +646,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             ) {
                 GlasmioListRow(titleContent = { Name(model.title) },
                     subtitleContent = { Caption(model.endpoint, true) },
-                    trailing = { SemanticStatusPill(probes[model.fingerprint] ?: "SOCKS5", StatusTone.NEUTRAL, onClick = test) },
+                    trailing = { SemanticStatusPill(probeLabel, probeTone, onClick = test) },
                     showTopSeparator = false, showDisclosure = false, onClick = { exitByKey[model.key]?.let { sheets.exitDetails(it, test) } })
             }
         }

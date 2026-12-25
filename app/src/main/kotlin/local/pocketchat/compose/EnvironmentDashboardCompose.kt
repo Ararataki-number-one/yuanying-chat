@@ -3,21 +3,26 @@ package local.pocketchat
 import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
-import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.ui.*
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +127,14 @@ internal class EnvironmentDashboardCompose(
 
     @Composable private fun Content(v: EnvironmentOverviewInfo.Snapshot, rowLabels: OverviewRowLabels) {
         val colors = LocalGlassColors.current
+        val haptics = LocalHapticFeedback.current
+        val dark = colors.isDark
+        val (ctaBg, ctaInk) = pocketPrimaryCtaColors()
+        val secondaryBtnBg = if (dark) Color(0xFF2D2D32) else colors.groupedBackground
+        val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.55f)
+        val metricShape = remember { ContinuousRoundedRectangle(15.dp) }
+        val iconWellBg = if (dark) Color(0xFF28282D) else colors.groupedBackground
+
         val name = metadata.optString("name")
         val subline = listOf(metadata.optString("group"), metadata.optString("notes"))
             .filter(String::isNotBlank).joinToString(" · ")
@@ -152,19 +165,24 @@ internal class EnvironmentDashboardCompose(
         val fpSubtitle = listOf(v.language, v.zone)
             .filter { it.isNotBlank() && it != "尚未观测" }.joinToString(" · ")
         val checkSubtitle = remember(v.browser, v.agent) { compactSelfCheckSubtitle(v.browser, v.agent) }
+        val networkMetricVal = rowLabels.networkMode.substringBefore(" ·").ifBlank { "待配置" }
+        val fpMetricVal = v.language.takeIf { it.isNotBlank() && it != "尚未观测" } ?: "防护已启用"
+        val sandboxMetricVal = if (active) "独立进程运行" else "独立沙箱就绪"
+
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 66.dp, bottom = 124.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            GlasmioCard(Modifier.fillMaxWidth()) {
+            // 1. Environment Header Card
+            GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BrowserEmblem(slot)
+                    BrowserEmblem(slot, 34, circular = true)
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(name, style = IosTypography.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (subline.isNotBlank()) NetworkNote(subline)
+                        Text(name, style = PocketType.rowTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (subline.isNotBlank()) Text(subline, style = PocketType.rowSubtitle, color = colors.secondaryContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     SemanticStatusPill(
                         label = if (active) "运行中" else "待启动",
@@ -173,12 +191,13 @@ internal class EnvironmentDashboardCompose(
                     )
                 }
             }
-            GlasmioCard(Modifier.fillMaxWidth()) {
+
+            // 2. Exit IP Hero Card with AA high-contrast CTAs
+            GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(v.ipLabel.ifBlank { "出口 IP" }, style = IosTypography.footnote,
-                            fontWeight = FontWeight.Medium, color = colors.secondaryContent)
+                        Text(v.ipLabel.ifBlank { "出口 IP" }, style = PocketType.sectionTitle, color = colors.secondaryContent)
                         SemanticStatusPill(ipStateLabel, ipTone)
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -191,7 +210,7 @@ internal class EnvironmentDashboardCompose(
                             }
                         } else {
                             Text(if (v.checking) "正在核验出口…" else "轻点下方核验线路获取",
-                                style = IosTypography.subheadline, color = colors.secondaryContent)
+                                style = PocketType.rowSubtitle, color = colors.secondaryContent)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -200,25 +219,109 @@ internal class EnvironmentDashboardCompose(
                         } else {
                             Text(flag, fontSize = 15.sp)
                         }
-                        Text(v.region.ifBlank { "地区未取得" }, style = IosTypography.subheadline,
+                        Text(v.region.ifBlank { "地区未取得" }, style = PocketType.rowTitle.copy(fontSize = 14.sp),
                             color = if (v.region.isBlank()) colors.secondaryContent else colors.content)
                     }
-                    if (ipMeta.isNotBlank()) NetworkNote(ipMeta)
-                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        GlasmioButton(inspect::run, Modifier.weight(1f), emphasis = GlassEmphasis.Prominent) {
-                            Text("核验线路")
-                        }
-                        GlasmioButton(
-                            queryIp::run,
-                            Modifier.weight(1f),
-                            navigationSurfaceColor = if (colors.isDark) Color(0xFF323236) else null,
+                    if (ipMeta.isNotBlank()) {
+                        Text(ipMeta, style = PocketType.rowSubtitle, color = colors.secondaryContent)
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(ctaBg)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    inspect.run()
+                                },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text("查询 IP")
+                            Text("核验线路", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = ctaInk)
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(CircleShape)
+                                .background(secondaryBtnBg)
+                                .border(0.5.dp, hairline, CircleShape)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    queryIp.run()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("查询 IP", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.content)
                         }
                     }
                 }
             }
-            GlasmioGroupedList {
+
+            // 3. 3-Metric Compact Status Strip: 网络线路 / 指纹防护 / 隔离状态
+            Row(
+                Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                @Composable
+                fun CompactMetricTile(icon: String, label: String, value: String, onClick: () -> Unit) {
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(metricShape)
+                            .background(colors.elevatedBackground)
+                            .border(0.5.dp, hairline, metricShape)
+                            .clickable(role = Role.Button) {
+                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onClick()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                Modifier.size(22.dp).background(iconWellBg, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SfIcon(icon, null, size = 11.5.dp, tint = colors.accent)
+                            }
+                            Text(
+                                label,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.secondaryContent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            value,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                CompactMetricTile("network", "网络线路", networkMetricVal) {
+                    guarded { back.run(); a.hub.networkFor(slot); a.hub.networkWorkspace.openEditor(slot, false) }
+                }
+                CompactMetricTile("touchid", "指纹防护", fpMetricVal) {
+                    guarded { back.run(); EnvironmentEditorUi.editTab(a, EnvironmentEditorUi.BROWSER) }
+                }
+                CompactMetricTile("lock.shield.fill", "隔离状态", sandboxMetricVal) {
+                    inspectIdentity.run()
+                }
+            }
+
+            // 4. Environment Controls & Maintenance
+            GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                 GlasmioListRow("网络线路", subtitle = rowLabels.networkMode.ifBlank { null }, systemName = "network",
                     showTopSeparator = false, onClick = {
                         guarded { back.run(); a.hub.networkFor(slot); a.hub.networkWorkspace.openEditor(slot, false) }
@@ -234,7 +337,7 @@ internal class EnvironmentDashboardCompose(
                     onClick = { guarded { a.startActivity(EnvironmentConfigBackupActivity.exportIntent(a, identity, false)) } })
                 GlasmioListRow("环境信息与来源", subtitle = rowLabels.homeLabel.ifBlank { null }, systemName = "info.circle", onClick = details::run)
             }
-            GlasmioGroupedList {
+            GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                 listOf(false, true).forEachIndexed { index, deleting ->
                     GlasmioListRow(titleContent = {
                         Text(if (deleting) "删除环境" else "重置登录数据", color = colors.destructive)

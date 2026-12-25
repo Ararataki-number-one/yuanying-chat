@@ -3,8 +3,11 @@ package local.pocketchat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -13,11 +16,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.icons.SfIcon
@@ -38,11 +46,33 @@ internal fun NetworkNote(text: String, problem: Boolean = false, mono: Boolean =
 @Composable
 internal fun NetworkSubmit(title: String, busy: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
     val active = !busy && enabled
-    val disabledColor = disabledActionTextColor(LocalGlassColors.current)
-    GlasmioButton(onClick = action, modifier = Modifier.fillMaxWidth(), size = GlasmioButtonSize.Large,
-        enabled = active, emphasis = GlassEmphasis.Prominent) {
+    val colors = LocalGlassColors.current
+    val (ctaBg, ctaInk) = pocketPrimaryCtaColors()
+    val disabledBg = when {
+        colors.isDark -> Color(0xFF2C2C30)
+        AppAppearance.warm() -> Color(0xFFE6DCCB)
+        else -> Color(0xFFE5E5EA)
+    }
+    val disabledInk = disabledActionTextColor(colors)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(CircleShape)
+            .background(if (active) ctaBg else disabledBg)
+            .clickable(enabled = active, role = Role.Button, onClick = action)
+            .padding(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (busy) GlasmioProgressIndicator(size = 18.dp)
-        if (active) Text(title) else Text(title, color = disabledColor)
+        Text(
+            title,
+            fontSize = 15.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) ctaInk else disabledInk,
+            maxLines = 1,
+        )
     }
 }
 

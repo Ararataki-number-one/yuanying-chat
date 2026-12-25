@@ -10,7 +10,46 @@ final class AppSettings {
   static final String LANDING_LIST="list";
   static final String LANDING_LAST_BROWSER="last_browser";
   static final String LANDING_DEFAULT_BROWSER="default_browser";
+  static final String KEY_NETWORK_NODE_VIEW_MODE="networkNodeViewMode";
+  static final String NODE_VIEW_GRID="grid";
+  static final String NODE_VIEW_LIST="list";
+  private static final String KEY_NODE_FAVORITES_PREFIX="networkNodeFav_";
   private static volatile String cachedHomeCardMode;
+
+  static String networkNodeViewMode(Context c){
+    try{
+      String raw=get(c,KEY_NETWORK_NODE_VIEW_MODE,NODE_VIEW_GRID);
+      return NODE_VIEW_LIST.equals(raw)?NODE_VIEW_LIST:NODE_VIEW_GRID;
+    }catch(RuntimeException ignored){return NODE_VIEW_GRID;}
+  }
+  static void setNetworkNodeViewMode(Context c,String mode){
+    String normalized=NODE_VIEW_LIST.equals(mode)?NODE_VIEW_LIST:NODE_VIEW_GRID;
+    try{put(c,KEY_NETWORK_NODE_VIEW_MODE,normalized);}catch(RuntimeException ignored){}
+  }
+  static Set<String> favoriteNodes(Context c,String scopeKey){
+    Set<String> out=new LinkedHashSet<>();
+    if(scopeKey==null||scopeKey.trim().isEmpty())return out;
+    try{
+      String raw=get(c,KEY_NODE_FAVORITES_PREFIX+scopeKey.trim(),"");
+      if(raw==null||raw.isEmpty())return out;
+      org.json.JSONArray arr=new org.json.JSONArray(raw);
+      for(int i=0;i<arr.length();i++){
+        String item=arr.optString(i,"");
+        if(!item.isEmpty())out.add(item);
+      }
+    }catch(Exception ignored){}
+    return out;
+  }
+  static void saveFavoriteNodes(Context c,String scopeKey,Collection<String> names){
+    if(scopeKey==null||scopeKey.trim().isEmpty())return;
+    try{
+      org.json.JSONArray arr=new org.json.JSONArray();
+      if(names!=null){
+        for(String n:names)if(n!=null&&!n.isEmpty())arr.put(n);
+      }
+      put(c,KEY_NODE_FAVORITES_PREFIX+scopeKey.trim(),arr.toString());
+    }catch(RuntimeException ignored){}
+  }
 
   static String get(Context c,String key,String fallback){UiPerfStats.catalogRead();try(Cursor row=ProfileCatalog.get(c).getReadableDatabase().query("app_settings",new String[]{"value"},"name=?",new String[]{key},null,null,null)){return row.moveToFirst()?row.getString(0):fallback;}}
   static String homeCardMode(Map<String,String> map){
