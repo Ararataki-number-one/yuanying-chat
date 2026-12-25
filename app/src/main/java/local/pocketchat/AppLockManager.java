@@ -84,12 +84,17 @@ final class AppLockManager {
     return checkDeviceSecurity(c) == DeviceSecurity.SECURE;
   }
 
-  static void applyPrivacyWindowFlag(Activity a) {
+  private static void applyPrivacyWindowFlag(Activity a, boolean privacyBlur) {
     if (a == null || a.getWindow() == null) return;
     try {
-      if (a instanceof EnvironmentConfigBackupActivity || isPrivacyBlurEnabled(a)) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      if (a instanceof EnvironmentConfigBackupActivity || privacyBlur) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
       else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     } catch (RuntimeException ignored) {}
+  }
+
+  static void applyPrivacyWindowFlag(Activity a) {
+    if (a == null || a.getWindow() == null) return;
+    applyPrivacyWindowFlag(a, a instanceof EnvironmentConfigBackupActivity || isPrivacyBlurEnabled(a));
   }
 
   static void markBackgrounded(Context c) {
@@ -101,8 +106,8 @@ final class AppLockManager {
     } catch (RuntimeException ignored) {}
   }
 
-  private static long readLong(Context c, String key) {
-    try { return Long.parseLong(AppSettings.get(c, key, "0")); }
+  private static long readLong(java.util.Map<String, String> settings, String key) {
+    try { return Long.parseLong(AppSettings.str(settings, key, "0")); }
     catch (RuntimeException ignored) { return 0L; }
   }
 
@@ -116,8 +121,20 @@ final class AppLockManager {
 
   static void enforceOnResume(Activity a) {
     if (a == null || a.isFinishing() || a.isDestroyed()) return;
-    applyPrivacyWindowFlag(a);
-    if (!isLockEnabled(a)) {
+    java.util.Map<String, String> settings = null;
+    boolean privacyBlur = false;
+    boolean enabled;
+    try {
+      settings = AppSettings.all(a);
+      privacyBlur = AppSettings.bool(settings, KEY_PRIVACY_BLUR, false);
+      enabled = AppSettings.bool(settings, KEY_ENABLED, false);
+      lastKnownLockEnabled = enabled;
+    } catch (RuntimeException ignored) {
+      // Fail-closed: if lock was known enabled and storage throws transiently, keep locked.
+      enabled = lastKnownLockEnabled;
+    }
+    applyPrivacyWindowFlag(a, privacyBlur);
+    if (!enabled) {
       dismissShield();
       return;
     }
@@ -136,11 +153,17 @@ final class AppLockManager {
       return;
     }
     long now = System.currentTimeMillis();
-    long bgAt = readLong(a, KEY_BG_WALL_MS);
-    long unlockedAt = readLong(a, KEY_UNLOCKED_WALL_MS);
+    long bgAt = readLong(settings, KEY_BG_WALL_MS);
+    long unlockedAt = readLong(settings, KEY_UNLOCKED_WALL_MS);
+    int timeoutSec;
+    try {
+      timeoutSec = AppLockPolicy.normalizeTimeoutSec(Integer.parseInt(AppSettings.str(settings, KEY_TIMEOUT_SEC, String.valueOf(AppLockPolicy.TIMEOUT_30S))));
+    } catch (RuntimeException ignored) {
+      timeoutSec = AppLockPolicy.TIMEOUT_30S;
+    }
     // Cross-process unlock grace: if another PocketChat process unlocked within 15s and no newer backgrounding occurred, accept it.
     boolean unlocked = processUnlockedOnce || (unlockedAt > 0L && unlockedAt >= bgAt && (now - unlockedAt) < 15_000L);
-    if (!AppLockPolicy.shouldLock(true, unlocked, bgAt, now, timeoutSec(a))) {
+    if (!AppLockPolicy.shouldLock(true, unlocked, bgAt, now, timeoutSec)) {
       processUnlockedOnce = true;
       if (bgAt > 0L) {
         try { AppSettings.put(a, KEY_BG_WALL_MS, "0"); } catch (RuntimeException ignored) {}

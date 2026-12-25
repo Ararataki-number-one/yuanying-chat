@@ -178,10 +178,12 @@ private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
                 }
             }
         }
+        val reduceTitle = s("降低透明度", "Reduce transparency")
         PocketSwitchPreference(
-            title = { Text(s("降低透明度", "Reduce transparency")) },
+            title = { Text(reduceTitle) },
             description = s("改用高对比度实色材质替代半透明玻璃",
                 "Use higher-contrast opaque surfaces instead of translucent glass"),
+            switchContentDescription = reduceTitle,
             checked = reduce,
             onCheckedChange = { AppAppearance.setReduceTransparency(a, it) },
             showTopSeparator = true,
@@ -237,7 +239,7 @@ internal object SettingsComposeSheets {
                     ) {
                         WorkspaceVectorGlyph("brand", colors.accent, Modifier.size(56.dp))
                         Column {
-                            Text("元婴期院士", style = IosTypography.headline)
+                            Text(s("元婴期院士", "PocketChat"), style = IosTypography.headline)
                             Text("PocketChat · " + remember { AppVersion.display(a) },
                                 color = colors.secondaryContent, style = IosTypography.subheadline.copy(fontFeatureSettings = "tnum"))
                         }

@@ -339,6 +339,7 @@ internal class EnvironmentEditorCompose(
             onValueSelected = { value -> change { set(value) } },
             showTopSeparator = !first,
             menuWidth = 210.dp,
+            valueMaxWidth = 186.dp,
         )
     }
     fun custom(label: String, value: String, valid: (String) -> Boolean, set: (String) -> Unit) {

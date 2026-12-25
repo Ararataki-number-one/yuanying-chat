@@ -206,7 +206,11 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
 
     private fun toggle(row: JSONObject) {
         if (actions.busy) return
-        if (!collection.toggle(row)) problem("最多选择 " + DownloadCollection.LIMIT + " 个已保存文件，同一文件只能选择一次。")
+        if (!collection.toggle(row)) {
+            val s = WorkspaceStrings(AppLanguage.english(host))
+            problem(s("最多选择 ${DownloadCollection.LIMIT} 个已保存文件，同一文件只能选择一次。",
+                "Select up to ${DownloadCollection.LIMIT} saved files. Each file can be selected once."))
+        }
         syncSelection()
     }
 
@@ -216,7 +220,10 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             val saved = runCatching { DownloadLibrary.get(host).saved(row) }.getOrNull()
             main.post {
                 if (watch != null && !actions.closed && !actions.busy && actions.exporting == null) {
-                    if (saved == null) problem("下载记录已变化，请重新选择。") else open(saved)
+                    if (saved == null) {
+                        val s = WorkspaceStrings(AppLanguage.english(host))
+                        problem(s("下载记录已变化，请重新选择。", "Download record changed. Please select again."))
+                    } else open(saved)
                 }
             }
         }

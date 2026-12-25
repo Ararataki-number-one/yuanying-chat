@@ -127,7 +127,16 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                 Column {
                     GlasmioPreferenceGroupTitle(s("帮助与更新", "Help and updates"))
                     GlasmioGroupedList {
-                        Entry("arrow.trianglehead.2.clockwise.rotate.90", s("检查更新", "Check for updates"), ui.updateSummary, first = true) {
+                        val updateDetail = if (!s.english) ui.updateSummary else when {
+                            ui.updateSummary.startsWith("当前版本 ") -> "Installed " + ui.updateSummary.removePrefix("当前版本 ")
+                            ui.updateSummary.startsWith("发现新版本 ") -> "Update available " + ui.updateSummary.removePrefix("发现新版本 ")
+                            ui.updateSummary.contains("待安装") -> "Ready to install"
+                            ui.updateSummary.contains("正在下载") -> "Downloading update…"
+                            ui.updateSummary.contains("已暂停") -> "Download paused"
+                            ui.updateSummary.contains("已是最新") -> "Up to date"
+                            else -> ui.updateSummary.ifBlank { "Installed $version" }
+                        }
+                        Entry("arrow.trianglehead.2.clockwise.rotate.90", s("检查更新", "Check for updates"), updateDetail, first = true) {
                             AppUpdates.open(host)
                         }
                         Entry("text.page.badge.magnifyingglass", s("导出脱敏诊断报告", "Export redacted diagnostics")) {
@@ -167,7 +176,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                 ) {
                     WorkspaceVectorGlyph("brand", colors.accent, Modifier.size(44.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("元婴期院士", style = IosTypography.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s("元婴期院士", "PocketChat"), style = IosTypography.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             s("Chromium 158 · 多环境隔离", "Chromium 158 · Isolated spaces"),
                             style = IosTypography.caption1, color = colors.secondaryContent,
@@ -218,8 +227,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     onValueSelected = { code ->
                         if (ui.language != code) {
                             snapshot = snapshot.copy(language = code)
-                            AppSettings.put(host, AppLanguage.SETTING, code)
-                            PocketThemeState.changed()
+                            AppLanguage.set(host, code)
                             refresh()
                         }
                     },
@@ -229,7 +237,13 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     else s("液态玻璃 · ", "Liquid Glass · ") + glassLevel(s)) {
                     DesignSettingsUi.appearance(host)
                 }
-                Entry("lock.shield", s("应用锁与隐私防窥", "App lock and privacy"), ui.lockSummary) {
+                val lockDetail = if (!s.english) ui.lockSummary else when {
+                    ui.lockSummary.startsWith("应用锁已开启") && ui.lockSummary.contains("防截屏") -> "App lock on · Screen privacy on"
+                    ui.lockSummary.startsWith("应用锁已开启") -> "App lock on"
+                    ui.lockSummary.contains("已开启防截屏") -> "Screen privacy & blur on"
+                    else -> "Off · Biometrics & screen privacy"
+                }
+                Entry("lock.shield", s("应用锁与隐私防窥", "App lock and privacy"), lockDetail) {
                     AppLockManager.showSettingsSheet(host, ::refresh)
                 }
                 PocketSwitchPreference(

@@ -37,8 +37,14 @@ public class ThemedActivity extends ComponentActivity {
     enforceOrientation(getResources().getConfiguration());
     AppAppearance.window(getWindow());AppLockManager.applyPrivacyWindowFlag(this);
   }
-  @Override public void setContentView(View view){super.setContentView(view);AppAppearance.apply(view);}
-  @Override public void setContentView(View view,ViewGroup.LayoutParams params){super.setContentView(view,params);AppAppearance.apply(view);}
+  @Override public void setContentView(View view){
+    super.setContentView(view);
+    if(!(view instanceof androidx.compose.ui.platform.ComposeView))AppAppearance.apply(view);
+  }
+  @Override public void setContentView(View view,ViewGroup.LayoutParams params){
+    super.setContentView(view,params);
+    if(!(view instanceof androidx.compose.ui.platform.ComposeView))AppAppearance.apply(view);
+  }
   @Override protected void onResume(){super.onResume();AppAppearance.refresh(this);AppLockManager.enforceOnResume(this);}
   @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){if(AppLockManager.handleActivityResult(requestCode,resultCode))return;super.onActivityResult(requestCode,resultCode,data);}
   @Override public void onConfigurationChanged(Configuration config){

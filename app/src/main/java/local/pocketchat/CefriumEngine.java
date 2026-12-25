@@ -45,7 +45,7 @@ final class CefriumEngine {
         } catch (Exception | LinkageError ignored) {}
         return false;
       });
-    }, 1800L);
+    }, 3000L);
   }
 
   static String profileName(EnvironmentSpec.Identity identity) {

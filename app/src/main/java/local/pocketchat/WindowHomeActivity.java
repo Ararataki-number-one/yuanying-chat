@@ -42,6 +42,7 @@ public class WindowHomeActivity extends ThemedActivity {
   final java.util.concurrent.ExecutorService snapshotWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{Thread thread=new Thread(r,"environment-workspace-read");thread.setDaemon(true);return thread;});
   List<BrowserHomePresets.CustomSite> cachedCustomHomes=Collections.emptyList();
   final Runnable update=new Runnable(){public void run(){if(!workspaceVisible)return;if(snapshotQueue!=null)snapshotQueue.request();handler.postDelayed(this,3000);}};
+  private final Runnable deferredIndexRefresh=()->{if(workspaceVisible&&!isDestroyed()&&!isFinishing())refreshIndex();};
   void requestSnapshot(){if(snapshotQueue!=null)snapshotQueue.request();}
   void renderCached(){if(workspaceVisible&&snapshot!=null)renderSnapshot(snapshot);}
 
@@ -155,9 +156,10 @@ public class WindowHomeActivity extends ThemedActivity {
     int tab=screen.getTab();
     workspaceVisible=resumed&&tab==AppHub.ENVIRONMENTS;
     handler.removeCallbacks(update);
+    handler.removeCallbacks(deferredIndexRefresh);
     snapshotQueue.visible(workspaceVisible);
     if(workspaceVisible){
-      refreshIndex();
+      handler.postDelayed(deferredIndexRefresh,900L);
       renderCached();
       handler.postDelayed(update,3000);
     }else screen.finishRefresh();
@@ -166,7 +168,7 @@ public class WindowHomeActivity extends ThemedActivity {
     if(resumed&&tab==AppHub.SETTINGS){ensureSettings().refresh();AppUpdates.schedule(this);}
   }
   @Override protected void onResume(){
-    super.onResume();resumed=true;updateVisibility();CefriumEngine.prewarmOnIdle(this);
+    super.onResume();resumed=true;updateVisibility();
   }
   @Override protected void onPause(){
     resumed=false;updateVisibility();super.onPause();

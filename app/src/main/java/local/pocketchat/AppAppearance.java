@@ -20,6 +20,9 @@ final class AppAppearance {
   private static String mode="system";
   private static boolean dark;
   private static boolean installed;
+  private static boolean paletteReady;
+  private static boolean syncedFromDisk;
+  private static boolean lastSystemNight;
   private static final Set<Activity> activities=Collections.newSetFromMap(new WeakHashMap<>());
   private static final Set<Dialog> dialogs=Collections.newSetFromMap(new WeakHashMap<>());
   static boolean dark(){return dark;}
@@ -50,7 +53,7 @@ final class AppAppearance {
   }
   private static void saveAppearance(Context context,String key,String value){
     AppSettings.put(context,key,value);
-    refresh(context);
+    refresh(context,null,true);
     context.sendBroadcast(new Intent(context.getPackageName()+".APPEARANCE_CHANGED").setPackage(context.getPackageName()));
   }
   static void resizeSheets(Activity owner){
@@ -72,34 +75,54 @@ final class AppAppearance {
     if(android.os.Process.myUid()!=app.getApplicationInfo().uid)return;
     if(!AppearanceColors.ownsUi(app.getPackageName(),Application.getProcessName()))return;
     installed=true;
-    refresh(app);
+    refresh(app,null,true);
     IntentFilter filter=new IntentFilter(app.getPackageName()+".APPEARANCE_CHANGED");
-    BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){refresh(c);}};
+    BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){refresh(c,null,true);}};
     if(Build.VERSION.SDK_INT>=33)app.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED);else app.registerReceiver(receiver,filter);
   }
   static void choose(Context a,String value){
     String selected=AppearanceColors.mode(value);if(selected.equals(mode))return;
     saveAppearance(a,KEY,selected);
   }
-  static void refresh(Context context){refresh(context,null);}
-  static void refresh(Context context,Configuration overrideConfig){
+  static void refresh(Context context){refresh(context,null,false);}
+  static void refresh(Context context,Configuration overrideConfig){refresh(context,overrideConfig,false);}
+  private static void refresh(Context context,Configuration overrideConfig,boolean forceDisk){
     if(!installed)return;
-    String selected=AppearanceColors.mode(AppSettings.get(context,KEY,"system"));
     Configuration cfg=overrideConfig!=null?overrideConfig:context.getResources().getConfiguration();
     boolean system=(cfg.uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
-    int next=AppearanceColors.palette(selected,system);
-    boolean sync=AppSettings.bool(context,WEB_SYNC,true);
-    boolean pagesDark=sync?next==AppearanceColors.NIGHT:system;
+    if(!forceDisk&&syncedFromDisk&&paletteReady&&system==lastSystemNight)return;
+    lastSystemNight=system;
+    String selected;
+    boolean sync;
     float diffusion=0.5f;
-    try{diffusion=normalizeDiffusion(Float.parseFloat(AppSettings.get(context,DIFFUSION,"0.5")));}
-    catch(NumberFormatException ignored){}
-    boolean reduced=AppSettings.bool(context,REDUCE,false);
+    boolean reduced;
+    boolean languageChanged=false;
+    if(forceDisk||!syncedFromDisk){
+      Map<String,String> all=AppSettings.all(context);
+      syncedFromDisk=true;
+      selected=AppearanceColors.mode(AppSettings.str(all,KEY,"system"));
+      sync=AppSettings.bool(all,WEB_SYNC,true);
+      try{diffusion=normalizeDiffusion(Float.parseFloat(AppSettings.str(all,DIFFUSION,"0.5")));}
+      catch(NumberFormatException ignored){}
+      reduced=AppSettings.bool(all,REDUCE,false);
+      String prevLang=AppLanguage.currentUiLanguage(context);
+      AppLanguage.cacheFrom(all.get(AppLanguage.SETTING));
+      languageChanged=!prevLang.equals(AppLanguage.currentUiLanguage(context));
+    }else{
+      selected=mode;
+      sync=syncWeb;
+      diffusion=glassDiffusion;
+      reduced=reduceTransparency;
+    }
+    int next=AppearanceColors.palette(selected,system);
+    boolean pagesDark=sync?next==AppearanceColors.NIGHT:system;
     boolean materialChanged=glassDiffusion!=diffusion||reduceTransparency!=reduced;
     glassDiffusion=diffusion;reduceTransparency=reduced;
     boolean changed=next!=currentPalette||!selected.equals(mode)||syncWeb!=sync||webDark!=pagesDark;
     syncWeb=sync;webDark=pagesDark;
-    mode=selected;currentPalette=next;dark=next==AppearanceColors.NIGHT;palette();
-    if(changed||materialChanged)PocketThemeState.changed();
+    mode=selected;currentPalette=next;dark=next==AppearanceColors.NIGHT;
+    if(!paletteReady||changed){palette();paletteReady=true;}
+    if(changed||materialChanged||languageChanged)PocketThemeState.changed();
     if(!changed)return;
     for(Activity a:new ArrayList<>(activities))if(!a.isDestroyed()){
       a.setTheme(theme());window(a.getWindow());apply(a.getWindow().getDecorView());
@@ -139,7 +162,8 @@ final class AppAppearance {
     };
     applyBars.run();
     decor.post(applyBars);
-    w.setBackgroundDrawable(new ColorDrawable(DesignUi.BG));
+    int windowBg=edge?(dark?0xFF000000:warm()?0xFFF4EFE6:0xFFF2F2F7):DesignUi.BG;
+    w.setBackgroundDrawable(new ColorDrawable(windowBg));
   }
   static void watch(Dialog d){dialogs.add(d);}
   static void dialogBlur(Window window,Context context){
@@ -226,7 +250,7 @@ final class AppAppearance {
     apply(v,v.getContext() instanceof AppUpdateActivity || v.getContext() instanceof EnvironmentConfigBackupActivity);
   }
   private static void apply(View v,boolean secondary){
-    if(v instanceof com.cefrium.CefriumSurfaceContainer)return;
+    if(v instanceof com.cefrium.CefriumSurfaceContainer||v instanceof androidx.compose.ui.platform.ComposeView)return;
     NativeControls.prepare(v,secondary);
     drawable(v.getBackground());
     if(v instanceof TextView){

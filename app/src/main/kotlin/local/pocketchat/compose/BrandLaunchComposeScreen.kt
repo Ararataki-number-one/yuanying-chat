@@ -31,7 +31,8 @@ internal class BrandLaunchComposeScreen(
     private fun Launch() {
         val s = workspaceStrings()
         val colors = LocalGlassColors.current
-        val version = remember { AppVersion.name(host) }
+        val version = remember(host) { AppVersion.name(host) }
+        val disabledColor = disabledActionTextColor(colors)
         var starting by remember { mutableStateOf(false) }
         Box(
             Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()),
@@ -43,7 +44,7 @@ internal class BrandLaunchComposeScreen(
             ) {
                 WorkspaceVectorGlyph("brand", colors.accent, Modifier.size(80.dp))
                 Spacer(Modifier.height(20.dp))
-                Text("元婴期院士", style = IosTypography.largeTitle, color = colors.content)
+                Text(s("元婴期院士", "PocketChat"), style = IosTypography.largeTitle, color = colors.content)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     s("每个环境独立保存指纹、网络配置与登录状态。", "Each space has its own fingerprint, network settings and sign-ins."),
@@ -61,14 +62,16 @@ internal class BrandLaunchComposeScreen(
                     enabled = !starting, modifier = Modifier.fillMaxWidth(),
                     emphasis = GlassEmphasis.Prominent, size = GlasmioButtonSize.Large
                 ) {
-                    Text(if (starting) s("正在初始化…", "Starting…") else s("使用当前网络", "Use current network"))
+                    val primaryText = if (starting) s("正在初始化…", "Starting…") else s("使用当前网络", "Use current network")
+                    if (starting) Text(primaryText, color = disabledColor) else Text(primaryText)
                 }
                 Spacer(Modifier.height(12.dp))
                 GlasmioButton(
                     onClick = host::startWithNetworkSetup, enabled = !starting,
                     modifier = Modifier.fillMaxWidth(), size = GlasmioButtonSize.Large
                 ) {
-                    Text(s("导入订阅或配置代理", "Set up a proxy or subscription"))
+                    val secondaryText = s("导入订阅或配置代理", "Set up a proxy or subscription")
+                    if (starting) Text(secondaryText, color = disabledColor) else Text(secondaryText)
                 }
                 Text(
                     if (preview) s("返回设置", "Back to Settings") else s("稍后配置，保持断网", "Stay offline for now"),

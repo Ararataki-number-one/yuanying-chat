@@ -46,7 +46,7 @@ internal object BrowserCookieComposeSheet {
                     })
                 }
                 PocketSheetGroupedList {
-                    SecretField("导入 JSON / Netscape", raw, multiline = true, placeholder = "粘贴 JSON 数组或 Netscape Cookie 文本") { raw = it }
+                    SecretField("导入 JSON / Netscape", raw, multiline = true, placeholder = "粘贴 JSON 或 Netscape Cookie 内容") { raw = it }
                     GlasmioListRow("从剪贴板粘贴", onClick = { raw = BrowserCookieUi.readClipboard(a) })
                 }
                 NetworkNote(when {

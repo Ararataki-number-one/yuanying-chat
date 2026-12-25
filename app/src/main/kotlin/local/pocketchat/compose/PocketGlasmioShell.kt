@@ -142,17 +142,27 @@ internal fun PocketDock(
     else 12.dp
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumeTick by remember { mutableIntStateOf(0) }
+    var resetDockOnResume by remember { mutableStateOf(false) }
     DisposableEffect(lifecycle) {
         var paused = false
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) paused = true
             else if (event == Lifecycle.Event.ON_RESUME && paused) {
                 paused = false
-                resumeTick++
+                if (resetDockOnResume) {
+                    resetDockOnResume = false
+                    resumeTick++
+                }
             }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+    val onSelectTab: (Int) -> Unit = remember(select) {
+        { target ->
+            if (target == AppHub.CHAT) resetDockOnResume = true
+            select(target)
+        }
     }
     val density = LocalDensity.current
     val dockDensity = remember(density) {
@@ -165,8 +175,8 @@ internal fun PocketDock(
                     items = items,
                     trailingItem = extensions(t),
                     selectedKey = page,
-                    onSelected = select,
-                    onReselect = select,
+                    onSelected = onSelectTab,
+                    onReselect = onSelectTab,
                     onExpand = navigation::expand,
                     compactProgress = navigation.compactProgress,
                     style = style,

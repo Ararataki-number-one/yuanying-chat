@@ -546,6 +546,7 @@ internal fun <T> PocketMenuPickerRow(
     isEnabled: Boolean = true,
     showTopSeparator: Boolean = true,
     menuWidth: Dp = 196.dp,
+    valueMaxWidth: Dp = 148.dp,
 ) {
     val colors = LocalGlassColors.current
     val haptics = LocalHapticFeedback.current
@@ -582,7 +583,7 @@ internal fun <T> PocketMenuPickerRow(
                             color = colors.secondaryContent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 148.dp),
+                            modifier = Modifier.widthIn(max = valueMaxWidth),
                         )
                         SfIcon("chevron.up.chevron.down", null, size = 12.dp, tint = colors.tertiaryContent)
                     }

@@ -32,24 +32,46 @@ internal fun networkFlag(code: String) =
         code.map { String(Character.toChars(0x1f1e6 + (it - 'A'))) }.joinToString("") + " "
     else ""
 
-internal fun networkRoute(window: WindowNetworkState, item: JSONObject): String {
+internal fun networkRoute(window: WindowNetworkState, item: JSONObject, s: WorkspaceStrings? = null): String {
+    val en = s?.english == true
+    fun tr(zh: String, eng: String) = if (en) eng else zh
     val live = NetworkWorkspaceUi.runningConfiguration(window)
-    if (item.optBoolean("pendingNetwork")) return "等待应用 · " + NetworkWorkspaceUi.pendingSummary(item)
-    if (NetworkWorkspaceUi.setupOnly(window, item)) return "未配置 · 选择连接方式"
+    if (item.optBoolean("pendingNetwork")) {
+        val raw = NetworkWorkspaceUi.pendingSummary(item)
+        val pending = if (!en) raw else raw
+            .replace("手机网络 / VPN", "Device network / VPN")
+            .replace("应用专用代理", "App proxy")
+            .replace("直连", "Direct")
+            .replace("内置网络", "Built-in route")
+        return tr("等待应用 · ", "Pending · ") + pending
+    }
+    if (NetworkWorkspaceUi.setupOnly(window, item)) return tr("未配置 · 选择连接方式", "Not configured · Choose connection")
     val meta = NetworkWorkspaceUi.metadata(item)
-    if (live == null && !meta.optBoolean("available")) return "配置暂不可用"
-    val saved = if (live == null) "已保存 · " else ""
+    if (live == null && !meta.optBoolean("available")) return tr("配置暂不可用", "Route unavailable")
+    val saved = if (live == null) tr("已保存 · ", "Saved · ") else ""
     val internal = (live ?: meta).optString("mode") == "internal"
     val route = live ?: if (internal) window.config else meta.optJSONObject("externalConfig") ?: JSONObject()
     if (!internal) return saved + when {
-        NetworkWorkspaceUi.externalName(route) == "应用专用代理" -> "应用专用代理"
-        route.optBoolean("requireExternalVpn", window.runtime.optBoolean("requireExternalVpn", true)) -> "手机网络 / VPN"
-        else -> "直连"
+        NetworkWorkspaceUi.externalName(route) == "应用专用代理" -> tr("应用专用代理", "App proxy")
+        route.optBoolean("requireExternalVpn", window.runtime.optBoolean("requireExternalVpn", true)) -> tr("手机网络 / VPN", "Device network / VPN")
+        else -> tr("直连", "Direct")
     }
     val entry = NetworkWorkspaceUi.displayEntry(route)
-    return saved + if (NetworkRoutePolicy.isEntryOnlyExit(route.optString("exitSource"))) "仅入口 · $entry"
+    return saved + if (NetworkRoutePolicy.isEntryOnlyExit(route.optString("exitSource"))) tr("仅入口 · $entry", "Entry only · $entry")
         else "$entry → " + NetworkWorkspaceUi.displayExit(route)
 }
+
+private fun localizeNetworkState(state: String, s: WorkspaceStrings): String =
+    if (!s.english) state else when (state) {
+        "未连接" -> "Disconnected"
+        "未配置" -> "Not set"
+        "已连接" -> "Connected"
+        "连接中" -> "Connecting"
+        "待确认" -> "Unverified"
+        "已停止" -> "Stopped"
+        "需检查" -> "Review"
+        else -> state
+    }
 
 @Immutable
 private data class NetworkWindowUi(
@@ -179,20 +201,20 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     hasIssue -> s("需检查", "Review")
                     state.connected && !state.internal && !state.runtime.optBoolean("proxy") &&
                         !state.runtime.optBoolean("requireExternalVpn", true) -> s("直连", "Direct")
-                    else -> state.state
+                    else -> localizeNetworkState(state.state, s)
                 }
                 val latencyTone = when {
                     hasIssue -> StatusTone.WARNING
                     state.latency.contains("ms") || state.connected -> StatusTone.POSITIVE
                     else -> StatusTone.NEUTRAL
                 }
-                val ip = if (state.ip.isBlank()) "" else (if (state.connected) "" else "上次 ") +
+                val ip = if (state.ip.isBlank()) "" else (if (state.connected) "" else s("上次 ", "Last ")) +
                     networkFlag(NetworkCountryHint.code(state.region)) + state.ip
                 NetworkWindowUi(
                     key = key,
                     slot = state.slot,
                     name = state.name,
-                    route = networkRoute(state, item),
+                    route = networkRoute(state, item, s),
                     ip = ip,
                     latency = latency,
                     latencyTone = latencyTone,
@@ -203,7 +225,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             list to map
         }
         val activeSources = if (tab == 1) entries else exits
-        val (sourceModels, sourceByKey) = remember(activeSources, tab) {
+        val (sourceModels, sourceByKey) = remember(activeSources, tab, s) {
             val map = HashMap<String, JSONObject>(activeSources.size)
             val list = activeSources.map { source ->
                 val id = source.optString("id")
@@ -216,8 +238,8 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     NetworkSubscriptionCatalogPolicy.displayError(it, nodeCount > 0)
                 }
                 val timestamp = ui.updated(source.optLong("lastSuccessAt", source.optLong("updatedAt")))
-                val subtitle = if (local) "本地节点 · $timestamp"
-                    else if (source.optBoolean("stale")) "地址已修改 · 上次 $timestamp"
+                val subtitle = if (local) s("本地节点 · $timestamp", "Local · $timestamp")
+                    else if (source.optBoolean("stale")) s("地址已修改 · 上次 $timestamp", "URL edited · $timestamp")
                     else timestamp
                 val type = if (nodeCount == 1) source.optJSONArray("nodeDetails")?.optJSONObject(0)?.optString("type")?.uppercase() else null
                 NetworkSourceUi(
@@ -229,7 +251,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     name = source.optString("name"),
                     subtitle = subtitle,
                     cachedProblem = cachedProblem,
-                    badge = if (role == NetworkCatalog.EXIT && !type.isNullOrBlank()) type else "$nodeCount 节点",
+                    badge = if (role == NetworkCatalog.EXIT && !type.isNullOrBlank()) type else s("$nodeCount 节点", "$nodeCount nodes"),
                 )
             }
             list to map
@@ -328,8 +350,8 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     else Empty(s("暂无固定出口", "No fixed exits"), s("仅入口线路无需指定固定出口", "Single-hop routes need no exit"),
                         s("＋ 添加固定出口", "＋ Add exit")) { sheets.addExit() }
                 }
-                items(sourceModels, key = { it.key }, contentType = { "source" }) { Source(it, sourceByKey, swipes) }
-                if (tab == 2) items(exitModels, key = { it.key }, contentType = { "exit" }) { Exit(it, exitByKey, swipes) }
+                items(sourceModels, key = { it.key }, contentType = { "source" }) { Source(it, sourceByKey, swipes, s) }
+                if (tab == 2) items(exitModels, key = { it.key }, contentType = { "exit" }) { Exit(it, exitByKey, swipes, s) }
             }
         }
         val menuGapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
@@ -415,19 +437,20 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         model: NetworkSourceUi,
         sourceByKey: Map<String, JSONObject>,
         swipes: GlasmioSwipeActionsState,
+        s: WorkspaceStrings,
     ) {
         val problem = failures[model.attemptKey] ?: model.cachedProblem
         val refreshOne: () -> Unit = { sourceByKey[model.key]?.let { refresh(listOf(it)) } }
         val action = if (model.local) null else GlasmioSwipeActionsConfiguration(listOf(
-            GlasmioContextualAction(title = "刷新", systemName = "arrow.clockwise",
+            GlasmioContextualAction(title = s("刷新", "Refresh"), systemName = "arrow.clockwise",
                 backgroundColor = LocalGlassColors.current.accent, handler = refreshOne)))
         GlasmioGroupedList {
             GlasmioListSwipeActions(state = swipes, leadingSwipeActions = action,
                 trailingSwipeActions = GlasmioSwipeActionsConfiguration(buildList {
-                    if (!model.local) add(GlasmioContextualAction(title = "编辑", systemName = "slider.horizontal.3") {
+                    if (!model.local) add(GlasmioContextualAction(title = s("编辑", "Edit"), systemName = "slider.horizontal.3") {
                         sourceByKey[model.key]?.let { sheets.subscriptionForm(model.role, it) }
                     })
-                    add(GlasmioContextualAction(title = "删除", systemName = "trash",
+                    add(GlasmioContextualAction(title = s("删除", "Delete"), systemName = "trash",
                         style = GlasmioContextualActionStyle.Destructive) {
                         sourceByKey[model.key]?.let { sheets.delete(it, model.role) }
                     })
@@ -444,7 +467,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             SemanticStatusPill(model.badge, StatusTone.NEUTRAL, onClick = { sourceByKey[model.key]?.let(sheets::sourceDetails) })
                             if (loading[model.id] == true) GlasmioProgressIndicator(Modifier.padding(12.dp))
-                            else if (!model.local) GlasmioIconButton(refreshOne) { SfIcon("arrow.clockwise", "更新订阅") }
+                            else if (!model.local) GlasmioIconButton(refreshOne) { SfIcon("arrow.clockwise", s("更新订阅", "Refresh subscription")) }
                         }
                     },
                     showTopSeparator = false, showDisclosure = false, onClick = { sourceByKey[model.key]?.let(sheets::browse) })
@@ -457,27 +480,29 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         model: NetworkExitUi,
         exitByKey: Map<String, JSONObject>,
         swipes: GlasmioSwipeActionsState,
+        s: WorkspaceStrings,
     ) {
+        val testingLabel = s("测速中", "Testing")
         val test: () -> Unit = {
             val exit = exitByKey[model.key]
-            if (exit != null && probes[model.fingerprint] != "测速中") {
-                probes[model.fingerprint] = "测速中"
+            if (exit != null && probes[model.fingerprint] != testingLabel) {
+                probes[model.fingerprint] = testingLabel
                 sheets.testExit(exit) { probes[model.fingerprint] = it }
             }
         }
         GlasmioGroupedList {
             GlasmioListSwipeActions(state = swipes,
                 leadingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
-                    GlasmioContextualAction(title = "测试", systemName = "network", backgroundColor = LocalGlassColors.current.accent, handler = test),
-                    GlasmioContextualAction(title = "分享", systemName = "square.and.arrow.up") {
+                    GlasmioContextualAction(title = s("测试", "Test"), systemName = "network", backgroundColor = LocalGlassColors.current.accent, handler = test),
+                    GlasmioContextualAction(title = s("分享", "Share"), systemName = "square.and.arrow.up") {
                         exitByKey[model.key]?.let { NetworkShareUi.manual(ui.a, it) }
                     }
                 ), performsFirstActionWithFullSwipe = false),
                 trailingSwipeActions = GlasmioSwipeActionsConfiguration(listOf(
-                    GlasmioContextualAction(title = "编辑", systemName = "slider.horizontal.3") {
+                    GlasmioContextualAction(title = s("编辑", "Edit"), systemName = "slider.horizontal.3") {
                         exitByKey[model.key]?.let(sheets::exitForm)
                     },
-                    GlasmioContextualAction(title = "删除", systemName = "trash",
+                    GlasmioContextualAction(title = s("删除", "Delete"), systemName = "trash",
                         style = GlasmioContextualActionStyle.Destructive) {
                         exitByKey[model.key]?.let { sheets.delete(it, null) }
                     }
