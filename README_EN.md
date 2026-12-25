@@ -12,8 +12,8 @@
 
 **PocketChat (Yuanying Chat)** is an open-source, multi-environment Android (12+) privacy & anti-detect browser powered by an **embedded standalone Chromium 158 (Cefrium 0.22.0)** engine, a **Rust Core 2.0 native layer**, and a **Jetpack Compose + Glasmio Liquid Glass** interface. Completely independent of Android System WebView, each of up to 8 environments runs with its own isolated `CefriumProfile` directory, per-environment Mihomo proxy/DoH routing, 18-item live fingerprint audit, 1Password-style quick Vault & live 2FA card, and time-grouped Downloads manager.
 
-- [Download 4.3.3 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.3.3-chromium/PocketChat-4.3.3-chromium-arm64.apk)
-- [Release Notes & Verification (`v4.3.3-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.3.3-chromium)
+- [Download 4.3.4 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.3.4-chromium/PocketChat-4.3.4-chromium-arm64.apk)
+- [Release Notes & Verification (`v4.3.4-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.3.4-chromium)
 - [In-App Update Feed (`app-updates/latest.json`)](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 - [Obtainium One-Click Tracking Config](docs/obtainium-config.json)
 
@@ -44,8 +44,8 @@
       <sub><b>18-Item Live Fingerprint Audit</b><br />Score card + structured Expected / Observed comparisons</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/05-downloads-grouped.png" alt="Time-Grouped Downloads Manager with Color-Coded Icons" width="240" /><br />
-      <sub><b>Overhauled Downloads Manager</b><br />Today / This week / Earlier + color icons + 1-tap open</sub>
+      <img src="docs/screenshots/05-downloads-grouped.png" alt="120Hz Virtualized Downloads Manager with Folded-Paper Format Icons" width="240" /><br />
+      <sub><b>120Hz Downloads Manager</b><br />Folded-paper icons + [Install / Open] + auto-hide header</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/06-vault-2fa-dark.png" alt="Obsidian Dark 1Password-Style Quick Vault & Live 6-Digit 2FA Card" width="240" /><br />
@@ -86,6 +86,7 @@ Tested directly on signed Android 15 Release builds:
 
 | Version | VersionCode | Highlights | Release Notes |
 | --- | --- | --- | --- |
+| **4.3.4** | 179 | 120Hz per-row virtualized Downloads overhaul with Apple Files-style folded-paper format icons, calm borderless `[Install / Open]` + `[···]` controls, and scroll-retracting top glass capsule; Feedback pinned unwashed CTA, IME auto-scroll & auto-labeled GitHub Issues; About Open Source GitHub links & untruncated Rust Core row | [RELEASE-v4.3.4.md](docs/RELEASE-v4.3.4.md) |
 | **4.3.3** | 178 | User-first Downloads overhaul (on-demand search, edge-to-edge filter chips, time grouping, vivid icons, 1-tap open); 1Password-style Quick Browser Vault & live 6-digit 2FA card (`FLAG_SECURE`); WCAG AA Light accent & 1.4.11 border polish | [RELEASE-v4.3.3.md](docs/RELEASE-v4.3.3.md) |
 | **4.3.2** | 177 | FlClash-style standalone Network Route Cards with color-coded latency pills; persisted 2-column grid / list Node Picker with favorites & region chips; 2×2 Fingerprint metric cards & `Expected / Observed` live audit report; Overview 3-metric status strip | [RELEASE-v4.3.2.md](docs/RELEASE-v4.3.2.md) |
 | **4.3.1** | 176 | Quark-style browser core overhaul: native `GestureListenerManager` `0px` scroll auto-hide top bar, `46dp` slim bottom bar, smart clipboard address overlay, 8-tool default & zero-restriction 21-tool custom sheet, Grid/List swipe-to-close tabs | [RELEASE-v4.3.1.md](docs/RELEASE-v4.3.1.md) |

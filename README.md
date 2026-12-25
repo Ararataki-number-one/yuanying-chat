@@ -52,8 +52,8 @@
       <sub><b>18 项实时指纹自检</b><br />评分主卡 + 预期 / 实测结构化对比</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/05-downloads-grouped.png" alt="按时间分组的下载管理页与彩色类型图标" width="240" /><br />
-      <sub><b>重构下载管理中心</b><br />今天 / 本周 / 更早分组 + 彩色类型图标 + 点击直开</sub>
+      <img src="docs/screenshots/05-downloads-grouped.png" alt="按时间分组的 120Hz 下载管理中心与折角纸张格式图标" width="240" /><br />
+      <sub><b>120Hz 下载管理中心</b><br />折角纸张格式图标 + [安装 / 打开] + 下拉收起顶栏</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/06-vault-2fa-dark.png" alt="曜石暗色 1Password 风格快捷密码本与实时 6 位 2FA" width="240" /><br />
@@ -129,6 +129,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **4.3.4** | 179 | 下载中心 120Hz 按行虚拟化流畅度重构、Apple Files 风格折角纸张格式图标、无描边 `[安装 / 打开]` 与 `[···]` 悬浮菜单及下拉自动收起顶栏胶囊；「问题与建议」底部固定提交栏、软键盘聚焦滚动定位与 GitHub Issues 自动标签；「关于与使用帮助」新增开源仓库直达入口并修复本地引擎截断 | [RELEASE-v4.3.4.md](docs/RELEASE-v4.3.4.md) |
 | **4.3.3** | 178 | 下载管理页彻底重构（顶栏按需搜索、单行边缘滚动筛选、`今天/本周/更早` 分组、彩色类型图标与点击直开）；1Password 风格快捷密码本与实时 6 位 2FA 卡片（当前站点置顶一键填入、描边倒计时与 `FLAG_SECURE`）；浅色主色与全三主题 WCAG AA/1.4.11 边界打磨 | [RELEASE-v4.3.3.md](docs/RELEASE-v4.3.3.md) |
 | **4.3.2** | 177 | FlClash 风格独立环境线路卡片与绿/琥珀/红三级延迟胶囊；双列宫格/列表持久化节点选择器、星标收藏置顶与边缘滚动地区筛选；指纹配置 2×2 核心指标卡与 `预期/实测` 评分自检报告；环境概览三联状态条 | [RELEASE-v4.3.2.md](docs/RELEASE-v4.3.2.md) |
 | **4.3.1** | 176 | 夸克风浏览器核心重构：基于原生 `GestureListenerManager` 下滑真收起顶栏至 `0px`、`46dp` 无框轻盈底栏、智能剪贴板地址浮层、8 宫格默认且 21 项零限制可自定义工具面板、宫格/列表横滑秒关多标签墙 | [RELEASE-v4.3.1.md](docs/RELEASE-v4.3.1.md) |
