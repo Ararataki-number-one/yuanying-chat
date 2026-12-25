@@ -17,39 +17,47 @@
 
 **简体中文** | [English](README_EN.md)
 
-[![Latest Release](https://img.shields.io/github/v/release/Ararataki-number-one/yuanying-chat?label=%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88&color=0067d8)](https://github.com/Ararataki-number-one/yuanying-chat/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/Ararataki-number-one/yuanying-chat?label=%E6%9C%80%E6%96%B0%E6%AD%A3%E5%BC%8F%E7%89%88&color=0062cc)](https://github.com/Ararataki-number-one/yuanying-chat/releases/latest)
 [![Host Regression CI](https://github.com/Ararataki-number-one/yuanying-chat/actions/workflows/host-regression.yml/badge.svg?branch=main)](https://github.com/Ararataki-number-one/yuanying-chat/actions/workflows/host-regression.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-15804e)](LICENSE)
-![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-34d38b)
+![Android](https://img.shields.io/badge/Android-12%2B%20(API%2031%2B)-34d38b)
 ![Engine](https://img.shields.io/badge/Engine-Chromium%20158%20(Cefrium%200.22.0)-111827)
+![UI](https://img.shields.io/badge/UI-Compose%20%2B%20Liquid%20Glass-8c4918)
+![Core](https://img.shields.io/badge/Core-Rust%202.0%20(23%20JNI)-b45309)
 
-**元婴期院士（PocketChat / Yuanying Chat）** 是一款面向多账号隔离与隐私浏览场景的 Android 独立环境浏览器。应用自 `2.2.0` 起直接内置 **Chromium 158（Cefrium 0.22.0）** 渲染内核（不依赖手机系统 WebView），为每个环境提供独立的 `CefriumProfile` 数据目录、独立 Mihomo 网络路由、单环境 Cookie 导入/导出、原生生物识别应用锁与 16 项可现场验证的反指纹能力。
+**元婴期院士（PocketChat / Yuanying Chat）** 是一款面向多账号隔离与隐私浏览场景的开源 Android（12+）独立环境浏览器。应用内置 **独立 Chromium 158（Cefrium 0.22.0）** 渲染引擎、**Rust Core 2.0 原生内核** 与 **Jetpack Compose + Glasmio 液态玻璃界面**，为最多 8 个隔离环境分别提供独立 `CefriumProfile` 数据目录、独立 Mihomo 代理/DoH 路由、18 项实时指纹自检、1Password 风格快捷密码本与实时 2FA 动态码，以及时间分组下载管理。
 
 ## 实机界面展示
 
-> 以下截图均来自 Android 15 真实 Release 包运行画面（无个人 IP 或账号隐私信息）。
+> 以下截图均来自 **Android 15 实机 `4.3.x` 运行画面**（已全面通过双盲视觉与 WCAG AA 高对比度审查，无任何个人 IP 或真实账号隐私）。
 
 <table>
   <tr>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/01-onboarding.png" alt="15 秒首次启动引导" width="180" /><br />
-      <sub><b>15 秒开箱引导</b><br />一键直连体验或导入订阅</sub>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/01-home-detailed.png" alt="暖砂多环境主页与悬浮液态玻璃底栏" width="240" /><br />
+      <sub><b>多环境工作台（暖砂）</b><br />简洁 / 详细双视图 + 悬浮液态玻璃底栏</sub>
     </td>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/02-fingerprint-report.png" alt="17 项实时指纹自检" width="180" /><br />
-      <sub><b>17 项实时指纹自检</b><br />WebRTC ICE + 定位对齐</sub>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/02-browser-quark.png" alt="夸克风沉浸浏览器与自动收起顶栏" width="240" /><br />
+      <sub><b>夸克风沉浸浏览器</b><br />下滑 0px 自动隐藏顶栏 + 46dp 轻盈底栏</sub>
     </td>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/03-cookie-manager.png" alt="单环境 Cookie 导入导出" width="180" /><br />
-      <sub><b>单环境 Cookie 迁移</b><br />JSON / Netscape 双向直写</sub>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/03-network-nodes.png" alt="FlClash 级双列彩色延迟节点选择器" width="240" /><br />
+      <sub><b>FlClash 级节点选择器</b><br />双列宫格 / 列表 + 收藏置顶 + 三级延迟色标</sub>
     </td>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/04-app-lock.png" alt="原生应用锁与隐私防窥" width="180" /><br />
-      <sub><b>应用锁与防截屏防窥</b><br />BiometricPrompt + FLAG_SECURE</sub>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/04-fingerprint-audit.png" alt="18 项实时指纹自检评分与预期实测卡片" width="240" /><br />
+      <sub><b>18 项实时指纹自检</b><br />评分主卡 + 预期 / 实测结构化对比</sub>
     </td>
-    <td align="center" width="20%">
-      <img src="docs/screenshots/05-dns-leak-doh.png" alt="实时 DNS 防泄漏与自定义 DoH" width="180" /><br />
-      <sub><b>DNS 防泄漏与 DoH</b><br />实时探针 + 强制代理远端 DNS</sub>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/05-downloads-grouped.png" alt="按时间分组的下载管理页与彩色类型图标" width="240" /><br />
+      <sub><b>重构下载管理中心</b><br />今天 / 本周 / 更早分组 + 彩色类型图标 + 点击直开</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/06-vault-2fa-dark.png" alt="曜石暗色 1Password 风格快捷密码本与实时 6 位 2FA" width="240" /><br />
+      <sub><b>快捷密码本 & 实时 2FA（曜石）</b><br />当前站点置顶一键填入 + 60fps 倒计时 + FLAG_SECURE</sub>
     </td>
   </tr>
 </table>
@@ -58,47 +66,49 @@
 
 | 维度 | 能力概览 |
 | --- | --- |
-| **独立内核与多环境隔离** | 内置 Chromium 158，默认 `1080px` 原生电脑版视口（支持手机版切换）；最多 8 个独立环境，各自隔离 Cookie、存储、历史、收藏、缩放、语言与加密网络配置；首次安装提供 **15 秒开箱引导**；支持 **一键克隆环境** 与 **Android 手机桌面独立快捷方式**。 |
-| **单环境密码本与内置 2FA（TOTP）** | 每个环境独立由 AndroidKeyStore `AES-256-GCM` 加密保存专属网站账号、密码与 **RFC 6238 动态 6 位/8 位 TOTP 验证码**（兼容 `otpauth://totp/...` 与 Base32 密钥），支持在浏览器菜单 **一键安全填入当前网页（兼容 React/Vue）**、复制实时动态码并联动生物识别解锁，杜绝多账号跨环境错填。 |
-| **`.pcenv` 全量搬家与 Cookie 迁移** | 支持以 **`PBKDF2 (210,000) + AES-256-GCM + GZIP`** 勾选导出整套环境迁移包（`.pcenv`，涵盖精细指纹、代理/DoH、Cookie、书签、追踪白名单与可选密码本/2FA），换机恢复自动创建隔离槽位并安全还原 Cookie；同时保留独立 `CefriumProfile` 原生 **Cookie JSON / Netscape 双向导入导出**。 |
-| **原生应用锁与防截屏防窥** | 调用 Android 原生 `BiometricPrompt`（指纹/面容）与设备锁屏凭据，不采集或存储任何生物信息；支持 **切后台立即锁定 / 30 秒 / 5 分钟** 三档宽限策略；支持全局 `FLAG_SECURE` **防截屏与多任务预览隐私防窥**。 |
-| **单环境防泄漏路由与 DNS 防护** | 内置独立进程 Mihomo 网络服务，按环境绑定订阅入口、HTTP/HTTPS/SOCKS5 代理或系统直连/VPN（fail-closed）；内置 **出口 DNS 泄露实时检测**、**强制代理远端解析 DNS（`#FixedExit`）** 与 **按环境自定义加密 DoH**（自动国际 DoH / Cloudflare / Google / Quad9 / 自定义 HTTPS DoH）。 |
-| **多平台指纹画像与 17 项实时自检** | 内置 **Windows 11 / macOS 14 / Linux / Android** 成套机型画像；原生 CDP 接管 UA、三品牌 UA-CH、时区、多语言优先级（`Accept-Language`/`Intl`）、**出口城市自动联动 / 自定义固定 Geolocation 经纬度**、桌面屏幕物理尺寸与 CPU 核数；覆盖桌面 5 个内置 PDF `PluginArray` 与去触摸、`pointer`/`hover` 媒体查询、WebGL/WebGPU 对齐、Canvas/`TextMetrics`、Audio/`AnalyserNode`、Element/Range `ClientRects`、空白 `iframe` 防逃逸、同源/Blob `Worker` 补注、受控 `ServiceWorker` 隔离、**实时 WebRTC STUN/ICE 泄露探针** 与非构造式 ES6 `toString` 隐身。内置 **17 项所见即所得实时检测报告**。 |
-| **流畅浏览与旗舰交互** | 支持 **整条底栏左右滑动秒切标签（配悬浮玻璃 HUD）**、地址栏上滑 2 列缩略图窗口网格、长按粘贴直达、原生顶部下拉刷新、横屏 / 平板折叠屏自适应与视频全屏自动横屏、后台标签 LRU 自动休眠与 `onTrimMemory` 内存自适应释放、同源导航 CDP 去重及异步防抖缩略图下采样。 |
-| **可选轻量广告与追踪拦截** | 默认关闭且按环境独立配置，纯本地 `O(1)` 域名哈希过滤（内置 107 个常见第三方广告/埋点/录屏域名，零正则开销），绝不拦截主页面与第一方资源，支持当页拦截计数与当前站点一键放行白名单。 |
-| **94%+ 智能复用应用内更新** | 每天自动检查或手动更新，支持分片并发与断点续传；升级时自动复用本机已安装 APK 中未变更的大体积内核库（`>120 MB`，复用率 `>94%`），小版本升级通常仅需下载约 `7 MB` 并完成整包 SHA-256 与签名校验。 |
+| **液态玻璃工作台与四套外观** | 基于 **Jetpack Compose + Glasmio 0.1.7** 打造五主入口悬浮液态玻璃底栏（`浏览器 / 环境 / 下载 / 网络 / 设置`）与右侧预留「扩展」玻璃圆球；支持 **自动 / 浅色 / 曜石深色 / 暖砂** 四套外观、三档液态玻璃质感与 **「降低透明度」高对比 1dp 实色模式**；支持横屏平板自适应侧边栏与双栏检查器。 |
+| **多环境工作台与自由启动落点** | 内置独立 **Chromium 158**（零系统 WebView 依赖），支持最多 **8 个多进程隔离环境**（独立 `CefriumProfile`、Cookie、历史、收藏、缩放、语言与加密网络）；首页支持 **简洁 / 详细** 双视图一键切换与高频一步直达芯片；支持 **一键克隆环境**、**桌面独立快捷方式**、**自由设置启动页（环境列表 / 上次环境 / 默认环境）** 及本地 **Rust FTS5 全局记忆与命令搜索**。 |
+| **夸克风沉浸浏览器内核体验** | 基于原生 Chromium `GestureListenerManager` 实现 **下滑网页自动真收起顶栏至 `0px`**（无 JS 注入、零指纹污染）；`46dp` 轻盈无框底栏保留左右横滑切标签与上滑开标签墙；地址栏配备 **智能剪贴板条件横幅** 与当前页快捷条；**网页工具面板** 默认精简 8 宫格并支持 **21 项工具零限制自由置顶与排序**；多标签墙支持 **宫格 / 列表** 双视图、横滑秒关与批量删除。 |
+| **FlClash 级网络路由与 DNS 防泄漏** | 独立进程 Mihomo 网络服务，按环境 fail-closed 绑定订阅、HTTP/SOCKS5 代理或系统直连/VPN；「环境线路」升级为 **FlClash 风格独立状态卡片**（国旗、节点、IP 与绿/琥珀/珊瑚红三级延迟胶囊 + `测速 / 切换线路 / 详情` 直达）；节点选择器支持 **双列宫格 / 紧凑列表** 持久化切换、**星标收藏置顶**、边缘滚动地区筛选与 **一键测速 / 延迟排序 / 自动选最快**；内置 **出口 DNS 泄露检测**、强制代理远端 DNS（`#FixedExit`）与按环境自定义加密 DoH。 |
+| **结构化指纹配置与 18 项实时自检** | 内置 **Windows 11 / macOS 14 / Linux / Android** 多平台画像；配置页采用 **防护概览主卡 + 2×2 核心指标卡（平台硬件 / 图形 WebGL / 地区语言 / 进程防泄漏）+ 可折叠原始引擎明细**；原生 CDP 接管 UA / 三品牌 UA-CH / 时区 / 多语言 / 出口城市或固定 Geolocation / 屏幕尺寸 / CPU 核数 / 内存，覆写桌面 5 插件、WebGL/WebGPU、Canvas/Audio/ClientRects、空白 `iframe`、Worker 与 WebRTC 策略；内置 **18 项结构化评分与 `预期 / 实测` 对比自检报告**。 |
+| **用户优先重构下载管理中心** | 去除顶部冗杂控件，顶栏放大镜按需展开内联搜索；单行满屏边缘滚动快捷筛选（`全部 / 进行中 / 安装包 / 图片 / 视频 / 文档 / 压缩包 / 失败 / 筛选排序`）；按 **正在下载 / 今天 / 本周 / 更早** 自动时间分组，配备高辨识彩色文件类型图标，**点击文件直接打开**，行尾提供一键分享与更多菜单，完整保留多选批删与进度控制。 |
+| **1Password 风格快捷密码本 & 2FA** | AndroidKeyStore `AES-256-GCM` 按环境隔离加密存储账号、密码与 **RFC 6238 动态 6 位/8 位 TOTP**；在浏览器内打开时，**当前匹配网站卡片置顶于首屏最上方**，大号等宽动态码配合 60fps 描边倒计时条与 **「一键填入账密」**（严守同源 HTTPS + Rust `vaultOriginMatches` 双校验），全程强制启用 `FLAG_SECURE` 防截屏防窥与生物识别应用锁联动。 |
+| **Rust Core 2.0、`.pcenv` 搬家与 94%+ 增量更新** | 23 项原生 Rust JNI 接口加速加密归档、订阅预解析、追踪拦截与 TOTP 校验；支持 `.pcenv` v2（跨端 iPad 兼容）与 v1（全量 Android 备份，含 Cookie/密码本）加密迁移；应用内更新采用分片并发、断点续传与 **94%+ 本机未变更内核库复用**（通常小版本升级仅需下载数 MB 并通过全量 SHA-256 与原签名证书核验）。 |
 
 ## 指纹与外部实战检测边界（如实说明）
 
 - **真实外部检测站实战体检（Android 15 Release 真包）**：
-  - **CreepJS**：桌面 Windows 11 画像实测 `SharedWorkerGlobalScope` 与主线程完全对齐（`Google Chrome 158`、`Win32`、`cores/ram`、时区一致，彻底消除 `ServiceWorker` 原生 Android/Cefrium 泄露），`plugins (5)` / `mimeTypes (2)`、`touch: false`、`screen === CSS @media screen query` 全部对齐，`Canvas 2d` 无纯色 `rgba noise` 报警，`like headless` 从 `31%` 降至 `13%`。
-  - **BrowserScan**：综合真实度 **`90%`**，`Bot Detection: No`、`Proxy: No`，IP 时区/JS 时区/语言/Accept-Language/屏幕分辨率/5 个内置 PDF 插件/Unmasked GPU 全部绿灯一致（两项 `-5%` 如实说明：其一为 BrowserScan 浏览器特性库目前最高收录至 Chrome 157 而本内核为真实 Chromium 158；其二为主动开启 Canvas 像素微扰时的噪声检测，可在单环境指纹设置按需关闭）。
-  - **BrowserLeaks WebGL**：正确回报目标桌面画像的 `Unmasked Vendor / Renderer` 与 `WebGL 2`。
-- **已覆盖路径**：主文档、空白/同源 `iframe`、新建同源/Blob `Worker` 与 `SharedWorker`、原生 CDP 时区/语言/硬件并发/UA-CH/屏幕分辨率、桌面插件与指针媒体查询、Canvas/OffscreenCanvas/WebGL/WebGPU/Audio/ClientRects 与 WebRTC 策略；桌面/定制画像下隔离未受控 `ServiceWorker` 注册以防原生环境泄露。
-- **原生边界**：TLS / HTTP2 直接复用内置原生 Chromium 158 协议栈；系统字体集合枚举与 `AudioWorklet` 仍以原生内核边界为准。
-- **合规声明**：保护与自检仅覆盖上述已列路径，不能保证代理线路不被目标站识别或账号绝对安全。诊断导出（`设置 → 导出诊断报告`）会自动对代理凭据、Cookie、Token 与公网 IP 脱敏。
+  - **CreepJS**：桌面 Windows 11 画像实测 `SharedWorkerGlobalScope` 与主线程完全对齐（`Google Chrome 158`、`Win32`、`cores/ram`、时区一致，彻底消除 `ServiceWorker` 原生 Android/Cefrium 泄露），`plugins (5)` / `mimeTypes (2)`、`touch: false`、`screen === CSS @media screen query` 全部对齐，`Canvas 2d` 无纯色 `rgba noise` 报警，`like headless` 降至 `13%`。
+  - **BrowserScan**：综合真实度 **`90%`**，`Bot Detection: No`、`Proxy: No`，IP 时区/JS 时区/语言/Accept-Language/屏幕分辨率/5 个内置 PDF 插件/Unmasked GPU 全部绿灯一致（两项 `-5%` 如实说明：其一为 BrowserScan 特性库收录版本滞后于真实 Chromium 158；其二为主动开启 Canvas 微扰时的像素噪声检测，可在单环境按需开关）。
+  - **BrowserLeaks WebGL**：准确回报目标桌面画像的 `Unmasked Vendor / Renderer` 与 `WebGL 2`。
+- **已覆盖路径**：主文档、空白/同源 `iframe`、新建同源/Blob `Worker` 与 `SharedWorker`、原生 CDP 时区/语言/硬件并发/内存/UA-CH/屏幕分辨率/Geolocation、桌面插件与指针媒体查询、Canvas/OffscreenCanvas/WebGL/WebGPU/Audio/ClientRects 与 WebRTC 策略。
+- **原生边界与合规声明**：TLS / HTTP2 直接复用内置原生 Chromium 158 协议栈；系统字体集合枚举与 `AudioWorklet` 仍以原生内核边界为准。保护与自检仅覆盖已列路径，不保证代理线路不被目标站识别或账号绝对安全；诊断导出（`设置 → 高级与关于 → 导出诊断报告`）会自动脱敏代理凭据、Cookie、Token 与公网 IP。
 
 ## 仓库目录结构
 
 ```text
 .
-├── app/                   # Android 应用源码、资源、Chromium 指纹注入脚本与 Mihomo 校验清单
-├── docs/                  # 架构文档、实机截图 (screenshots/)、构建指南与正式发布说明 (RELEASE-v*.md)
-├── tests/                 # 纯 JVM 主机回归测试（259 项检查，无需 Android 模拟器即可秒级运行）
-├── tools/                 # 一键核心冒烟脚本 (run-core-smoke.ps1) 与正式版发布流水线 (publish-chromium-release.ps1)
+├── app/                   # Android 源码（Java 核心 + Kotlin Compose 液态玻璃界面）、Rust JNI 绑定与指纹脚本
+├── docs/                  # 架构文档、4.3.x 实机截图 (screenshots/)、构建指南与正式发布说明 (RELEASE-v*.md)
+├── fastlane/              # F-Droid / 应用商店双语简介与展示截图元数据
+├── tests/                 # 纯 JVM 主机回归测试与 Rust Live JNI 验证套件
+├── tools/                 # 一键核心冒烟 (run-core-smoke.ps1)、SF 图标校验与正式版发布流水线 (publish-chromium-release.ps1)
 ├── third-party/           # 第三方组件许可与声明
 └── .github/               # GitHub Actions CI 工作流与 Issue 模板
 ```
 
 ## 构建、验证与发布
 
-### 1. 运行纯 JVM 核心回归（无需 Android SDK）
+### 1. 运行全套离线核心门禁（无需 Android 模拟器）
 
-本地或 CI 可直接执行 [host-regression.yml](.github/workflows/host-regression.yml) 中的纯 JVM 回归测试（`AppUpdate 67 + PocketCoreFeaturesTest 192 = 259 项检查`），或使用一键冒烟脚本：
+本地或 CI 可直接执行 [host-regression.yml](.github/workflows/host-regression.yml) 中的回归测试，或运行全链路核心冒烟脚本（纯 JVM 回归 + 23/23 Live Rust JNI + Debug/Release R8 构建 + Lint Release `0/0` + 16KB ELF 页对齐 + 27-Activity 契约 + SF Symbols 9,583 全量校验 + 发布 DryRun）：
 
 ```powershell
-# 全量回归 + Debug/Release (R8) 构建 + Lint + 发布契约 DryRun
+# 全量回归 + Debug/Release (R8) 构建 + Lint + 16KB 对齐 + 发布契约 DryRun
 powershell -ExecutionPolicy Bypass -File tools/run-core-smoke.ps1
+
+# 校验 Compose SF Symbols 与全量 9,583 图标资产零缺失
+python tools/verify-glasmio-icons.py
 ```
 
 ### 2. 参数化正式发布
@@ -113,29 +123,28 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Dry
 powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -PushBranch -KeystorePath "path\to\keystore.jks"
 ```
 
-更多环境搭建细节见 [docs/BUILD.md](docs/BUILD.md) 与 [docs/APP-UPDATES.md](docs/APP-UPDATES.md)。
+更多环境搭建细节见 [DESIGN.md](DESIGN.md)、[docs/BUILD.md](docs/BUILD.md) 与 [docs/APP-UPDATES.md](docs/APP-UPDATES.md)。
 
 ## 近期正式版本演进（Chromium 158 主线）
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
-| **2.4.2** | 143 | 修复 Google 登录“此浏览器或应用可能不安全”拦截；原生支持反重力/ChatGPT/Claude/Gemini 与自定义多 AI 主页；重绘自适应启动图标、四大 AI 专属图标与全套 40+ 双色调矢量图标；全链路 60fps 弹簧微动效与二级面板原位交互精雕 | [RELEASE-v2.4.2.md](docs/RELEASE-v2.4.2.md) |
-| **2.4.1** | 142 | 全应用工业精密表盘（Industrial Horology）视觉与微动效统一、浏览器环境徽章/动态 HTTPS 锁/圆形玻璃标签计数、四工作区顶部滚动渐隐与 0px 基线对齐、语义矢量图标 + WCAG AA 对比度升级、Edge-to-Edge 沉浸与反馈页底栏修复 | [RELEASE-v2.4.1.md](docs/RELEASE-v2.4.1.md) |
-| **2.4.0** | 141 | 单环境加密密码本与内置 RFC 6238 2FA 一键填入、`.pcenv` 加密全量搬家、克隆增强与桌面快捷方式、实时 WebRTC ICE 探针 + Geolocation 坐标同步（17 项自检）、双 CI 全绿与 Fastlane 元数据 | [RELEASE-v2.4.0.md](docs/RELEASE-v2.4.0.md) |
-| **2.3.1** | 140 | 单环境实时 DNS 防泄漏检测、自定义加密 DoH 与强制代理远端 DNS（`#FixedExit`）、GPL-3.0 协议、英文 README 与 Obtainium 配置、Android 15 七维度压测 0 崩溃 | [RELEASE-v2.3.1.md](docs/RELEASE-v2.3.1.md) |
-| **2.3.0** | 139 | 15 秒首次启动一键直连引导、单环境 Cookie JSON/Netscape 原生双向迁移、生物识别应用锁与 `FLAG_SECURE` 防截屏、CreepJS/BrowserScan 外部实战加固、Android 15 版本号修复 | [RELEASE-v2.3.0.md](docs/RELEASE-v2.3.0.md) |
-| **2.2.13** | 138 | Worker 线程指纹补注 + 16 项实时自检、底栏全局滑动切签 HUD、原生下拉刷新、横屏/视频全屏/宽屏自适应 | [RELEASE-v2.2.13.md](docs/RELEASE-v2.2.13.md) |
-| **2.2.12** | 137 | Windows 11 & macOS 14 多平台桌面画像、空白 `iframe` 防逃逸 + 15 项自检、同源视口 CDP 去重、可选单环境广告/追踪拦截 | [RELEASE-v2.2.12.md](docs/RELEASE-v2.2.12.md) |
-| **2.2.11** | 136 | 缩略图异步下采样、顶栏 5 秒低唤醒轮询、`onTrimMemory` 自适应保护、WebGPU/屏幕指针/外设隐身 + 14 项自检 | [RELEASE-v2.2.11.md](docs/RELEASE-v2.2.11.md) |
-| **2.2.10** | 135 | 左上角环境胶囊点按回主页/长按快切、一键批量测速切最快入口 | [RELEASE-v2.2.10.md](docs/RELEASE-v2.2.10.md) |
-| **2.2.9** | 134 | 网页语言快捷设置与多语言优先级自定义、后台标签 LRU 自动休眠与快速恢复 | [RELEASE-v2.2.9.md](docs/RELEASE-v2.2.9.md) |
-| **2.2.0 – 2.2.8** | 125 – 133 | 内置独立 Chromium 158 引擎、94%+ 智能复用增量更新、11 项实时指纹自检与多标签预览网格 | [全部 Releases](https://github.com/Ararataki-number-one/yuanying-chat/releases) |
+| **4.3.3** | 178 | 下载管理页彻底重构（顶栏按需搜索、单行边缘滚动筛选、`今天/本周/更早` 分组、彩色类型图标与点击直开）；1Password 风格快捷密码本与实时 6 位 2FA 卡片（当前站点置顶一键填入、描边倒计时与 `FLAG_SECURE`）；浅色主色与全三主题 WCAG AA/1.4.11 边界打磨 | [RELEASE-v4.3.3.md](docs/RELEASE-v4.3.3.md) |
+| **4.3.2** | 177 | FlClash 风格独立环境线路卡片与绿/琥珀/红三级延迟胶囊；双列宫格/列表持久化节点选择器、星标收藏置顶与边缘滚动地区筛选；指纹配置 2×2 核心指标卡与 `预期/实测` 评分自检报告；环境概览三联状态条 | [RELEASE-v4.3.2.md](docs/RELEASE-v4.3.2.md) |
+| **4.3.1** | 176 | 夸克风浏览器核心重构：基于原生 `GestureListenerManager` 下滑真收起顶栏至 `0px`、`46dp` 无框轻盈底栏、智能剪贴板地址浮层、8 宫格默认且 21 项零限制可自定义工具面板、宫格/列表横滑秒关多标签墙 | [RELEASE-v4.3.1.md](docs/RELEASE-v4.3.1.md) |
+| **4.3.0** | 175 | 全局 `PocketType` 字阶统一与紧凑密度重构；设置页 9 项三层主控台瘦身；首页「简洁 / 详细」双视图与可折叠高频管理；自定义启动页落点与「降低透明度」`1dp` 实色模式打磨 | [RELEASE-v4.3.0.md](docs/RELEASE-v4.3.0.md) |
+| **4.2.0 – 4.2.4** | 170 – 174 | 冷启动 `-18.5%` 与切页热路径提速、滚动零重组与静置零轮询、大订阅节点选择器稳定化、全站中英双语（`en-US`）补齐与「降低透明度」全站核验 | [RELEASE-v4.2.4.md](docs/RELEASE-v4.2.4.md) |
+| **4.1.0 – 4.1.1** | 168 – 169 | 五工作区共享单容器无感切换、底栏液态玻璃水银相融与任务/更新角标、三档玻璃扩散度滑块与「降低透明度」开关、全应用暖砂弹层与状态胶囊统一 | [RELEASE-v4.1.1.md](docs/RELEASE-v4.1.1.md) |
+| **4.0.0 – 4.0.2** | 165 – 167 | Android 12+（API 31+）Jetpack Compose + Glasmio 原生液态玻璃架构全量重构，整合五主入口悬浮底栏与右侧「扩展」预留入口、宽屏平板自适应侧栏 | [RELEASE-v4.0.0.md](docs/RELEASE-v4.0.0.md) |
+| **3.0.0** | 164 | 环境工作台焕新、本地 Rust FTS5 全局记忆与命令搜索（`Ctrl+K`）与高对比度语义视觉升级 | [RELEASE-v3.0.0.md](docs/RELEASE-v3.0.0.md) |
+| **2.5.0** | 163 | 引入共享 Rust Core 2.0（JNI 原生加速）、浅色/曜石/暖砂三主题热切换、平板横屏双栏工作台与跨端 `.pcenv` v2（兼容 iPad） | [RELEASE-v2.5.0.md](docs/RELEASE-v2.5.0.md) |
+| **2.2.0 – 2.4.20** | 125 – 162 | 独立 Chromium 158 引擎落地、94%+ 智能复用增量更新、单环境密码本/2FA、`.pcenv` 搬家、DNS 防泄漏/DoH、Cookie 迁移、生物识别锁、Google 登录修复与订阅兼容增强 | [全部 Releases](https://github.com/Ararataki-number-one/yuanying-chat/releases) |
 
 > 历史 GeckoView `1.5.x – 2.1.20` 源码已完整保留于对应 `v*` 标签及归档标签 `archive-main-1.5.23`。
 
 ## Obtainium 一键追踪更新与安全许可
 
-- **Obtainium 追踪更新**：支持使用 [Obtainium](https://github.com/ImranR98/Obtainium) 一键订阅本仓库正式版更新，可直接导入预置配置 [docs/obtainium-config.json](docs/obtainium-config.json)（已预配 `PocketChat-.*-chromium-arm64\.apk$` 过滤规则）；已安装用户更推荐直接使用应用内「检查更新」，享受 `94%+` 内核复用增量升级（通常仅需下载约 `7.4 MB`）。
+- **Obtainium 追踪更新**：支持使用 [Obtainium](https://github.com/ImranR98/Obtainium) 一键订阅本仓库正式版更新，可直接导入预置配置 [docs/obtainium-config.json](docs/obtainium-config.json)（已预配 `PocketChat-.*-chromium-arm64\.apk$` 过滤规则）；已安装用户更推荐直接使用应用内「检查更新」，享受 `94%+` 内核复用增量升级。
 - **开源许可协议**：本项目采用 **GNU General Public License v3.0（GPL-3.0）** 开源发布，完整协议见 [LICENSE](LICENSE)。
 - **签名与安全**：签名密钥、账号会话、个人代理凭据与个人预设均不存储在仓库中；自行构建的发布包默认未签名，使用不同密钥签名无法直接覆盖官方原签名安装包。安全问题反馈与披露方式见 [SECURITY.md](SECURITY.md)。
 - **第三方组件**：保留各自许可与署名，见 [third-party/README.md](third-party/README.md)。

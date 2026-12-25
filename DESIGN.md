@@ -1,111 +1,88 @@
-# PocketChat (元婴期院士) — Industrial Horology Design System
+# PocketChat (元婴期院士) — Liquid Glass Design System (`4.3.x`)
 
-> Single source of truth for PocketChat's native Android UI architecture, surface geometry, color tokens, typography, tactile micro-motion, and sheet/dialog laws. Every user-facing screen — workspaces, browser chrome, bottom sheets, standalone subpages, and maintenance dialogs — adheres to these tokens.
-
----
-
-## 1. Visual North Star: Swiss Industrial Horology
-
-PocketChat is an isolated multi-environment Chromium browser with per-environment proxy routing, fingerprint auditing, credential vaulting, and encrypted `.pcenv` migration. Its interface treats precision, clarity, and physical calm as first-class engineering properties:
-
-- **Zero-Elevation Precision Surfaces**: Content cards carry `elevation = 0dp`. Separation comes from disciplined tonal stepping (`canvasBg` → `cardBg` → `recessedBg`), crisp `0.5dp` CNC hairlines, and a subtle top-edge light spine (`CardSurfaceDrawable`) — never noisy Material drop shadows.
-- **Monochrome Primary Authority + Single Cobalt Accent**: Primary CTA pills are high-contrast monochrome (`#16171A` obsidian in Light, `#F6F7F9` ivory in Dark). **Mineral Cobalt** (`#0067D8` Light / `#6DA4FF` Dark) is reserved strictly for active focus rings, selected states, interactive telemetry, and link accents.
-- **Instrument-Grade Readouts**: All counts, timestamps, IP addresses, latencies, TOTP countdowns, and version bridges use tabular numerals (`tnum`) or crisp monospace (`TYPE_MONO` with slashed zero `zero`), preventing horizontal jitter during live updates.
-- **Dark-Mode First-Class Parity**: Every surface, rim, badge, and ripple adapts dynamically at draw time (`AdaptiveSurface`, `CardSurfaceDrawable`, `FieldWell`) and supports in-place Day ↔ Night switching (`AppAppearance.refresh`) without recreating activities or reloading web sessions.
+> Single source of truth for PocketChat Android `4.3.x`'s **Jetpack Compose + Glasmio 0.1.7 Liquid Glass** visual architecture, color and contrast tokens, typography hierarchy, navigation shell, core workspace UX laws, and blind visual verification gates.
 
 ---
 
-## 2. Semantic Color Tokens (`ReferenceUi` & `AppearanceColors`)
+## 1. Architecture & Platform Baseline
 
-| Token | Light Mode | Dark Mode | Role |
-|---|---|---|---|
-| `canvasBg()` | `#F2F3F6` | `#0D0E12` | Page canvas, modal sheet outer canvas |
-| `cardBg()` | `#FFFFFF` | `#1B1E26` | Grouped cards, workspace tiles, list containers |
-| `recessedBg()` | `#F3F4F8` | `#111319` | Recessed monospace wells, spec strips, segmented tracks |
-| `frostBg()` | `#F7F8FA` | `#13151C` | Pinned scrolled headers (`horologyHeader`) |
-| `inkPrimary()` | `#141518` | `#F3F4F7` | Primary headings, body titles, active labels |
-| `secondaryInk()` | `#565B66` | `#A4AAB6` | Subtitles, metadata, key labels, footer notes |
-| `sectionEyebrow` | `#4E535E` | `#949BA8` | Section headings (`12sp`, weight 600, `+0.045em`) |
-| `brandAccent()` | `#0067D8` | `#6DA4FF` | Focus strokes, progress fills, indicator dots |
-| `brandBlue()` | `#0052B4` | `#8CBAFF` | Text links, active icon tints, selected checkmarks |
-| `brandBlueSolid()` | `#16171A` | `#F6F7F9` | Primary solid pill background (monochrome) |
-| `primaryOnSolid()` | `#FFFFFF` | `#111216` | Foreground ink on monochrome primary pill |
-| `activeChipSolid()` | `#0067D8` (`ACTIVE_CHIP_LIGHT`) | `#1A64D4` (`ACTIVE_CHIP_DARK`) | High-contrast cobalt chip/check-ring background paired with `#FFFFFF` ink (≥ 4.8:1 in both themes) |
-| `greenInk()` | `#0F7344` | `#34D38B` | Verified routes, healthy latency, positive checks (≥5.3:1 WCAG AA on green badge tint) |
-| `amberInk()` | `#B54200` | `#FFAA66` | Pending changes, moderate latency, cautions |
-| `redInk()` / `redSolid()` | `#C41C24` / `#DC2626` | `#FF7A82` / `#D42A36` | Destructive actions, errors, high-risk warnings |
-| `chevronInk()` | `#8C919C` | `#787F8D` | Trailing disclosure chevrons (`14dp`) |
-| `dividerColor()` | `#1A0F172A` | `#1EFFFFFF` | `0.5dp` horizontal hairlines inside cards |
-
-> **Rule**: Never pair `Color.WHITE` text with `ReferenceUi.brandBlue()` (`#8CBAFF` in Dark Mode fails WCAG AA). Always use `0xff0067d8` / `0xff1a64d4` for white-on-cobalt pills/badges, or `ReferenceUi.primaryOnSolid()` on `ReferenceUi.brandBlueSolid()`.
+- **UI Stack**: 100% Jetpack Compose (`app/src/main/kotlin/local/pocketchat/compose/`) layered over **Glasmio 0.1.7** Liquid Glass primitives (`GlasmioBackdropHost`, `GlasmioNavigationBarWithTrailingItem`, `GlasmioBottomSheet`, `GlasmioCard`, `GlasmioGroupedList`, `GlasmioMenu`, `GlasmioSearchBar`) and the complete untrimmed **9,583-glyph SF Symbols (`SFCompose`)** catalog.
+- **Platform Floor**: **Android 12+ (`minSdk 31`, `targetSdk 36`)**, leveraging real hardware render effects, `16 KB` ELF page alignment (`zipalign -c -P 16 4`), edge-to-edge transparent system bars, and native `GestureListenerManager` scroll observation.
+- **27-Activity Orientation Contract**: Preserved unconditionally across all builds — **`12` portrait-locked** phone management activities and **`15` adaptive** browser/tablet/utility activities.
 
 ---
 
-## 3. Typography & Optical Metrics (`ReferenceUi`)
+## 2. Four Appearance Modes & Reduce Transparency (`PocketGlasmioTheme.kt`)
 
-| Role | Method / Weight | Size | Tracking | Notes |
-|---|---|---|---|---|
-| Workspace Title | `displayTitle(c, text, false)` (`TYPE_DISPLAY`, 700) | `32sp` | `-0.032em` | All 4 main tabs (`环境`, `下载`, `网络`, `设置`) |
-| Subpage Header Title | `displayTitle(c, text, true)` (`TYPE_DISPLAY`, 700) | `22.5sp` | `-0.026em` | `horologyHeader`, `EnvironmentOverviewDashboard` |
-| Sheet / Modal Title | `heroTitle(c, text)` (`TYPE_TITLE`, 650) | `18.5sp` | `-0.020em` | `ReferenceModal`, `AppAppearance` AlertDialogs |
-| Card / Row Title | `TYPE_SEMIBOLD` (600) / `TYPE_MEDIUM` (500) | `15–16sp` | `-0.015–0.005em` | `crisp(...)` removes extra top/bottom font padding |
-| Section Eyebrow | `TYPE_SEMIBOLD` (600) | `12sp` | `+0.045em` | `modalSection`, `SettingsWorkspaceStyle.section` |
-| Body / Multi-line Prose | `prose(...)` (`TYPE_REGULAR`, 400) | `12–14sp` | `0em` | `+3.5dp` line spacing (`1.08x`), `BREAK_STRATEGY_BALANCED` |
-| Numeric Telemetry | `tabular(...)` | `11–14sp` | `0em` | `fontFeatureSettings = "tnum"` |
-| Technical Readout | `mono(...)` (`TYPE_MONO`, 500) | `12–21sp` | `-0.015em` | `fontFeatureSettings = "tnum, zero"` for IPs, URLs, TOTP |
+Every screen, modal sheet, dialog, and browser chrome element supports instant live theme switching (`PocketThemeState.revision`) without restarting Chromium or losing web sessions:
 
----
+| Mode | Canvas (`groupedBackground`) | Card (`elevatedBackground`) | Accent | Primary CTA (`pocketPrimaryCtaColors`) | Control Outline (`pocketControlBorder`) |
+| --- | --- | --- | --- | --- | --- |
+| **Auto** | Follows OS night mode | Follows OS night mode | Light / Dark | Light / Dark | Light / Dark |
+| **Light (`浅色`)** | `#F2F2F7` / Sheet `#F5F5F4` | `#FFFFFF` | `#0062CC` (`4.96:1` on Dock pill) | `#0068D9` + `#FFFFFF` (`5.27:1`) | `#8A8A94` (`>= 3.13:1`) |
+| **Obsidian Dark (`曜石`)** | `#000000` / Sheet `#1C1C1E` | `#1C1C1E` / Inset `#26262B` | `#0A84FF` / Icons `#5EB0FF` | `#0068D9` + `#FFFFFF` (`5.27:1`) | `#70707B` (`>= 3.06:1`) |
+| **Warm Sand (`暖砂`)** | `#F4EFE6` | `#FBF8F2` | `#8C4918` | `#8C4918` + `#FFFDF9` (`6.71:1`) | `#9B8470` (`>= 3.06:1`) |
 
-## 4. Core Components & Geometry
-
-- **Workspace Headers**: Unified `22dp / 14dp / 18dp / 14dp` padding, `displayTitle(..., false)` + `secondaryInk()` tabular telemetry subtitle + at most two `50dp` floating glass circular actions (`GlassMotion.press` + `attachPressScale(0.92f)`). Search inputs stay collapsed behind a header `search` glass trigger on Downloads & Settings rather than permanently crowding the first screen.
-- **Zero Duplicate Controls / Metrics & Anti-Noise Badges**: Never repeat a top-bar `+` creation/import button as a bottom dashed card when items already exist, never place a large summary card repeating numbers already shown in the page subtitle, and reserve colored status pills strictly for live/actionable states (e.g., hide repetitive green `"已完成"` pills on saved download rows where the `"打开"` CTA + timestamp already confirm completion). Consolidate Settings into 3 semantic groups (`启动、显示与安全`, `环境、下载与备份`, `帮助与更新`) with zero orphan 1-row cards.
-- **Progressive In-Memory Home Filtering (`WindowHomeActivity`)**: Show Horology group & favorite filter chips (`全部` / `★ 收藏` / groups) only when ≥ 2 environments exist with at least one favorite or group; keep the active filter purely in memory so restarts always show all environments, and let Back reset to `全部` before exiting.
-- **High-Frequency Quick Action Dock (`ReferenceUi.quickActionTile`)**: Environment `...` sheets surface top-3 daily operations (`网络配置` / `编辑环境` / `密码本/2FA`), Browser `...` menu features a tappable current-environment switcher header (`切换 ›`) without duplicate rows, and Browser Tools maintains a symmetric `4 × 3` (12-tile) grid including `密码本/2FA`.
-- **Shared Surface Primitives (`ReferenceSurfaces.AdaptiveSurface`)**: Zero private surface drawable clones across the entire codebase (`EnvironmentEditorUi`, `AppUpdateActivity`, `EnvironmentConfigBackupActivity`, `FeedbackUi` all share `ReferenceSurfaces.AdaptiveSurface`).
-- **Grouped Cards (`modalGroup` / `CardSurfaceDrawable`)**: `20dp` corner radius (single-row cards `15–16dp`, modal outer shells `24dp`), `0.5dp` hairline dividers inset to align with text (`16dp` without leading icon, `54–62dp` with leading icon tile).
-- **Icon Tiles (`IconTileDrawable`)**: `26–36dp` rounded-square soft wells framing vector `Ui.Icon` / `WorkspaceGlyphs` symbols (24×24 coordinate space, `1.75px` rounded-cap strokes, including dedicated semantic glyphs `folder`, `activity`, `cpu`). Destructive actions use red tint; active states use cobalt tint.
-- **Floating Bottom Dock Fade (`EnvironmentWorkspaceStyle.ScrollEdge`)**: 4-stop canvas-matched bottom scrim (`0% → 45% → 96% → 100%` at `0 / 0.36 / 0.72 / 1.0`) so scrolled list rows softly dissolve behind the liquid-glass dock and never peek beneath the gesture-bar strip.
-- **Workspace & Subpage Top Scroll-Fade (`ReferenceSurfaces.TopScrollFadeDrawable` / `attachScrollTopEdge`)**: Non-interactive `16dp` canvas fade + `0.55dp` hairline seam modulated by `scrollY / 14dp` across Home (`WindowHomeActivity`), Network (`NetworkWorkspaceUi`), Downloads (`DownloadCenterActivity` & `AppHub`), Settings (`SettingsWorkspaceUi`), Tab Switcher (`BrowserTabsUi`), Environment Dashboard (`EnvironmentOverviewDashboard` with sticky header + 1-tap copy IP), Updates (`AppUpdateActivity`), and Backup/Migration (`EnvironmentConfigBackupActivity`).
-- **Browser Chrome & Tab Switcher (`BrowserActivity`, `BrowserToolbarUi`, `BrowserTabsUi`)**: Top environment pill displays each slot's signature geometric `EnvironmentPresentation.glyph(slot)` tinted with `EnvironmentWorkspaceStyle.emblemColor(slot)`; liquid-glass address capsule displays dynamic protocol glyphs (`lock` in `greenInk()` for HTTPS, `globe` for HTTP, `search` when empty) and opens a top-anchored modal with auto-selected URL + 1-tap `复制当前网址` / `粘贴并前往` chips; bottom tab switcher badge (`TabCountButton`) launches the full-screen 2-column portrait card wall (`BrowserTabsUi`) with `TopWidthCropImageView` width-fit top-aligned previews (zero horizontal crop, `480×768` v2 cache), in-place single-tab close, and multi-select batch delete.
-- **Input Wells (`FieldWell`)**: `12dp` radius recessed field (`#FFFFFF` Light / `#161922` Dark), `1dp` idle hairline rim, crisp `1.75dp` Mineral Cobalt focus ring (`#0067D8` / `#6DA4FF`), or crimson error ring (`setError(true)`).
-- **Selection Controls**:
-  - **Switches**: Custom Horology `SwitchTrackDrawable` + `SwitchThumbDrawable` (`ReferenceUi.styleSwitch`), never raw Material toggles.
-  - **Multi-select & Single-select**: Custom `20–22dp` Horology circular check/radio rings (`checkRing` + `checkMark` with `popCheck`) and `modalChoice` rows with cobalt checkmarks — never raw Material `CheckBox` / `RadioButton` / `Spinner`.
-  - **Progress Bars**: Pill-capped `ReferenceUi.styleProgressBar(bar, fillColor)` (`4–5dp` track height).
+- **Reduce Transparency (`降低透明度`)**: Swaps frosted glass surfaces to solid opaque materials and attaches `Modifier.pocketReduceBorder(shape)` crisp `1dp` outlines (`#CECED6` Light / `#C8BAA4` Warm Sand / `#3E3E44` Dark) across grouped cards, pills, and segmented controls.
+- **Sheet Color Integrity (`PocketGlasmioDialogs.sheet`)**: Preserves Warm Sand's complete parchment palette inside bottom sheets and restores AA `secondaryContent` (`#525258` Light) and `tertiaryContent` (`#5C5C62` Light / `#6E5D4E` Warm / `#A8A8B0` Dark) whenever `GlasmioSheetSurface` applies default sheet material tokens.
 
 ---
 
-## 5. Sheet & Dialog Laws (`ReferenceModal`)
+## 3. WCAG Contrast & Semantic Status System
 
-1. **Bottom Sheets (`.asSheet()`)**: `24dp` radius floating card anchored `12dp` above bottom inset, `38×4dp` drag grip pill, swipe-to-dismiss on grip/header (`72dp` threshold or `650dp/s` flick), top-right circular `X` close button (`48dp` touch target), and `18dp` top / `16dp` bottom adaptive scroll-fade scrims (`SheetFadeScrim`).
-2. **Zero Redundant Close Buttons**: Single-tap choice and read-only sheets (`chooseScope`, `chooseKind`, `chooseSort`, `networkMore`, `networkMode`, `selectSubscription`, `selectExit`, `showAllPresetsPicker`, `about`, `capabilities`, `BrowserCookieUi`, `BrowserSheetsUi.showOrientationSheet/showLibrary/showEngineInfo`, `AppHub.topicSheet`, `ReferenceUi.message`, `EnvironmentVaultUi` single full-width CTA) rely on the top-right `X` and swipe-down gesture — never add a redundant bottom `"关闭"`/`"取消"` bar.
-3. **Destructive Confirmations (`.hideClose()`)**: Always present `ReferenceUi.modalImpactPair(...)` (crimson "what will be removed" card + emerald "what remains safe" card), hide top-right `X` to force explicit choice, and style the primary button as a crimson pill (`isDestructiveLabel`).
-4. **Top-Anchored Input Modals (`.anchorTop(dp)`)**: Used for keyboard-first workflows (`ActionSearchUi`, `BrowserActivity.openAddressDialog`) so the input, validation banner, and quick chips stay cleanly above the IME.
-5. **Full-Screen Immersion Dialogs (`ThemedDialog(a, AppAppearance.theme())`)**: Multi-step wizards, editors, and the full-screen tab switcher (`EnvironmentOverviewUi`, `EnvironmentEditorUi`, `BrowserTabsUi`) use the non-floating `AppAppearance.theme()`, `setDecorFitsSystemWindows(false)`, transparent system bars, and safe+IME insets for crisp edge-to-edge Light/Dark polarity.
-6. **Unified Sheet Parity (Zero Legacy `AlertDialog` Drift)**: All active user-facing forms, confirmations, and info dialogs (`EnvironmentDialogsUi.showBatchGroup`, `DesignDownloads.folder`, `SavedFileActions.confirmDelete`, `AppUpdateActivity.confirmDeletePackage`, `ReferenceUi.message`, etc.) use `ReferenceUi.Modal.asSheet()`; `AppAppearance.dialogWindow` remains a compatibility fallback only.
+Every release must satisfy **WCAG 2.1 AA (`>= 4.5:1` normal text, `>= 3.0:1` large text)** and **WCAG 1.4.11 (`>= 3.0:1` non-text UI boundaries & active indicators)** across all three themes:
 
----
-
-## 6. Tactile Micro-Motion & Reduced-Motion Contract (`ReferenceUi`)
-
-All animations use a single damped deceleration curve (`DAMPED = PathInterpolator(0.2f, 0f, 0f, 1f)`) and **must** check `ReferenceUi.animationsEnabled()` (`ValueAnimator.areAnimatorsEnabled()` on API 26+). When system animations are disabled, every transition snaps instantaneously with zero dropped frames or stuck opacity.
-
-| Pattern | Helper | Kinematics | Use Cases |
-|---|---|---|---|
-| Tactile press | `attachPressScale(view, scale)` | `75ms` down → `180ms` release (`0.90–0.988`) | Pills, cards, icon tiles, action rows, chips |
-| Check pop | `popCheck(view)` | `0.62 → 1.0`, `175ms`, `Overshoot(1.6f)` | Multi-select badges, choice checkmarks |
-| Sheet / Page stagger | `staggerReveal(container, stepMs, maxMs)` | `9dp` rise + fade, `200ms`, one-shot tagged | Freshly opened dashboards, backup/launch stacks |
-| Collapsible bar | `animateSlideVisibility(view, show, offsetDp)` | `180ms` in / `145ms` out + fade | Find-in-page, multi-select bar, download tools, congestion bar |
-| Validation reject | `hapticReject(view)` | `±5dp` horizontal shake, `260ms` + reject haptic | Invalid URLs, empty required names, bad passwords |
-| Tab / segment switch | `ReferenceUi.tabs` + `FrameLayoutHost.page` | Spring thumb glide + `155ms` `±10dp` directional crossfade | Environment Editor tabs, Feedback type toggle, Network/Download tabs |
-| Haptic vocabulary | `hapticTick` / `hapticClick` / `hapticConfirm` | `CLOCK_TICK` / `CONTEXT_CLICK` / `CONFIRM` | Toggles/chips → navigation/actions → save/copy/export |
+- **`StatusTone` 4-Tier Semantic Capsules (`SemanticStatusPill`)**:
+  - `POSITIVE` (verified route, `<150ms` latency, passed audit, active TOTP): `#0D693E` / `#235C32` / `#34D38B`
+  - `WARNING` (`150–400ms` latency, caution, expiring `<=5s` 2FA): `#9A4D06` (dot `#B45309`) / `#8A4708` / `#FFB340`
+  - `DANGER` (`>400ms`, timeout, failed check, error): `#C41C14` / `#B41E17` / `#FF6961`
+  - `NEUTRAL` (idle, unmeasured): `#525258` / `#5D4D3F` / `#E5E5EA`
+- **Pinned Sheet Footer Law**: Modal sheets with a pinned bottom primary CTA (such as `VaultComposeSheet.editor`) pass `bottomFade = false` to `PocketGlasmioDialogs.sheet(...)` and render their own `28dp` scroll fade strictly **above** the opaque footer bar so the primary button is never washed out.
 
 ---
 
-## 7. Quality & Verification Gate
+## 4. Typography Hierarchy (`PocketType`)
 
-Every UI change must pass before shipping:
-1. `tools/run-core-smoke.ps1` (all pure-JVM host tests, Android Lint Release, R8 Release + Debug builds, 16 KB ELF page alignment, manifest orientation/activity contract).
-2. Real Android 15 emulator verification in **both Light Mode and Dark Mode** + live in-place theme switching, with **0 Fatal / 0 ANR** in `logcat`.
-3. Independent blind visual review across captured real-device/emulator screenshots with **0 P0 / 0 P1** defects.
+| Token | Size / Line Height | Weight | Features / Role |
+| --- | --- | --- | --- |
+| `PocketType.pageTitle` | `28sp / 34sp` | Bold | Main workspace large titles (`环境 / 下载 / 网络 / 设置`) |
+| `PocketType.pageSubtitle` | `12.5sp / 17sp` | Regular (`tnum`) | Tabular workspace summary telemetry |
+| `PocketType.sectionTitle` | `13sp / 18sp` | SemiBold | Section headers (`今天 / 本周 / 更早 / 当前网站`) |
+| `PocketType.rowTitle` | `15.5sp / 21sp` | Medium | List rows, filenames, environment & node titles |
+| `PocketType.rowSubtitle` | `12.5sp / 17sp` | Regular (`tnum`) | Metadata, IPs, 24h timestamps, secondary details |
+| `PocketType.pill` | `11.5sp / 15sp` | Medium (`tnum`) | Latency capsules, countdown pills, status badges |
+| `PocketType.chip` | `12.5sp / 16sp` | Medium | Filter chips, inline action pills, segmented labels |
+
+---
+
+## 5. Hub Shell & Core Module UX Laws
+
+1. **Floating Hub Dock & Top Glass Pills (`PocketGlasmioShell.kt`)**:
+   - Phone layout anchors the 5-tab floating Liquid Glass Dock (`浏览器 / 环境 / 下载 / 网络 / 设置`) with a detached trailing glass orb for **`扩展` (`Extensions`)** (intentionally reserved blank workspace for future plugins).
+   - Wide/tablet layout switches seamlessly to `GlasmioNavigationLayout.TopTabs` with an expandable sidebar and dual-pane inspector.
+   - A 4-stop canvas bottom scrim dissolves scrolling list content cleanly before reaching the gesture-bar strip.
+2. **Spaces Home & Settings (`HomeWorkbenchScreen.kt`, `SettingsComposeScreen.kt`)**:
+   - Home supports persisted **Compact / Detailed** dual view toggle, inline route summary + 3 quick action chips (`切换网络 / 环境概览 / 密码本`), collapsible low-frequency maintenance rows, and customizable startup landing.
+   - Settings consolidates into a crisp 9-row 3-group console (`常用设置 / 隐私与安全 / 数据与更新`), tucking diagnostics, memory index, and version info cleanly into `高级与关于`.
+3. **Quark-Style Browser Core (`BrowserChromeCompose.kt`, `BrowserToolsComposeSheet.kt`, `BrowserTabsComposeSheet.kt`)**:
+   - True **`0px` scroll auto-hide top bar** driven by native Chromium `GestureListenerManager` (`RootScrollOffsetUpdateFrequency.ALL_UPDATES`) with zero DOM/JS injection.
+   - Slim `46dp` frameless bottom bar with centered `34dp` address capsule preserving horizontal swipe tab switch and swipe-up tab wall.
+   - Smart clipboard address overlay, 8-tool default + zero-restriction 21-tool customizable tools sheet, and Grid/List swipe-to-close multi-tab wall with thumb-zone bottom bar.
+4. **FlClash-Grade Network & Fingerprint Cards (`NetworkComposeScreen.kt`, `NetworkNodePicker.kt`, `FingerprintComposeSheet.kt`)**:
+   - Standalone `RouteCard`s with inset route/IP strip (`#26262B` in Dark) and bottom `测速 | 切换线路 | 详情` action strip.
+   - Persisted 2-column Grid / 1-row List Node Picker, 1-tap favorite star pinning, full edge-to-edge scrolling region filter bar (zero margin clipping), and color-coded latency pills.
+   - Structured Fingerprint Hero + `2×2` key metric cards + collapsible raw engine details, plus `95/100` score card and baseline-aligned `预期 / 实测` audit cards.
+5. **User-First Downloads Manager (`DownloadsComposeScreen.kt`)**:
+   - On-demand inline search toggled from the top glass header (active accent tint + dedicated `×` dismiss circle); full-bleed edge-to-edge quick file-type/status chips; automatic `正在下载 / 今天 / 本周 / 更早` time-grouped sections; vivid `40dp` color-coded squircle type icons; 1-tap direct file open; `8dp`-spaced trailing Share & `...` buttons; compact 24h timestamps; optically centered empty state.
+6. **1Password-Style Quick Browser Vault & 2FA (`VaultComposeSheet.kt`)**:
+   - Unconditional **`FLAG_SECURE` (`SecureSheet`)** enforcement on both Vault list and Editor sheets.
+   - Current-site matched card(s) pinned **dead first at the top** with large `28sp` monospace 6-digit TOTP code, bordered `6dp` 60fps decay gauge (`>= 3.06:1` rim, `>= 3.80:1` fill-vs-track), full-width AA **`一键填入账密`** CTA (strict HTTPS origin + Rust `vaultOriginMatches`), and crisp `0.75dp` bordered secondary pills & search bar.
+
+---
+
+## 6. Verification & Release Gate
+
+No release ships without 100% clearance across all three layers:
+1. **Automated Offline Gates**: `tools/run-core-smoke.ps1` (pure-JVM regressions + 23/23 Live Rust JNI + Debug/Release R8 + **Android Lint Release `0 errors, 0 warnings`** + 16 KB ELF + `zipalign -c -P 16 4` + DEX signature verification + 27-Activity contract + DryRun) and `tools/verify-glasmio-icons.py` (`0 missing` across all 9,583 SF Symbols).
+2. **Real Android 15 Emulator Execution**: Live captures across Light, Warm Sand, and Obsidian Dark with `CRASH_COUNT=0` in `logcat`, verifying real user flows and restoring clean emulator state afterward.
+3. **Independent Dual Blind QA & Pixel WCAG Audit**: Every module is reviewed blind before signing/publishing until **`0 P0 / 0 P1`** defects remain.
