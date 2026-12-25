@@ -118,8 +118,13 @@ internal object BrowserTabsComposeSheet {
             }
             val canCreate = tabs.size < BrowserActivity.MAX_TABS
             val allPicked = batch && tabs.isNotEmpty() && picked.size == tabs.size
-            val ctaBg = if (warm) Color(0xFF8C4918) else accent
+            val ctaBg = when {
+                warm -> Color(0xFF8C4918)
+                colors.isDark -> Color(0xFF0068D9)
+                else -> accent
+            }
             val ctaInk = if (warm) Color(0xFFFFFDF9) else Color.White
+            val activeBadgeInk = if (colors.isDark) Color(0xFF5EB0FF) else accent
             val hairline = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.separator.copy(alpha = 0.55f)
             val isListMode = viewMode == BrowserPreferences.TABS_MODE_LIST
 
@@ -222,7 +227,7 @@ internal object BrowserTabsComposeSheet {
                                             )
                                             Box(
                                                 Modifier
-                                                    .size(26.dp)
+                                                    .size(30.dp)
                                                     .clip(CircleShape)
                                                     .background(if (batch && card.checked) Color.Transparent else colors.groupedBackground.copy(alpha = 0.75f))
                                                     .clickable {
@@ -233,9 +238,9 @@ internal object BrowserTabsComposeSheet {
                                                 if (batch) SfIcon(
                                                     if (card.checked) "checkmark.circle.fill" else "circle",
                                                     if (card.checked) "取消选择" else "选择",
-                                                    size = 17.dp,
+                                                    size = 18.dp,
                                                     tint = if (card.checked) accent else colors.secondaryContent,
-                                                ) else SfIcon("xmark", "关闭标签页", size = 11.dp, tint = colors.secondaryContent)
+                                                ) else SfIcon("xmark", "关闭标签页", size = 12.dp, tint = colors.secondaryContent)
                                             }
                                         }
                                         Box(
@@ -337,10 +342,10 @@ internal object BrowserTabsComposeSheet {
                                                         "当前",
                                                         fontSize = 10.5.sp,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        color = accent,
+                                                        color = activeBadgeInk,
                                                         modifier = Modifier
                                                             .clip(CircleShape)
-                                                            .background(accent.copy(alpha = 0.12f))
+                                                            .background(accent.copy(alpha = if (colors.isDark) 0.18f else 0.12f))
                                                             .padding(horizontal = 6.dp, vertical = 1.dp),
                                                     )
                                                 }
@@ -355,7 +360,7 @@ internal object BrowserTabsComposeSheet {
                                         }
                                         Box(
                                             Modifier
-                                                .size(28.dp)
+                                                .size(32.dp)
                                                 .clip(CircleShape)
                                                 .background(if (batch && card.checked) Color.Transparent else colors.groupedBackground.copy(alpha = 0.75f))
                                                 .clickable {
@@ -368,7 +373,7 @@ internal object BrowserTabsComposeSheet {
                                                 if (card.checked) "取消选择" else "选择",
                                                 size = 18.dp,
                                                 tint = if (card.checked) accent else colors.secondaryContent,
-                                            ) else SfIcon("xmark", "关闭标签页", size = 12.dp, tint = colors.secondaryContent)
+                                            ) else SfIcon("xmark", "关闭标签页", size = 12.5.dp, tint = colors.secondaryContent)
                                         }
                                     }
                                 }
@@ -497,6 +502,7 @@ internal object BrowserTabsComposeSheet {
         val colors = LocalGlassColors.current
         val bg = if (colors.isDark) Color(0xFF242428) else colors.elevatedBackground
         val activeBg = if (colors.isDark) Color(0xFF3A3A40) else colors.groupedBackground
+        val activeIconTint = if (colors.isDark) Color(0xFF5EB0FF) else colors.accent
         val hairline = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.6f)
         Row(
             Modifier
@@ -524,7 +530,7 @@ internal object BrowserTabsComposeSheet {
                     "square.grid.2x2",
                     null,
                     size = 13.dp,
-                    tint = if (!isListMode) colors.accent else colors.secondaryContent,
+                    tint = if (!isListMode) activeIconTint else colors.secondaryContent,
                 )
             }
             Box(
@@ -543,7 +549,7 @@ internal object BrowserTabsComposeSheet {
                     "list.bullet",
                     null,
                     size = 13.dp,
-                    tint = if (isListMode) colors.accent else colors.secondaryContent,
+                    tint = if (isListMode) activeIconTint else colors.secondaryContent,
                 )
             }
         }

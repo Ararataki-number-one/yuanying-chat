@@ -167,7 +167,11 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
             val secondaryTools = remember(secondaryIds) { secondaryIds.mapNotNull { byId[it] } }
             val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.55f)
             val cardShape = remember { ContinuousRoundedRectangle(15.dp) }
-            val pillCtaBg = if (warm) Color(0xFF8C4918) else colors.accent
+            val pillCtaBg = when {
+                warm -> Color(0xFF8C4918)
+                dark -> Color(0xFF0068D9)
+                else -> colors.accent
+            }
             val pillCtaInk = if (warm) Color(0xFFFFFDF9) else Color.White
 
             GlasmioSheetScrollColumn(spacing = 12.dp, extraBottom = 36.dp) {
@@ -536,9 +540,22 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
     ) {
         val colors = LocalGlassColors.current
         val dark = colors.isDark
+        val warm = AppAppearance.warm()
         val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.55f)
         val groupShape = remember { ContinuousRoundedRectangle(16.dp) }
         val wellBg = if (dark) Color(0xFF2B2B30) else colors.groupedBackground
+        val unpinBg = when {
+            dark -> Color(0xFF341C1C)
+            warm -> Color(0xFFF9EBE7)
+            else -> Color(0xFFFDECEB)
+        }
+        val unpinInk = when {
+            dark -> Color(0xFFFF6961)
+            warm -> Color(0xFFB41E17)
+            else -> Color(0xFFC41C14)
+        }
+        val pinBg = if (dark) Color(0xFF1A2939) else colors.accent.copy(alpha = 0.12f)
+        val pinInk = if (dark) Color(0xFF5EB0FF) else colors.accent
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 title,
@@ -600,56 +617,53 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 val canUp = idx > 0
                                 val canDown = idx < items.lastIndex
                                 Box(
                                     Modifier
-                                        .size(28.dp)
+                                        .size(32.dp)
                                         .clip(CircleShape)
                                         .background(wellBg)
                                         .alpha(if (canUp) 1f else 0.32f)
                                         .clickable(enabled = canUp) { onMoveUp(idx) },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    SfIcon("arrow.up", "上移", size = 12.dp, tint = colors.content)
+                                    SfIcon("arrow.up", "上移", size = 13.dp, tint = colors.content)
                                 }
                                 Box(
                                     Modifier
-                                        .size(28.dp)
+                                        .size(32.dp)
                                         .clip(CircleShape)
                                         .background(wellBg)
                                         .alpha(if (canDown) 1f else 0.32f)
                                         .clickable(enabled = canDown) { onMoveDown(idx) },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    SfIcon("arrow.down", "下移", size = 12.dp, tint = colors.content)
+                                    SfIcon("arrow.down", "下移", size = 13.dp, tint = colors.content)
                                 }
                                 Row(
                                     Modifier
-                                        .height(28.dp)
+                                        .height(32.dp)
                                         .clip(CircleShape)
-                                        .background(
-                                            if (isPinnedSection) colors.destructive.copy(alpha = 0.12f)
-                                            else colors.accent.copy(alpha = 0.14f)
-                                        )
+                                        .background(if (isPinnedSection) unpinBg else pinBg)
                                         .clickable { onTogglePin(tool.id) }
-                                        .padding(horizontal = 9.dp),
+                                        .padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     SfIcon(
                                         if (isPinnedSection) "minus.circle.fill" else "plus.circle.fill",
                                         null,
-                                        size = 12.dp,
-                                        tint = if (isPinnedSection) colors.destructive else colors.accent,
+                                        size = 12.5.dp,
+                                        tint = if (isPinnedSection) unpinInk else pinInk,
                                     )
                                     Text(
                                         if (isPinnedSection) "移出" else "置顶",
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isPinnedSection) colors.destructive else colors.accent,
+                                        color = if (isPinnedSection) unpinInk else pinInk,
                                     )
                                 }
                             }

@@ -132,7 +132,11 @@ internal object BrowserLibraryComposeSheets {
                     warm -> Color(0xFF1F1A15).copy(alpha = 0.56f)
                     else -> Color.Black.copy(alpha = 0.52f)
                 }
-                val ctaBg = if (warm) Color(0xFF8C4918) else colors.accent
+                val ctaBg = when {
+                    warm -> Color(0xFF8C4918)
+                    colors.isDark -> Color(0xFF0068D9)
+                    else -> colors.accent
+                }
                 val ctaInk = if (warm) Color(0xFFFFFDF9) else Color.White
                 val cardSurfaceBg = if (colors.isDark) Color(0xFF252529) else colors.groupedBackground
                 val subtleBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.6f)
@@ -160,8 +164,10 @@ internal object BrowserLibraryComposeSheets {
                                 val sameAsUrl = rawTitle.isEmpty() ||
                                     rawTitle.equals(url, ignoreCase = true) ||
                                     rawTitle.removeSuffix("/").equals(url.removeSuffix("/"), ignoreCase = true)
-                                val displayTitle = if (sameAsUrl) host.ifBlank { url } else rawTitle
-                                val displaySub = if (displayTitle.equals(url, ignoreCase = true)) null else host.ifBlank { url }
+                                val hostLabel = host.ifBlank { url }
+                                val displayTitle = if (sameAsUrl) hostLabel else rawTitle
+                                val displaySub = if (displayTitle.equals(hostLabel, ignoreCase = true) ||
+                                    displayTitle.equals(url, ignoreCase = true)) null else hostLabel
                                 combined.add(
                                     AddressRowUi(
                                         title = displayTitle,

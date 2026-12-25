@@ -171,7 +171,7 @@ internal object BrowserSettingsComposeSheet {
                     SettingsToggle(
                         s("下滑网页自动收起顶栏", "Auto-hide top bar on scroll"),
                         autoHideTopBar,
-                        s("向下滚动网页时自动隐藏顶部栏，释放完整阅读视野", "Hide the top bar while scrolling down for more reading space"),
+                        s("向下滚动网页时自动隐藏顶部栏，视野更开阔", "Hide the top bar while scrolling down for more reading space"),
                         first = true,
                     ) { if (loaded && !saving) autoHideTopBar = it }
                     SettingsToggle(s("恢复上次标签页", "Restore tabs"), restore,

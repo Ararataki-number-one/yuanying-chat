@@ -351,7 +351,11 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         val density = LocalDensity.current
         val haptics = LocalHapticFeedback.current
         val barBg = chromeBarSurface()
-        val hairline = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.separator.copy(alpha = 0.55f)
+        val hairline = when {
+            colors.isDark -> Color.White.copy(alpha = 0.08f)
+            warm -> colors.separator.copy(alpha = 0.35f)
+            else -> colors.separator.copy(alpha = 0.50f)
+        }
         val pillBg = when {
             colors.isDark -> Color(0xFF232327)
             warm -> Color(0xFFEDE6DA)
