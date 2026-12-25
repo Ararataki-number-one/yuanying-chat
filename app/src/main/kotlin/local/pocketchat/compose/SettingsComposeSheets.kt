@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.widget.Toast
+import androidx.core.net.toUri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -259,6 +261,32 @@ internal fun SettingsToggle(label: String, value: Boolean, detail: String, first
 }
 
 internal object SettingsComposeSheets {
+    private const val GITHUB_REPO_URL = "https://github.com/Ararataki-number-one/yuanying-chat"
+    private const val GITHUB_RELEASES_URL = "$GITHUB_REPO_URL/releases"
+    private const val GITHUB_LICENSE_URL = "$GITHUB_REPO_URL/blob/main/LICENSE"
+    private const val GITHUB_REPO_DISPLAY = "github.com/Ararataki-number-one/yuanying-chat"
+    private const val GITHUB_RELEASES_DISPLAY = "github.com/Ararataki-number-one/yuanying-chat/releases"
+
+    private fun openExternalUrl(a: Activity, url: String, s: WorkspaceStrings) {
+        val opened = try {
+            a.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
+            true
+        } catch (_: android.content.ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (!opened) {
+            a.getSystemService(ClipboardManager::class.java)
+                ?.setPrimaryClip(ClipData.newPlainText("PocketChat", url))
+            Toast.makeText(
+                a,
+                s("未找到可用浏览器，已复制链接", "No browser found; link copied"),
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     @JvmStatic
     fun advancedAndAbout(
         a: Activity,
@@ -383,8 +411,8 @@ internal object SettingsComposeSheets {
                 onDismissRequest = { showNotes = false },
                 title = "PocketChat $version",
                 message = s(
-                    "首页支持「简洁 / 详细」双视图切换，可一键直达网络、概览与密码本；设置页精简为常用、隐私、数据三层主控台。\n\n在「启动与默认环境」中可自由选择打开环境列表、恢复上次环境或直进默认环境。",
-                    "Switch between compact and detailed space cards on Home for quick network, overview and vault actions. Settings is organized into General, Privacy and Data.\n\nChoose whether to launch into Spaces, your last browser space or the default space."
+                    "下载页重构为按行虚拟化分组列表，显著提升 120Hz 高刷滑动流畅度；新增醒目文件格式图标与「安装 / 打开 + ···」一键操作。\n\n优化「问题与建议」键盘输入体验并自动同步至 GitHub Issues 分类标签；「关于与使用帮助」新增开源仓库、历史版本与协议直达入口。",
+                    "Downloads now uses per-row virtualized grouped cards for silky 120Hz scrolling, unmistakable file-format badges, and one-tap Install / Open + ··· actions.\n\nFeedback improves keyboard scrolling with a pinned submit button and auto-labeled GitHub Issues; About adds direct GitHub repository, releases, and GPL-3.0 links."
                 ),
                 buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
             )
@@ -396,6 +424,13 @@ internal object SettingsComposeSheets {
         PocketGlasmioDialogs.sheet(a, s("关于与使用帮助", "About and help")) {
             SettingsSheetBody {
                 val colors = LocalGlassColors.current
+                val rawEngine = remember { PocketRustCore.statusSummary() }
+                val engineTitle = remember(rawEngine) { rawEngine.substringBefore(" (") }
+                val engineDetail = remember(rawEngine) {
+                    val caps = rawEngine.substringAfter(" (", "").removeSuffix(")").trim()
+                    val mods = PocketRustCore.modulesSummary()
+                    listOf(caps, mods).filter { it.isNotBlank() }.joinToString("\n")
+                }
                 PocketSheetCard(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
@@ -408,6 +443,34 @@ internal object SettingsComposeSheets {
                                 color = colors.secondaryContent, style = IosTypography.subheadline.copy(fontFeatureSettings = "tnum"))
                         }
                     }
+                }
+                PocketSheetGroupTitle(s("开源项目", "Open Source"))
+                PocketSheetGroupedList {
+                    GlasmioListRow(
+                        s("GitHub 开源仓库", "GitHub Repository"),
+                        subtitle = GITHUB_REPO_DISPLAY,
+                        systemName = "link",
+                        showTopSeparator = false,
+                        onClick = { openExternalUrl(a, GITHUB_REPO_URL, s) },
+                    )
+                    GlasmioListRow(
+                        s("历史版本与更新", "Releases"),
+                        subtitle = GITHUB_RELEASES_DISPLAY,
+                        systemName = "arrow.down.circle",
+                        onClick = { openExternalUrl(a, GITHUB_RELEASES_URL, s) },
+                    )
+                    GlasmioListRow(
+                        s("问题反馈 (Issues)", "Report Issue"),
+                        subtitle = s("同步提交至 GitHub Issues", "Submit bugs & ideas to GitHub Issues"),
+                        systemName = "exclamationmark.bubble",
+                        onClick = { FeedbackUi.open(a) },
+                    )
+                    GlasmioListRow(
+                        s("开源协议", "License"),
+                        detail = "GPL-3.0",
+                        systemName = "doc.text",
+                        onClick = { openExternalUrl(a, GITHUB_LICENSE_URL, s) },
+                    )
                 }
                 PocketSheetGroupTitle(s("浏览与管理", "Browsing and management"))
                 PocketSheetGroupedList {
@@ -422,8 +485,30 @@ internal object SettingsComposeSheets {
                 }
                 PocketSheetGroupTitle(s("本地引擎", "Local engine"))
                 PocketSheetGroupedList {
-                    GlasmioListRow(remember { PocketRustCore.statusSummary() },
-                        subtitle = remember { PocketRustCore.modulesSummary() }, showDisclosure = false, showTopSeparator = false)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SfIcon("cpu", null, size = 21.dp, tint = colors.accent, modifier = Modifier.padding(top = 2.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                engineTitle,
+                                style = PocketType.rowTitle,
+                                color = colors.content,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (engineDetail.isNotBlank()) {
+                                Text(
+                                    engineDetail,
+                                    style = PocketType.rowSubtitle,
+                                    color = colors.secondaryContent,
+                                    maxLines = 4,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

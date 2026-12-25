@@ -17,6 +17,6 @@ final class FeedbackReport {
   String issueTitle(){return (suggestion?"[建议] ":"[问题] ")+title;}
   String body(){return "## "+(suggestion?"建议与使用场景":"问题与复现过程")+"\n\n"+details+"\n\n## 应用信息\n\n版本："+version+(system.isEmpty()?"":"\n系统："+system)+"\n\n---\n通过 PocketChat 的问题与建议入口创建。";}
   static String encode(String value){try{return URLEncoder.encode(value,"UTF-8");}catch(UnsupportedEncodingException impossible){throw new AssertionError(impossible);}}
-  String baseUrl(){return ISSUES+"/new?title="+encode(issueTitle());}
+  String baseUrl(){return ISSUES+"/new?labels="+(suggestion?"enhancement":"bug")+"&title="+encode(issueTitle());}
   String url(){String result=baseUrl()+"&body="+encode(body());return result.length()<=URL_LIMIT?result:null;}
 }

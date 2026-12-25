@@ -5,6 +5,7 @@ import android.database.ContentObserver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -268,6 +269,7 @@ internal class PocketPage(
     val refreshing: Boolean = false, val onRefresh: (() -> Unit)? = null,
     val inspector: (@Composable () -> Unit)? = null, val listState: LazyListState,
     val subtitleTrailing: (@Composable () -> Unit)? = null,
+    val itemSpacing: Dp = 12.dp,
     val content: LazyListScope.(wide: Boolean) -> Unit,
 )
 
@@ -277,6 +279,7 @@ internal fun PocketGlasmioScaffold(spec: PocketPage, motion: GlasmioNavHeaderMot
         spec.host, spec.page, spec.title, spec.subtitle, spec.actions, select = spec.select,
         refreshing = spec.refreshing, onRefresh = spec.onRefresh, inspector = spec.inspector,
         listState = spec.listState, headerMotion = motion, subtitleTrailing = spec.subtitleTrailing,
+        itemSpacing = spec.itemSpacing,
         content = spec.content,
     )
 }
@@ -289,6 +292,7 @@ internal fun PocketGlasmioScaffold(
     inspector: (@Composable () -> Unit)? = null, listState: LazyListState = rememberLazyListState(),
     headerMotion: GlasmioNavHeaderMotion? = null,
     subtitleTrailing: (@Composable () -> Unit)? = null,
+    itemSpacing: Dp = 12.dp,
     content: LazyListScope.(wide: Boolean) -> Unit,
 ) {
     val t = workspaceStrings()
@@ -313,12 +317,18 @@ internal fun PocketGlasmioScaffold(
     val motion = headerMotion ?: remember { GlasmioNavHeaderMotion(page) }
     val collapse = rememberGlasmioHeaderCollapseState(listState)
     val scroll = remember(collapse) { GlasmioHeaderScrollState(collapseProgress = { collapse.value }) }
-    val currentHeader = remember(title, subtitle, back, actions, scroll, t) {
+    val hideHeaderActions by remember(navigation, collapse, wide) {
+        derivedStateOf {
+            !wide && (navigation.isCompact || navigation.compactProgress.value > 0.35f) && collapse.value > 0.35f
+        }
+    }
+    val visibleActions = if (hideHeaderActions) emptyList() else actions
+    val currentHeader = remember(title, subtitle, back, visibleActions, scroll, t) {
         GlasmioHeaderSpec(
             title = title, subtitle = subtitle,
             leading = if (back == null) emptyList() else listOf(GlasmioHeaderGroup("back",
                 listOf(headerIcon("chevron.left", t("返回", "Back"), back)))),
-            trailing = if (actions.isEmpty()) emptyList() else listOf(GlasmioHeaderGroup("actions", actions)),
+            trailing = if (visibleActions.isEmpty()) emptyList() else listOf(GlasmioHeaderGroup("actions", visibleActions)),
             scrollState = scroll,
         )
     }
@@ -391,7 +401,7 @@ internal fun PocketGlasmioScaffold(
                                                             state = listState, flingBehavior = rememberGlasmioFlingBehavior(),
                                                             modifier = Modifier.fillMaxSize().glasmioHorizontalEdgeToEdge().consumeWindowInsets(padding),
                                                             contentPadding = glasmioHorizontalContentPadding(padding),
-                                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(itemSpacing),
                                                         ) {
                                                             item(key = "pageTitle", contentType = "pageTitle") { LargeTitle(title, subtitle, subtitleTrailing, collapse) }
                                                             content(wide)
@@ -443,7 +453,7 @@ internal fun PocketGlasmioScaffold(
                                     }
                                 }
                             }
-                            if (!wide) CollapsedHeaderTitle(title, collapse, back != null, actions.size)
+                            if (!wide) CollapsedHeaderTitle(title, collapse, back != null, visibleActions.size)
                         }
                     }
                 }
@@ -475,7 +485,8 @@ private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeadi
     }
     val topInsets = WindowInsets.statusBars.union(WindowInsets.captionBar.only(WindowInsetsSides.Top))
     val horizontalSafe = when {
-        trailingCount >= 2 -> 112.dp
+        trailingCount >= 3 -> 156.dp
+        trailingCount == 2 -> 112.dp
         hasLeading || trailingCount > 0 -> 64.dp
         else -> 24.dp
     }
@@ -494,9 +505,9 @@ private fun CollapsedHeaderTitle(title: String, collapse: State<Float>, hasLeadi
                     .fillMaxWidth()
                     .background(canvas)
                     .windowInsetsPadding(topInsets)
-                    .height(44.dp),
+                    .height(50.dp),
             )
-            Spacer(Modifier.fillMaxWidth().height(12.dp).background(featherBrush))
+            Spacer(Modifier.fillMaxWidth().height(16.dp).background(featherBrush))
         }
         Box(
             Modifier
