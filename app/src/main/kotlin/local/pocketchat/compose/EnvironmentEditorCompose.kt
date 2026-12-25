@@ -9,6 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -18,6 +20,8 @@ import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.preference.*
 import io.github.neoruaa.glasmio.ui.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import local.pocketchat.EnvironmentFingerprintFormUi as Form
 import local.pocketchat.FingerprintEnvironmentPolicy as Policy
 import org.json.JSONObject
@@ -74,6 +78,12 @@ internal class EnvironmentEditorCompose(
             Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false,
                 dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn)) {
                 val colors = LocalGlassColors.current
+                val topFade = remember(colors.groupedBackground) {
+                    Brush.verticalGradient(listOf(colors.groupedBackground, Color.Transparent))
+                }
+                val bottomFade = remember(colors.groupedBackground) {
+                    Brush.verticalGradient(listOf(Color.Transparent, colors.groupedBackground))
+                }
                 Box(Modifier.fillMaxSize().background(colors.groupedBackground).safeDrawingPadding().imePadding()) {
                     if (!ready || busy) {
                         Column(
@@ -105,7 +115,10 @@ internal class EnvironmentEditorCompose(
                             GlasmioSheetTopToolbar(
                                 title = if (wizard == null) "编辑环境" else "新建环境",
                                 navigation = {
-                                    GlasmioSheetToolbarButton(onClick = ::back) {
+                                    GlasmioSheetToolbarButton(
+                                        onClick = ::back,
+                                        modifier = Modifier.semantics { contentDescription = "返回" },
+                                    ) {
                                         SfIcon("chevron.left", "返回")
                                     }
                                 },
@@ -124,19 +137,10 @@ internal class EnvironmentEditorCompose(
                                 )
                             }
                         }
-                        Spacer(
-                            Modifier.fillMaxWidth().height(20.dp).background(
-                                Brush.verticalGradient(listOf(colors.groupedBackground, Color.Transparent))
-                            )
-                        )
+                        Spacer(Modifier.fillMaxWidth().height(20.dp).background(topFade))
                     }
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                        Spacer(
-                            Modifier.fillMaxWidth().height(24.dp).background(
-                                Brush.verticalGradient(listOf(Color.Transparent, colors.groupedBackground))
-                            )
-                        )
-                        Spacer(Modifier.fillMaxWidth().height(0.5.dp).background(colors.separator))
+                        Spacer(Modifier.fillMaxWidth().height(24.dp).background(bottomFade))
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -242,12 +246,21 @@ internal class EnvironmentEditorCompose(
                 }
             }
         } else {
+            var networkMode by remember { mutableStateOf("") }
+            var homeLabel by remember { mutableStateOf("") }
+            LaunchedEffect(Unit) {
+                val (mode, homeText) = withContext(Dispatchers.IO) {
+                    DesignNetworkUi.mode(a as MainActivity) to BrowserPreferences.homeLabel(a)
+                }
+                networkMode = mode
+                homeLabel = homeText
+            }
             Column {
                 GlasmioPreferenceGroupTitle("网络与存储")
                 GlasmioGroupedList {
-                    GlasmioListRow("配置网络", subtitle = DesignNetworkUi.mode(a as MainActivity) + " · 跳转前自动保存草稿",
+                    GlasmioListRow("配置网络", subtitle = if (networkMode.isEmpty()) "跳转前自动保存草稿" else "$networkMode · 跳转前自动保存草稿",
                         systemName = "network", showTopSeparator = false, onClick = { network?.run() })
-                    GlasmioListRow("浏览器与首页", subtitle = BrowserPreferences.homeLabel(a),
+                    GlasmioListRow("浏览器与首页", subtitle = homeLabel.ifBlank { null },
                         systemName = "safari", onClick = { BrowserSettingsUi.show(a) })
                     Toggle("仅在 Wi-Fi 下载", wifi) { wifi = it }
                     Toggle("清理旧临时文件", clean) { clean = it }
@@ -332,7 +345,7 @@ internal class EnvironmentEditorCompose(
         PocketGlasmioDialogs.sheet(a, label, fitContent = true) { close ->
             var text by remember { mutableStateOf(value) }
             GlasmioSheetScrollColumn(spacing = 12.dp, extraBottom = 20.dp) {
-                GlasmioGroupedList { Field(label, text) { text = it } }
+                PocketSheetGroupedList { Field(label, text) { text = it } }
                 NetworkSubmit("应用", enabled = valid(text.trim())) { change { set(text.trim()) }; close() }
             }
         }

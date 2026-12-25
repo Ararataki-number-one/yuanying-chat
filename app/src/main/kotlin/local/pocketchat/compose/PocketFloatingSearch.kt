@@ -5,7 +5,7 @@ import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -19,9 +19,9 @@ import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.render.Backdrop
-import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
 import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.*
+import kotlinx.coroutines.delay
 
 /** Ctrl-K opens the visible workspace search. Native browser windows host the same search in
  * a transient sibling, without copying or recording the web page as a blur source. */
@@ -97,16 +97,18 @@ internal fun PocketFloatingSearch(
     val t = workspaceStrings()
     PocketSearchLauncher.Bind(host, search)
     val transition = rememberGlasmioSearchTransition(search.active)
+    val showResults by remember(search, transition) {
+        derivedStateOf { search.active || transition.progressState.value > 0f }
+    }
     GlasmioFloatingSearch(
         active = search.active, query = search.query,
         onQueryChange = { if (it.text.length <= 200) search.query = it },
         onSearch = { if (search.active) search.submit?.invoke() }, onDismiss = search::dismiss,
-        placeholder = t("搜索记忆与命令", "Search memory & commands"),
+        placeholder = t("搜索环境、记忆与命令", "Search spaces, memory & commands"),
         cancelLabel = t("取消", "Cancel"), backdrop = backdrop,
         transition = transition, sourceBoundsInWindow = search.origin,
         results = { padding ->
-            if (search.active || transition.progressState.value > 0f)
-                MemoryResults(host, search, padding)
+            if (showResults) MemoryResults(host, search, padding)
         },
     ) { content(transition) }
     BackHandler(search.active, search::dismiss)
@@ -116,14 +118,24 @@ internal fun PocketFloatingSearch(
 private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, padding: PaddingValues) {
     val t = workspaceStrings()
     val query = search.query.text
-    val kinds = listOf("", "env", "bookmark", "history", "note")
-    val labels = listOf(t("全部", "All"), t("环境", "Spaces"), t("书签", "Saved"),
-        t("历史", "History"), t("速记", "Notes"))
+    val kinds = remember { listOf("", "env", "bookmark", "history", "note") }
+    val scopeItems = remember(t) {
+        listOf(
+            0 to t("全部", "All"),
+            1 to t("环境", "Spaces"),
+            2 to t("书签", "Saved"),
+            3 to t("历史", "History"),
+            4 to t("速记", "Notes"),
+        )
+    }
     var scope by remember { mutableIntStateOf(0) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(scope) { listState.scrollToItem(0) }
     val session = remember(host) { PocketMemoryStore.Search(host) }
     DisposableEffect(session) { onDispose { session.close() } }
-    var hits by remember(query, scope) { mutableStateOf<List<PocketMemoryStore.Hit>?>(null) }
+    var hits by remember { mutableStateOf<List<PocketMemoryStore.Hit>?>(null) }
     LaunchedEffect(session, query, scope) {
+        if (query.isNotBlank()) delay(60L)
         session.query(query, kinds[scope].ifEmpty { null }) { hits = it }
     }
     val commands = remember(host) { ActionSearchUi.commands(host).associateBy { it.item.id } }
@@ -161,68 +173,66 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
         }
         onDispose { search.submit = null }
     }
-    key(query, scope) {
-        val dir = LocalLayoutDirection.current
-        val basePadding = glasmioHorizontalContentPadding(padding)
-        val contentPadding = PaddingValues(
-            start = basePadding.calculateStartPadding(dir) + 16.dp,
-            top = basePadding.calculateTopPadding() + 12.dp,
-            end = basePadding.calculateEndPadding(dir) + 16.dp,
-            bottom = basePadding.calculateBottomPadding() + 20.dp,
-        )
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().consumeWindowInsets(padding),
-            flingBehavior = rememberGlasmioFlingBehavior(), contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item("scopeHeader") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PocketSegmentedControl(labels.mapIndexed { i, label -> i to label }, scope,
-                        { scope = it }, Modifier.fillMaxWidth())
-                    if (scope == 0) {
-                        val count = if (results.isNullOrEmpty()) {
-                            t(host.getString(R.string.action_matches, matches.size,
-                                if (query.isBlank() && recent.isNotEmpty()) " · 最近使用优先" else ""),
-                                "${matches.size} commands")
-                        } else t(host.getString(R.string.memory_matches, results.size, matches.size),
-                            "${results.size} results · ${matches.size} commands")
-                        Text(count, style = GlasmioTheme.textStyles.footnote.copy(fontFeatureSettings = "tnum"),
-                            color = LocalGlassColors.current.secondaryContent,
-                            modifier = Modifier.padding(horizontal = 20.dp))
+    val dir = LocalLayoutDirection.current
+    val basePadding = glasmioHorizontalContentPadding(padding)
+    val contentPadding = PaddingValues(
+        start = basePadding.calculateStartPadding(dir) + 16.dp,
+        top = basePadding.calculateTopPadding() + 12.dp,
+        end = basePadding.calculateEndPadding(dir) + 16.dp,
+        bottom = basePadding.calculateBottomPadding() + 20.dp,
+    )
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().consumeWindowInsets(padding),
+        flingBehavior = rememberGlasmioFlingBehavior(), contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item("scopeHeader", contentType = "scopeHeader") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PocketSegmentedControl(scopeItems, scope, { scope = it }, Modifier.fillMaxWidth())
+                if (scope == 0) {
+                    val count = if (results.isNullOrEmpty()) {
+                        t(host.getString(R.string.action_matches, matches.size,
+                            if (query.isBlank() && recent.isNotEmpty()) " · 最近使用优先" else ""),
+                            "${matches.size} commands")
+                    } else t(host.getString(R.string.memory_matches, results.size, matches.size),
+                        "${results.size} results · ${matches.size} commands")
+                    Text(count, style = GlasmioTheme.textStyles.footnote.copy(fontFeatureSettings = "tnum"),
+                        color = LocalGlassColors.current.secondaryContent,
+                        modifier = Modifier.padding(horizontal = 20.dp))
+                }
+            }
+        }
+        if (matches.isNotEmpty()) item("commands", contentType = "commands") {
+            Column {
+                PocketSheetGroupTitle(t("快捷命令", "Commands"))
+                PocketSheetGroupedList {
+                    matches.forEachIndexed { index, action ->
+                        GlasmioListRow(action.label, subtitle = action.detail, systemName = commandSymbol(action.id),
+                            showTopSeparator = index > 0, onClick = { execute(action) })
                     }
                 }
             }
-            if (matches.isNotEmpty()) item("commands") {
-                Column {
-                    GlasmioPreferenceGroupTitle(t("快捷命令", "Commands"))
-                    PocketSheetGroupedList {
-                        matches.forEachIndexed { index, action ->
-                            GlasmioListRow(action.label, subtitle = action.detail, systemName = commandSymbol(action.id),
-                                showTopSeparator = index > 0, onClick = { execute(action) })
+        }
+        if (results == null) item("loading", contentType = "loading") {
+            Text(t("正在检索…", "Searching…"), style = GlasmioTheme.textStyles.subheadline,
+                color = LocalGlassColors.current.secondaryContent)
+        } else if (results.isEmpty() && matches.isEmpty()) item("empty", contentType = "empty") {
+            GlasmioContentUnavailableView(GlasmioContentUnavailableConfiguration.search(
+                t("没有匹配的记录", "No results"), t("换个关键词试试", "Try another search.")))
+        } else if (results.isNotEmpty()) item("memoryResults", contentType = "memoryResults") {
+            Column {
+                PocketSheetGroupTitle(t("记忆与记录", "Memory & records"))
+                PocketSheetGroupedList {
+                    results.forEachIndexed { index, hit ->
+                        val symbol = when (hit.kind) {
+                            "bookmark" -> "bookmark"
+                            "history" -> "clock"
+                            "note" -> "text.pad.header"
+                            else -> "square.3.layers.3d"
                         }
-                    }
-                }
-            }
-            if (results == null) item("loading") {
-                Text(t("正在检索…", "Searching…"), style = GlasmioTheme.textStyles.subheadline,
-                    color = LocalGlassColors.current.secondaryContent)
-            } else if (results.isEmpty() && matches.isEmpty()) item("empty") {
-                GlasmioContentUnavailableView(GlasmioContentUnavailableConfiguration.search(
-                    t("没有匹配的记录", "No results"), t("换个关键词试试", "Try another search.")))
-            } else if (results.isNotEmpty()) item("memoryResults") {
-                Column {
-                    GlasmioPreferenceGroupTitle(t("记忆与记录", "Memory & records"))
-                    PocketSheetGroupedList {
-                        results.forEachIndexed { index, hit ->
-                            val symbol = when (hit.kind) {
-                                "bookmark" -> "bookmark"
-                                "history" -> "clock"
-                                "note" -> "text.pad.header"
-                                else -> "square.3.layers.3d"
-                            }
-                            GlasmioListRow(hit.title, subtitle = hit.detail.ifEmpty { null }, systemName = symbol,
-                                showTopSeparator = index > 0, onClick = { open(hit) })
-                        }
+                        GlasmioListRow(hit.title, subtitle = hit.detail.ifEmpty { null }, systemName = symbol,
+                            showTopSeparator = index > 0, onClick = { open(hit) })
                     }
                 }
             }

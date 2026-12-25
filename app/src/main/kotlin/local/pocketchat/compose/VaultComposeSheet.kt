@@ -2,6 +2,9 @@ package local.pocketchat
 
 import android.app.Activity
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalView
@@ -29,7 +34,6 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableConfiguration
 import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
 import io.github.neoruaa.glasmio.ui.*
@@ -145,17 +149,17 @@ internal object VaultComposeSheet {
                 ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                item { NetworkNote("$name · AES-256 · 当前站点优先") }
-                if (loaded == null) item { NetworkNote("正在解锁…") }
-                else if (loaded.status == EnvironmentVaultStore.LoadStatus.READ_ERROR) item {
+                item("note", contentType = "note") { NetworkNote("$name · AES-256 · 当前站点优先") }
+                if (loaded == null) item("loading", contentType = "loading") { NetworkNote("正在解锁…") }
+                else if (loaded.status == EnvironmentVaultStore.LoadStatus.READ_ERROR) item("error", contentType = "error") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         NetworkNote("读取失败，已锁定写入以保护原库。" + loaded.error, true)
                         NetworkSubmit("重试读取") { revision++ }
                     }
                 } else {
-                    item { BrowserSearch(query, "搜索网站或账号") { query = it } }
-                    item { NetworkSubmit("新增账号与 2FA") { editor(a, slot, null, host, "") { revision++ } } }
-                    if (entries.isEmpty()) item {
+                    item("search", contentType = "search") { BrowserSearch(query, "搜索网站或账号") { query = it } }
+                    item("add", contentType = "add") { NetworkSubmit("新增账号与 2FA") { editor(a, slot, null, host, "") { revision++ } } }
+                    if (entries.isEmpty()) item("empty", contentType = "empty") {
                         val hasQuery = query.isNotBlank()
                         GlasmioContentUnavailableView(
                             if (hasQuery) GlasmioContentUnavailableConfiguration.search(
@@ -169,7 +173,7 @@ internal object VaultComposeSheet {
                             Modifier.fillMaxWidth().heightIn(min = 210.dp),
                         )
                     }
-                    items(entries, key = { it.id }) { e ->
+                    items(entries, key = { it.id }, contentType = { "entry" }) { e ->
                         PocketSheetGroupedList {
                             GlasmioListRow(
                                 e.displayTitle(),
@@ -204,15 +208,39 @@ internal object VaultComposeSheet {
 
     @Composable fun Code(a: Activity, secret: String) {
         val colors = LocalGlassColors.current
-        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(secret) { while (true) { now = System.currentTimeMillis(); delay(100) } }
-        val code = remember(secret, now / 1000) { runCatching { TotpGenerator.generate(secret, now) }.getOrNull() }
+        var epochSecond by remember(secret) { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
+        val progress = remember(secret) {
+            Animatable((1f - (System.currentTimeMillis() % 30_000L) / 30_000f).coerceIn(0f, 1f))
+        }
+        LaunchedEffect(secret) {
+            while (true) {
+                val nowMs = System.currentTimeMillis()
+                epochSecond = nowMs / 1000L
+                val waitMs = (1000L - (nowMs % 1000L) + 15L).coerceIn(50L, 1050L)
+                delay(waitMs)
+            }
+        }
+        LaunchedEffect(secret) {
+            while (true) {
+                val nowMs = System.currentTimeMillis()
+                val remainingMs = (30_000L - (nowMs % 30_000L)).coerceAtLeast(50L)
+                progress.snapTo((remainingMs / 30_000f).coerceIn(0f, 1f))
+                progress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = remainingMs.toInt(), easing = LinearEasing),
+                )
+            }
+        }
+        val code = remember(secret, epochSecond) {
+            runCatching { TotpGenerator.generate(secret, epochSecond * 1000L) }.getOrNull()
+        }
         if (code == null) NetworkNote(a.getString(R.string.vault_totp_invalid), true)
         else {
             val expiring = code.remainingSec <= 5
             val warnColor = if (colors.isDark) Color(0xFFFF9F0A) else Color(0xFFD97706)
             val progressColor = if (expiring) warnColor else colors.accent
-            val shape = ContinuousRoundedRectangle(14.dp)
+            val trackColor = if (colors.isDark) Color.White.copy(alpha = 0.14f) else colors.separator.copy(alpha = 0.55f)
+            val shape = remember { ContinuousRoundedRectangle(14.dp) }
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -254,11 +282,24 @@ internal object VaultComposeSheet {
                         SfIcon("doc.on.doc", "复制验证码", size = 16.dp, tint = colors.accent)
                     }
                 }
-                GlasmioProgressView(
-                    progress = (1f - (now % 30000L) / 30000f).coerceIn(0f, 1f),
-                    modifier = Modifier.fillMaxWidth(),
-                    progressTintColor = progressColor,
-                )
+                // Read progress.value strictly inside DrawScope: 60fps smooth decay with 0 recompositions.
+                Canvas(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(trackColor),
+                ) {
+                    val fillWidth = size.width * progress.value.coerceIn(0f, 1f)
+                    if (fillWidth > 0f) {
+                        val radius = size.height / 2f
+                        drawRoundRect(
+                            color = progressColor,
+                            size = Size(fillWidth, size.height),
+                            cornerRadius = CornerRadius(radius, radius),
+                        )
+                    }
+                }
             }
         }
     }
@@ -296,7 +337,7 @@ internal object VaultComposeSheet {
             }
             NetworkSheetBody {
                 Column {
-                    GlasmioPreferenceGroupTitle("基本信息")
+                    PocketSheetGroupTitle("基本信息")
                     PocketSheetGroupedList {
                         SecretField("名称", values[0], monospace = false, placeholder = "例如 ChatGPT 主账号") { values[0] = it }
                         SecretField("网站域名", values[1], monospace = false, placeholder = "例如 example.com", keyboardType = KeyboardType.Uri) { values[1] = it }
@@ -305,7 +346,7 @@ internal object VaultComposeSheet {
                     }
                 }
                 Column {
-                    GlasmioPreferenceGroupTitle("安全凭据与 2FA")
+                    PocketSheetGroupTitle("安全凭据与 2FA")
                     PocketSheetGroupedList {
                         SecretField("密码", values[3], masked = !reveal, placeholder = "输入登录密码") { values[3] = it }
                         SecretField("2FA 密钥或 otpauth URI", values[4], masked = !reveal, placeholder = "Base32 密钥或 otpauth://") { values[4] = it }

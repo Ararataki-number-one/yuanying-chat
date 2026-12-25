@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,7 +21,6 @@ import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
 import io.github.neoruaa.glasmio.ui.*
 
 internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
@@ -114,11 +114,11 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
                 }
                 Navigation(close)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlasmioPreferenceGroupTitle("常用工具")
+                    PocketSheetGroupTitle("常用工具")
                     Grid(primary, close)
                 }
                 Column {
-                    GlasmioPreferenceGroupTitle("当前网页")
+                    PocketSheetGroupTitle("当前网页")
                     PocketSheetGroupedList {
                         pageActions.forEachIndexed { index, tool ->
                             GlasmioListRow(tool.label, systemName = tool.icon, detail = tool.status,
@@ -142,7 +142,7 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
                 Row(
                     Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .heightIn(min = 42.dp)
                         .clip(shape)
                         .background(colors.elevatedBackground)
                         .border(0.5.dp, hairline, shape)
@@ -151,12 +151,14 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             close()
                             action()
-                        },
+                        }
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SfIcon(icon, null, size = 15.dp, tint = colors.content)
-                    Text(label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = colors.content)
+                    Text(label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = colors.content,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             button("chevron.left", "后退", canBack) { a.history(-1) }
@@ -169,11 +171,13 @@ internal class BrowserToolsComposeSheet(private val a: BrowserActivity) {
         val colors = LocalGlassColors.current
         val haptics = LocalHapticFeedback.current
         val dark = colors.isDark
+        val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
+        val tileHeight = (88f + (fontScale - 1f) * 44f).dp
         val tileShape = remember { ContinuousRoundedRectangle(17.dp) }
         val idleBorder = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items.chunked(4).forEach { group ->
-                Row(Modifier.fillMaxWidth().height(88.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().height(tileHeight), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     group.forEach { tool ->
                         val cardBg = if (tool.active) {
                             if (dark) Color(0xFF1A283A) else colors.accent.copy(alpha = 0.08f)

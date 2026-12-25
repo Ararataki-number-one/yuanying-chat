@@ -276,7 +276,8 @@ public class BrowserActivity extends ThemedActivity {
     address.setPadding(dp(12),dp(8),dp(14),dp(8));
     GlassMotion.press(address,false);
     LinearLayout topHeader=DesignUi.column(this);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
-    topBar=DesignUi.row(this);topBar.setGravity(Gravity.CENTER_VERTICAL);topBar.setMinimumHeight(dp(46));topBar.setClipChildren(false);topBar.setClipToPadding(false);
+    int initBarH=dp(46+Math.round(Math.max(0f,getResources().getConfiguration().fontScale-1f)*28f));
+    topBar=DesignUi.row(this);topBar.setGravity(Gravity.CENTER_VERTICAL);topBar.setMinimumHeight(initBarH);topBar.setClipChildren(false);topBar.setClipToPadding(false);
     environmentName=ReferenceUi.text(this,Profiles.display(this,Profiles.slot(this)),14,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
     environmentName.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
     environmentName.setMinWidth(dp(84));environmentName.setMaxWidth(dp(164));environmentName.setMinHeight(dp(36));environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);environmentName.setPadding(dp(12),dp(5),dp(13),dp(5));
@@ -287,7 +288,7 @@ public class BrowserActivity extends ThemedActivity {
     environmentTouch.setTooltipText(environmentName.getText()+" · 点按回环境页 · 长按切换");
     networkUi=new ChromiumNetworkUi(this);networkLine=networkUi.row;
     topBar.addView(chrome.header(),new LinearLayout.LayoutParams(-1,-1));
-    topHeader.addView(topBar,new LinearLayout.LayoutParams(-1,dp(46)));
+    topHeader.addView(topBar,new LinearLayout.LayoutParams(-1,initBarH));
     networkDivider=new View(this);networkDivider.setBackgroundColor(ReferenceUi.dividerColor());networkDivider.setAlpha(0.55f);networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     topHeader.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(this,0.5f)))));
     identityHeader=topHeader;networkBand=null;root.addView(topHeader,new LinearLayout.LayoutParams(-1,-2));
@@ -839,7 +840,8 @@ public class BrowserActivity extends ThemedActivity {
       wDp=Math.round(getResources().getDisplayMetrics().widthPixels/d);
       hDp=Math.round(getResources().getDisplayMetrics().heightPixels/d);
     }
-    int barH=dp(BrowserOrientationPolicy.topBarHeightDp(wDp,hDp));
+    int fontExtra=Math.round(Math.max(0f,cfg.fontScale-1f)*28f);
+    int barH=dp(BrowserOrientationPolicy.topBarHeightDp(wDp,hDp)+fontExtra);
     if(topBar!=null){
       topBar.setMinimumHeight(barH);
       ViewGroup.LayoutParams lp=topBar.getLayoutParams();

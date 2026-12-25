@@ -22,7 +22,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.preference.*
 import io.github.neoruaa.glasmio.ui.*
 
 /** Own lifecycle and saved state for both ComponentActivity windows and the plain QR Activity.
@@ -141,7 +140,7 @@ internal object AppLockComposeSheet {
                         }
                     )
                 }
-                GlasmioPreferenceGroupTitle(s("离开应用后自动锁定", "Lock after leaving the app"))
+                PocketSheetGroupTitle(s("离开应用后自动锁定", "Lock after leaving the app"))
                 PocketSegmentedControl(
                     items = listOf(
                         AppLockPolicy.TIMEOUT_IMMEDIATE to s("立即", "Immediately"),

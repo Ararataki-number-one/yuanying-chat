@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -287,7 +288,8 @@ internal fun <T> PocketSegmentedControl(
     val colors = LocalGlassColors.current
     val selectedIndex = items.indexOfFirst { it.first == selected }.coerceAtLeast(0)
     val innerPad = 3.dp
-    val trackHeight = 38.dp
+    val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
+    val trackHeight = (38f + (fontScale - 1f) * 14f).dp
     BoxWithConstraints(
         modifier = modifier
             .height(trackHeight)

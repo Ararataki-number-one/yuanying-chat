@@ -19,7 +19,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.preference.GlasmioPreferenceGroupTitle
 import io.github.neoruaa.glasmio.ui.*
 import java.util.function.BiPredicate
 import java.util.function.Consumer
@@ -84,7 +83,7 @@ internal object HomeManagementSheets {
                     s("环境 ${slot + 1}", "Space ${slot + 1}"), row.optString("group").ifBlank { null },
                     if (primary) s("默认启动", "Default") else null
                 ).joinToString(" · ")
-                GlasmioPreferenceGroupTitle(meta)
+                PocketSheetGroupTitle(meta)
                 PocketSheetGroupedList {
                     GlasmioListRow(s("网络配置", "Network"), systemName = "network", showTopSeparator = false,
                         onClick = { perform { a.openExpected(row, "network", false) } })
@@ -103,7 +102,7 @@ internal object HomeManagementSheets {
                     GlasmioListRow(s("环境详情", "Space details"), systemName = "info.circle",
                         onClick = { perform { a.openExpected(row, "overview", true) } })
                 }
-                GlasmioPreferenceGroupTitle(s("迁移与快捷方式", "Transfer and shortcuts"))
+                PocketSheetGroupTitle(s("迁移与快捷方式", "Transfer and shortcuts"))
                 PocketSheetGroupedList {
                     GlasmioListRow(s("打包迁移", "Export space"), systemName = "arrow.up.document", detail = ".pcenv",
                         showTopSeparator = false, onClick = { perform { a.workbench.exportBundle(row) } })
@@ -117,7 +116,7 @@ internal object HomeManagementSheets {
                         }
                     })
                 }
-                GlasmioPreferenceGroupTitle(s("维护", "Maintenance"))
+                PocketSheetGroupTitle(s("维护", "Maintenance"))
                 PocketSheetGroupedList {
                     GlasmioListRow(s("重置登录数据", "Reset sign-in"), titleColor = colors.destructive,
                         showTopSeparator = false, onClick = { perform(reset::run) })

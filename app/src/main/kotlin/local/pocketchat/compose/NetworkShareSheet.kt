@@ -62,13 +62,13 @@ internal class NetworkShareSheet(private val activity: Activity, private val tit
         active = !versions.optJSONObject(0).optBoolean("unavailable")
         scope = {
             if (!entryOnly) {
-                GlasmioPreferenceGroupTitle("分享范围")
+                PocketSheetGroupTitle("分享范围")
                 PocketSegmentedControl(
                     items = listOf("entry" to "入口订阅", "exit" to "固定出口", "route" to "整条线路"),
                     selected = kind, onSelected = { kind = it }, modifier = Modifier.fillMaxWidth()
                 )
             }
-            GlasmioPreferenceGroupTitle("配置快照")
+            PocketSheetGroupTitle("配置快照")
             PocketSheetGroupedList {
                 for (i in 0 until versions.length()) {
                     val source = versions.getJSONObject(i)

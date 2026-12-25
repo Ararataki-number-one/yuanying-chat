@@ -507,7 +507,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
             val sources = catalog.subscriptions(exit).networkRows()
             val manual = catalog.exits().networkRows()
             if (sources.isNotEmpty()) {
-                GlasmioPreferenceGroupTitle("出口订阅")
+                PocketSheetGroupTitle("出口订阅")
                 PocketSheetGroupedList {
                     sources.forEach { source ->
                         Choice(source.optString("name"), ui.catalogUi.sourceSummary(source, exit),
@@ -519,7 +519,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
                 }
             }
             if (manual.isNotEmpty()) {
-                GlasmioPreferenceGroupTitle("手动出口")
+                PocketSheetGroupTitle("手动出口")
                 PocketSheetGroupedList {
                     manual.forEach { e ->
                         val id = e.optString("id")
@@ -688,7 +688,7 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
                     Field("出口名称", fields.getValue("name"), "工作出口", !state.busy) { fields["name"] = it }
                     Field("地区", fields.getValue("region"), "选填", !state.busy) { fields["region"] = it }
                 }
-                GlasmioPreferenceGroupTitle("SOCKS5")
+                PocketSheetGroupTitle("SOCKS5")
                 PocketSheetGroupedList {
                     Field("服务器", fields.getValue("host"), "域名或 IP", !state.busy, KeyboardType.Uri) { fields["host"] = it }
                     Field("端口", fields.getValue("port"), "1–65535", !state.busy, KeyboardType.Number) { fields["port"] = it }

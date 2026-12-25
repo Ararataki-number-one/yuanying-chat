@@ -68,7 +68,7 @@ internal object FeedbackComposeSheet {
                 Fields(s, draft) { error = "" }
                 SettingsNotice(s("版本号将附在反馈中。请勿填写密码、订阅链接或其他私密信息。",
                     "Your app version is included. Omit passwords, subscription links and other private information."))
-                GlasmioPreferenceGroupTitle(s("随附信息", "Include with feedback"))
+                PocketSheetGroupTitle(s("随附信息", "Include with feedback"))
                 PocketSheetGroupedList {
                     SettingsToggle(s("设备与系统", "Device and OS"), draft.device, draft.deviceName) { draft.device = it }
                     SettingsToggle(s("脱敏诊断摘要", "Redacted diagnostics"), draft.diagnostics, draft.summary) { draft.diagnostics = it }

@@ -124,7 +124,7 @@ private fun GlassPreferences(a: Activity, s: WorkspaceStrings) {
         dark -> Color(0xFF626268)
         else -> Color(0xFFAEAEB2)
     }
-    GlasmioPreferenceGroupTitle(s("液态玻璃质感", "Liquid Glass"))
+    PocketSheetGroupTitle(s("液态玻璃质感", "Liquid Glass"))
     PocketSheetGroupedList {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -243,7 +243,7 @@ internal object SettingsComposeSheets {
                         }
                     }
                 }
-                GlasmioPreferenceGroupTitle(s("浏览与管理", "Browsing and management"))
+                PocketSheetGroupTitle(s("浏览与管理", "Browsing and management"))
                 PocketSheetGroupedList {
                     GlasmioListRow(s("内置浏览器", "Built-in browser"), subtitle = remember { BrowserActivity.providerVersion() },
                         systemName = "safari", showTopSeparator = false, showDisclosure = false)
@@ -254,7 +254,7 @@ internal object SettingsComposeSheets {
                         subtitle = s("在「下载」中管理文件，在设置中开启下载完成提醒。", "Manage files in Files and turn on download notifications in Settings."),
                         showDisclosure = false)
                 }
-                GlasmioPreferenceGroupTitle(s("本地引擎", "Local engine"))
+                PocketSheetGroupTitle(s("本地引擎", "Local engine"))
                 PocketSheetGroupedList {
                     GlasmioListRow(remember { PocketRustCore.statusSummary() },
                         subtitle = remember { PocketRustCore.modulesSummary() }, showDisclosure = false, showTopSeparator = false)
@@ -268,7 +268,7 @@ internal object SettingsComposeSheets {
         val s = a.settingsStrings()
         PocketGlasmioDialogs.sheet(a, s("功能支持范围", "Supported features")) {
             SettingsSheetBody {
-                GlasmioPreferenceGroupTitle(s("浏览与隔离", "Browser and isolation"))
+                PocketSheetGroupTitle(s("浏览与隔离", "Browser and isolation"))
                 PocketSheetGroupedList {
                     GlasmioListRow("Chromium", systemName = "safari", showTopSeparator = false, showDisclosure = false,
                         subtitle = s("多标签、书签、历史、页内查找、文件上传和下载。", "Tabs, bookmarks, history, find on page, uploads and downloads."))
@@ -277,7 +277,7 @@ internal object SettingsComposeSheets {
                     GlasmioListRow(s("多环境隔离", "Isolated spaces"), systemName = "square.stack.3d.up", showDisclosure = false,
                         subtitle = s("最多 8 个环境，分别保存网页登录状态和数据。", "Up to eight spaces with separate logins and data."))
                 }
-                GlasmioPreferenceGroupTitle(s("网站权限与网络", "Permissions and network"))
+                PocketSheetGroupTitle(s("网站权限与网络", "Permissions and network"))
                 PocketSheetGroupedList {
                     GlasmioListRow(s("网站权限", "Site permissions"), systemName = "lock.shield", showTopSeparator = false,
                         subtitle = s("网站使用相机、麦克风或大致位置时需请求授权。", "Sites must request camera, microphone and approximate location access."),
@@ -313,7 +313,7 @@ internal object SettingsComposeSheets {
             var direct by remember { mutableStateOf(AppSettings.bool(a, "startupDirect", true)) }
             var error by remember { mutableStateOf("") }
             SettingsSheetBody {
-                GlasmioPreferenceGroupTitle(s("默认环境", "Default space"))
+                PocketSheetGroupTitle(s("默认环境", "Default space"))
                 PocketSheetGroupedList {
                     choices.forEachIndexed { i, row ->
                         val slot = row.identity.slot
@@ -332,7 +332,7 @@ internal object SettingsComposeSheets {
                         )
                     }
                 }
-                GlasmioPreferenceGroupTitle(s("启动行为", "On launch"))
+                PocketSheetGroupTitle(s("启动行为", "On launch"))
                 PocketSheetGroupedList {
                     SettingsToggle(s("打开默认环境", "Open the default space"), direct,
                         s("关闭后先进入环境管理。", "When off, start in Spaces.")) { direct = it }
@@ -359,7 +359,7 @@ internal object SettingsComposeSheets {
         val s = a.settingsStrings()
         PocketGlasmioDialogs.sheet(a, s("通知与电池设置", "Notifications and battery")) { close ->
             SettingsSheetBody {
-                GlasmioPreferenceGroupTitle(s("系统权限", "System permissions"))
+                PocketSheetGroupTitle(s("系统权限", "System permissions"))
                 PocketSheetGroupedList {
                     GlasmioListRow(s("系统通知", "Notifications"), systemName = "bell.badge",
                         detail = if (allowed) s("已开启", "On") else s("未开启", "Off"),
@@ -386,7 +386,7 @@ internal object SettingsComposeSheets {
             val selectedMode = AppAppearance.mode()
             val syncTitle = s("网页跟随应用外观", "Match page colors to app")
             SettingsSheetBody {
-                GlasmioPreferenceGroupTitle(s("应用外观", "App appearance"))
+                PocketSheetGroupTitle(s("应用外观", "App appearance"))
                 PocketSheetGroupedList {
                     modes.forEachIndexed { i, (key, label) ->
                         val checked = selectedMode == key
@@ -400,7 +400,7 @@ internal object SettingsComposeSheets {
                     }
                 }
                 GlassPreferences(a, s)
-                GlasmioPreferenceGroupTitle(s("浏览器与启动", "Browser and startup"))
+                PocketSheetGroupTitle(s("浏览器与启动", "Browser and startup"))
                 PocketSheetGroupedList {
                     PocketSwitchPreference(
                         title = { Text(syncTitle) },
