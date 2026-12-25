@@ -12,8 +12,8 @@
 
 **PocketChat (Yuanying Chat)** is an open-source, multi-environment Android (12+) privacy & anti-detect browser powered by an **embedded standalone Chromium 158 (Cefrium 0.22.0)** engine, a **Rust Core 2.0 native layer**, and a **Jetpack Compose + Glasmio Liquid Glass** interface. Completely independent of Android System WebView, each of up to 8 environments runs with its own isolated `CefriumProfile` directory, per-environment Mihomo proxy/DoH routing, 18-item live fingerprint audit, 1Password-style quick Vault & live 2FA card, and time-grouped Downloads manager.
 
-- [Download 4.4.0 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.4.0-chromium/PocketChat-4.4.0-chromium-arm64.apk)
-- [Release Notes & Verification (`v4.4.0-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.4.0-chromium)
+- [Download 4.4.1 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.4.1-chromium/PocketChat-4.4.1-chromium-arm64.apk)
+- [Release Notes & Verification (`v4.4.1-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.4.1-chromium)
 - [In-App Update Feed (`app-updates/latest.json`)](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 - [Obtainium One-Click Tracking Config](docs/obtainium-config.json)
 
@@ -87,6 +87,7 @@ Tested directly on signed Android 15 Release builds:
 
 | Version | VersionCode | Highlights | Release Notes |
 | --- | --- | --- | --- |
+| **4.4.1** | 181 | Urgent hotfix eliminating double-IME soft-keyboard collapse across all `GlasmioBottomSheet` input modals (Video/Cloud Drive downloaders, custom module import, workspace header/appearance, Feedback, and space notes), plus unified `BringIntoView` focus scrolling and video parser `MediaMuxer` note card tuck | [RELEASE-v4.4.1.md](docs/RELEASE-v4.4.1.md) |
 | **4.4.0** | 180 | Bento Modular Desktop Widget Workspace (`Workspace \| Marketplace`, browser-decoupled, 0 preinstalled, live `1×1/2×1/2×2` morphing & custom appearance); 6 lightweight `< 4 KB` SHA-256 verified `.pcplugin` modules (Cloud Drive Downloader, native `MediaMuxer` Video & Media Downloader, interactive Memo & Checklist, live Focus Timer, Clipboard Radar, Section Divider) + custom tool/note cards | [RELEASE-v4.4.0.md](docs/RELEASE-v4.4.0.md) |
 | **4.3.4** | 179 | 120Hz per-row virtualized Downloads overhaul with Apple Files-style folded-paper format icons, calm borderless `[Install / Open]` + `[···]` controls, and scroll-retracting top glass capsule; Feedback pinned unwashed CTA, IME auto-scroll & auto-labeled GitHub Issues; About Open Source GitHub links & untruncated Rust Core row | [RELEASE-v4.3.4.md](docs/RELEASE-v4.3.4.md) |
 | **4.3.3** | 178 | User-first Downloads overhaul (on-demand search, edge-to-edge filter chips, time grouping, vivid icons, 1-tap open); 1Password-style Quick Browser Vault & live 6-digit 2FA card (`FLAG_SECURE`); WCAG AA Light accent & 1.4.11 border polish | [RELEASE-v4.3.3.md](docs/RELEASE-v4.3.3.md) |
