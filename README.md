@@ -1,14 +1,16 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.6.0（183）
+## 最新正式版 4.7.0（184）
 
-**LumaBrowse × PocketChat 工作台大互通 Phase 2 正式上线**：复用内置 Iroh 1.7.0 端点零新增原生库（保持 16 KiB 对齐与 23/23 Direct JNI），新增 **`/lumapocket/blob/1`** 断点续传通道（30 分钟作用域票据、非信任对端 `403` 拒绝、`.part` 断点续传、强制全文件 SHA-256 校验与原子入库下载中心）及 **`/lumapocket/rpc/1` 持久连接复用池**；组件市场新增第 7 款 `< 1.1 KB` 官方 `.pcplugin` **「电脑代下与快传」**（工作台仍严格保持默认 **0 预装**），支持将视频与 17 家网盘链接交给已配对的 Windows `LumaBrowse v3.3.0` 高速代下并一键拉回手机下载中心（附带 `来自电脑` 来源标签），也支持从下载中心 `···` 菜单直接将手机文件加密发往电脑；支持 Bento 便签/待办、网盘收藏夹与自定义快捷工具双向冲突保留同步，以及同步浏览器顶栏 **防串号定向收件箱悬浮胶囊**（绝不写入 Android 系统全局剪贴板）与电脑 `Ctrl+K` 活跃标签列表同步（`tabs.list`）。
+在组件市场按需安装**电脑桌面远控**，即可管理已配对的 LumaBrowse 3.4.0 窗口，支持启动、安全关闭、平铺和切换代理。需要画面时，请在电脑上安装 Apollo，在手机上安装 Artemis 或 Moonlight。
+
+「设备互联」新增 **age v1 加密云快照**，支持 WebDAV、S3 和 R2。上传会替换远端快照，请先拉取合并。手机独立账号库仅支持在手机上恢复，建议另行备份。原有 8 个本机环境不参与云同步。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 4.6.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.6.0-chromium/PocketChat-4.6.0-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.6.0-chromium)
-- [4.6.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.6.0-chromium)
+- [下载 4.7.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.7.0-chromium/PocketChat-4.7.0-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.7.0-chromium)
+- [4.7.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.7.0-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
@@ -67,7 +69,7 @@
 | 维度 | 能力概览 |
 | --- | --- |
 | **LumaBrowse 双端加密互联（Phase 1 + Phase 2）** | 内置 **Iroh 1.7（`iroh-android:2.0.0`）** QUIC + TLS 1.3 + Ed25519 互信节点与 `/lumapocket/rpc/1` 持久连接复用，扫码或粘贴 `lumapocket://pair/v2` 一键与 Windows `LumaBrowse` 互联（未配对一律 `403` 拒绝）；首页提供 **「本机环境｜电脑互通」** 双栏（原 8 槽位 100% 不变，同步环境走独立 `SyncedBrowserActivity` 与动态 `CefriumProfile` 不限数量）；支持 `/lumapocket/proxy/1` 同出口 IP 隧道、防撞号接力、跨端 2FA 账号库同步、`.lpenv` 离线加密包无损互导；**Phase 2** 新增零新原生库 **`/lumapocket/blob/1`** 断点续传与强制 SHA-256 双向文件互传、视频/17 家网盘交给电脑高速代下、Bento 便签/网盘收藏/快捷工具双向同步、同步浏览器防串号定向收件箱悬浮胶囊（不触碰全局剪贴板）以及 `tabs.list` 跨端活跃标签同步。 |
-| **Bento 桌面小组件工作台与 `.pcplugin` 生态** | 独立于浏览器的个人自由模块化桌面（`工作台 \| 组件市场`），**默认 0 预装**；支持 `1×1 / 2×1 / 2×2` 与分区横栏混排、编辑态一体式尺寸变形与自定义名称/7 色板/16 图标；官方提供 **7 款** `< 4 KB` SHA-256 校验规则包（**网盘解析下载**、**视频与图文下载**、**电脑代下与快传**、**桌面便签与待办**、**专注计时器**、**剪贴板雷达**、**自定义分区标题**），并支持新建自定义工具与桌面灵感卡片。 |
+| **Bento 桌面小组件工作台与 `.pcplugin` 生态** | 独立于浏览器的个人自由模块化桌面（`工作台 \| 组件市场`），**默认 0 预装**；支持 `1×1 / 2×1 / 2×2` 与分区横栏混排、编辑态一体式尺寸变形与自定义名称/7 色板/16 图标；官方提供 **8 款** `< 4 KB` SHA-256 校验规则包（**网盘解析下载**、**视频与图文下载**、**电脑代下与快传**、**电脑桌面远控**、**桌面便签与待办**、**专注计时器**、**剪贴板雷达**、**自定义分区标题**），并支持新建自定义工具与桌面灵感卡片。 |
 | **液态玻璃工作台与四套外观** | 基于 **Jetpack Compose + Glasmio 0.1.7** 打造五主入口悬浮液态玻璃底栏（`浏览器 / 环境 / 下载 / 网络 / 设置`）与右侧独立 `✨` 工作台玻璃圆球；支持 **自动 / 浅色 / 曜石深色 / 暖砂** 四套外观、三档液态玻璃质感与 **「降低透明度」高对比 1dp 实色模式**；支持横屏平板自适应侧边栏与双栏检查器。 |
 | **多环境工作台与自由启动落点** | 内置独立 **Chromium 158**（零系统 WebView 依赖），支持最多 **8 个多进程隔离环境**（独立 `CefriumProfile`、Cookie、历史、收藏、缩放、语言与加密网络）；首页支持 **简洁 / 详细** 双视图一键切换与高频一步直达芯片；支持 **一键克隆环境**、**桌面独立快捷方式**、**自由设置启动页（环境列表 / 上次环境 / 默认环境）** 及本地 **Rust FTS5 全局记忆与命令搜索**。 |
 | **夸克风沉浸浏览器内核体验** | 基于原生 Chromium `GestureListenerManager` 实现 **下滑网页自动真收起顶栏至 `0px`**（无 JS 注入、零指纹污染）；`46dp` 轻盈无框底栏保留左右横滑切标签与上滑开标签墙；地址栏配备 **智能剪贴板条件横幅** 与当前页快捷条；**网页工具面板** 默认精简 8 宫格并支持 **21 项工具零限制自由置顶与排序**；多标签墙支持 **宫格 / 列表** 双视图、横滑秒关与批量删除。 |
@@ -132,6 +134,8 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **4.7.0** | 184 | 电脑窗口遥控、Artemis 或 Moonlight 启动入口及 WebDAV、S3、R2 加密云快照 | [RELEASE-v4.7.0.md](docs/RELEASE-v4.7.0.md) |
+| **4.6.0** | 183 | 电脑代下、断点快传、工作台同步及按环境定向收件箱 | [RELEASE-v4.6.0.md](docs/RELEASE-v4.6.0.md) |
 | **4.5.0** | 182 | **LumaBrowse × PocketChat 双端互联 Phase 1**：集成 `iroh-android:2.0.0` QUIC/TLS 1.3/Ed25519 加密互联（扫码/链接配对、fail-closed `403`）、首页「本机环境｜电脑互通」双栏隔离（原生 8 槽位零改动 + 动态 `CefriumProfile` 独立 `SyncedBrowserActivity`）、`/lumapocket/proxy/1` 电脑同 IP 出口隧道与防撞号接力、跨端 2FA 账号库冲突副本合并，以及标准 `age` `.lpenv` 离线跨端包双向无损互导 | [RELEASE-v4.5.0.md](docs/RELEASE-v4.5.0.md) |
 | **4.4.1** | 181 | 紧急热修全应用底部弹窗软键盘「双重 IME 挤压」与底部空区异常（覆盖视频/网盘插件、新建与外观定制、空间重命名、问题反馈与环境备注等全部弹窗）；统一接入输入框聚焦 `BringIntoView` 自动滚入视野并收口视频解析 `MediaMuxer` 提示卡片排版 | [RELEASE-v4.4.1.md](docs/RELEASE-v4.4.1.md) |
 | **4.4.0** | 180 | 全新 Bento 桌面小组件式自由模块化「工作台 \| 组件市场」（与浏览器完全解耦、0 预装按需下载、支持 `1×1/2×1/2×2` 变形与自定义外观）；首批上线 6 款 `< 4 KB` SHA-256 校验 `.pcplugin` 模块（网盘解析下载、原生 `MediaMuxer` 视频与图文下载、桌面便签与待办、专注计时器、剪贴板雷达、自定义分区标题）及自定义工具/灵感卡片 | [RELEASE-v4.4.0.md](docs/RELEASE-v4.4.0.md) |
