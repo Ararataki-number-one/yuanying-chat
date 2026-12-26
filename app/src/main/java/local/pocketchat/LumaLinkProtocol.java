@@ -38,10 +38,12 @@ final class LumaLinkProtocol {
   static final String ALPN_PAIR = "/lumapocket/pair/1";
   static final String ALPN_RPC = "/lumapocket/rpc/1";
   static final String ALPN_PROXY = "/lumapocket/proxy/1";
+  static final String ALPN_BLOB = "/lumapocket/blob/1";
 
   static final byte[] ALPN_PAIR_BYTES = ALPN_PAIR.getBytes(StandardCharsets.US_ASCII);
   static final byte[] ALPN_RPC_BYTES = ALPN_RPC.getBytes(StandardCharsets.US_ASCII);
   static final byte[] ALPN_PROXY_BYTES = ALPN_PROXY.getBytes(StandardCharsets.US_ASCII);
+  static final byte[] ALPN_BLOB_BYTES = ALPN_BLOB.getBytes(StandardCharsets.US_ASCII);
 
   static final long CLOSE_CODE_UNTRUSTED = 403L;
   static final long CLOSE_CODE_UNSUPPORTED_ALPN = 404L;
@@ -50,6 +52,7 @@ final class LumaLinkProtocol {
   static final int MAX_LPENV_DECOMPRESSED_BYTES = 32 * 1024 * 1024;
   static final int MAX_COOKIES_PER_ENV = 2000;
   static final int PAIRING_CODE_LEN = 32;
+  static final int BLOB_STREAM_CHUNK_BYTES = 64 * 1024;
 
   static final String SCHEMA_ENV_V2 = "lumapocket.env.v2";
   static final String SCHEMA_BUNDLE_V2 = "lumapocket.bundle.v2";
@@ -63,10 +66,24 @@ final class LumaLinkProtocol {
   static final String METHOD_ENV_HANDOFF_ACQUIRE = "env.handoff_acquire";
   static final String METHOD_VAULT_SYNC = "vault.sync";
 
-  // Phase 1 capabilities
+  // Phase 2 RPC methods
+  static final String METHOD_DOWNLOAD_SUBMIT = "download.submit";
+  static final String METHOD_DOWNLOAD_STATUS = "download.status";
+  static final String METHOD_FILE_OFFER = "file.offer";
+  static final String METHOD_WORKBENCH_SYNC = "workbench.sync";
+  static final String METHOD_INBOX_SEND = "inbox.send";
+  static final String METHOD_TABS_LIST = "tabs.list";
+
+  // Phase 1 + Phase 2 capabilities
   static final String CAP_SYNCED_BROWSER = "synced_browser";
   static final String CAP_PROXY_TUNNEL = "proxy_tunnel";
   static final String CAP_VAULT_SYNC = "vault_sync";
+  static final String CAP_REMOTE_DOWNLOAD = "remote_download";
+  static final String CAP_FILE_TRANSFER = "file_transfer";
+  static final String CAP_BENTO_SYNC = "bento_sync";
+
+  static final String SCOPE_CLIPBOARD = "clipboard";
+  static final String SCOPE_WORKBENCH = "workbench";
 
   static final String CONFLICT_SUFFIX = "（冲突副本）";
 
@@ -341,12 +358,15 @@ final class LumaLinkProtocol {
     caps.put(CAP_SYNCED_BROWSER);
     caps.put(CAP_PROXY_TUNNEL);
     caps.put(CAP_VAULT_SYNC);
+    caps.put(CAP_REMOTE_DOWNLOAD);
+    caps.put(CAP_FILE_TRANSFER);
+    caps.put(CAP_BENTO_SYNC);
     return J.obj(
         "nodeId", nodeId == null ? "" : nodeId,
         "deviceName", deviceName == null ? "PocketChat Android" : deviceName,
         "platform", PLATFORM_ANDROID,
         "appName", APP_NAME,
-        "appVersion", appVersion == null ? "4.5.0" : appVersion,
+        "appVersion", appVersion == null ? "4.6.0" : appVersion,
         "protocolVersion", PROTOCOL_VERSION,
         "capabilities", caps);
   }
@@ -910,6 +930,793 @@ final class LumaLinkProtocol {
         "network", network,
         "tabs", J.obj("activeIndex", 0, "urls", urlArr));
     return normalizeSyncedEnvPayload(payload);
+  }
+
+  // ---- Phase 2: /lumapocket/blob/1 & 6 Workbench RPC Contracts ----
+
+  static boolean isValidSha256Hex(String hash) {
+    if (hash == null) return false;
+    String s = hash.trim();
+    if (s.length() != 64) return false;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+    }
+    return true;
+  }
+
+  static JSONObject buildBlobRequest(String ticketId, long offset) {
+    return J.obj("ticketId", ticketId == null ? "" : ticketId.trim(), "offset", Math.max(0L, offset));
+  }
+
+  static JSONObject buildBlobOkHeader(String fileName, long sizeBytes, String sha256, long offset, String mime) {
+    return J.obj(
+        "ok", true,
+        "fileName", fileName == null ? "file.bin" : fileName,
+        "sizeBytes", Math.max(0L, sizeBytes),
+        "sha256", sha256 == null ? "" : sha256.trim().toLowerCase(Locale.ROOT),
+        "offset", Math.max(0L, offset),
+        "mime", (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime.trim());
+  }
+
+  static JSONObject buildBlobErrHeader(String code, String message) {
+    return J.obj(
+        "ok", false,
+        "code", code == null ? "blob_error" : code,
+        "message", message == null ? "" : message);
+  }
+
+  static final class BlobHeader {
+    final boolean ok;
+    final String fileName;
+    final long sizeBytes;
+    final String sha256;
+    final long offset;
+    final String mime;
+    final String errorCode;
+    final String errorMessage;
+
+    BlobHeader(boolean ok, String fileName, long sizeBytes, String sha256, long offset, String mime,
+        String errorCode, String errorMessage) {
+      this.ok = ok;
+      this.fileName = fileName == null ? "" : fileName;
+      this.sizeBytes = sizeBytes;
+      this.sha256 = sha256 == null ? "" : sha256.trim().toLowerCase(Locale.ROOT);
+      this.offset = offset;
+      this.mime = (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime.trim();
+      this.errorCode = errorCode == null ? "" : errorCode;
+      this.errorMessage = errorMessage == null ? "" : errorMessage;
+    }
+
+    static BlobHeader fromJson(JSONObject obj) throws IOException {
+      if (obj == null) throw new IOException("Empty blob response header");
+      boolean ok = obj.optBoolean("ok", false);
+      if (!ok) {
+        return new BlobHeader(false, "", 0L, "", 0L, "",
+            obj.optString("code", "blob_error"),
+            obj.optString("message", "文件传输失败"));
+      }
+      long size = obj.optLong("sizeBytes", -1L);
+      long off = obj.optLong("offset", -1L);
+      String sha = obj.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
+      String name = obj.optString("fileName", "").trim();
+      if (size < 0 || off < 0 || off > size) {
+        throw new IOException("Invalid blob size/offset in header: offset=" + off + ", size=" + size);
+      }
+      if (!sha.isEmpty() && !isValidSha256Hex(sha)) {
+        throw new IOException("Invalid sha256 in blob header");
+      }
+      return new BlobHeader(true, name.isEmpty() ? "file.bin" : name, size, sha, off,
+          obj.optString("mime", "application/octet-stream"), "", "");
+    }
+  }
+
+  static JSONObject buildDownloadSubmitParams(String kind, String rawText, String syncUuid,
+      String quality, boolean autoPullBack) {
+    String normKind = "cloud".equalsIgnoreCase(kind == null ? "" : kind.trim()) ? "cloud" : "video";
+    return J.obj(
+        "kind", normKind,
+        "rawText", rawText == null ? "" : rawText.trim(),
+        "syncUuid", syncUuid == null ? "" : syncUuid.trim(),
+        "quality", quality == null ? "" : quality.trim(),
+        "autoPullBack", autoPullBack);
+  }
+
+  static JSONObject buildDownloadStatusParams(String taskId, int limit) {
+    return J.obj(
+        "taskId", taskId == null ? "" : taskId.trim(),
+        "limit", Math.max(1, Math.min(100, limit)));
+  }
+
+  static final class RemoteDownloadTask {
+    final String taskId;
+    final String source;
+    final String title;
+    final String status;
+    final double percent;
+    final long downloadedBytes;
+    final long totalBytes;
+    final String speedText;
+    final String etaText;
+    final String fileName;
+    final String error;
+    final String blobTicketId;
+    final String sha256;
+    final String syncUuid;
+
+    RemoteDownloadTask(String taskId, String source, String title, String status, double percent,
+        long downloadedBytes, long totalBytes, String speedText, String etaText, String fileName,
+        String error, String blobTicketId, String sha256, String syncUuid) {
+      this.taskId = taskId == null ? "" : taskId.trim();
+      this.source = source == null ? "video" : source.trim();
+      this.title = title == null ? "" : title.trim();
+      this.status = status == null ? "queued" : status.trim().toLowerCase(Locale.ROOT);
+      this.percent = Double.isFinite(percent) ? Math.max(0.0, Math.min(100.0, percent)) : 0.0;
+      this.downloadedBytes = Math.max(0L, downloadedBytes);
+      this.totalBytes = Math.max(0L, totalBytes);
+      this.speedText = speedText == null ? "" : speedText.trim();
+      this.etaText = etaText == null ? "" : etaText.trim();
+      this.fileName = fileName == null ? "" : fileName.trim();
+      this.error = error == null ? "" : error.trim();
+      this.blobTicketId = blobTicketId == null ? "" : blobTicketId.trim();
+      this.sha256 = sha256 == null ? "" : sha256.trim().toLowerCase(Locale.ROOT);
+      this.syncUuid = syncUuid == null ? "" : syncUuid.trim();
+    }
+
+    boolean isCompleted() {
+      return "completed".equals(status) || "done".equals(status) || "finished".equals(status);
+    }
+
+    boolean isFailed() {
+      return "failed".equals(status) || "error".equals(status) || "cancelled".equals(status);
+    }
+
+    boolean canPullBack() {
+      return isCompleted() && !blobTicketId.isEmpty();
+    }
+
+    JSONObject toJson() {
+      return J.obj(
+          "taskId", taskId,
+          "source", source,
+          "title", title,
+          "status", status,
+          "percent", percent,
+          "downloadedBytes", downloadedBytes,
+          "totalBytes", totalBytes,
+          "speedText", speedText,
+          "etaText", etaText,
+          "fileName", fileName,
+          "error", error,
+          "blobTicketId", blobTicketId,
+          "sha256", sha256,
+          "syncUuid", syncUuid);
+    }
+
+    static RemoteDownloadTask fromJson(JSONObject o) {
+      if (o == null) return null;
+      return new RemoteDownloadTask(
+          o.optString("taskId", ""),
+          o.optString("source", "video"),
+          o.optString("title", ""),
+          o.optString("status", "queued"),
+          o.optDouble("percent", 0.0),
+          o.optLong("downloadedBytes", 0L),
+          o.optLong("totalBytes", 0L),
+          o.optString("speedText", ""),
+          o.optString("etaText", ""),
+          o.optString("fileName", ""),
+          o.optString("error", ""),
+          o.optString("blobTicketId", ""),
+          o.optString("sha256", ""),
+          o.optString("syncUuid", ""));
+    }
+  }
+
+  static List<RemoteDownloadTask> parseRemoteDownloadTasks(JSONObject resultObj) {
+    List<RemoteDownloadTask> out = new ArrayList<>();
+    if (resultObj == null) return out;
+    JSONArray arr = resultObj.optJSONArray("tasks");
+    if (arr == null) return out;
+    for (int i = 0; i < arr.length(); i++) {
+      RemoteDownloadTask t = RemoteDownloadTask.fromJson(arr.optJSONObject(i));
+      if (t != null && !t.taskId.isEmpty()) out.add(t);
+    }
+    return out;
+  }
+
+  static final class FileOffer {
+    final String ticketId;
+    final String fileName;
+    final long sizeBytes;
+    final String sha256;
+    final String mime;
+    final String targetScope;
+
+    FileOffer(String ticketId, String fileName, long sizeBytes, String sha256, String mime, String targetScope) {
+      this.ticketId = ticketId == null ? "" : ticketId.trim();
+      this.fileName = DownloadFileFormat.safeName(fileName == null || fileName.trim().isEmpty() ? "file.bin" : fileName);
+      this.sizeBytes = Math.max(0L, sizeBytes);
+      this.sha256 = sha256 == null ? "" : sha256.trim().toLowerCase(Locale.ROOT);
+      this.mime = (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime.trim();
+      String sc = targetScope == null ? "" : targetScope.trim();
+      this.targetScope = sc.isEmpty() ? SCOPE_WORKBENCH : sc;
+    }
+
+    JSONObject toJson() {
+      return J.obj(
+          "ticketId", ticketId,
+          "fileName", fileName,
+          "sizeBytes", sizeBytes,
+          "sha256", sha256,
+          "mime", mime,
+          "targetScope", targetScope);
+    }
+
+    static FileOffer fromJson(JSONObject o) throws IOException {
+      if (o == null) throw new IOException("file.offer payload is empty");
+      String tid = o.optString("ticketId", "").trim();
+      String name = o.optString("fileName", "").trim();
+      long size = o.optLong("sizeBytes", -1L);
+      String sha = o.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
+      if (tid.isEmpty() || name.isEmpty() || size < 0) {
+        throw new IOException("file.offer missing required fields");
+      }
+      if (!sha.isEmpty() && !isValidSha256Hex(sha)) {
+        throw new IOException("file.offer invalid sha256");
+      }
+      return new FileOffer(tid, name, size, sha,
+          o.optString("mime", "application/octet-stream"),
+          o.optString("targetScope", SCOPE_WORKBENCH));
+    }
+  }
+
+  // ---- workbench.sync DTOs & Conflict-Preserving Tombstone Merge ----
+
+  static final class SyncMemoItem {
+    final String id;
+    final String text;
+    final boolean done;
+
+    SyncMemoItem(String id, String text, boolean done) {
+      this.id = (id == null || id.trim().isEmpty()) ? java.util.UUID.randomUUID().toString() : id.trim();
+      this.text = text == null ? "" : text.trim();
+      this.done = done;
+    }
+
+    JSONObject toJson() {
+      return J.obj("id", id, "text", text, "done", done);
+    }
+
+    static SyncMemoItem fromJson(JSONObject o) {
+      if (o == null) return null;
+      String txt = o.optString("text", "").trim();
+      if (txt.isEmpty()) return null;
+      return new SyncMemoItem(o.optString("id", ""), txt, o.optBoolean("done", false));
+    }
+  }
+
+  static final class SyncMemo {
+    final String id;
+    final String title;
+    final String content;
+    final List<SyncMemoItem> items;
+    final long updatedAtMs;
+    final boolean deleted;
+
+    SyncMemo(String id, String title, String content, List<SyncMemoItem> items, long updatedAtMs, boolean deleted) {
+      this.id = (id == null || id.trim().isEmpty()) ? java.util.UUID.randomUUID().toString() : id.trim();
+      this.title = title == null ? "" : title.trim();
+      this.content = content == null ? "" : content;
+      this.items = items == null ? List.of() : List.copyOf(items);
+      this.updatedAtMs = Math.max(0L, updatedAtMs);
+      this.deleted = deleted;
+    }
+
+    JSONObject toJson() {
+      JSONArray arr = new JSONArray();
+      for (SyncMemoItem it : items) if (it != null) arr.put(it.toJson());
+      return J.obj(
+          "id", id,
+          "title", title,
+          "content", content,
+          "items", arr,
+          "updatedAtMs", updatedAtMs,
+          "deleted", deleted);
+    }
+
+    static SyncMemo fromJson(JSONObject o) {
+      if (o == null) return null;
+      String id = o.optString("id", "").trim();
+      if (id.isEmpty()) return null;
+      JSONArray arr = o.optJSONArray("items");
+      List<SyncMemoItem> list = new ArrayList<>();
+      if (arr != null) {
+        for (int i = 0; i < arr.length(); i++) {
+          SyncMemoItem it = SyncMemoItem.fromJson(arr.optJSONObject(i));
+          if (it != null) list.add(it);
+        }
+      }
+      return new SyncMemo(id, o.optString("title", ""), o.optString("content", ""), list,
+          o.optLong("updatedAtMs", 0L), o.optBoolean("deleted", false));
+    }
+  }
+
+  static final class SyncCloudBookmark {
+    final String id;
+    final String title;
+    final String providerId;
+    final String providerName;
+    final String cleanUrl;
+    final String extractCode;
+    final String note;
+    final long updatedAtMs;
+    final boolean deleted;
+
+    SyncCloudBookmark(String id, String title, String providerId, String providerName,
+        String cleanUrl, String extractCode, String note, long updatedAtMs, boolean deleted) {
+      this.id = (id == null || id.trim().isEmpty()) ? java.util.UUID.randomUUID().toString() : id.trim();
+      this.title = title == null ? "" : title.trim();
+      this.providerId = providerId == null ? "" : providerId.trim();
+      this.providerName = providerName == null ? "" : providerName.trim();
+      this.cleanUrl = cleanUrl == null ? "" : cleanUrl.trim();
+      this.extractCode = extractCode == null ? "" : extractCode.trim();
+      this.note = note == null ? "" : note.trim();
+      this.updatedAtMs = Math.max(0L, updatedAtMs);
+      this.deleted = deleted;
+    }
+
+    boolean sameContent(SyncCloudBookmark o) {
+      return o != null
+          && title.equals(o.title)
+          && providerId.equals(o.providerId)
+          && cleanUrl.equals(o.cleanUrl)
+          && extractCode.equals(o.extractCode)
+          && note.equals(o.note);
+    }
+
+    JSONObject toJson() {
+      return J.obj(
+          "id", id,
+          "title", title,
+          "providerId", providerId,
+          "providerName", providerName,
+          "cleanUrl", cleanUrl,
+          "extractCode", extractCode,
+          "note", note,
+          "updatedAtMs", updatedAtMs,
+          "deleted", deleted);
+    }
+
+    static SyncCloudBookmark fromJson(JSONObject o) {
+      if (o == null) return null;
+      String id = o.optString("id", "").trim();
+      if (id.isEmpty()) return null;
+      return new SyncCloudBookmark(
+          id,
+          o.optString("title", ""),
+          o.optString("providerId", ""),
+          o.optString("providerName", ""),
+          o.optString("cleanUrl", ""),
+          o.optString("extractCode", ""),
+          o.optString("note", ""),
+          o.optLong("updatedAtMs", 0L),
+          o.optBoolean("deleted", false));
+    }
+  }
+
+  static final class SyncWebTool {
+    final String id;
+    final String title;
+    final String url;
+    final String description;
+    final String accentHex;
+    final String icon;
+    final long updatedAtMs;
+    final boolean deleted;
+
+    SyncWebTool(String id, String title, String url, String description, String accentHex,
+        String icon, long updatedAtMs, boolean deleted) {
+      this.id = (id == null || id.trim().isEmpty()) ? java.util.UUID.randomUUID().toString() : id.trim();
+      this.title = title == null ? "" : title.trim();
+      this.url = url == null ? "" : url.trim();
+      this.description = description == null ? "" : description.trim();
+      this.accentHex = PluginManifest.normalizeAccentHex(accentHex);
+      String ic = icon == null ? "" : icon.trim();
+      this.icon = PluginManifest.validIcon(ic) ? ic : "globe";
+      this.updatedAtMs = Math.max(0L, updatedAtMs);
+      this.deleted = deleted;
+    }
+
+    boolean sameContent(SyncWebTool o) {
+      return o != null
+          && title.equals(o.title)
+          && url.equals(o.url)
+          && description.equals(o.description)
+          && accentHex.equals(o.accentHex)
+          && icon.equals(o.icon);
+    }
+
+    JSONObject toJson() {
+      return J.obj(
+          "id", id,
+          "title", title,
+          "url", url,
+          "description", description,
+          "accentHex", accentHex,
+          "icon", icon,
+          "updatedAtMs", updatedAtMs,
+          "deleted", deleted);
+    }
+
+    static SyncWebTool fromJson(JSONObject o) {
+      if (o == null) return null;
+      String id = o.optString("id", "").trim();
+      if (id.isEmpty()) return null;
+      return new SyncWebTool(
+          id,
+          o.optString("title", ""),
+          o.optString("url", ""),
+          o.optString("description", ""),
+          o.optString("accentHex", "#0062CC"),
+          o.optString("icon", "globe"),
+          o.optLong("updatedAtMs", 0L),
+          o.optBoolean("deleted", false));
+    }
+  }
+
+  static final class WorkbenchMergeResult {
+    final List<SyncMemo> memos;
+    final List<SyncCloudBookmark> cloudBookmarks;
+    final List<SyncWebTool> webTools;
+    final int memosMerged;
+    final int bookmarksMerged;
+    final int toolsMerged;
+
+    WorkbenchMergeResult(List<SyncMemo> memos, List<SyncCloudBookmark> cloudBookmarks,
+        List<SyncWebTool> webTools, int memosMerged, int bookmarksMerged, int toolsMerged) {
+      this.memos = memos;
+      this.cloudBookmarks = cloudBookmarks;
+      this.webTools = webTools;
+      this.memosMerged = memosMerged;
+      this.bookmarksMerged = bookmarksMerged;
+      this.toolsMerged = toolsMerged;
+    }
+
+    JSONObject toResponseJson(long serverNowMs) {
+      JSONArray mArr = new JSONArray();
+      for (SyncMemo m : memos) mArr.put(m.toJson());
+      JSONArray bArr = new JSONArray();
+      for (SyncCloudBookmark b : cloudBookmarks) bArr.put(b.toJson());
+      JSONArray tArr = new JSONArray();
+      for (SyncWebTool t : webTools) tArr.put(t.toJson());
+      return J.obj(
+          "serverNowMs", serverNowMs,
+          "memos", mArr,
+          "cloudBookmarks", bArr,
+          "webTools", tArr,
+          "stats", J.obj(
+              "memosMerged", memosMerged,
+              "bookmarksMerged", bookmarksMerged,
+              "toolsMerged", toolsMerged));
+    }
+  }
+
+  static JSONObject buildWorkbenchSyncParams(List<SyncMemo> memos,
+      List<SyncCloudBookmark> cloudBookmarks, List<SyncWebTool> webTools) {
+    JSONArray mArr = new JSONArray();
+    if (memos != null) for (SyncMemo m : memos) if (m != null) mArr.put(m.toJson());
+    JSONArray bArr = new JSONArray();
+    if (cloudBookmarks != null) for (SyncCloudBookmark b : cloudBookmarks) if (b != null) bArr.put(b.toJson());
+    JSONArray tArr = new JSONArray();
+    if (webTools != null) for (SyncWebTool t : webTools) if (t != null) tArr.put(t.toJson());
+    return J.obj("memos", mArr, "cloudBookmarks", bArr, "webTools", tArr);
+  }
+
+  static List<SyncMemo> parseSyncMemos(JSONArray arr) {
+    List<SyncMemo> out = new ArrayList<>();
+    if (arr == null) return out;
+    for (int i = 0; i < arr.length(); i++) {
+      SyncMemo m = SyncMemo.fromJson(arr.optJSONObject(i));
+      if (m != null) out.add(m);
+    }
+    return out;
+  }
+
+  static List<SyncCloudBookmark> parseSyncCloudBookmarks(JSONArray arr) {
+    List<SyncCloudBookmark> out = new ArrayList<>();
+    if (arr == null) return out;
+    for (int i = 0; i < arr.length(); i++) {
+      SyncCloudBookmark b = SyncCloudBookmark.fromJson(arr.optJSONObject(i));
+      if (b != null) out.add(b);
+    }
+    return out;
+  }
+
+  static List<SyncWebTool> parseSyncWebTools(JSONArray arr) {
+    List<SyncWebTool> out = new ArrayList<>();
+    if (arr == null) return out;
+    for (int i = 0; i < arr.length(); i++) {
+      SyncWebTool t = SyncWebTool.fromJson(arr.optJSONObject(i));
+      if (t != null) out.add(t);
+    }
+    return out;
+  }
+
+  /**
+   * Conflict-preserving, tombstone-safe bidirectional merge for Bento memos, cloud bookmarks, and custom web tools.
+   * Never silently drops concurrent memo text/checklist items or differing cloud bookmark links/extract codes.
+   */
+  static WorkbenchMergeResult mergeWorkbench(
+      List<SyncMemo> localMemos, List<SyncMemo> incomingMemos,
+      List<SyncCloudBookmark> localBookmarks, List<SyncCloudBookmark> incomingBookmarks,
+      List<SyncWebTool> localTools, List<SyncWebTool> incomingTools) {
+
+    // 1. Merge Memos (union checklist items by id, preserve conflicting body text)
+    Map<String, SyncMemo> memoMap = new LinkedHashMap<>();
+    if (localMemos != null) for (SyncMemo m : localMemos) if (m != null) memoMap.put(m.id, m);
+    int memosMerged = 0;
+    if (incomingMemos != null) {
+      for (SyncMemo inc : incomingMemos) {
+        if (inc == null) continue;
+        SyncMemo cur = memoMap.get(inc.id);
+        if (cur == null) {
+          memoMap.put(inc.id, inc);
+          memosMerged++;
+          continue;
+        }
+        if (cur.deleted && inc.deleted) {
+          if (inc.updatedAtMs > cur.updatedAtMs) memoMap.put(inc.id, inc);
+          continue;
+        }
+        if (inc.deleted && !cur.deleted) {
+          if (inc.updatedAtMs >= cur.updatedAtMs) {
+            memoMap.put(inc.id, inc);
+            memosMerged++;
+          }
+          continue;
+        }
+        if (cur.deleted && !inc.deleted) {
+          if (inc.updatedAtMs > cur.updatedAtMs) {
+            memoMap.put(inc.id, inc);
+            memosMerged++;
+          }
+          continue;
+        }
+        // Both active: merge checklist items (union by id, newer timestamp wins per-id) and preserve differing text.
+        SyncMemo winner = inc.updatedAtMs >= cur.updatedAtMs ? inc : cur;
+        SyncMemo loser = inc.updatedAtMs >= cur.updatedAtMs ? cur : inc;
+        Map<String, SyncMemoItem> itemUnion = new LinkedHashMap<>();
+        for (SyncMemoItem it : winner.items) itemUnion.put(it.id, it);
+        boolean unionAdded = false;
+        for (SyncMemoItem it : loser.items) {
+          if (!itemUnion.containsKey(it.id)) {
+            itemUnion.put(it.id, it);
+            unionAdded = true;
+          }
+        }
+        String mergedContent = winner.content;
+        String loserTrim = loser.content.trim();
+        String winnerTrim = winner.content.trim();
+        if (!loserTrim.isEmpty() && !winnerTrim.equals(loserTrim) && !winnerTrim.contains(loserTrim)) {
+          mergedContent = winnerTrim.isEmpty() ? loserTrim : (winnerTrim + "\n---\n" + loserTrim);
+          unionAdded = true;
+        }
+        long ts = Math.max(winner.updatedAtMs, loser.updatedAtMs);
+        SyncMemo combined = new SyncMemo(winner.id,
+            winner.title.isEmpty() ? loser.title : winner.title,
+            mergedContent, new ArrayList<>(itemUnion.values()), ts, false);
+        memoMap.put(combined.id, combined);
+        if (winner == inc || unionAdded) memosMerged++;
+      }
+    }
+
+    // 2. Merge Cloud Bookmarks (tombstone-safe + conflict copy on differing active URL/extractCode)
+    Map<String, SyncCloudBookmark> bmMap = new LinkedHashMap<>();
+    if (localBookmarks != null) for (SyncCloudBookmark b : localBookmarks) if (b != null) bmMap.put(b.id, b);
+    int bookmarksMerged = 0;
+    if (incomingBookmarks != null) {
+      for (SyncCloudBookmark inc : incomingBookmarks) {
+        if (inc == null) continue;
+        SyncCloudBookmark cur = bmMap.get(inc.id);
+        if (cur == null) {
+          bmMap.put(inc.id, inc);
+          bookmarksMerged++;
+          continue;
+        }
+        if (cur.deleted && inc.deleted) {
+          if (inc.updatedAtMs > cur.updatedAtMs) bmMap.put(inc.id, inc);
+          continue;
+        }
+        if (inc.deleted && !cur.deleted) {
+          if (inc.updatedAtMs >= cur.updatedAtMs) {
+            bmMap.put(inc.id, inc);
+            bookmarksMerged++;
+          }
+          continue;
+        }
+        if (cur.deleted && !inc.deleted) {
+          if (inc.updatedAtMs > cur.updatedAtMs) {
+            bmMap.put(inc.id, inc);
+            bookmarksMerged++;
+          }
+          continue;
+        }
+        if (cur.sameContent(inc)) {
+          if (inc.updatedAtMs > cur.updatedAtMs) bmMap.put(inc.id, inc);
+          continue;
+        }
+        SyncCloudBookmark winner = inc.updatedAtMs >= cur.updatedAtMs ? inc : cur;
+        SyncCloudBookmark loser = inc.updatedAtMs >= cur.updatedAtMs ? cur : inc;
+        bmMap.put(winner.id, winner);
+        String conflictId = loser.id + "-conflict-" + loser.updatedAtMs;
+        if (!bmMap.containsKey(conflictId)) {
+          String baseTitle = loser.title.endsWith(CONFLICT_SUFFIX)
+              ? loser.title
+              : ((loser.title.isEmpty() ? loser.providerName : loser.title) + CONFLICT_SUFFIX);
+          bmMap.put(conflictId, new SyncCloudBookmark(
+              conflictId, baseTitle, loser.providerId, loser.providerName,
+              loser.cleanUrl, loser.extractCode, loser.note, loser.updatedAtMs, false));
+        }
+        bookmarksMerged++;
+      }
+    }
+
+    // 3. Merge Web Tools (tombstone-safe + conflict copy on differing URL)
+    Map<String, SyncWebTool> toolMap = new LinkedHashMap<>();
+    if (localTools != null) for (SyncWebTool t : localTools) if (t != null) toolMap.put(t.id, t);
+    int toolsMerged = 0;
+    if (incomingTools != null) {
+      for (SyncWebTool inc : incomingTools) {
+        if (inc == null) continue;
+        SyncWebTool cur = toolMap.get(inc.id);
+        if (cur == null) {
+          toolMap.put(inc.id, inc);
+          toolsMerged++;
+          continue;
+        }
+        if (cur.deleted && inc.deleted) {
+          if (inc.updatedAtMs > cur.updatedAtMs) toolMap.put(inc.id, inc);
+          continue;
+        }
+        if (inc.deleted && !cur.deleted) {
+          if (inc.updatedAtMs >= cur.updatedAtMs) {
+            toolMap.put(inc.id, inc);
+            toolsMerged++;
+          }
+          continue;
+        }
+        if (cur.deleted && !inc.deleted) {
+          if (inc.updatedAtMs > cur.updatedAtMs) {
+            toolMap.put(inc.id, inc);
+            toolsMerged++;
+          }
+          continue;
+        }
+        if (cur.sameContent(inc)) {
+          if (inc.updatedAtMs > cur.updatedAtMs) toolMap.put(inc.id, inc);
+          continue;
+        }
+        SyncWebTool winner = inc.updatedAtMs >= cur.updatedAtMs ? inc : cur;
+        SyncWebTool loser = inc.updatedAtMs >= cur.updatedAtMs ? cur : inc;
+        toolMap.put(winner.id, winner);
+        String conflictId = loser.id + "-conflict-" + loser.updatedAtMs;
+        if (!toolMap.containsKey(conflictId)) {
+          String baseTitle = loser.title.endsWith(CONFLICT_SUFFIX)
+              ? loser.title
+              : ((loser.title.isEmpty() ? loser.url : loser.title) + CONFLICT_SUFFIX);
+          toolMap.put(conflictId, new SyncWebTool(
+              conflictId, baseTitle, loser.url, loser.description,
+              loser.accentHex, loser.icon, loser.updatedAtMs, false));
+        }
+        toolsMerged++;
+      }
+    }
+
+    return new WorkbenchMergeResult(
+        new ArrayList<>(memoMap.values()),
+        new ArrayList<>(bmMap.values()),
+        new ArrayList<>(toolMap.values()),
+        memosMerged, bookmarksMerged, toolsMerged);
+  }
+
+  // ---- inbox.send (Strict Scoped Anti-Collision Isolation) & tabs.list ----
+
+  static boolean isScopedEnvInbox(String scope) {
+    if (scope == null) return false;
+    String s = scope.trim();
+    return !s.isEmpty() && !SCOPE_CLIPBOARD.equalsIgnoreCase(s);
+  }
+
+  /** Hard security invariant: scoped environment inbox deliveries NEVER write to system global clipboard. */
+  static boolean allowsSystemClipboardWrite(String scope) {
+    return !isScopedEnvInbox(scope) && SCOPE_CLIPBOARD.equalsIgnoreCase(scope == null ? "" : scope.trim());
+  }
+
+  static final class InboxItem {
+    final String id;
+    final String scope;
+    final String kind;
+    final String content;
+    final String title;
+    final long createdAtMs;
+
+    InboxItem(String id, String scope, String kind, String content, String title, long createdAtMs) {
+      this.id = (id == null || id.trim().isEmpty()) ? java.util.UUID.randomUUID().toString() : id.trim();
+      String sc = scope == null ? "" : scope.trim();
+      this.scope = sc.isEmpty() ? SCOPE_CLIPBOARD : sc;
+      String k = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT);
+      this.kind = ("url".equals(k) || "totp".equals(k)) ? k : "text";
+      this.content = content == null ? "" : content.trim();
+      this.title = title == null ? "" : title.trim();
+      this.createdAtMs = createdAtMs > 0L ? createdAtMs : System.currentTimeMillis();
+    }
+
+    boolean isScopedEnv() {
+      return isScopedEnvInbox(scope);
+    }
+
+    JSONObject toJson() {
+      return J.obj(
+          "id", id,
+          "scope", scope,
+          "kind", kind,
+          "content", content,
+          "title", title,
+          "createdAtMs", createdAtMs);
+    }
+
+    static InboxItem fromJson(JSONObject o) throws IOException {
+      if (o == null) throw new IOException("inbox.send payload is empty");
+      String content = o.optString("content", "").trim();
+      if (content.isEmpty()) throw new IOException("inbox.send content is empty");
+      if (content.length() > 64 * 1024) throw new IOException("inbox.send content exceeds 64 KiB limit");
+      return new InboxItem(
+          o.optString("id", ""),
+          o.optString("scope", SCOPE_CLIPBOARD),
+          o.optString("kind", "text"),
+          content,
+          o.optString("title", ""),
+          o.optLong("createdAtMs", System.currentTimeMillis()));
+    }
+  }
+
+  static final class SyncedTabItem {
+    final String syncUuid;
+    final String envName;
+    final String title;
+    final String url;
+    final boolean active;
+
+    SyncedTabItem(String syncUuid, String envName, String title, String url, boolean active) {
+      this.syncUuid = syncUuid == null ? "" : syncUuid.trim();
+      this.envName = envName == null ? "" : envName.trim();
+      this.title = title == null ? "" : title.trim();
+      this.url = url == null ? "" : url.trim();
+      this.active = active;
+    }
+
+    JSONObject toJson() {
+      return J.obj(
+          "syncUuid", syncUuid,
+          "envName", envName,
+          "title", title,
+          "url", url,
+          "active", active);
+    }
+
+    static SyncedTabItem fromJson(JSONObject o) {
+      if (o == null) return null;
+      String uuid = o.optString("syncUuid", "").trim();
+      String url = o.optString("url", "").trim();
+      if (uuid.isEmpty() || url.isEmpty()) return null;
+      return new SyncedTabItem(
+          uuid,
+          o.optString("envName", ""),
+          o.optString("title", ""),
+          url,
+          o.optBoolean("active", false));
+    }
   }
 
   private static void appendQuery(StringBuilder sb, String key, String value, boolean first) {

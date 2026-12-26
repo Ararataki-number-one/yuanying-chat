@@ -320,6 +320,244 @@ final class LumaLinkManager {
     return SyncedVaultStore.mergeFromRemote(app, remoteEntries);
   }
 
+  // ---- Phase 2: Remote Download, Bidirectional Blob Transfer, Workbench Sync & Scoped Inbox ----
+
+  interface ProgressCallback {
+    void onProgress(long downloadedBytes, long totalBytes);
+  }
+
+  /** Submits a video (yt-dlp) or cloud-drive (17 providers) remote download job to the paired Windows PC. */
+  static void submitRemoteDownload(
+      Context context,
+      String kind,
+      String rawText,
+      String syncUuid,
+      String quality,
+      boolean autoPullBack,
+      ResultCallback<JSONObject> callback) {
+    Context app = Profiles.global(context).getApplicationContext();
+    WORKER.execute(() -> {
+      LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
+      if (peer == null) {
+        deliver(callback, false, null, "尚未配对电脑 LumaBrowse");
+        return;
+      }
+      try {
+        JSONObject params = LumaLinkProtocol.buildDownloadSubmitParams(kind, rawText, syncUuid, quality, autoPullBack);
+        JSONObject resp = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_DOWNLOAD_SUBMIT, params);
+        if (!resp.optBoolean("ok", false)) {
+          JSONObject err = resp.optJSONObject("error");
+          throw new IOException(err != null ? err.optString("message", "电脑端提交代下失败") : "电脑端提交代下失败");
+        }
+        JSONObject res = resp.optJSONObject("result");
+        String title = res != null ? res.optString("title", "").trim() : "";
+        notifyListeners();
+        deliver(callback, true, res,
+            title.isEmpty() ? "已提交至电脑「" + peer.name + "」高速代下队列" : "已入队电脑代下：" + title);
+      } catch (Exception e) {
+        deliver(callback, false, null, e.getMessage() == null ? "提交远程代下失败，请确认电脑在线" : e.getMessage());
+      }
+    });
+  }
+
+  /** Queries live PC transfer queue status & completed blob pull-back tickets via {@code download.status}. */
+  static void fetchRemoteDownloadStatus(
+      Context context,
+      String taskId,
+      int limit,
+      ResultCallback<List<LumaLinkProtocol.RemoteDownloadTask>> callback) {
+    Context app = Profiles.global(context).getApplicationContext();
+    WORKER.execute(() -> {
+      LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
+      if (peer == null) {
+        deliver(callback, false, List.of(), "尚未配对电脑 LumaBrowse");
+        return;
+      }
+      try {
+        JSONObject resp = LumaLinkNode.rpcCallBlocking(
+            app, peer, LumaLinkProtocol.METHOD_DOWNLOAD_STATUS,
+            LumaLinkProtocol.buildDownloadStatusParams(taskId, limit));
+        if (!resp.optBoolean("ok", false)) {
+          JSONObject err = resp.optJSONObject("error");
+          throw new IOException(err != null ? err.optString("message", "读取电脑传输队列失败") : "读取电脑传输队列失败");
+        }
+        List<LumaLinkProtocol.RemoteDownloadTask> tasks =
+            LumaLinkProtocol.parseRemoteDownloadTasks(resp.optJSONObject("result"));
+        SyncedWorkbenchStore.updateRemoteTasksCache(tasks);
+        deliver(callback, true, tasks, "");
+      } catch (Exception e) {
+        deliver(callback, false, SyncedWorkbenchStore.cachedRemoteTasks(),
+            e.getMessage() == null ? "电脑离线，展示最近缓存状态" : e.getMessage());
+      }
+    });
+  }
+
+  /** Pulls a completed remote file via {@code /lumapocket/blob/1} (with .part resume + SHA-256 verification) into Downloads. */
+  static void pullRemoteBlobToDownloads(
+      Context context,
+      String peerNodeId,
+      String ticketId,
+      String fileName,
+      String expectedSha256,
+      String mime,
+      String sourceLabel,
+      ProgressCallback progressCallback,
+      ResultCallback<JSONObject> callback) {
+    Context app = Profiles.global(context).getApplicationContext();
+    WORKER.execute(() -> {
+      LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, peerNodeId);
+      if (peer == null) {
+        deliver(callback, false, null, "尚未配对目标电脑");
+        return;
+      }
+      try {
+        JSONObject saved = LumaLinkNode.pullBlobToDownloadsBlocking(
+            app,
+            peer,
+            ticketId,
+            fileName == null ? "" : fileName,
+            expectedSha256 == null ? "" : expectedSha256,
+            mime == null ? "application/octet-stream" : mime,
+            sourceLabel == null ? "来自电脑 · 工作台" : sourceLabel,
+            (done, total) -> {
+              if (progressCallback != null) MAIN.post(() -> progressCallback.onProgress(done, total));
+            });
+        notifyListeners();
+        String savedName = saved != null ? saved.optString("name", fileName) : fileName;
+        deliver(callback, true, saved, "已通过 SHA-256 校验并保存至下载中心：" + savedName);
+      } catch (Exception e) {
+        deliver(callback, false, null, e.getMessage() == null ? "拉回文件失败" : e.getMessage());
+      }
+    });
+  }
+
+  /** Issues a 30-min scoped {@code BlobTicket} for a downloaded file and offers it to PC via {@code file.offer}. */
+  static void sendDownloadedFileToPc(
+      Context context,
+      String preferredPeerNodeId,
+      JSONObject downloadRow,
+      String targetScope,
+      ResultCallback<String> callback) {
+    Context app = Profiles.global(context).getApplicationContext();
+    WORKER.execute(() -> {
+      LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, preferredPeerNodeId);
+      if (peer == null) {
+        deliver(callback, false, "", "尚未配对电脑 LumaBrowse");
+        return;
+      }
+      if (downloadRow == null) {
+        deliver(callback, false, "", "无效的下载文件记录");
+        return;
+      }
+      String uriStr = downloadRow.optString("uri", "").trim();
+      String fileName = DownloadMetadataValues.name(downloadRow);
+      String mime = DownloadMetadataValues.mime(downloadRow);
+      if (uriStr.isEmpty()) {
+        deliver(callback, false, "", "找不到本地文件 URI");
+        return;
+      }
+      try {
+        LumaLinkNode.ensureStartedBlocking(app);
+        // Compute exact byte size and SHA-256 off main thread.
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        long totalBytes = 0L;
+        try (java.io.InputStream in = app.getContentResolver().openInputStream(android.net.Uri.parse(uriStr))) {
+          if (in == null) throw new IOException("无法读取该本地文件");
+          byte[] buf = new byte[LumaLinkProtocol.BLOB_STREAM_CHUNK_BYTES];
+          int n;
+          while ((n = in.read(buf)) > 0) {
+            md.update(buf, 0, n);
+            totalBytes += n;
+          }
+        }
+        byte[] digest = md.digest();
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) sb.append(String.format(java.util.Locale.ROOT, "%02x", b));
+        String sha256 = sb.toString();
+
+        BlobTicketRegistry.Ticket ticket = BlobTicketRegistry.shared().issue(
+            fileName, totalBytes, sha256, mime, peer.nodeId, uriStr);
+        LumaLinkProtocol.FileOffer offer = new LumaLinkProtocol.FileOffer(
+            ticket.ticketId, ticket.fileName, ticket.sizeBytes, ticket.sha256, ticket.mime,
+            (targetScope == null || targetScope.trim().isEmpty()) ? LumaLinkProtocol.SCOPE_WORKBENCH : targetScope.trim());
+        JSONObject resp = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_FILE_OFFER, offer.toJson());
+        if (!resp.optBoolean("ok", false)) {
+          BlobTicketRegistry.shared().revoke(ticket.ticketId);
+          JSONObject err = resp.optJSONObject("error");
+          throw new IOException(err != null ? err.optString("message", "电脑端拒收文件") : "电脑端拒收文件");
+        }
+        notifyListeners();
+        deliver(callback, true, ticket.ticketId,
+            "已发往电脑「" + peer.name + "」：" + ticket.fileName + "（" + PluginManifest.formatBytes(totalBytes) + "）");
+      } catch (Exception e) {
+        deliver(callback, false, "", e.getMessage() == null ? "发送到电脑失败，请确认电脑在线" : e.getMessage());
+      }
+    });
+  }
+
+  /** Synchronizes Bento memos/checklists, cloud bookmarks, and custom web tools bidirectionally via {@code workbench.sync}. */
+  static void syncWorkbenchNow(Context context, ResultCallback<LumaLinkProtocol.WorkbenchMergeResult> callback) {
+    Context app = Profiles.global(context).getApplicationContext();
+    WORKER.execute(() -> {
+      LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
+      if (peer == null) {
+        deliver(callback, false, null, "尚未配对电脑 LumaBrowse");
+        return;
+      }
+      try {
+        SyncedWorkbenchStore.Snapshot local = SyncedWorkbenchStore.loadLocalSnapshot(app);
+        JSONObject params = LumaLinkProtocol.buildWorkbenchSyncParams(
+            local.memos, local.cloudBookmarks, local.webTools);
+        JSONObject resp = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_WORKBENCH_SYNC, params);
+        if (!resp.optBoolean("ok", false)) {
+          JSONObject err = resp.optJSONObject("error");
+          throw new IOException(err != null ? err.optString("message", "工作台同步失败") : "工作台同步失败");
+        }
+        JSONObject resObj = resp.optJSONObject("result");
+        if (resObj == null) throw new IOException("工作台同步返回为空");
+        LumaLinkProtocol.WorkbenchMergeResult merged = SyncedWorkbenchStore.mergeFromRemote(
+            app,
+            LumaLinkProtocol.parseSyncMemos(resObj.optJSONArray("memos")),
+            LumaLinkProtocol.parseSyncCloudBookmarks(resObj.optJSONArray("cloudBookmarks")),
+            LumaLinkProtocol.parseSyncWebTools(resObj.optJSONArray("webTools")));
+        String msg = "工作台同步完成：" + SyncedWorkbenchStore.lastSyncSummary();
+        deliver(callback, true, merged, msg);
+      } catch (Exception e) {
+        deliver(callback, false, null, e.getMessage() == null ? "工作台同步失败，请确认电脑在线" : e.getMessage());
+      }
+    });
+  }
+
+  /** Sends a scoped URL / text item to PC via {@code inbox.send}. */
+  static void sendInboxToPc(
+      Context context,
+      String scope,
+      String kind,
+      String content,
+      String title,
+      ResultCallback<String> callback) {
+    Context app = Profiles.global(context).getApplicationContext();
+    WORKER.execute(() -> {
+      LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
+      if (peer == null) {
+        deliver(callback, false, "", "尚未配对电脑 LumaBrowse");
+        return;
+      }
+      try {
+        LumaLinkProtocol.InboxItem item = new LumaLinkProtocol.InboxItem(
+            java.util.UUID.randomUUID().toString(), scope, kind, content, title, System.currentTimeMillis());
+        JSONObject resp = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_INBOX_SEND, item.toJson());
+        if (!resp.optBoolean("ok", false)) {
+          JSONObject err = resp.optJSONObject("error");
+          throw new IOException(err != null ? err.optString("message", "发送失败") : "发送失败");
+        }
+        deliver(callback, true, item.id, "已安全投送至电脑「" + peer.name + "」");
+      } catch (Exception e) {
+        deliver(callback, false, "", e.getMessage() == null ? "发送失败，请确认电脑在线" : e.getMessage());
+      }
+    });
+  }
+
   private static <T> void deliver(ResultCallback<T> cb, boolean ok, T value, String msg) {
     if (cb == null) return;
     MAIN.post(() -> cb.onResult(ok, value, msg == null ? "" : msg));

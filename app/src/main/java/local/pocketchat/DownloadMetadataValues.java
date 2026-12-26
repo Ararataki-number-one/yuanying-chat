@@ -5,7 +5,7 @@ import java.util.*;
 
 /** Additive saved-file facts. Unknown is deliberately different from an empty file. */
 final class DownloadMetadataValues {
-  static final String[] FIELDS={"savedBytes","sizeSource","metadataCheckedAt","metadataRevision","metadataResult","actualName","actualMime","environmentId","environmentGeneration","environmentName"};
+  static final String[] FIELDS={"savedBytes","sizeSource","metadataCheckedAt","metadataRevision","metadataResult","actualName","actualMime","environmentId","environmentGeneration","environmentName","sourceLabel"};
   static long bytes(JSONObject row){Object value=row.opt("savedBytes");return value instanceof Integer||value instanceof Long?Math.max(-1,((Number)value).longValue()):-1;}
   static String name(JSONObject row){return row.optString("actualName",row.optString("name","文件"));}
   static String mime(JSONObject row){return row.optString("actualMime",row.optString("mime","application/octet-stream"));}

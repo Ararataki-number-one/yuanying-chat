@@ -28,9 +28,11 @@ final class PluginManifest {
   static final String ID_WIDGET_TIMER = "widget-timer";
   static final String ID_WIDGET_CLIPBOARD = "widget-clipboard";
   static final String ID_WIDGET_SECTION = "widget-section";
+  static final String ID_PC_REMOTE_TRANSFER = "pc-remote-transfer";
 
   static final String KIND_CLOUD_DRIVE = "cloud_drive";
   static final String KIND_VIDEO_DOWNLOADER = "video_downloader";
+  static final String KIND_PC_REMOTE_TRANSFER = "pc_remote_transfer";
   static final String KIND_WEB_TOOL = "web_tool";
   static final String KIND_CUSTOM_EXTRACTOR = "custom_extractor";
   static final String KIND_WIDGET_MEMO = "widget_memo";
@@ -142,6 +144,32 @@ final class PluginManifest {
     }
   }
 
+  /**
+   * Merges a remote/cached catalog with the APK's bundled mirror catalog so a stale CDN response
+   * can never erase or downgrade newly shipped official modules while still accepting newer remote additions.
+   */
+  static Catalog mergeCatalogs(Catalog bundled, Catalog remote) {
+    if (remote == null || remote.plugins.isEmpty()) {
+      return bundled != null ? bundled : new Catalog(SCHEMA_VERSION, "", Collections.emptyList());
+    }
+    if (bundled == null || bundled.plugins.isEmpty()) {
+      return remote;
+    }
+    java.util.LinkedHashMap<String, PluginManifest> merged = new java.util.LinkedHashMap<>();
+    for (PluginManifest b : bundled.plugins) {
+      merged.put(b.id, b);
+    }
+    for (PluginManifest r : remote.plugins) {
+      PluginManifest cur = merged.get(r.id);
+      if (cur == null || r.versionCode > cur.versionCode) {
+        merged.put(r.id, r);
+      }
+    }
+    String updatedAt = (remote.updatedAt != null && remote.updatedAt.compareTo(bundled.updatedAt) > 0)
+        ? remote.updatedAt : bundled.updatedAt;
+    return new Catalog(SCHEMA_VERSION, updatedAt, new ArrayList<>(merged.values()));
+  }
+
   String displayName(boolean english) {
     return english && !nameEn.isEmpty() ? nameEn : name;
   }
@@ -161,6 +189,7 @@ final class PluginManifest {
   static boolean validKind(String kind) {
     return KIND_CLOUD_DRIVE.equals(kind)
         || KIND_VIDEO_DOWNLOADER.equals(kind)
+        || KIND_PC_REMOTE_TRANSFER.equals(kind)
         || KIND_WEB_TOOL.equals(kind)
         || KIND_CUSTOM_EXTRACTOR.equals(kind)
         || KIND_WIDGET_MEMO.equals(kind)
@@ -185,7 +214,7 @@ final class PluginManifest {
     if (SIZE_1X1.equals(raw) || SIZE_2X1.equals(raw) || SIZE_2X2.equals(raw)) {
       return raw;
     }
-    if (KIND_CLOUD_DRIVE.equals(kind) || KIND_WIDGET_MEMO.equals(kind)) return SIZE_2X2;
+    if (KIND_CLOUD_DRIVE.equals(kind) || KIND_WIDGET_MEMO.equals(kind) || KIND_PC_REMOTE_TRANSFER.equals(kind)) return SIZE_2X2;
     if (KIND_WIDGET_CLIPBOARD.equals(kind)) return SIZE_2X1;
     return SIZE_1X1;
   }

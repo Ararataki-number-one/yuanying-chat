@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
+import android.util.Log
+import androidx.core.net.toUri
 import computer.iroh.BiStream
 import computer.iroh.Connection
 import computer.iroh.Endpoint
@@ -12,10 +14,14 @@ import computer.iroh.EndpointBuilder
 import computer.iroh.EndpointId
 import computer.iroh.IrohAndroid
 import computer.iroh.RelayMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -23,9 +29,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Arrays
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -100,14 +112,33 @@ internal object LumaLinkNode {
         }
     }
 
+    private const val TAG = "LumaLinkNode"
     private const val HANDSHAKE_TIMEOUT_MS = 18_000L
     private const val RPC_TIMEOUT_MS = 25_000L
     private const val PROXY_OPEN_TIMEOUT_MS = 15_000L
+
+    // Never log arbitrary method strings supplied by a peer.
+    private val loggableRpcMethods = setOf(
+        LumaLinkProtocol.METHOD_DEVICE_INFO,
+        LumaLinkProtocol.METHOD_ENV_LIST,
+        LumaLinkProtocol.METHOD_ENV_PULL,
+        LumaLinkProtocol.METHOD_ENV_PUSH,
+        LumaLinkProtocol.METHOD_ENV_HANDOFF_ACQUIRE,
+        LumaLinkProtocol.METHOD_VAULT_SYNC,
+        LumaLinkProtocol.METHOD_FILE_OFFER,
+        LumaLinkProtocol.METHOD_WORKBENCH_SYNC,
+        LumaLinkProtocol.METHOD_INBOX_SEND,
+        LumaLinkProtocol.METHOD_TABS_LIST,
+        LumaLinkProtocol.METHOD_DOWNLOAD_SUBMIT,
+        LumaLinkProtocol.METHOD_DOWNLOAD_STATUS,
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val startMutex = Mutex()
     private val contextInstalled = AtomicBoolean(false)
     private val telemetryByPeer = ConcurrentHashMap<String, PeerTelemetry>()
+    private val rpcConnections = ConcurrentHashMap<String, Connection>()
+    private val rpcConnectLocks = ConcurrentHashMap<String, Mutex>()
 
     @Volatile private var appContext: Context? = null
     @Volatile private var endpoint: Endpoint? = null
@@ -206,6 +237,7 @@ internal object LumaLinkNode {
                             LumaLinkProtocol.ALPN_PAIR_BYTES,
                             LumaLinkProtocol.ALPN_RPC_BYTES,
                             LumaLinkProtocol.ALPN_PROXY_BYTES,
+                            LumaLinkProtocol.ALPN_BLOB_BYTES,
                         )
                     )
                     builder.bind()
@@ -229,8 +261,26 @@ internal object LumaLinkNode {
         if (networkCallback != null) return
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { notifyNetworkChanged() }
-            override fun onLost(network: Network) { notifyNetworkChanged() }
+            private var activeNetwork: Network? = null
+            private var awaitingInitialNetwork = true
+
+            override fun onAvailable(network: Network) {
+                if (activeNetwork == network) return
+                activeNetwork = network
+                // Registration reports the current default. A reconnect after loss is a real change.
+                if (awaitingInitialNetwork) {
+                    awaitingInitialNetwork = false
+                    return
+                }
+                notifyNetworkChanged()
+            }
+
+            override fun onLost(network: Network) {
+                if (activeNetwork != null && activeNetwork != network) return
+                activeNetwork = null
+                awaitingInitialNetwork = false
+                notifyNetworkChanged()
+            }
         }
         try {
             cm.registerDefaultNetworkCallback(cb)
@@ -240,6 +290,7 @@ internal object LumaLinkNode {
 
     @JvmStatic
     fun notifyNetworkChanged() {
+        clearRpcConnections()
         val ep = endpoint ?: return
         if (ep.isClosed()) return
         scope.launch {
@@ -253,6 +304,7 @@ internal object LumaLinkNode {
         acceptJob = null
         val ep = endpoint
         endpoint = null
+        clearRpcConnections()
         val cb = networkCallback
         networkCallback = null
         if (cb != null) {
@@ -338,6 +390,61 @@ internal object LumaLinkNode {
             }
         }
 
+    private suspend fun getOrConnectRpc(ep: Endpoint, peer: LumaLinkStore.TrustedPeer): Connection =
+        getOrConnectRpc(ep, peer) {}
+
+    private suspend fun getOrConnectRpc(
+        ep: Endpoint,
+        peer: LumaLinkStore.TrustedPeer,
+        onCacheHit: () -> Unit,
+    ): Connection {
+        val key = peer.nodeId
+        rpcConnections[key]?.let {
+            onCacheHit()
+            return it
+        }
+        val lock = rpcConnectLocks.computeIfAbsent(key) { Mutex() }
+        return lock.withLock {
+            if (endpoint !== ep || rpcConnectLocks[key] !== lock) throw IOException("RPC network changed")
+            // A concurrent caller may have completed the handshake while we waited.
+            rpcConnections[key]?.let {
+                onCacheHit()
+                return@withLock it
+            }
+            telemetryByPeer[key] = PeerTelemetry(TransportKind.CONNECTING, -1L, System.currentTimeMillis())
+            val conn = withTimeout(HANDSHAKE_TIMEOUT_MS) {
+                ep.connect(buildEndpointAddr(peer), LumaLinkProtocol.ALPN_RPC_BYTES)
+            }
+            // Clearing the locks invalidates handshakes started on the previous network.
+            synchronized(rpcConnections) {
+                if (endpoint === ep && rpcConnectLocks[key] === lock) {
+                    rpcConnections[key] = conn
+                    return@withLock conn
+                }
+            }
+            evictRpcConnection(key, conn)
+            throw IOException("RPC network changed")
+        }
+    }
+
+    private fun evictRpcConnection(peerKey: String, expected: Connection?) {
+        val conn = if (expected == null) {
+            rpcConnections.remove(peerKey) ?: return
+        } else {
+            rpcConnections.remove(peerKey, expected)
+            expected
+        }
+        try { conn.close(0L, ByteArray(0)) } catch (_: Exception) {}
+        try { conn.close() } catch (_: Exception) {}
+    }
+
+    private fun clearRpcConnections() {
+        synchronized(rpcConnections) {
+            rpcConnectLocks.clear()
+            for (key in rpcConnections.keys) evictRpcConnection(key, null)
+        }
+    }
+
     @JvmStatic
     @Throws(IOException::class)
     fun rpcCallBlocking(
@@ -347,35 +454,48 @@ internal object LumaLinkNode {
         params: JSONObject,
     ): JSONObject = runBlocking(Dispatchers.IO) {
         val ep = ensureStarted(context)
-        val peerAddr = buildEndpointAddr(peer)
-        telemetryByPeer[peer.nodeId] = PeerTelemetry(TransportKind.CONNECTING, -1L, System.currentTimeMillis())
-        val conn = try {
-            withTimeout(HANDSHAKE_TIMEOUT_MS) {
-                ep.connect(peerAddr, LumaLinkProtocol.ALPN_RPC_BYTES)
+        val reqId = "m-" + System.currentTimeMillis()
+        val req = LumaLinkProtocol.buildRpcRequest(reqId, method, params)
+
+        suspend fun exchange(conn: Connection): JSONObject {
+            val response = try {
+                val bi = withTimeout(HANDSHAKE_TIMEOUT_MS) { conn.openBi() }
+                try {
+                    writeJsonFrame(bi, req)
+                    bi.send().finish()
+                    withTimeout(RPC_TIMEOUT_MS) { readJsonFrame(bi) }
+                } finally {
+                    try { bi.close() } catch (_: Exception) {}
+                }
+            } catch (err: Exception) {
+                evictRpcConnection(peer.nodeId, conn)
+                throw err
             }
-        } catch (err: Throwable) {
+            recordTelemetry(peer.nodeId, conn)
+            return response
+        }
+
+        val response = try {
+            var reused = false
+            val conn = getOrConnectRpc(ep, peer) { reused = true }
+            try {
+                exchange(conn)
+            } catch (err: Exception) {
+                if (!reused) throw err
+                currentCoroutineContext().ensureActive()
+                exchange(getOrConnectRpc(ep, peer))
+            }
+        } catch (err: Exception) {
+            currentCoroutineContext().ensureActive()
+            val label = method.takeIf { it in loggableRpcMethods } ?: "unknown"
+            Log.w(TAG, "RPC connect failed method=$label: ${err.javaClass.simpleName}")
             telemetryByPeer[peer.nodeId] = PeerTelemetry(
-                TransportKind.OFFLINE, -1L, System.currentTimeMillis(), err.message.orEmpty()
+                TransportKind.OFFLINE, -1L, System.currentTimeMillis(), err.javaClass.simpleName
             )
             throw IOException("电脑当前离线或暂不可达", err)
         }
-        try {
-            recordTelemetry(peer.nodeId, conn)
-            LumaLinkStore.touchLastSeen(context, peer.nodeId)
-            val bi = withTimeout(HANDSHAKE_TIMEOUT_MS) { conn.openBi() }
-            try {
-                val reqId = "m-" + System.currentTimeMillis()
-                val req = LumaLinkProtocol.buildRpcRequest(reqId, method, params)
-                writeJsonFrame(bi, req)
-                bi.send().finish()
-                withTimeout(RPC_TIMEOUT_MS) { readJsonFrame(bi) }
-            } finally {
-                try { bi.close() } catch (_: Exception) {}
-            }
-        } finally {
-            try { conn.close(0L, "rpc done".toByteArray(StandardCharsets.UTF_8)) } catch (_: Exception) {}
-            try { conn.close() } catch (_: Exception) {}
-        }
+        LumaLinkStore.touchLastSeen(context, peer.nodeId)
+        response
     }
 
     @JvmStatic
@@ -394,6 +514,7 @@ internal object LumaLinkNode {
                 ep.connect(peerAddr, LumaLinkProtocol.ALPN_PROXY_BYTES)
             }
         } catch (err: Throwable) {
+            Log.w(TAG, "Connect failed alpn=${LumaLinkProtocol.ALPN_PROXY}: ${err.javaClass.simpleName}")
             telemetryByPeer[peer.nodeId] = PeerTelemetry(
                 TransportKind.OFFLINE, -1L, System.currentTimeMillis(), err.message.orEmpty()
             )
@@ -424,6 +545,176 @@ internal object LumaLinkNode {
         }
     }
 
+    fun interface BlobProgressListener {
+        fun onProgress(downloadedBytes: Long, totalBytes: Long)
+    }
+
+    /**
+     * Pulls a file over {@code /lumapocket/blob/1} with automatic {@code .part} resume,
+     * mandatory full-file SHA-256 verification, and atomic publication into Downloads.
+     */
+    @JvmStatic
+    @Throws(IOException::class)
+    fun pullBlobToDownloadsBlocking(
+        context: Context,
+        peer: LumaLinkStore.TrustedPeer,
+        ticketId: String,
+        fallbackFileName: String,
+        expectedSha256: String,
+        fallbackMime: String,
+        sourceLabel: String,
+        progress: BlobProgressListener?,
+    ): JSONObject = runBlocking(Dispatchers.IO) {
+        val cleanTicket = ticketId.trim()
+        if (cleanTicket.isEmpty()) throw IOException("缺少文件传输票据 (ticketId)")
+        val expectedNorm = expectedSha256.trim().lowercase(Locale.ROOT)
+        val ep = ensureStarted(context)
+        val peerAddr = buildEndpointAddr(peer)
+
+        val partsDir = File(Profiles.global(context).cacheDir, "lumalink-blob-parts")
+        if (!partsDir.exists()) partsDir.mkdirs()
+        val safeKey = cleanTicket.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val partFile = File(partsDir, "$safeKey.part")
+        val metaFile = File(partsDir, "$safeKey.meta")
+
+        // Resume from existing .part only if ticketId + sha256 match cleanly.
+        var resumeOffset = 0L
+        if (partFile.isFile && metaFile.isFile) {
+            try {
+                val meta = JSONObject(metaFile.readText(StandardCharsets.UTF_8))
+                val prevSha = meta.optString("sha256", "").trim().lowercase(Locale.ROOT)
+                val prevSize = meta.optLong("sizeBytes", -1L)
+                val curLen = partFile.length()
+                val shaOk = expectedNorm.isEmpty() || prevSha.isEmpty() || prevSha == expectedNorm
+                if (shaOk && curLen > 0L && (prevSize < 0L || curLen <= prevSize)) {
+                    resumeOffset = curLen
+                } else {
+                    partFile.delete()
+                    metaFile.delete()
+                }
+            } catch (_: Exception) {
+                partFile.delete()
+                metaFile.delete()
+            }
+        }
+
+        val conn = try {
+            withTimeout(HANDSHAKE_TIMEOUT_MS) {
+                ep.connect(peerAddr, LumaLinkProtocol.ALPN_BLOB_BYTES)
+            }
+        } catch (err: Throwable) {
+            Log.w(TAG, "Connect failed alpn=${LumaLinkProtocol.ALPN_BLOB}: ${err.javaClass.simpleName}")
+            telemetryByPeer[peer.nodeId] = PeerTelemetry(
+                TransportKind.OFFLINE, -1L, System.currentTimeMillis(), err.message.orEmpty()
+            )
+            throw IOException("无法连接电脑文件通道，请确认电脑在线", err)
+        }
+        try {
+            recordTelemetry(peer.nodeId, conn)
+            LumaLinkStore.touchLastSeen(context, peer.nodeId)
+            val bi = withTimeout(HANDSHAKE_TIMEOUT_MS) { conn.openBi() }
+            try {
+                writeJsonFrame(bi, LumaLinkProtocol.buildBlobRequest(cleanTicket, resumeOffset))
+                bi.send().finish()
+                val headerJson = withTimeout(RPC_TIMEOUT_MS) { readJsonFrame(bi) }
+                val hdr = LumaLinkProtocol.BlobHeader.fromJson(headerJson)
+                if (!hdr.ok) {
+                    throw IOException(hdr.errorMessage.ifBlank { "电脑端拒绝文件传输 (${hdr.errorCode})" })
+                }
+                val finalShaExpected = expectedNorm.ifEmpty { hdr.sha256 }
+                val finalName = DownloadFileFormat.safeName(
+                    hdr.fileName.ifBlank { fallbackFileName.ifBlank { "pc_transfer.bin" } }
+                )
+                val finalMime = hdr.mime.ifBlank { fallbackMime.ifBlank { "application/octet-stream" } }
+                val totalSize = hdr.sizeBytes
+                val actualOffset = hdr.offset
+
+                if (actualOffset != resumeOffset) {
+                    // Server chose a different offset (e.g. 0); restart part file cleanly.
+                    if (actualOffset == 0L) {
+                        partFile.delete()
+                        resumeOffset = 0L
+                    } else {
+                        throw IOException("断点续传偏移不匹配：请求 $resumeOffset，对端返回 $actualOffset")
+                    }
+                }
+
+                metaFile.writeText(
+                    J.obj(
+                        "ticketId", cleanTicket,
+                        "fileName", finalName,
+                        "sizeBytes", totalSize,
+                        "sha256", finalShaExpected,
+                    ).toString(),
+                    StandardCharsets.UTF_8,
+                )
+
+                var received = resumeOffset
+                progress?.onProgress(received, totalSize)
+                FileOutputStream(partFile, resumeOffset > 0L).use { fos ->
+                    while (received < totalSize) {
+                        val remain = (totalSize - received).coerceAtMost(LumaLinkProtocol.BLOB_STREAM_CHUNK_BYTES.toLong()).toInt()
+                        val chunk = withTimeout(RPC_TIMEOUT_MS) {
+                            bi.recv().read(remain.toUInt())
+                        }
+                        if (chunk.isEmpty()) break
+                        fos.write(chunk)
+                        received += chunk.size.toLong()
+                        progress?.onProgress(received, totalSize)
+                    }
+                    fos.fd.sync()
+                }
+
+                if (received != totalSize) {
+                    throw IOException("文件传输未完成（已接收 $received / $totalSize 字节），再次点击可断点续传")
+                }
+
+                // Mandatory full-file SHA-256 verification before atomic publication into Downloads!
+                val computedSha = sha256File(partFile)
+                if (finalShaExpected.isNotEmpty() && !computedSha.equals(finalShaExpected, ignoreCase = true)) {
+                    partFile.delete()
+                    metaFile.delete()
+                    throw IOException("文件 SHA-256 校验失败，已自动丢弃损坏缓存")
+                }
+
+                val label = sourceLabel.trim().ifEmpty { "来自电脑 · 工作台" }
+                val savedRow = PluginRouteClient.saveLocalFileToDownloadsWithSource(
+                    context,
+                    0,
+                    partFile,
+                    finalName,
+                    finalMime,
+                    "lumalink://${peer.nodeId}/$cleanTicket",
+                    label,
+                )
+                partFile.delete()
+                metaFile.delete()
+                savedRow
+            } finally {
+                try { bi.close() } catch (_: Exception) {}
+            }
+        } finally {
+            try { conn.close(0L, "blob done".toByteArray(StandardCharsets.UTF_8)) } catch (_: Exception) {}
+            try { conn.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun sha256File(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(LumaLinkProtocol.BLOB_STREAM_CHUNK_BYTES)
+        FileInputStream(file).use { fis ->
+            var n = fis.read(buf)
+            while (n > 0) {
+                md.update(buf, 0, n)
+                n = fis.read(buf)
+            }
+        }
+        val digest = md.digest()
+        val sb = StringBuilder(digest.size * 2)
+        for (b in digest) sb.append(String.format(Locale.ROOT, "%02x", b))
+        return sb.toString()
+    }
+
     private fun buildEndpointAddr(peer: LumaLinkStore.TrustedPeer): EndpointAddr {
         val id = EndpointId.fromString(peer.nodeId)
         return EndpointAddr(id, peer.relayUrl.ifEmpty { null }, peer.directAddrs)
@@ -447,34 +738,51 @@ internal object LumaLinkNode {
     }
 
     private suspend fun runAcceptLoop(context: Context, ep: Endpoint) {
-        val hostNodeId = ep.id().toString()
-        while (!ep.isClosed()) {
-            val incoming = try {
-                ep.acceptNext()
-            } catch (_: Exception) {
-                break
-            } ?: break
-            scope.launch {
-                try {
-                    val accepting = incoming.accept()
-                    val conn = accepting.connect()
-                    handleIncomingConnection(context, hostNodeId, conn)
-                } catch (_: Exception) {}
+        try {
+            val hostNodeId = ep.id().toString()
+            while (!ep.isClosed()) {
+                val incoming = ep.acceptNext() ?: break
+                scope.launch {
+                    try {
+                        val conn = incoming.accept().connect()
+                        handleIncomingConnection(context, hostNodeId, conn)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (err: Exception) {
+                        Log.w(TAG, "Incoming connection failed: ${err.javaClass.simpleName}")
+                    }
+                }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (err: Exception) {
+            Log.w(TAG, "Accept failed: ${err.javaClass.simpleName}")
+        } finally {
+            Log.i(TAG, "Accept loop exited")
         }
     }
 
     private suspend fun handleIncomingConnection(context: Context, hostNodeId: String, conn: Connection) {
         val remoteId = try {
             conn.remoteId().toString().lowercase()
-        } catch (_: Exception) {
+        } catch (err: Exception) {
+            Log.w(TAG, "Peer lookup failed: ${err.javaClass.simpleName}")
             conn.close()
             return
         }
         val alpn = try { conn.alpn() } catch (_: Exception) { ByteArray(0) }
+        val alpnName = when {
+            alpn.contentEquals(LumaLinkProtocol.ALPN_PAIR_BYTES) -> LumaLinkProtocol.ALPN_PAIR
+            alpn.contentEquals(LumaLinkProtocol.ALPN_RPC_BYTES) -> LumaLinkProtocol.ALPN_RPC
+            alpn.contentEquals(LumaLinkProtocol.ALPN_BLOB_BYTES) -> LumaLinkProtocol.ALPN_BLOB
+            alpn.contentEquals(LumaLinkProtocol.ALPN_PROXY_BYTES) -> LumaLinkProtocol.ALPN_PROXY
+            else -> "unknown"
+        }
+        val trusted = LumaLinkStore.isTrusted(context, remoteId)
+        Log.i(TAG, "Incoming alpn=$alpnName trusted=$trusted")
 
         // Fail-closed security gate: untrusted peers NEVER access /lumapocket/rpc/1 or /lumapocket/proxy/1.
-        if (!alpn.contentEquals(LumaLinkProtocol.ALPN_PAIR_BYTES) && !LumaLinkStore.isTrusted(context, remoteId)) {
+        if (alpnName != LumaLinkProtocol.ALPN_PAIR && !trusted) {
             try {
                 conn.close(LumaLinkProtocol.CLOSE_CODE_UNTRUSTED, "untrusted peer".toByteArray(StandardCharsets.UTF_8))
             } catch (_: Exception) {}
@@ -482,15 +790,119 @@ internal object LumaLinkNode {
             return
         }
 
-        if (alpn.contentEquals(LumaLinkProtocol.ALPN_RPC_BYTES)) {
+        if (alpnName == LumaLinkProtocol.ALPN_RPC) {
             recordTelemetry(remoteId, conn)
             LumaLinkStore.touchLastSeen(context, remoteId)
             handleRpcServerConnection(context, hostNodeId, remoteId, conn)
+        } else if (alpnName == LumaLinkProtocol.ALPN_BLOB) {
+            recordTelemetry(remoteId, conn)
+            LumaLinkStore.touchLastSeen(context, remoteId)
+            handleBlobServerConnection(context, remoteId, conn)
         } else {
             try {
                 conn.close(LumaLinkProtocol.CLOSE_CODE_UNSUPPORTED_ALPN, "unsupported alpn".toByteArray(StandardCharsets.UTF_8))
             } catch (_: Exception) {}
             try { conn.close() } catch (_: Exception) {}
+        }
+    }
+
+    private suspend fun handleBlobServerConnection(context: Context, remoteId: String, conn: Connection) {
+        try {
+            coroutineScope {
+                while (true) {
+                    val bi = try {
+                        conn.acceptBi()
+                    } catch (_: Exception) {
+                        break
+                    }
+                    launch {
+                        try {
+                            val req = withTimeout(RPC_TIMEOUT_MS) { readJsonFrame(bi) }
+                            val ticketId = req.optString("ticketId", "").trim()
+                            val offset = req.optLong("offset", 0L)
+                            val access = BlobTicketRegistry.shared()
+                                .validateAccess(ticketId, remoteId, offset, System.currentTimeMillis())
+                            if (!access.ok || access.ticket == null) {
+                                writeJsonFrame(bi, LumaLinkProtocol.buildBlobErrHeader(access.errorCode, access.errorMessage))
+                                bi.send().finish()
+                                return@launch
+                            }
+                            val ticket = access.ticket
+                            val input: InputStream = openTicketInputStream(context, ticket.sourceRef)
+                                ?: run {
+                                    writeJsonFrame(bi, LumaLinkProtocol.buildBlobErrHeader("file_unavailable", "Local source file unavailable"))
+                                    bi.send().finish()
+                                    return@launch
+                                }
+                            input.use { stream ->
+                                if (offset > 0L) {
+                                    skipExact(stream, offset)
+                                }
+                                writeJsonFrame(
+                                    bi,
+                                    LumaLinkProtocol.buildBlobOkHeader(
+                                        ticket.fileName,
+                                        ticket.sizeBytes,
+                                        ticket.sha256,
+                                        offset,
+                                        ticket.mime,
+                                    ),
+                                )
+                                val buf = ByteArray(LumaLinkProtocol.BLOB_STREAM_CHUNK_BYTES)
+                                var remaining = ticket.sizeBytes - offset
+                                while (remaining > 0L) {
+                                    val toRead = remaining.coerceAtMost(buf.size.toLong()).toInt()
+                                    val n = stream.read(buf, 0, toRead)
+                                    if (n <= 0) break
+                                    val slice = if (n == buf.size) buf else buf.copyOf(n)
+                                    bi.send().writeAll(slice)
+                                    remaining -= n.toLong()
+                                }
+                                bi.send().finish()
+                            }
+                        } catch (err: Exception) {
+                            try {
+                                writeJsonFrame(bi, LumaLinkProtocol.buildBlobErrHeader("stream_error", err.message ?: "error"))
+                                bi.send().finish()
+                            } catch (_: Exception) {}
+                        } finally {
+                            try { bi.close() } catch (_: Exception) {}
+                        }
+                    }
+                }
+            }
+        } finally {
+            try { conn.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun openTicketInputStream(context: Context, sourceRef: String): InputStream? {
+        if (sourceRef.isBlank()) return null
+        return try {
+            if (sourceRef.startsWith("content://") || sourceRef.startsWith("file://")) {
+                context.contentResolver.openInputStream(sourceRef.toUri())
+            } else {
+                val f = File(sourceRef)
+                if (f.isFile) FileInputStream(f) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @Throws(IOException::class)
+    private fun skipExact(stream: InputStream, bytesToSkip: Long) {
+        var remaining = bytesToSkip
+        val discard = ByteArray(8192)
+        while (remaining > 0L) {
+            val skipped = stream.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+                continue
+            }
+            val n = stream.read(discard, 0, remaining.coerceAtMost(discard.size.toLong()).toInt())
+            if (n < 0) throw IOException("Unexpected EOF while skipping to resume offset")
+            remaining -= n.toLong()
         }
     }
 
@@ -501,26 +913,31 @@ internal object LumaLinkNode {
         conn: Connection,
     ) {
         try {
-            while (true) {
-                val bi = try {
-                    conn.acceptBi()
-                } catch (_: Exception) {
-                    break
-                }
-                scope.launch {
-                    try {
-                        val req = readJsonFrame(bi)
-                        val resp = dispatchServerRpc(context, hostNodeId, remoteId, req)
-                        writeJsonFrame(bi, resp)
-                        bi.send().finish()
-                    } catch (err: Exception) {
+            coroutineScope {
+                while (true) {
+                    val bi = try {
+                        conn.acceptBi()
+                    } catch (_: Exception) {
+                        break
+                    }
+                    launch {
                         try {
-                            val errResp = LumaLinkProtocol.buildRpcErr("", "invalid_frame", err.message ?: "error")
-                            writeJsonFrame(bi, errResp)
+                            val req = readJsonFrame(bi)
+                            val resp = dispatchServerRpc(context, hostNodeId, remoteId, req)
+                            val method = req.optString("method", "").takeIf { it in loggableRpcMethods } ?: "unknown"
+                            Log.i(TAG, "RPC method=$method ok=${resp.optBoolean("ok")}")
+                            writeJsonFrame(bi, resp)
                             bi.send().finish()
-                        } catch (_: Exception) {}
-                    } finally {
-                        try { bi.close() } catch (_: Exception) {}
+                        } catch (err: Exception) {
+                            Log.w(TAG, "RPC failed: ${err.javaClass.simpleName}")
+                            try {
+                                val errResp = LumaLinkProtocol.buildRpcErr("", "invalid_frame", err.message ?: "error")
+                                writeJsonFrame(bi, errResp)
+                                bi.send().finish()
+                            } catch (_: Exception) {}
+                        } finally {
+                            try { bi.close() } catch (_: Exception) {}
+                        }
                     }
                 }
             }
@@ -613,6 +1030,67 @@ internal object LumaLinkNode {
                             "deleted", res.deletedCount,
                         ),
                     )
+                }
+                LumaLinkProtocol.METHOD_FILE_OFFER -> {
+                    val offer = LumaLinkProtocol.FileOffer.fromJson(params)
+                    val peer = LumaLinkStore.findPeer(context, remoteId)
+                        ?: return LumaLinkProtocol.buildRpcErr(id, "untrusted_peer", "Unknown trusted peer")
+                    val envLabel = if (LumaLinkProtocol.SCOPE_WORKBENCH.equals(offer.targetScope, ignoreCase = true)) {
+                        "来自电脑 · 工作台"
+                    } else {
+                        val rec = catalog.find(offer.targetScope)
+                        if (rec != null && rec.name.isNotBlank()) "来自电脑 · ${rec.name}" else "来自电脑 · 跨端快传"
+                    }
+                    scope.launch {
+                        try {
+                            pullBlobToDownloadsBlocking(
+                                context,
+                                peer,
+                                offer.ticketId,
+                                offer.fileName,
+                                offer.sha256,
+                                offer.mime,
+                                envLabel,
+                                null,
+                            )
+                            LumaLinkManager.notifyListeners()
+                        } catch (_: Exception) {}
+                    }
+                    LumaLinkProtocol.buildRpcOk(
+                        id,
+                        J.obj(
+                            "accepted", true,
+                            "autoPullStarted", true,
+                            "savedName", offer.fileName,
+                        ),
+                    )
+                }
+                LumaLinkProtocol.METHOD_WORKBENCH_SYNC -> {
+                    val incMemos = LumaLinkProtocol.parseSyncMemos(params.optJSONArray("memos"))
+                    val incBookmarks = LumaLinkProtocol.parseSyncCloudBookmarks(params.optJSONArray("cloudBookmarks"))
+                    val incTools = LumaLinkProtocol.parseSyncWebTools(params.optJSONArray("webTools"))
+                    val merged = SyncedWorkbenchStore.mergeFromRemote(context, incMemos, incBookmarks, incTools)
+                    LumaLinkProtocol.buildRpcOk(id, merged.toResponseJson(System.currentTimeMillis()))
+                }
+                LumaLinkProtocol.METHOD_INBOX_SEND -> {
+                    val item = LumaLinkProtocol.InboxItem.fromJson(params)
+                    // Strict anti-collision invariant: NEVER writes Android system clipboard for scoped env items!
+                    SyncedWorkbenchStore.deliverIncomingInbox(item)
+                    LumaLinkProtocol.buildRpcOk(
+                        id,
+                        J.obj("delivered", true, "scope", item.scope),
+                    )
+                }
+                LumaLinkProtocol.METHOD_TABS_LIST -> {
+                    LumaLinkProtocol.buildRpcOk(
+                        id,
+                        J.obj("tabs", SyncedWorkbenchStore.listAllSyncedTabsJson(context)),
+                    )
+                }
+                LumaLinkProtocol.METHOD_DOWNLOAD_STATUS -> {
+                    val arr = JSONArray()
+                    for (t in SyncedWorkbenchStore.cachedRemoteTasks()) arr.put(t.toJson())
+                    LumaLinkProtocol.buildRpcOk(id, J.obj("tasks", arr))
                 }
                 else -> LumaLinkProtocol.buildRpcErr(id, "method_not_found", "Unsupported RPC method")
             }

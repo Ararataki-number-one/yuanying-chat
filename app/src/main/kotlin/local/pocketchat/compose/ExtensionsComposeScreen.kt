@@ -173,6 +173,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         when (m.kind) {
             PluginManifest.KIND_CLOUD_DRIVE -> CloudDrivePluginSheet.show(host, plugin, initialInput = prefillText)
             PluginManifest.KIND_VIDEO_DOWNLOADER -> VideoDownloaderPluginSheet.show(host, plugin, initialInput = prefillText)
+            PluginManifest.KIND_PC_REMOTE_TRANSFER -> PcRemoteTransferSheet.show(host, plugin, initialInput = prefillText)
             PluginManifest.KIND_WIDGET_MEMO -> showMemoEditorSheet(plugin)
             PluginManifest.KIND_WIDGET_NOTE -> showNoteEditorSheet(plugin)
             PluginManifest.KIND_WIDGET_DIVIDER -> showWidgetCustomizeSheet(plugin)
@@ -1610,6 +1611,16 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             coordsHolder = coordsHolder,
                             onOpenMenu = onOpenMenu,
                         )
+                        PluginManifest.KIND_PC_REMOTE_TRANSFER -> PcRemoteTransferWidgetBody(
+                            s = s,
+                            plugin = plugin,
+                            size = size,
+                            baseAccent = baseAccent,
+                            accentInk = accentInk,
+                            editMode = editMode,
+                            coordsHolder = coordsHolder,
+                            onOpenMenu = onOpenMenu,
+                        )
                         PluginManifest.KIND_WIDGET_MEMO -> MemoWidgetBody(
                             s = s,
                             plugin = plugin,
@@ -2010,6 +2021,127 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             )
                         }
                         WidgetMiniChip(s("解析", "Parse"), baseAccent, accentInk, dark)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun PcRemoteTransferWidgetBody(
+        s: WorkspaceStrings,
+        plugin: PluginStore.InstalledPlugin,
+        size: String,
+        baseAccent: Color,
+        accentInk: Color,
+        editMode: Boolean,
+        coordsHolder: Array<LayoutCoordinates?>,
+        onOpenMenu: (Rect?) -> Unit,
+    ) {
+        val colors = LocalGlassColors.current
+        val dark = colors.isDark
+        val title = plugin.displayTitle(s.english)
+        var linkRev by remember { mutableIntStateOf(0) }
+        DisposableEffect(Unit) {
+            val l = Runnable { linkRev++ }
+            LumaLinkManager.addListener(l)
+            onDispose { LumaLinkManager.removeListener(l) }
+        }
+        val peer = remember(linkRev) { LumaLinkStore.listTrustedPeers(host).firstOrNull() }
+        val tasks = remember(linkRev) { SyncedWorkbenchStore.cachedRemoteTasks() }
+        val syncSummary = remember(linkRev) { SyncedWorkbenchStore.lastSyncSummary() }
+        val peerLabel = peer?.name ?: s("未配对电脑", "No PC Paired")
+        val statusText = when {
+            peer == null -> s("点击前往配对电脑", "Tap to pair desktop")
+            tasks.isNotEmpty() -> s("队列 ${tasks.size} 项 · $peerLabel", "${tasks.size} queued · $peerLabel")
+            syncSummary.isNotBlank() -> syncSummary
+            else -> s("已连接 $peerLabel · 待命", "Linked to $peerLabel")
+        }
+
+        when (size) {
+            PluginManifest.SIZE_1X1 -> {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                    WidgetTopBar(plugin, title, null, baseAccent, accentInk, true, editMode, coordsHolder, onOpenMenu)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SemanticStatusPill(
+                            if (peer != null) s("已连接", "Linked") else s("未配对", "Unpaired"),
+                            if (peer != null) StatusTone.POSITIVE else StatusTone.NEUTRAL,
+                        )
+                        Text(
+                            statusText,
+                            style = PocketType.rowSubtitle.copy(fontSize = 11.5.sp),
+                            color = colors.secondaryContent,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!editMode) {
+                        WidgetFullWidthActionPill(s("代下与快传", "Transfer"), "desktopcomputer", baseAccent)
+                    }
+                }
+            }
+            PluginManifest.SIZE_2X1 -> {
+                WidgetTopBar(
+                    plugin = plugin,
+                    title = title,
+                    subtitle = statusText,
+                    baseAccent = baseAccent,
+                    accentInk = accentInk,
+                    compact = false,
+                    editMode = editMode,
+                    coordsHolder = coordsHolder,
+                    onOpenMenu = onOpenMenu,
+                    trailing = { WidgetMiniChip(s("打开", "Open"), baseAccent, accentInk, dark) },
+                )
+            }
+            else -> {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    WidgetTopBar(
+                        plugin = plugin,
+                        title = title,
+                        subtitle = statusText,
+                        baseAccent = baseAccent,
+                        accentInk = accentInk,
+                        compact = false,
+                        editMode = editMode,
+                        coordsHolder = coordsHolder,
+                        onOpenMenu = onOpenMenu,
+                        trailing = {
+                            SemanticStatusPill(
+                                if (peer != null) s("已配对", "Paired") else s("未配对", "Unpaired"),
+                                if (peer != null) StatusTone.POSITIVE else StatusTone.NEUTRAL,
+                            )
+                        },
+                    )
+                    Text(
+                        if (peer != null) {
+                            s("支持视频/17 家网盘交给电脑代下、/lumapocket/blob/1 断点续传拉回及便签/收藏双向同步。",
+                                "Offload video & 17-drive downloads, resume-pull over /lumapocket/blob/1, and sync Bento widgets.")
+                        } else {
+                            s("配对 Windows LumaBrowse 后，可一键交给电脑高速代下并双向同步桌面工作台。",
+                                "Pair Windows LumaBrowse to offload downloads and sync your Bento workspace.")
+                        },
+                        style = PocketType.rowSubtitle,
+                        color = colors.secondaryContent,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!editMode) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PocketLinkPrimaryButton(
+                                label = s("远程代下", "Remote DL"),
+                                icon = "arrow.up.circle.fill",
+                                onClick = { PcRemoteTransferSheet.show(host, plugin, initialTab = 0) },
+                                modifier = Modifier.weight(1f),
+                                compact = true,
+                            )
+                            PocketLinkSecondaryButton(
+                                label = s("同步工作台", "Sync Bento"),
+                                onClick = { PcRemoteTransferSheet.show(host, plugin, initialTab = 1) },
+                                modifier = Modifier.weight(1f),
+                                compact = true,
+                            )
+                        }
                     }
                 }
             }
@@ -2470,13 +2602,20 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         val dark = colors.isDark
         val title = plugin.displayTitle(s.english)
         val clip = clipboardSnippet
-        val cloudTarget = if (clip.isNotBlank() && CloudDriveResolver.looksLikeCloudShare(clip)) {
+        val hasPcPeer = remember(revision) { LumaLinkStore.hasTrustedPeers(host) }
+        val pcClipInbox = remember(revision) { SyncedWorkbenchStore.latestClipboardInbox() }
+        val effectiveClip = clip.ifBlank { pcClipInbox?.content.orEmpty() }
+        val cloudTarget = if (effectiveClip.isNotBlank() && CloudDriveResolver.looksLikeCloudShare(effectiveClip)) {
             installedById[PluginManifest.ID_CLOUD_DRIVE]
         } else null
-        val mediaTarget = if (clip.isNotBlank() && MediaLinkResolver.looksLikeMediaShare(clip)) {
+        val mediaTarget = if (effectiveClip.isNotBlank() && MediaLinkResolver.looksLikeMediaShare(effectiveClip)) {
             installedById[PluginManifest.ID_VIDEO_MEDIA]
         } else null
-        val preview = clip.ifBlank { s("剪贴板暂无文本，复制链接后自动雷达识别", "Clipboard empty · Copy links to detect") }
+        val preview = when {
+            clip.isNotBlank() -> clip
+            pcClipInbox != null -> s("来自电脑：", "From PC: ") + pcClipInbox.content
+            else -> s("剪贴板暂无文本，复制链接后自动雷达识别", "Clipboard empty · Copy links to detect")
+        }
 
         when (size) {
             PluginManifest.SIZE_1X1 -> {
@@ -2513,13 +2652,23 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             when {
                                 cloudTarget != null -> WidgetMiniChip(s("网盘解析", "Parse"), baseAccent, accentInk, dark) {
-                                    launchPlugin(cloudTarget, clip)
+                                    launchPlugin(cloudTarget, effectiveClip)
                                 }
                                 mediaTarget != null -> WidgetMiniChip(s("视频解析", "Parse"), baseAccent, accentInk, dark) {
-                                    launchPlugin(mediaTarget, clip)
+                                    launchPlugin(mediaTarget, effectiveClip)
+                                }
+                                hasPcPeer && effectiveClip.isNotBlank() -> WidgetMiniChip(s("电脑代下", "PC DL"), baseAccent, accentInk, dark) {
+                                    val kind = if (CloudDriveResolver.looksLikeCloudShare(effectiveClip)) "cloud" else "video"
+                                    PcRemoteTransferSheet.show(host, null, initialTab = 0, initialInput = effectiveClip, initialKind = kind)
                                 }
                                 else -> WidgetMiniChip(s("刷新", "Scan"), baseAccent, accentInk, dark) {
                                     clipboardSnippet = readClipboardText(host).trim()
+                                }
+                            }
+                            if (hasPcPeer && (cloudTarget != null || mediaTarget != null)) {
+                                WidgetMiniChip(s("电脑代下", "PC DL"), baseAccent, accentInk, dark) {
+                                    val kind = if (cloudTarget != null) "cloud" else "video"
+                                    PcRemoteTransferSheet.show(host, null, initialTab = 0, initialInput = effectiveClip, initialKind = kind)
                                 }
                             }
                             if (clip.isNotBlank()) {
@@ -2567,18 +2716,31 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                     )
                     if (!editMode) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             PluginTonalActionPill(s("刷新雷达", "Refresh"), "arrow.clockwise", accent = true) {
                                 clipboardSnippet = readClipboardText(host).trim()
                             }
                             if (cloudTarget != null) {
                                 PluginTonalActionPill(s("网盘解析", "Cloud Parse"), "icloud.and.arrow.down", accent = true) {
-                                    launchPlugin(cloudTarget, clip)
+                                    launchPlugin(cloudTarget, effectiveClip)
                                 }
                             } else if (mediaTarget != null) {
                                 PluginTonalActionPill(s("视频解析", "Media Parse"), "play.rectangle.on.rectangle", accent = true) {
-                                    launchPlugin(mediaTarget, clip)
+                                    launchPlugin(mediaTarget, effectiveClip)
                                 }
+                            }
+                            if (hasPcPeer && effectiveClip.isNotBlank()) {
+                                PocketLinkSecondaryButton(
+                                    label = s("交给电脑高速代下", "Offload to PC"),
+                                    onClick = {
+                                        val kind = if (CloudDriveResolver.looksLikeCloudShare(effectiveClip)) "cloud" else "video"
+                                        PcRemoteTransferSheet.show(host, null, initialTab = 0, initialInput = effectiveClip, initialKind = kind)
+                                    },
+                                    compact = true,
+                                )
                             }
                             if (clip.isNotBlank()) {
                                 PluginTonalActionPill(s("清空", "Clear"), "trash") {

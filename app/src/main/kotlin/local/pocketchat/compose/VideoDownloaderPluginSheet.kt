@@ -104,6 +104,9 @@ internal object VideoDownloaderPluginSheet {
             var downloadStage by remember { mutableStateOf("") }
             var downloadFraction by remember { mutableFloatStateOf(0f) }
             var savedLabel by remember { mutableStateOf("") }
+            var pcOffloading by remember { mutableStateOf(false) }
+            var pcOffloadNotice by remember { mutableStateOf("") }
+            val hasPcPeer = remember { LumaLinkStore.hasTrustedPeers(a) }
             val cancelFlag = remember { AtomicBoolean(false) }
             var activeTransfer by remember { mutableStateOf<BrowserDownloadTransfer?>(null) }
 
@@ -767,6 +770,30 @@ internal object VideoDownloaderPluginSheet {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SettingsNotice(error, true)
+                    if (pcOffloadNotice.isNotBlank()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                pcOffloadNotice,
+                                style = PocketType.rowSubtitle.copy(fontWeight = FontWeight.Medium),
+                                color = if (dark) Color(0xFF34D38B) else Color(0xFF17602E),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            PocketLinkSecondaryButton(
+                                label = s("查看队列", "Queue"),
+                                onClick = {
+                                    close()
+                                    PcRemoteTransferSheet.show(a, null, initialTab = 0)
+                                },
+                                compact = true,
+                            )
+                        }
+                    }
                     val res = result
                     val canDownload = res != null && (res.streams.isNotEmpty() || selectedImageIds.isNotEmpty())
                     when {
@@ -791,6 +818,28 @@ internal object VideoDownloaderPluginSheet {
                                 startResolve()
                             }
                         }
+                    }
+                    if (hasPcPeer && !downloading) {
+                        PocketLinkSecondaryButton(
+                            label = if (pcOffloading) s("正在提交至电脑代下…", "Submitting to PC…")
+                            else s("交给电脑高速代下", "Offload to PC (yt-dlp)"),
+                            enabled = !pcOffloading,
+                            onClick = {
+                                val raw = inputState.text.toString().trim()
+                                if (raw.isEmpty()) {
+                                    error = s("请先粘贴视频或图文链接", "Paste a media link first")
+                                    return@PocketLinkSecondaryButton
+                                }
+                                pcOffloading = true
+                                error = ""
+                                pcOffloadNotice = ""
+                                LumaLinkManager.submitRemoteDownload(a, "video", raw, "", "", false) { ok, _, msg ->
+                                    pcOffloading = false
+                                    if (ok) pcOffloadNotice = msg else error = msg
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }

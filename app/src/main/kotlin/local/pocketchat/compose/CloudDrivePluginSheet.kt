@@ -107,6 +107,9 @@ internal object CloudDrivePluginSheet {
             var downloadStatus by remember { mutableStateOf("") }
             var downloadFraction by remember { mutableFloatStateOf(0f) }
             var savedCount by remember { mutableIntStateOf(0) }
+            var pcOffloading by remember { mutableStateOf(false) }
+            var pcOffloadNotice by remember { mutableStateOf("") }
+            val hasPcPeer = remember { LumaLinkStore.hasTrustedPeers(a) }
             var activeTransfer by remember { mutableStateOf<BrowserDownloadTransfer?>(null) }
 
             DisposableEffect(Unit) {
@@ -654,6 +657,30 @@ internal object CloudDrivePluginSheet {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SettingsNotice(error, true)
+                    if (pcOffloadNotice.isNotBlank()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                pcOffloadNotice,
+                                style = PocketType.rowSubtitle.copy(fontWeight = FontWeight.Medium),
+                                color = if (dark) Color(0xFF34D38B) else Color(0xFF17602E),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            PocketLinkSecondaryButton(
+                                label = s("查看队列", "Queue"),
+                                onClick = {
+                                    close()
+                                    PcRemoteTransferSheet.show(a, null, initialTab = 0)
+                                },
+                                compact = true,
+                            )
+                        }
+                    }
                     val res = result
                     val readyCount = res?.files?.count { it.id in selectedIds && !it.requiresWebFallback } ?: 0
                     when {
@@ -675,6 +702,32 @@ internal object CloudDrivePluginSheet {
                                 startResolve()
                             }
                         }
+                    }
+                    if (hasPcPeer && !downloading) {
+                        PocketLinkSecondaryButton(
+                            label = if (pcOffloading) s("正在提交至电脑代下…", "Submitting to PC…")
+                            else s("交给电脑高速代下", "Offload to PC (17 Drives)"),
+                            enabled = !pcOffloading,
+                            onClick = {
+                                val urlPart = linkState.text.toString().trim()
+                                val pwdPart = pwdState.text.toString().trim()
+                                if (urlPart.isEmpty()) {
+                                    error = s("请先粘贴网盘分享链接", "Paste a cloud-drive link first")
+                                    return@PocketLinkSecondaryButton
+                                }
+                                val raw = if (pwdPart.isNotEmpty() && !urlPart.contains(pwdPart)) {
+                                    "$urlPart 提取码:$pwdPart"
+                                } else urlPart
+                                pcOffloading = true
+                                error = ""
+                                pcOffloadNotice = ""
+                                LumaLinkManager.submitRemoteDownload(a, "cloud", raw, "", "", false) { ok, _, msg ->
+                                    pcOffloading = false
+                                    if (ok) pcOffloadNotice = msg else error = msg
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }

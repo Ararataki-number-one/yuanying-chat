@@ -3,6 +3,7 @@ package local.pocketchat;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -71,6 +72,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private CefriumBrowser browser;
   private LumaProxyTunnel tunnel;
   private String currentUrl = "";
+  private String currentPageTitle = "";
   private String routeBadgeText = "正在连接线路…";
   private volatile boolean destroyed;
 
@@ -80,6 +82,17 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private EditText addressInput;
   private ProgressBar progressBar;
   private TextView statusBanner;
+  private LinearLayout inboxCapsule;
+  private TextView inboxLabel;
+  private Button openInboxBtn;
+  private Button closeInboxBtn;
+  private LumaLinkProtocol.InboxItem activeInboxItem;
+  private final SyncedWorkbenchStore.InboxListener inboxListener = scope -> {
+    if (destroyed || syncUuid.isEmpty()) return;
+    if (syncUuid.equals(scope)) {
+      main.post(this::refreshScopedInboxCapsule);
+    }
+  };
 
   static boolean isRunning(String syncUuid) {
     if (syncUuid == null) return false;
@@ -120,6 +133,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     AppLockManager.applyPrivacyWindowFlag(this);
     handleBack(this::handleBackPress);
     buildChrome();
+    SyncedWorkbenchStore.addInboxListener(inboxListener);
     loadIntentTarget(getIntent());
   }
 
@@ -181,6 +195,39 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     statusBanner.setPadding(dp(14), dp(6), dp(14), dp(6));
     statusBanner.setVisibility(View.GONE);
     root.addView(statusBanner, new LinearLayout.LayoutParams(-1, -2));
+
+    // Scoped anti-collision PC inbox floating capsule (NEVER writes Android global clipboard!)
+    inboxCapsule = DesignUi.row(this);
+    inboxCapsule.setGravity(Gravity.CENTER_VERTICAL);
+    inboxCapsule.setBaselineAligned(false);
+    inboxCapsule.setPadding(dp(12), dp(8), dp(10), dp(8));
+    inboxLabel = ReferenceUi.crisp(ReferenceUi.workspaceText(this, "", 13, DesignUi.TEXT, true));
+    inboxLabel.setSingleLine(true);
+    inboxLabel.setEllipsize(TextUtils.TruncateAt.END);
+    inboxCapsule.addView(inboxLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+
+    openInboxBtn = compactActionButton("一键打开", true, this::openActiveInboxItem);
+    openInboxBtn.setMinHeight(dp(32));
+    LinearLayout.LayoutParams openLp = new LinearLayout.LayoutParams(-2, -2);
+    openLp.leftMargin = dp(8);
+    inboxCapsule.addView(openInboxBtn, openLp);
+
+    closeInboxBtn = compactActionButton("×", false, this::dismissActiveInboxItem);
+    closeInboxBtn.setContentDescription("关闭来自电脑的消息");
+    closeInboxBtn.setPadding(0, 0, 0, 0);
+    closeInboxBtn.setMinHeight(dp(32));
+    closeInboxBtn.setMinWidth(dp(32));
+    LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(-2, -2);
+    closeLp.leftMargin = dp(6);
+    inboxCapsule.addView(closeInboxBtn, closeLp);
+
+    LinearLayout.LayoutParams capLp = new LinearLayout.LayoutParams(-1, -2);
+    capLp.leftMargin = dp(12);
+    capLp.rightMargin = dp(12);
+    capLp.topMargin = dp(6);
+    capLp.bottomMargin = dp(4);
+    inboxCapsule.setVisibility(View.GONE);
+    root.addView(inboxCapsule, capLp);
 
     webContainer = new FrameLayout(this);
     webContainer.setBackgroundColor(DesignUi.BG);
@@ -288,7 +335,10 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     }
     String startUrl = resolveStartUrl(explicitUrl);
     currentUrl = startUrl;
+    currentPageTitle = record.name;
+    SyncedWorkbenchStore.registerLiveTab(syncUuid, record.name, currentPageTitle, currentUrl, true);
     addressInput.setText(startUrl);
+    refreshScopedInboxCapsule();
     setupTunnelAndBrowser(startUrl);
   }
 
@@ -425,6 +475,9 @@ public final class SyncedBrowserActivity extends ThemedActivity {
           main.post(() -> {
             if (destroyed || url == null) return;
             currentUrl = url;
+            if (record != null) {
+              SyncedWorkbenchStore.registerLiveTab(syncUuid, record.name, currentPageTitle, currentUrl, true);
+            }
             if (!addressInput.isFocused()) addressInput.setText(url);
           });
         }
@@ -449,8 +502,10 @@ public final class SyncedBrowserActivity extends ThemedActivity {
           main.post(() -> {
             if (destroyed || record == null) return;
             if (title != null && !title.trim().isEmpty()) {
-              String pageTitle = record.name + " · " + title.trim();
+              currentPageTitle = title.trim();
+              String pageTitle = record.name + " · " + currentPageTitle;
               titleView.setText(pageTitle);
+              SyncedWorkbenchStore.registerLiveTab(syncUuid, record.name, currentPageTitle, currentUrl, true);
             }
           });
         }
@@ -550,6 +605,67 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     }
   }
 
+  @Override protected void onAppearanceChanged() {
+    super.onAppearanceChanged();
+    if (inboxCapsule != null) styleInboxCapsule();
+  }
+
+  private void styleInboxCapsule() {
+    // Keep literal surface/ink pairs together. tone() maps #1e293b to the primary text role.
+    boolean dark = AppAppearance.dark();
+    boolean warm = AppAppearance.warm();
+    int fill = dark ? 0xff1e2430 : warm ? 0xfff5ece0 : 0xffeaf3ff;
+    int stroke = dark ? 0xff4b5568 : warm ? 0xff9b8470 : 0xff8a8a94;
+    int ink = dark ? 0xfff5f7fa : warm ? 0xff1c1712 : 0xff111827;
+    GradientDrawable card = new GradientDrawable();
+    card.setCornerRadius(dp(16));
+    card.setColor(fill);
+    card.setStroke(dp(1), stroke);
+    inboxCapsule.setBackground(card);
+    inboxLabel.setTextColor(ink);
+    int action = warm ? 0xff8c4918 : 0xff0068d9;
+    openInboxBtn.setBackground(new ReferenceSurfaces.AdaptiveSurface(this, 18, action, action));
+    openInboxBtn.setTextColor(0xffffffff);
+    closeInboxBtn.setBackground(new ReferenceSurfaces.AdaptiveSurface(this, 18, fill, fill, stroke, stroke));
+    closeInboxBtn.setTextColor(ink);
+  }
+
+  private void refreshScopedInboxCapsule() {
+    if (destroyed || syncUuid.isEmpty() || inboxCapsule == null) return;
+    LumaLinkProtocol.InboxItem item = SyncedWorkbenchStore.latestForEnv(syncUuid);
+    activeInboxItem = item;
+    if (item == null) {
+      inboxCapsule.setVisibility(View.GONE);
+      return;
+    }
+    styleInboxCapsule();
+    String display = item.title.isEmpty() ? item.content : item.title;
+    if (display.length() > 38) display = display.substring(0, 38) + "…";
+    String labelText = "来自电脑 · " + display;
+    inboxLabel.setText(labelText);
+    inboxCapsule.setVisibility(View.VISIBLE);
+  }
+
+  private void openActiveInboxItem() {
+    LumaLinkProtocol.InboxItem item = activeInboxItem;
+    if (item == null) return;
+    if ("url".equals(item.kind) || BrowserAddressPolicy.allowed(item.content)) {
+      navigateUserInput(item.content);
+    } else {
+      showBanner("来自电脑的定向文本：" + item.content);
+    }
+    dismissActiveInboxItem();
+  }
+
+  private void dismissActiveInboxItem() {
+    LumaLinkProtocol.InboxItem item = activeInboxItem;
+    activeInboxItem = null;
+    if (inboxCapsule != null) inboxCapsule.setVisibility(View.GONE);
+    if (item != null && !syncUuid.isEmpty()) {
+      SyncedWorkbenchStore.dismissForEnv(syncUuid, item.id);
+    }
+  }
+
   private void showBanner(String msg) {
     if (msg == null || msg.trim().isEmpty()) {
       statusBanner.setVisibility(View.GONE);
@@ -574,6 +690,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
 
   @Override protected void onResume() {
     super.onResume();
+    refreshScopedInboxCapsule();
     if (browser != null) {
       try { browser.onResume(); } catch (RuntimeException ignored) {}
     }
@@ -591,7 +708,11 @@ public final class SyncedBrowserActivity extends ThemedActivity {
 
   @Override protected void onDestroy() {
     destroyed = true;
-    if (!syncUuid.isEmpty()) LIVE.remove(syncUuid, this);
+    SyncedWorkbenchStore.removeInboxListener(inboxListener);
+    if (!syncUuid.isEmpty()) {
+      LIVE.remove(syncUuid, this);
+      SyncedWorkbenchStore.unregisterLiveTab(syncUuid);
+    }
     teardownSession();
     io.shutdownNow();
     super.onDestroy();

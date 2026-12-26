@@ -1,5 +1,8 @@
 package local.pocketchat;
 
+import static local.pocketchat.SyncedPayloadSlots.legacySecretSlotKey;
+import static local.pocketchat.SyncedPayloadSlots.secretSlotKey;
+
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -165,17 +168,6 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
     return "profile-pc-" + clean;
   }
 
-  private static String secretSlotKey(String syncUuid) {
-    String hex = Sha256.hex((syncUuid == null ? "" : syncUuid).getBytes(StandardCharsets.UTF_8));
-    StringBuilder alpha = new StringBuilder(31);
-    alpha.append("pc-env-");
-    for (int i = 0; i < 24 && i < hex.length(); i++) {
-      char c = hex.charAt(i);
-      alpha.append(c >= '0' && c <= '9' ? (char) ('g' + (c - '0')) : c);
-    }
-    return alpha.toString();
-  }
-
   private SecretStore secrets() {
     return new SecretStore(appContext);
   }
@@ -323,15 +315,14 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   JSONObject loadPayload(String syncUuid) {
     if (syncUuid == null || syncUuid.trim().isEmpty()) return null;
     synchronized (lock) {
-      byte[] raw = null;
+      String uuid = syncUuid.trim();
+      SecretStore store = secrets();
       try {
-        raw = secrets().get(secretSlotKey(syncUuid.trim()));
-        if (raw == null || raw.length == 0) return null;
-        return new JSONObject(new String(raw, StandardCharsets.UTF_8));
+        byte[] raw = store.get(secretSlotKey(uuid));
+        if (raw == null) raw = store.get(legacySecretSlotKey(uuid));
+        return SyncedPayloadSlots.decodeOwned(uuid, raw);
       } catch (Exception ignored) {
         return null;
-      } finally {
-        if (raw != null) Arrays.fill(raw, (byte) 0);
       }
     }
   }
@@ -428,7 +419,12 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
     String key = syncUuid.trim();
     synchronized (lock) {
       getWritableDatabase().delete(TABLE, "sync_uuid=?", new String[]{key});
-      try { secrets().remove(secretSlotKey(key)); } catch (Exception ignored) {}
+      SecretStore store = secrets();
+      try { store.remove(secretSlotKey(key)); } catch (Exception ignored) {}
+      try {
+        String legacy = legacySecretSlotKey(key);
+        if (SyncedPayloadSlots.decodeOwned(key, store.get(legacy)) != null) store.remove(legacy);
+      } catch (Exception ignored) {}
       deleteProfileDirectorySafe(profileNameFor(key));
     }
   }

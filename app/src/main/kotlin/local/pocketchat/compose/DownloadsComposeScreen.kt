@@ -335,6 +335,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
     private var viewed = ""
     private var page by mutableStateOf<DownloadDisplayCache.Page?>(null)
     private var notice by mutableStateOf("")
+    private var infoNotice by mutableStateOf("")
     private var readFailed by mutableStateOf(false)
     private var navigation by mutableIntStateOf(0)
     private val collection = DownloadCollectionSession.get(host).files
@@ -712,6 +713,19 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             if (collecting) item("selectionBar", contentType = "selectionBar") {
                 Box(Modifier.padding(bottom = 8.dp)) { SelectionBar(s, files) { review = true } }
             }
+            if (infoNotice.isNotEmpty()) item("infoNotice", contentType = "infoNotice") {
+                Box(Modifier.padding(bottom = 10.dp)) {
+                    GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
+                        GlasmioListRow(
+                            infoNotice,
+                            systemName = "desktopcomputer",
+                            onClick = { infoNotice = "" },
+                            showTopSeparator = false,
+                            showDisclosure = false,
+                        )
+                    }
+                }
+            }
             if (notice.isNotEmpty()) item("notice", contentType = "notice") {
                 Box(Modifier.padding(bottom = 10.dp)) {
                     GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
@@ -811,7 +825,8 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         // Single hoisted overflow menu (only expanded when user taps '···')
         val menuModel = activeMenuModel ?: lastMenuModel
         if (menuModel != null) {
-            val itemCount = if (menuModel.saved) 4 else if (menuModel.controllable) 3 else 1
+            val hasPcPeer = LumaLinkStore.hasTrustedPeers(host)
+            val itemCount = if (menuModel.saved) (if (hasPcPeer) 5 else 4) else if (menuModel.controllable) 3 else 1
             GlasmioMenu(
                 expanded = activeMenuModel != null,
                 onExpandedChange = { if (!it) activeMenuModel = null },
@@ -819,12 +834,34 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                 externalAnchorBounds = menuAnchorBounds,
                 keepAnchorVisible = true,
                 morphFromAnchor = false,
-                menuWidth = 176.dp,
+                menuWidth = if (hasPcPeer) 184.dp else 176.dp,
                 expandFromAnchor = Alignment.End,
                 anchor = {},
             ) { backdrop, close ->
                 val targetRow = rowByKey[menuModel.key]
                 if (menuModel.saved) {
+                    if (hasPcPeer) {
+                        GlasmioMenuItem(s("发到电脑", "Send to PC"), {
+                            close()
+                            targetRow?.let { row ->
+                                useFile(row) { savedRow ->
+                                    notice = ""
+                                    infoNotice = s("正在加密发往电脑…", "Sending to PC…")
+                                    LumaLinkManager.sendDownloadedFileToPc(
+                                        host, "", savedRow, LumaLinkProtocol.SCOPE_WORKBENCH
+                                    ) { ok, _, msg ->
+                                        if (ok) {
+                                            infoNotice = msg
+                                            notice = ""
+                                        } else {
+                                            infoNotice = ""
+                                            notice = msg
+                                        }
+                                    }
+                                }
+                            }
+                        }, systemName = "desktopcomputer", backdrop = backdrop)
+                    }
                     GlasmioMenuItem(s("分享", "Share"), {
                         close()
                         targetRow?.let { row -> useFile(row) { SavedFileActions.share(host, it) } }

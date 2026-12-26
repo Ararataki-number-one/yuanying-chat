@@ -411,8 +411,8 @@ internal object SettingsComposeSheets {
                 onDismissRequest = { showNotes = false },
                 title = "PocketChat $version",
                 message = s(
-                    "LumaBrowse × PocketChat 双端互联 Phase 1 正式上线：接入 Iroh 1.7 端到端加密节点与扫码配对；首页新增「本机环境｜电脑互通」双栏（原 8 个本机环境 100% 保留不变，电脑同步环境独立动态隔离不限数量）；支持电脑同 IP 代理隧道、防撞号接力、2FA 账号库冲突副本同步与标准 age 离线跨端加密包互导。",
-                    "LumaBrowse × PocketChat Device Link Phase 1: Iroh 1.7 encrypted P2P node & QR pairing, isolated Local Spaces | PC Link home switcher (preserving all 8 local spaces untouched while supporting unlimited synced PC profiles), PC same-IP proxy tunnel, anti-collision handoff, 2FA vault sync with conflict copies, and standard age offline bundle transfer."
+                    "LumaBrowse × PocketChat 工作台大互通 Phase 2 上线：新增 /lumapocket/blob/1 零新库大文件断点续传通道（强制 SHA-256 校验直存下载中心）；组件市场上架第 7 款按需插件「电脑代下与快传」（保持工作台默认 0 预装），支持视频与 17 家网盘交给电脑高速代下、下载中心单文件发到电脑、Bento 便签/网盘收藏/工具卡双向同步、环境防串号定向投送胶囊及实时标签上报。",
+                    "LumaBrowse × PocketChat Workbench Interop Phase 2: /lumapocket/blob/1 resumable SHA-256 file transfer (zero new native libraries), 7th on-demand .pcplugin 'PC Remote Transfer' (0-preinstalled preserved), video/17-drive PC offload, Downloads send-to-PC, bidirectional Bento memo/bookmark/tool sync, anti-collision scoped inbox capsules, and live synced tabs reporting."
                 ),
                 buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
             )

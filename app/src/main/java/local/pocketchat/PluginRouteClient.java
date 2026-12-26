@@ -333,6 +333,18 @@ final class PluginRouteClient {
       String requestedName,
       String mime,
       String sourceUrl) throws IOException {
+    return saveLocalFileToDownloadsWithSource(context, slot, localFile, requestedName, mime, sourceUrl, null);
+  }
+
+  /** Publishes a local file to Downloads with an optional cross-device source label (e.g. {@code 来自电脑 · 工作台}). */
+  static JSONObject saveLocalFileToDownloadsWithSource(
+      Context context,
+      int slot,
+      File localFile,
+      String requestedName,
+      String mime,
+      String sourceUrl,
+      String sourceLabel) throws IOException {
     if (localFile == null || !localFile.isFile()) {
       throw new IOException("输出文件不存在，无法保存至下载中心");
     }
@@ -340,7 +352,7 @@ final class PluginRouteClient {
     String resolvedMime = DownloadFileFormat.mimeForName(cleanName, mime, ext -> "");
     BrowserDownloadTransfer.Result result = new BrowserDownloadTransfer.Result(
         localFile, sourceUrl == null ? "" : sourceUrl, "", resolvedMime, localFile.length());
-    return saveLocalFileToDownloads(context, slot, result, cleanName, () -> true);
+    return saveLocalFileToDownloads(context, slot, result, cleanName, () -> true, sourceLabel);
   }
 
   private static JSONObject saveLocalFileToDownloads(
@@ -349,6 +361,16 @@ final class PluginRouteClient {
       BrowserDownloadTransfer.Result result,
       String requestedName,
       java.util.function.BooleanSupplier valid) throws IOException {
+    return saveLocalFileToDownloads(context, slot, result, requestedName, valid, null);
+  }
+
+  private static JSONObject saveLocalFileToDownloads(
+      Context context,
+      int slot,
+      BrowserDownloadTransfer.Result result,
+      String requestedName,
+      java.util.function.BooleanSupplier valid,
+      String sourceLabel) throws IOException {
     int safeSlot = Math.max(0, Math.min(Profiles.MAX - 1, slot));
     Context profileCtx = Profiles.context(context, safeSlot);
     EnvironmentSpec.Identity owner = null;
@@ -356,7 +378,7 @@ final class PluginRouteClient {
       owner = ProfileCatalog.get(context).identity(safeSlot);
     } catch (IOException ignored) {}
     BrowserDownloadStore store = new BrowserDownloadStore(profileCtx);
-    return store.save(result, requestedName, valid, UUID.randomUUID().toString(), owner);
+    return store.save(result, requestedName, valid, UUID.randomUUID().toString(), owner, sourceLabel);
   }
 
   static String pickFileName(String requested, String disposition, String finalUrl, String mime) {

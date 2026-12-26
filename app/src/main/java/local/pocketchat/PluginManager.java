@@ -137,7 +137,7 @@ final class PluginManager {
           String json = resp.text();
           PluginManifest.Catalog parsed = PluginManifest.parseCatalog(json);
           if (!parsed.plugins.isEmpty()) {
-            cachedCatalog = parsed;
+            cachedCatalog = PluginManifest.mergeCatalogs(readBundledMirrorCatalog(), parsed);
             remoteCatalogRefreshed = true;
             try {
               File parent = catalogCacheFile.getParentFile();
@@ -351,20 +351,22 @@ final class PluginManager {
     });
   }
 
-  private PluginManifest.Catalog readOfflineCatalog() {
+  private PluginManifest.Catalog readBundledMirrorCatalog() {
     byte[] mirror = readMirrorAsset("catalog.json");
-    PluginManifest.Catalog mirrorCat = null;
     if (mirror != null && mirror.length > 0) {
       try {
-        mirrorCat = PluginManifest.parseCatalog(new String(mirror, StandardCharsets.UTF_8));
+        return PluginManifest.parseCatalog(new String(mirror, StandardCharsets.UTF_8));
       } catch (IOException ignored) {}
     }
+    return null;
+  }
+
+  private PluginManifest.Catalog readOfflineCatalog() {
+    PluginManifest.Catalog mirrorCat = readBundledMirrorCatalog();
     if (catalogCacheFile.isFile()) {
       try (InputStream in = new java.io.FileInputStream(catalogCacheFile)) {
         PluginManifest.Catalog cached = PluginManifest.parseCatalog(J.text(in, PluginManifest.MAX_CATALOG_BYTES));
-        if (mirrorCat == null || cached.plugins.size() >= mirrorCat.plugins.size()) {
-          return cached;
-        }
+        return PluginManifest.mergeCatalogs(mirrorCat, cached);
       } catch (IOException ignored) {}
     }
     if (mirrorCat != null) return mirrorCat;

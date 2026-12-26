@@ -124,6 +124,10 @@ final class LumaLinkStore {
     }
   }
 
+  static boolean hasTrustedPeers(Context context) {
+    return !listTrustedPeers(context).isEmpty();
+  }
+
   static TrustedPeer findPeer(Context context, String nodeId) {
     if (nodeId == null) return null;
     synchronized (LOCK) {

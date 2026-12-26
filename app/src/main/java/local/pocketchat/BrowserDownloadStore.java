@@ -68,14 +68,17 @@ final class BrowserDownloadStore {
     return save(result,requested,valid,UUID.randomUUID().toString(),null);
   }
   JSONObject save(BrowserDownloadTransfer.Result result,String requested,BooleanSupplier valid,String id,EnvironmentSpec.Identity owner)throws IOException {
+    return save(result,requested,valid,id,owner,null);
+  }
+  JSONObject save(BrowserDownloadTransfer.Result result,String requested,BooleanSupplier valid,String id,EnvironmentSpec.Identity owner,String sourceLabel)throws IOException {
     Target target=create(requested,result.mime);boolean[] entered={false};
-    try{return SavedFileDeletion.lease(context,target.uri,()->{entered[0]=true;return saveOwned(target,result,valid,id,owner);});}
+    try{return SavedFileDeletion.lease(context,target.uri,()->{entered[0]=true;return saveOwned(target,result,valid,id,owner,sourceLabel);});}
     catch(IOException failed){throw failed;}
     catch(Exception failed){throw new IOException("下载保存未完成，请在下载中心核对",failed);}
     finally{if(!entered[0])target.abort();}
   }
   /** Caller retains the same URI publication lease through library confirmation or rollback. */
-  private JSONObject saveOwned(Target target,BrowserDownloadTransfer.Result result,BooleanSupplier valid,String id,EnvironmentSpec.Identity owner)throws Exception {
+  private JSONObject saveOwned(Target target,BrowserDownloadTransfer.Result result,BooleanSupplier valid,String id,EnvironmentSpec.Identity owner,String sourceLabel)throws Exception {
     DownloadLibrary library=null;JSONObject row=new JSONObject();boolean indexAttempted=false;File receipt=null;
     try{
       library=DownloadLibrary.get(context);
@@ -86,6 +89,7 @@ final class BrowserDownloadStore {
           ||owner.generation!=environment.optInt("generation")))throw new IOException("下载环境已变化，文件未保存");
       row.put("slot",slot);row.put("id",id);row.put("state","saved");row.put("name",target.name);row.put("mime",result.mime);row.put("uri",target.uri.toString());row.put("location",target.location);
       row.put("environmentId",environment.optString("environmentId"));row.put("environmentGeneration",environment.optInt("generation"));row.put("environmentName",environment.optString("name"));
+      if(sourceLabel!=null&&!sourceLabel.trim().isEmpty())row.put("sourceLabel",sourceLabel.trim());
       MessageDigest digest=DownloadPublicationJournal.sha256();long bytes=0;
       try(InputStream in=new FileInputStream(result.file);OutputStream out=target.output()){
         byte[] buffer=new byte[65536];int count;
