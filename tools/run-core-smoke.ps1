@@ -83,6 +83,7 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\PluginStore.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\CloudDriveResolver.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\MediaLinkResolver.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\CloudSyncClient.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\AgeV1Codec.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LumaLinkProtocol.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\BlobTicketRegistry.java" `
@@ -94,7 +95,8 @@ try {
         "$RepoRoot\tests\browser-runtime\PluginSystemTest.java" `
         "$RepoRoot\tests\browser-runtime\AgeV1CodecTest.java" `
         "$RepoRoot\tests\browser-runtime\LumaLinkProtocolTest.java" `
-        "$RepoRoot\tests\browser-runtime\Phase2SyncProtocolTest.java"
+        "$RepoRoot\tests\browser-runtime\Phase2SyncProtocolTest.java" `
+        "$RepoRoot\tests\browser-runtime\Phase3SyncCloudTest.java"
     if ($LASTEXITCODE -ne 0) { throw "javac 失败 ($LASTEXITCODE)" }
 
     foreach ($cls in @(
@@ -106,6 +108,7 @@ try {
         'local.pocketchat.AgeV1CodecTest',
         'local.pocketchat.LumaLinkProtocolTest',
         'local.pocketchat.Phase2SyncProtocolTest',
+        'local.pocketchat.Phase3SyncCloudTest',
         'local.pocketchat.AppearanceColorsTest',
         'local.pocketchat.AppearancePaletteTest'
     )) {

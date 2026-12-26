@@ -119,6 +119,8 @@ internal object LumaLinkNode {
 
     // Never log arbitrary method strings supplied by a peer.
     private val loggableRpcMethods = setOf(
+        LumaLinkProtocol.METHOD_PC_CONTROL,
+        LumaLinkProtocol.METHOD_APOLLO_INFO,
         LumaLinkProtocol.METHOD_DEVICE_INFO,
         LumaLinkProtocol.METHOD_ENV_LIST,
         LumaLinkProtocol.METHOD_ENV_PULL,

@@ -84,6 +84,8 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private TextView statusBanner;
   private LinearLayout inboxCapsule;
   private TextView inboxLabel;
+  private final java.util.List<Button> secondaryButtons = new java.util.ArrayList<>();
+  private Button pushBtn;
   private Button openInboxBtn;
   private Button closeInboxBtn;
   private LumaLinkProtocol.InboxItem activeInboxItem;
@@ -175,7 +177,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     Button vaultBtn = compactActionButton("2FA", false, this::openSyncedVault);
     header.addView(vaultBtn, new LinearLayout.LayoutParams(-2, dp(36)));
 
-    Button pushBtn = compactActionButton("回传", true, this::pushBackToPc);
+    pushBtn = compactActionButton("回传", true, this::pushBackToPc);
     LinearLayout.LayoutParams pushLp = new LinearLayout.LayoutParams(-2, dp(36));
     pushLp.leftMargin = dp(6);
     header.addView(pushBtn, pushLp);
@@ -298,6 +300,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       btn.setTextColor(AppAppearance.warm() ? 0xfffffdf9 : 0xffffffff);
       btn.setBackground(new ReferenceSurfaces.AdaptiveSurface(this, 18, fill, fill, 0, 0));
     } else {
+      secondaryButtons.add(btn);
       btn.setTextColor(DesignUi.TEXT);
       int lightFill = AppAppearance.warm() ? 0xfff3ece1 : 0xfff2f3f7;
       int lightStroke = AppAppearance.warm() ? 0xff9b8470 : 0xff8a8a94;
@@ -615,7 +618,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     boolean dark = AppAppearance.dark();
     boolean warm = AppAppearance.warm();
     int fill = dark ? 0xff1e2430 : warm ? 0xfff5ece0 : 0xffeaf3ff;
-    int stroke = dark ? 0xff4b5568 : warm ? 0xff9b8470 : 0xff8a8a94;
+    int stroke = dark ? 0xff80808c : warm ? 0xff89715b : 0xff797984;
     int ink = dark ? 0xfff5f7fa : warm ? 0xff1c1712 : 0xff111827;
     GradientDrawable card = new GradientDrawable();
     card.setCornerRadius(dp(16));
@@ -624,10 +627,23 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     inboxCapsule.setBackground(card);
     inboxLabel.setTextColor(ink);
     int action = warm ? 0xff8c4918 : 0xff0068d9;
-    openInboxBtn.setBackground(new ReferenceSurfaces.AdaptiveSurface(this, 18, action, action));
-    openInboxBtn.setTextColor(0xffffffff);
-    closeInboxBtn.setBackground(new ReferenceSurfaces.AdaptiveSurface(this, 18, fill, fill, stroke, stroke));
-    closeInboxBtn.setTextColor(ink);
+    for (Button button : new Button[]{pushBtn, openInboxBtn}) {
+      GradientDrawable surface = new GradientDrawable();
+      surface.setCornerRadius(dp(18));
+      surface.setColor(action);
+      button.setBackgroundTintList(null);
+      button.setBackground(surface);
+      button.setTextColor(0xffffffff);
+    }
+    for (Button button : secondaryButtons) {
+      GradientDrawable surface = new GradientDrawable();
+      surface.setCornerRadius(dp(18));
+      surface.setStroke(dp(1), stroke);
+      surface.setColor(button == closeInboxBtn ? fill : dark ? 0xff2a2a2f : warm ? 0xfff3ece1 : 0xfff2f3f7);
+      button.setBackgroundTintList(null);
+      button.setBackground(surface);
+      button.setTextColor(ink);
+    }
   }
 
   private void refreshScopedInboxCapsule() {
@@ -690,6 +706,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
 
   @Override protected void onResume() {
     super.onResume();
+    if (inboxCapsule != null) styleInboxCapsule();
     refreshScopedInboxCapsule();
     if (browser != null) {
       try { browser.onResume(); } catch (RuntimeException ignored) {}

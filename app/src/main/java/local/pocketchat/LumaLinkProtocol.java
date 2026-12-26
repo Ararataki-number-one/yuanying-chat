@@ -80,6 +80,109 @@ final class LumaLinkProtocol {
   static final String CAP_VAULT_SYNC = "vault_sync";
   static final String CAP_REMOTE_DOWNLOAD = "remote_download";
   static final String CAP_FILE_TRANSFER = "file_transfer";
+  static final String METHOD_PC_CONTROL = "pc.control";
+  static final String METHOD_APOLLO_INFO = "companion.apollo_info";
+
+  static JSONObject buildPcControlParams(String action, long profileId, String syncUuid, String proxy, String layout) {
+    return J.obj("action", action, "profileId", profileId, "syncUuid", syncUuid == null ? "" : syncUuid,
+        "proxy", proxy == null ? "" : proxy, "layout", layout == null || layout.isEmpty() ? "grid" : layout);
+  }
+
+  static JSONObject buildApolloInfoParams() { return new JSONObject(); }
+
+  static final class PcControlProfile {
+    final long profileId;
+    final String syncUuid, name, group, proxySummary, activeUrl;
+    final boolean running, syncToPhone;
+    final int tabCount;
+
+    PcControlProfile(JSONObject o) {
+      profileId = o.optLong("profileId", 0L);
+      syncUuid = o.optString("syncUuid", "");
+      name = o.optString("name", "");
+      group = o.optString("group", "");
+      proxySummary = o.optString("proxySummary", "");
+      activeUrl = o.optString("activeUrl", "");
+      running = o.optBoolean("running", false);
+      syncToPhone = o.optBoolean("syncToPhone", false);
+      tabCount = o.optInt("tabCount", 0);
+    }
+  }
+
+  static final class PcControlResult {
+    final String message;
+    final List<PcControlProfile> profiles;
+    final int runningCount, totalCount;
+    private final boolean hasProfiles;
+
+    PcControlResult(JSONObject o) {
+      message = o.optString("message", "");
+      hasProfiles = o.has("profiles");
+      JSONArray rows = o.optJSONArray("profiles");
+      if (rows == null) rows = o.optJSONArray("windows");
+      List<PcControlProfile> items = new ArrayList<>();
+      int count = 0;
+      for (int i = 0; rows != null && i < rows.length(); i++) {
+        JSONObject row = rows.optJSONObject(i);
+        if (row == null) continue;
+        PcControlProfile item = new PcControlProfile(row);
+        items.add(item);
+        if (item.running) count++;
+      }
+      profiles = java.util.Collections.unmodifiableList(items);
+      runningCount = o.optInt("runningCount", count);
+      totalCount = o.has("totalProfiles") ? o.optInt("totalProfiles") : o.optInt("totalCount", items.size());
+    }
+
+    boolean updatesWindows(String action) {
+      return "status".equals(action) || hasProfiles;
+    }
+  }
+
+  static final class ApolloCompanionInfo {
+    final boolean installed, running, virtualDisplayRecommended;
+    final String serviceName, version, webUiUrl, downloadUrl, artemisDownloadUrl, moonlightDownloadUrl, guidance;
+    final int httpsPort, httpPort;
+    final List<String> hostAddresses, apps;
+
+    ApolloCompanionInfo(JSONObject o) {
+      installed = o.optBoolean("installed", false);
+      running = o.optBoolean("running", false);
+      virtualDisplayRecommended = o.optBoolean("virtualDisplayRecommended", false);
+      serviceName = o.optString("serviceName", "");
+      version = o.optString("version", "");
+      webUiUrl = o.optString("webUiUrl", "");
+      downloadUrl = o.optString("downloadUrl", "");
+      artemisDownloadUrl = o.optString("artemisDownloadUrl", "");
+      moonlightDownloadUrl = o.optString("moonlightDownloadUrl", "");
+      guidance = o.optString("guidance", "");
+      httpsPort = o.optInt("httpsPort", 47984);
+      httpPort = o.optInt("httpPort", 47989);
+      hostAddresses = stringList(o.optJSONArray("hostAddresses"));
+      apps = appNames(o.optJSONArray("apps"));
+    }
+  }
+
+  private static List<String> appNames(JSONArray rows) {
+    List<String> names = new ArrayList<>();
+    for (int i = 0; rows != null && i < rows.length(); i++) {
+      if (rows.isNull(i)) continue;
+      JSONObject app = rows.optJSONObject(i);
+      String name = app == null ? rows.optString(i, "").trim() : app.optString("name", "").trim();
+      if (!name.isEmpty()) names.add(name);
+    }
+    return java.util.Collections.unmodifiableList(names);
+  }
+
+  private static List<String> stringList(JSONArray rows) {
+    List<String> values = new ArrayList<>();
+    for (int i = 0; rows != null && i < rows.length(); i++) {
+      String value = rows.optString(i, "").trim();
+      if (!value.isEmpty()) values.add(value);
+    }
+    return java.util.Collections.unmodifiableList(values);
+  }
+
   static final String CAP_BENTO_SYNC = "bento_sync";
 
   static final String SCOPE_CLIPBOARD = "clipboard";
@@ -361,12 +464,15 @@ final class LumaLinkProtocol {
     caps.put(CAP_REMOTE_DOWNLOAD);
     caps.put(CAP_FILE_TRANSFER);
     caps.put(CAP_BENTO_SYNC);
+    caps.put("pc_control");
+    caps.put("apollo_companion");
+    caps.put("cloud_sync_age");
     return J.obj(
         "nodeId", nodeId == null ? "" : nodeId,
         "deviceName", deviceName == null ? "PocketChat Android" : deviceName,
         "platform", PLATFORM_ANDROID,
         "appName", APP_NAME,
-        "appVersion", appVersion == null ? "4.6.0" : appVersion,
+        "appVersion", appVersion == null ? "4.7.0" : appVersion,
         "protocolVersion", PROTOCOL_VERSION,
         "capabilities", caps);
   }

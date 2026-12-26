@@ -308,8 +308,25 @@ internal object DeviceLinkComposeSheets {
                 }
 
                 // Quick Sync Data & Offline Bundle Section
+                var cloudStatus by remember { mutableStateOf("未配置 · 可选异地加密备份") }
+                LaunchedEffect(tick) {
+                    CloudSyncManager.readSettings(activity) { ok, saved, message ->
+                        if (!ok) cloudStatus = message
+                        else if (saved != null) {
+                            val provider = if (saved.config.provider == CloudSyncClient.PROVIDER_S3) "S3 / R2" else "WebDAV"
+                            cloudStatus = listOf("已配置", provider, saved.lastSummary).filter { it.isNotBlank() }.joinToString(" · ")
+                        }
+                    }
+                }
                 PocketSheetGroupTitle(t("互通数据与离线兜底", "Synced data & offline fallback"))
                 PocketSheetGroupedList {
+                    GlasmioListRow(
+                        title = t("零知识云同步（WebDAV / S3 · R2）", "Encrypted sync · WebDAV / S3 / R2"),
+                        subtitle = cloudStatus,
+                        systemName = "lock.shield",
+                        showTopSeparator = false,
+                        onClick = { CloudSyncComposeSheet.show(activity) },
+                    )
                     GlasmioListRow(
                         title = t("跨端同步账号与 2FA 库", "Synced accounts & 2FA"),
                         subtitle = t(
@@ -317,7 +334,7 @@ internal object DeviceLinkComposeSheets {
                             "$vaultCount credentials · $syncedEnvCount synced PC spaces"
                         ),
                         systemName = "lock.shield",
-                        showTopSeparator = false,
+                        showTopSeparator = true,
                         onClick = {
                             close()
                             showSyncedVaultSheet(activity, null)

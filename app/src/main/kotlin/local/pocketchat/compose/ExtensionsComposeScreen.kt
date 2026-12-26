@@ -173,6 +173,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         when (m.kind) {
             PluginManifest.KIND_CLOUD_DRIVE -> CloudDrivePluginSheet.show(host, plugin, initialInput = prefillText)
             PluginManifest.KIND_VIDEO_DOWNLOADER -> VideoDownloaderPluginSheet.show(host, plugin, initialInput = prefillText)
+            PluginManifest.KIND_PC_REMOTE_DESKTOP -> PcRemoteDesktopSheet.show(host)
             PluginManifest.KIND_PC_REMOTE_TRANSFER -> PcRemoteTransferSheet.show(host, plugin, initialInput = prefillText)
             PluginManifest.KIND_WIDGET_MEMO -> showMemoEditorSheet(plugin)
             PluginManifest.KIND_WIDGET_NOTE -> showNoteEditorSheet(plugin)
@@ -898,7 +899,9 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         val filteredCatalog = remember(catalog, marketCategory) {
             when (marketCategory) {
                 PluginManifest.CAT_DOWNLOAD -> catalog.plugins.filter { it.category == PluginManifest.CAT_DOWNLOAD }
-                PluginManifest.CAT_WIDGET -> catalog.plugins.filter { it.category == PluginManifest.CAT_WIDGET }
+                PluginManifest.CAT_WIDGET -> catalog.plugins.filter {
+                    it.category == PluginManifest.CAT_WIDGET || it.category == PluginManifest.CAT_PRODUCTIVITY
+                }
                 else -> catalog.plugins
             }
         }
@@ -1611,6 +1614,9 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             coordsHolder = coordsHolder,
                             onOpenMenu = onOpenMenu,
                         )
+                        PluginManifest.KIND_PC_REMOTE_DESKTOP -> PcRemoteDesktopWidgetBody(
+                            s, plugin, size, baseAccent, accentInk, editMode, coordsHolder, onOpenMenu,
+                        )
                         PluginManifest.KIND_PC_REMOTE_TRANSFER -> PcRemoteTransferWidgetBody(
                             s = s,
                             plugin = plugin,
@@ -2022,6 +2028,56 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                         }
                         WidgetMiniChip(s("解析", "Parse"), baseAccent, accentInk, dark)
                     }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun PcRemoteDesktopWidgetBody(
+        s: WorkspaceStrings,
+        plugin: PluginStore.InstalledPlugin,
+        size: String,
+        baseAccent: Color,
+        accentInk: Color,
+        editMode: Boolean,
+        coordsHolder: Array<LayoutCoordinates?>,
+        onOpenMenu: (Rect?) -> Unit,
+    ) {
+        val colors = LocalGlassColors.current
+        val dark = colors.isDark
+        val title = plugin.displayTitle(s.english)
+        var linkRev by remember { mutableIntStateOf(0) }
+        DisposableEffect(Unit) {
+            val l = Runnable { linkRev++ }
+            LumaLinkManager.addListener(l)
+            onDispose { LumaLinkManager.removeListener(l) }
+        }
+        val peer = remember(linkRev) { LumaLinkStore.listTrustedPeers(host).firstOrNull() }
+        LaunchedEffect(peer?.nodeId) {
+            if (peer != null) LumaLinkManager.fetchPcControlStatus(host) { _, _, _ -> }
+        }
+        val result = remember(linkRev, peer) { peer?.let { LumaLinkManager.cachedWindows(it.nodeId) } }
+        val status = when {
+            peer == null -> s("未配对", "Unpaired")
+            result == null -> s("已配对", "Paired")
+            else -> s("运行 ", "Running ") + result.runningCount + " / " + result.totalCount + s(" 窗", "")
+        }
+        val compact = size == PluginManifest.SIZE_1X1
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            WidgetTopBar(plugin, title, if (compact) null else peer?.name, baseAccent, accentInk,
+                compact, editMode, coordsHolder, onOpenMenu, trailing = {
+                    if (!compact) WidgetMiniChip(status, baseAccent, accentInk, dark)
+                })
+            if (compact) {
+                SemanticStatusPill(status, if (result == null) StatusTone.NEUTRAL else StatusTone.POSITIVE)
+                if (!editMode) WidgetFullWidthActionPill(s("极速遥控", "Control"), "desktopcomputer", baseAccent)
+            } else if (size == PluginManifest.SIZE_2X2) {
+                Text(s("管理窗口与代理，或连接电脑的虚拟桌面。", "Manage windows, proxies or a virtual desktop."),
+                    style = PocketType.rowSubtitle, color = colors.content)
+                if (!editMode) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PocketLinkPrimaryButton(s("极速遥控", "Control"), { PcRemoteDesktopSheet.show(host) }, Modifier.weight(1f))
+                    PocketLinkSecondaryButton(s("虚拟屏串流", "Stream"), { PcRemoteDesktopSheet.show(host, 1) }, Modifier.weight(1f))
                 }
             }
         }

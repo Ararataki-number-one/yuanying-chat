@@ -246,6 +246,7 @@ final class LumaLinkManager {
   }
 
   static void unpairPeer(Context context, String nodeId) {
+    WINDOWS.remove(nodeId);
     LumaLinkStore.removeTrustedPeer(Profiles.global(context), nodeId);
     notifyListeners();
   }
@@ -555,6 +556,52 @@ final class LumaLinkManager {
       } catch (Exception e) {
         deliver(callback, false, "", e.getMessage() == null ? "发送失败，请确认电脑在线" : e.getMessage());
       }
+    });
+  }
+
+  private static final java.util.Map<String, LumaLinkProtocol.PcControlResult> WINDOWS =
+      new java.util.concurrent.ConcurrentHashMap<>();
+
+  static LumaLinkProtocol.PcControlResult cachedWindows(String nodeId) {
+    return WINDOWS.get(nodeId);
+  }
+
+  static void fetchPcControlStatus(Context context, ResultCallback<LumaLinkProtocol.PcControlResult> callback) {
+    sendPcControlAction(context, "status", 0, "", "", "grid", callback);
+  }
+
+  static void sendPcControlAction(Context context, String action, long profileId, String syncUuid,
+      String proxy, String layout, ResultCallback<LumaLinkProtocol.PcControlResult> callback) {
+    desktopRequest(context, LumaLinkProtocol.METHOD_PC_CONTROL,
+        LumaLinkProtocol.buildPcControlParams(action, profileId, syncUuid, proxy, layout),
+        (node, result) -> {
+          LumaLinkProtocol.PcControlResult windows = new LumaLinkProtocol.PcControlResult(result);
+          if (windows.updatesWindows(action)) WINDOWS.put(node, windows);
+          return windows;
+        }, callback);
+  }
+
+  static void fetchApolloCompanionInfo(Context context, ResultCallback<LumaLinkProtocol.ApolloCompanionInfo> callback) {
+    desktopRequest(context, LumaLinkProtocol.METHOD_APOLLO_INFO, LumaLinkProtocol.buildApolloInfoParams(),
+        (node, result) -> new LumaLinkProtocol.ApolloCompanionInfo(result), callback);
+  }
+
+  private static <T> void desktopRequest(Context context, String method, JSONObject params,
+      java.util.function.BiFunction<String, JSONObject, T> decode, ResultCallback<T> callback) {
+    Context app = Profiles.global(context).getApplicationContext();
+    LumaLinkStore.TrustedPeer target = resolvePeerFor(app, "");
+    WORKER.execute(() -> {
+      try {
+        if (target == null) throw new IOException();
+        JSONObject response = LumaLinkNode.rpcCallBlocking(app, target, method, params);
+        JSONObject result = response.optJSONObject("result");
+        if (!response.optBoolean("ok", false) || result == null) throw new IOException();
+        deliver(callback, true, decode.apply(target.nodeId, result), "");
+      } catch (Exception ignored) {
+        if (target != null && method.equals(LumaLinkProtocol.METHOD_PC_CONTROL)) WINDOWS.remove(target.nodeId);
+        deliver(callback, false, null, "请求失败，请检查电脑连接和 LumaBrowse 版本");
+      }
+      notifyListeners();
     });
   }
 

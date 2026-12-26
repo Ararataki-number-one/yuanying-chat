@@ -246,8 +246,29 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
    * Preserves {@code fingerprints.desktop} verbatim and encrypts the full payload in {@link SecretStore}.
    */
   Record upsertPayload(JSONObject rawPayload, String peerNodeId, boolean pcRunning) throws IOException {
+    return storePayload(rawPayload, peerNodeId, pcRunning, false);
+  }
+
+  /** Compare and apply atomically so a browser save during a cloud pull cannot be rolled back. */
+  void mergeCloudPayload(JSONObject payload) throws IOException {
+    String uuid = payload.optString("syncUuid", "");
     synchronized (lock) {
-      JSONObject existingPayload = loadPayload(rawPayload.optString("syncUuid", ""));
+      JSONObject local = loadPayload(uuid);
+      if (local != null && (local.optLong("revision") > payload.optLong("revision")
+          || (local.optLong("revision") == payload.optLong("revision")
+          && local.optLong("updatedAtMs") >= payload.optLong("updatedAtMs")))) return;
+      Record prev = find(uuid);
+      storePayload(payload, prev == null ? "" : prev.peerNodeId, prev != null && prev.pcRunning, true);
+    }
+  }
+
+  private Record storePayload(JSONObject rawPayload, String peerNodeId, boolean pcRunning, boolean cloud)
+      throws IOException {
+    synchronized (lock) {
+      // Authoritative full snapshots carry desktop fields. Mobile-only updates inherit them.
+      JSONObject fp = rawPayload.optJSONObject("fingerprints");
+      JSONObject existingPayload = cloud && fp != null && fp.optJSONObject("desktop") != null
+          ? null : loadPayload(rawPayload.optString("syncUuid", ""));
       JSONObject normalized = LumaLinkProtocol.preserveDesktopFingerprint(existingPayload, rawPayload);
       String uuid = normalized.optString("syncUuid", "").trim();
       Record prev = find(uuid);
@@ -264,7 +285,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
 
       // Sync embedded vault entries into SyncedVaultStore (conflict-preserving).
       JSONArray vaultArr = normalized.optJSONArray("vault");
-      if (vaultArr != null && vaultArr.length() > 0) {
+      if (!cloud && vaultArr != null && vaultArr.length() > 0) {
         List<LumaLinkProtocol.SyncVaultEntry> incomingVault = new ArrayList<>(vaultArr.length());
         for (int i = 0; i < vaultArr.length(); i++) {
           LumaLinkProtocol.SyncVaultEntry e = LumaLinkProtocol.SyncVaultEntry.fromJson(vaultArr.optJSONObject(i));

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +35,13 @@ def required():
     literals = set(re.findall(r'"([a-z0-9]+(?:\.[a-z0-9]+)*)"', kotlin))
     # Include variable-based icon branches. The two exceptions are stable menu IDs.
     names = {s for s in literals if '.' in s or s in CHOICES} - {'network.add', 'network.more'}
+    # Android package identifiers in <queries> are also dotted strings. Explicit icon calls
+    # below still take precedence, and bundled plugin glyphs must resolve independently.
+    manifest = ET.parse(ROOT / 'app/src/main/AndroidManifest.xml')
+    names.difference_update(node.get('{http://schemas.android.com/apk/res/android}name')
+                            for node in manifest.findall('./queries/package'))
+    for plugin in (ROOT / 'app/src/main/assets/plugins-mirror').glob('*.pcplugin'):
+        names.add(json.loads(plugin.read_text(encoding='utf-8'))['iconSymbol'])
     names.update(re.findall(r'(?:SfIcon\(|systemName\s*=\s*|headerIcon\(|SettingIcon\(|Tool\(|ExtensionSlot\(|Entry\()\s*"([^"]+)"', src))
     names.update(ENUM[key] for key in re.findall(r'\bSfSymbol\.(\w+)', src))
     if not files or not names:

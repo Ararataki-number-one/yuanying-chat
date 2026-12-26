@@ -411,8 +411,8 @@ internal object SettingsComposeSheets {
                 onDismissRequest = { showNotes = false },
                 title = "PocketChat $version",
                 message = s(
-                    "LumaBrowse × PocketChat 工作台大互通 Phase 2 上线：新增 /lumapocket/blob/1 零新库大文件断点续传通道（强制 SHA-256 校验直存下载中心）；组件市场上架第 7 款按需插件「电脑代下与快传」（保持工作台默认 0 预装），支持视频与 17 家网盘交给电脑高速代下、下载中心单文件发到电脑、Bento 便签/网盘收藏/工具卡双向同步、环境防串号定向投送胶囊及实时标签上报。",
-                    "LumaBrowse × PocketChat Workbench Interop Phase 2: /lumapocket/blob/1 resumable SHA-256 file transfer (zero new native libraries), 7th on-demand .pcplugin 'PC Remote Transfer' (0-preinstalled preserved), video/17-drive PC offload, Downloads send-to-PC, bidirectional Bento memo/bookmark/tool sync, anti-collision scoped inbox capsules, and live synced tabs reporting."
+                    "4.7.0 · 按需安装「电脑桌面远控」，管理窗口、热切代理或连接 Apollo 虚拟桌面。设备互联新增 WebDAV、S3 / R2 加密备份。暖砂主题下回传和一键打开配色统一。",
+                    "4.7.0 · Install PC Remote Desktop to manage windows and proxies or stream via Apollo. Device Link adds encrypted WebDAV and S3 / R2 backups. Warm Sand now uses matching browser actions."
                 ),
                 buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
             )

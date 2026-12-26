@@ -379,7 +379,7 @@ internal fun PocketLinkSecondaryButton(
     val borderColor = pocketControlBorder(colors)
     val fg = when {
         !enabled -> disabledActionTextColor(colors)
-        destructive -> colors.destructive
+        destructive -> if (colors.isDark) Color(0xFFFF8580) else Color(0xFFAB2225)
         else -> colors.content
     }
     val minH = if (compact) 36.dp else 44.dp
@@ -672,9 +672,9 @@ internal fun pocketInputWellFill(colors: GlassColors): Color =
 
 /** WCAG 1.4.11 non-text control/input outline guaranteeing >= 3.06:1 across Light, Warm Sand, and Dark. */
 internal fun pocketControlBorder(colors: GlassColors): Color = when {
-    colors.isDark -> Color(0xFF70707B)
-    AppAppearance.warm() -> Color(0xFF9B8470)
-    else -> Color(0xFF8A8A94)
+    colors.isDark -> Color(0xFF80808C)
+    AppAppearance.warm() -> Color(0xFF89715B)
+    else -> Color(0xFF797984)
 }
 
 internal fun pocketInputWellBorder(colors: GlassColors, focused: Boolean): Color = when {

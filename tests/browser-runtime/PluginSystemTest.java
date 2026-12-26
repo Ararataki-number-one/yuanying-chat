@@ -54,7 +54,7 @@ public final class PluginSystemTest {
 
     PluginManifest.Catalog catalog = PluginManifest.parseCatalog(new String(catBytes, StandardCharsets.UTF_8));
     check(catalog.schemaVersion == 1, "catalog schemaVersion == 1");
-    check(catalog.plugins.size() == 7, "catalog ships 7 official lightweight .pcplugin modules");
+    check(catalog.plugins.size() == 8, "catalog ships 8 official lightweight .pcplugin modules");
     boolean hasPcRemote = false;
     for (PluginManifest entry : catalog.plugins) {
       if (PluginManifest.ID_PC_REMOTE_TRANSFER.equals(entry.id)
@@ -62,12 +62,14 @@ public final class PluginSystemTest {
         hasPcRemote = true;
       }
     }
+    check(catalog.plugins.stream().anyMatch(e -> PluginManifest.ID_PC_REMOTE_DESKTOP.equals(e.id)
+        && PluginManifest.KIND_PC_REMOTE_DESKTOP.equals(e.kind) && e.sizeBytes < 4096), "desktop module");
     check(hasPcRemote, "catalog includes pc-remote-transfer official module");
 
     // Stale remote catalog with fewer entries must never erase newer bundled modules
     PluginManifest.Catalog staleRemote = new PluginManifest.Catalog(1, "2026-12-24T00:00:00Z", catalog.plugins.subList(0, 2));
     PluginManifest.Catalog merged = PluginManifest.mergeCatalogs(catalog, staleRemote);
-    check(merged.plugins.size() == 7, "mergeCatalogs preserves all 7 bundled modules against stale remote CDN");
+    check(merged.plugins.size() == 8, "mergeCatalogs preserves all 8 bundled modules against stale remote CDN");
 
     for (PluginManifest entry : catalog.plugins) {
       File pkg = new File(pluginsDir, entry.id + ".pcplugin");

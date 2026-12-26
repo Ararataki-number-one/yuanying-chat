@@ -663,6 +663,7 @@ internal fun PluginInputWell(
     maxLines: Int = 4,
     monospace: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
+    masked: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalGlassColors.current
@@ -717,6 +718,9 @@ internal fun PluginInputWell(
                 cursorBrush = SolidColor(colors.accent),
                 lineLimits = if (singleLine) TextFieldLineLimits.SingleLine
                 else TextFieldLineLimits.MultiLine(minHeightInLines = minLines, maxHeightInLines = maxLines),
+                outputTransformation = if (masked) androidx.compose.foundation.text.input.OutputTransformation {
+                    replace(0, length, "•".repeat(length))
+                } else null,
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                 modifier = Modifier
                     .weight(1f)
@@ -731,7 +735,7 @@ internal fun PluginInputWell(
                                     fontSize = if (monospace) 12.5.sp else 14.5.sp,
                                     fontFamily = if (monospace) FontFamily.Monospace else IosTypography.fontFamily,
                                 ),
-                                color = colors.secondaryContent.copy(alpha = 0.62f),
+                                color = colors.secondaryContent,
                                 maxLines = if (singleLine) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
