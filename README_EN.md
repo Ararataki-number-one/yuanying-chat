@@ -12,18 +12,18 @@
 
 **PocketChat (Yuanying Chat)** is an open-source, multi-environment Android (12+) privacy & anti-detect browser powered by an **embedded standalone Chromium 158 (Cefrium 0.22.0)** engine, a **Rust Core 2.0 native layer**, and a **Jetpack Compose + Glasmio Liquid Glass** interface. Completely independent of Android System WebView, each of up to 8 environments runs with its own isolated `CefriumProfile` directory, per-environment Mihomo proxy/DoH routing, 18-item live fingerprint audit, 1Password-style quick Vault & live 2FA card, and time-grouped Downloads manager.
 
-## PocketChat 4.8.0 (185)
+## PocketChat 4.9.0 (186)
 
-Pair with LumaBrowse 3.5.0 to receive live updates about PC windows, transfers and shared workbench items. Enable automatic retrieval when submitting a download to save the result on your phone after SHA-256 verification. Install **AI Quota & Switcher** from the Marketplace to check remaining quota and cooldowns, review account changes or choose an active account.
+Pair with LumaBrowse 3.6.0 and search PC Link by environment name or group. The eight local spaces stay separate.
 
-PC Link now supports multiple tabs, opening the current page on your PC, and Apollo addresses for local and remote networks. Tap to fill visible fields on a matching HTTPS site, then review the form before submitting.
+In PC Remote Desktop, check the exit region and latency of up to ten synced environments. You can open up to six windows at a time or close a group after saving your work. If the connection drops, open Connection Diagnostics to check the network path, round-trip time and event stream, then reset the connection pool and reconnect.
 
-Background connectivity and automatic encrypted sync are off by default. Android 15 allows six hours of background data sync in a 24-hour period, shared across the app. On HTTPS WebDAV, S3 and R2, automatic sync waits 15 seconds after a change before uploading an age v1 snapshot. Both apps can restore the global vault. Pull first because uploads replace the previous snapshot. The eight local spaces stay separate.
+Install **AI Quota & Switcher** from the Marketplace to see today’s requests, failovers and token usage, plus model prefixes and average latency for each account. Clearing a local cooldown leaves provider rate limits in effect. If you enable encrypted account pool backups on your PC, PocketChat preserves the encrypted data during sync. Pull and merge changes before uploading.
 
-We tested this release on an isolated Android 15 emulator. Testing did not include a physical phone.
+We tested the interface and PC connectivity on an isolated Android 15 emulator. Testing did not include a physical phone.
 
-- [Download 4.8.0 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.8.0-chromium/PocketChat-4.8.0-chromium-arm64.apk)
-- [Release Notes & Verification (`v4.8.0-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.8.0-chromium)
+- [Download 4.9.0 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.0-chromium/PocketChat-4.9.0-chromium-arm64.apk)
+- [Release Notes & Verification (`v4.9.0-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.0-chromium)
 - [In-App Update Feed (`app-updates/latest.json`)](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 - [Obtainium One-Click Tracking Config](docs/obtainium-config.json)
 
@@ -98,6 +98,7 @@ Tested directly on signed Android 15 Release builds:
 
 | Version | VersionCode | Highlights | Release Notes |
 | --- | --- | --- | --- |
+| **4.9.0** | 186 | Search linked environments, check proxy latency, manage window groups, diagnose connections and track AI usage and cooldowns | [RELEASE-v4.9.0.md](docs/RELEASE-v4.9.0.md) |
 | **4.8.0** | 185 | AI Quota & Switcher, live events, automatic file retrieval, opt-in background sync, multiple PC tabs and same-origin form filling | [RELEASE-v4.8.0.md](docs/RELEASE-v4.8.0.md) |
 | **4.7.0** | 184 | Control PC windows, launch Artemis or Moonlight, and back up encrypted snapshots to WebDAV, S3 or R2 | [RELEASE-v4.7.0.md](docs/RELEASE-v4.7.0.md) |
 | **4.6.0** | 183 | Remote downloads, resumable PC transfers, workbench sync and a per-space inbox | [RELEASE-v4.6.0.md](docs/RELEASE-v4.6.0.md) |

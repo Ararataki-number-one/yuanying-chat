@@ -1,20 +1,20 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.8.0（185）
+## 最新正式版 4.9.0（186）
 
-配对 LumaBrowse 3.5.0 后，手机可接收电脑窗口、工作台和传输队列的实时更新。提交电脑代下时勾选「下完自动拉回手机下载中心」，完成后自动校验 SHA-256 并保存。组件市场新增第 9 款按需插件 **AI 额度与切号**，可查看剩余额度、冷却时间和切换记录，在手机端选择主号。
+配对 LumaBrowse 3.6.0 后，进入「环境 → 电脑互通」，输入环境名或分组名即可筛选。8 个本机环境保持独立。
 
-「电脑互通」支持多标签、当前网页在电脑打开、匹配 HTTPS 站点的手动填表，以及 Apollo 多网段地址。填表只处理可见字段，提交前请自行核对。
+在「电脑桌面远控 → 极速遥控」中，点「代理体检」可查看最多 10 个同步环境的出口地区和延迟。「分组管控」每次最多启动 6 个窗口，关闭分组前请先保存工作。遇到连接问题时，打开「设备互联 → 连接诊断」查看实际路径、往返延迟和事件流状态，必要时重置连接池并重连。
 
-后台保活与自动加密同步默认关闭。Android 15 的后台数据同步服务共享 24 小时内 6 小时额度。使用 HTTPS WebDAV、S3 或 R2 时，自动同步会在变更 15 秒后上传 age v1 加密快照，支持跨端恢复全局账号库。上传会替换远端快照，请先拉取合并。8 个本机环境不参与云同步。
+按需安装「AI 额度与切号」后，可查看今日请求数、自动切号次数和 Token 用量，以及每个账号的模型前缀和平均延迟。手动解除本地冷却后，服务商的限流仍然有效。电脑端可选加密备份 AI 账号池，手机同步时保留密文。上传前请先拉取合并。
 
-本版在隔离的 Android 15 模拟器上完成界面与跨端联调，未使用实体手机。
+本版使用隔离的 Android 15 模拟器进行界面和互联测试，未使用实体手机。
 
 沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
 
-- [下载 4.8.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.8.0-chromium/PocketChat-4.8.0-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.8.0-chromium)
-- [4.8.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.8.0-chromium)
+- [下载 4.9.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.0-chromium/PocketChat-4.9.0-chromium-arm64.apk)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.0-chromium)
+- [4.9.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.0-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
@@ -138,6 +138,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **4.9.0** | 186 | 按名称或分组搜索电脑环境、代理体检与分组管控、连接诊断与重连、AI 账号用量与冷却管理 | [RELEASE-v4.9.0.md](docs/RELEASE-v4.9.0.md) |
 | **4.8.0** | 185 | AI 额度与切号、实时事件、自动拉回、可选后台保活和加密同步、电脑互通多标签与同源填表 | [RELEASE-v4.8.0.md](docs/RELEASE-v4.8.0.md) |
 | **4.7.0** | 184 | 电脑窗口遥控、Artemis 或 Moonlight 启动入口及 WebDAV、S3、R2 加密云快照 | [RELEASE-v4.7.0.md](docs/RELEASE-v4.7.0.md) |
 | **4.6.0** | 183 | 电脑代下、断点快传、工作台同步及按环境定向收件箱 | [RELEASE-v4.6.0.md](docs/RELEASE-v4.6.0.md) |
