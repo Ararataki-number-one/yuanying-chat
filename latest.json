@@ -1,19 +1,19 @@
 {
     "schema":  1,
     "package":  "local.pocketchat",
-    "version":  "4.6.0",
-    "versionCode":  183,
+    "version":  "4.7.0",
+    "versionCode":  184,
     "abi":  "arm64-v8a",
     "minSdk":  31,
-    "bytes":  243219436,
-    "sha256":  "3ed9e1782525cd8473d7e63914bf67615726b9f52b7f34e368509c3971b4d523",
+    "bytes":  243264586,
+    "sha256":  "2eb9edd7c50f17df49ed7b3e3703650af49cfd4997a6db3de02ddb52e3ef8982",
     "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.6.0-chromium/PocketChat-4.6.0-chromium-arm64.apk",
-    "notes":  "# PocketChat Android v4.6.0（LumaBrowse × PocketChat 工作台大互通 Phase 2）\n\n## 核心升级\n\n- **零新增原生库的大文件断点续传通道（`/lumapocket/blob/1`）**：直接复用现有 Iroh 1.7.0 加密节点注册 `/lumapocket/blob/1`（未信任对端一律 `403` 拒绝），支持 `.part` 偏移断点续传、64 KiB 流式读写与全文件 SHA-256 强制校验，校验通过后原子入库「下载中心」并标注清晰来源（`来自电脑 · 工作台` / `来自电脑 · \u003c环境名\u003e`）。\n- **第 7 款按需官方 `.pcplugin`「电脑代下与快传」**：继续严守「✨ 工作台」**默认 0 预装**，组件市场新增 `\u003c 3 KB` SHA-256 校验模块，支持 `1×1 / 2×1 / 2×2` 三态变形；内置 **`远程代下队列`**（一键提交视频 `yt-dlp` / 17 家网盘链接给电脑高速代下、实时看进度、已完成一键拉回下载中心）与 **`工作台互通`**（桌面便签/待办、跨端网盘收藏夹、自定义工具卡双向冲突保留合并）。\n- **下载中心 \u0026 插件轻量联动**：\n  - 120Hz 下载中心单文件 `···` 菜单新增 **`发到电脑（LumaBrowse）`**（零滚动行 AGSL 负担），自动签发 30 分钟作用域票据经 `file.offer` 与 `/lumapocket/blob/1` 加密发送给电脑；\n  - 视频下载、网盘解析与剪贴板雷达在已配对电脑时提供干净的次级按钮 **`交给电脑高速代下`**（未配对自动隐藏零打扰）。\n- **防串号环境定向投送与 `Ctrl+K` 聚合手机标签**：\n  - 电脑通过 `inbox.send` 向指定同步环境定向投送链接时，**绝不写入 Android 系统全局剪贴板**，仅在对应 `SyncedBrowserActivity` 顶栏下方浮现高对比 **`来自电脑 · 一键打开`** 轻胶囊；\n  - 新增 `tabs.list` 实时上报 `SyncedBrowserActivity` 活跃标签，供 Windows `LumaBrowse` `Ctrl+K` 面板一键聚合直达。\n\n## 工程红线与门禁核验\n\n- 零新增 `.so` 原生库（维持 7/7 ELF 16 KiB 对齐），`libpocket_core.so`（23/23 Direct JNI）与 `libmihomo.so` 零改动；\n- 原 8 个本机环境槽位、悬浮 Dock `5+1` 及「✨ 工作台」0 预装 100% 保持不变；\n- Release Lint `0 errors, 0 warnings`，全部 7 款 `.pcplugin` 与镜像 SHA-256 逐字节一致，SFCompose 图标零缺失。\n",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.7.0-chromium/PocketChat-4.7.0-chromium-arm64.apk",
+    "notes":  "# PocketChat Android 4.7.0 · 184\n\n## 从手机管理电脑\n\n在组件市场按需安装第 8 款插件「电脑桌面远控」。新工作台依旧零预装。配对 LumaBrowse 后，使用极速遥控（pc.control）查看、启动、关闭或平铺窗口，也可单独切换代理。关闭全部窗口前需要再次确认。\n\n在「虚拟屏高帧串流」中查看 Apollo 服务、地址和可用应用。点击「复制电脑地址」后，到 Artemis 或 Moonlight 添加电脑并完成配对。串流服务和客户端需另行安装。\n\n## 将加密快照保存到自己的云盘\n\n打开「设备互联 → 零知识云同步」，填写 WebDAV 或兼容 S3 的服务信息（含 Cloudflare R2），设置独立口令。客户端用纯 Java 实现 WebDAV 和 S3 SigV4，使用 age v1 加密快照。清单会公开设备标签、时间、大小和密文摘要。请妥善保管口令，遗失后无法解密。\n\n口令首尾不能包含空白字符。上传会替换远端快照，多设备使用时请先拉取合并，再上传。电脑同步环境、环境内账号与 2FA、工作台数据可以跨端恢复。手机独立账号库（顶层 vault）仅支持在手机上恢复，请在电脑覆盖快照前单独备份。本地八个隔离环境不参与。\n\n## 暖砂主题\n\n同步浏览器的「回传」和「一键打开」使用相同的暖棕色，切换主题或返回浏览器后同步刷新。\n",
     "notesRole":  "user",
-    "sourceCommit":  "dcf879365af92aaac507fb548fb96de6294b4a40",
+    "sourceCommit":  "8d07b5595f90d58a48da09101a479d1674ecdfb3",
     "channel":  "stable",
     "candidateNumber":  0,
-    "releaseTag":  "v4.6.0-chromium",
-    "publishedAt":  "2026-12-26T03:57:35Z"
+    "releaseTag":  "v4.7.0-chromium",
+    "publishedAt":  "2026-12-26T08:55:20Z"
 }
