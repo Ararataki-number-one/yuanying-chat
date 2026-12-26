@@ -78,6 +78,11 @@ final class PluginManager {
     if (listener != null) listeners.remove(listener);
   }
 
+  private void workbenchChanged() {
+    CloudSyncManager.changed(app);
+    LinkStream.emit("workbench", "workbench_updated", "");
+  }
+
   private void notifyChanged() {
     cachedInstalled = store.listInstalled();
     cachedHeader = store.getWorkspaceHeader();
@@ -185,6 +190,7 @@ final class PluginManager {
         }
         PluginStore.InstalledPlugin installed = store.install(pkgBytes, entry.sha256, source);
         notifyChanged();
+        workbenchChanged();
         main.post(() -> callback.onSuccess(installed));
       } catch (IOException error) {
         String msg = error.getMessage() != null ? error.getMessage() : "模块安装失败";
@@ -212,6 +218,7 @@ final class PluginManager {
         }
         PluginStore.InstalledPlugin installed = store.install(resp.body, "", PluginStore.SOURCE_URL);
         notifyChanged();
+        workbenchChanged();
         main.post(() -> callback.onSuccess(installed));
       } catch (IOException error) {
         String msg = error.getMessage() != null ? error.getMessage() : "链接导入失败";
@@ -229,6 +236,7 @@ final class PluginManager {
         byte[] bytes = rawJson.trim().getBytes(StandardCharsets.UTF_8);
         PluginStore.InstalledPlugin installed = store.install(bytes, "", PluginStore.SOURCE_JSON);
         notifyChanged();
+        workbenchChanged();
         main.post(() -> callback.onSuccess(installed));
       } catch (IOException error) {
         String msg = error.getMessage() != null ? error.getMessage() : "JSON 校验失败";
@@ -254,6 +262,7 @@ final class PluginManager {
         PluginStore.InstalledPlugin installed = store.install(
             json.getBytes(StandardCharsets.UTF_8), "", PluginStore.SOURCE_TOOL);
         notifyChanged();
+        workbenchChanged();
         main.post(() -> callback.onSuccess(installed));
       } catch (IOException error) {
         String msg = error.getMessage() != null ? error.getMessage() : "创建模块失败";
@@ -277,6 +286,7 @@ final class PluginManager {
         PluginStore.InstalledPlugin installed = store.install(
             json.getBytes(StandardCharsets.UTF_8), "", PluginStore.SOURCE_NOTE);
         notifyChanged();
+        workbenchChanged();
         main.post(() -> callback.onSuccess(installed));
       } catch (IOException error) {
         String msg = error.getMessage() != null ? error.getMessage() : "创建卡片失败";
@@ -305,9 +315,19 @@ final class PluginManager {
     io.execute(() -> {
       try {
         store.updateAppearance(id, customTitle, widgetSize, customAccentHex, customIconSymbol);
+        workbenchChanged();
         notifyChanged();
       } catch (IOException ignored) {}
       if (onDone != null) main.post(onDone);
+    });
+  }
+
+  void updateSyncedMemo(String data) {
+    io.execute(() -> {
+      try {
+        store.updateWidgetData(PluginManifest.ID_WIDGET_MEMO, data);
+        notifyChanged();
+      } catch (IOException ignored) {}
     });
   }
 
@@ -315,6 +335,7 @@ final class PluginManager {
     io.execute(() -> {
       try {
         store.updateWidgetData(id, widgetDataJson);
+        workbenchChanged();
         notifyChanged();
       } catch (IOException ignored) {}
       if (onDone != null) main.post(onDone);
@@ -345,6 +366,7 @@ final class PluginManager {
     io.execute(() -> {
       try {
         store.uninstall(id);
+        workbenchChanged();
         notifyChanged();
       } catch (IOException ignored) {}
       if (onDone != null) main.post(onDone);

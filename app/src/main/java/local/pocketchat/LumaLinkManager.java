@@ -77,6 +77,7 @@ final class LumaLinkManager {
     WORKER.execute(() -> {
       try {
         LumaLinkStore.TrustedPeer peer = LumaLinkNode.pairWithUriBlocking(app, rawUri);
+        MAIN.post(() -> LumaLinkKeepAliveService.reconcile(app));
         notifyListeners();
         // Trigger immediate initial env.list + vault.sync in the background after pairing succeeds.
         try { syncPeerBlocking(app, peer); } catch (Exception ignored) {}
@@ -248,13 +249,16 @@ final class LumaLinkManager {
   static void unpairPeer(Context context, String nodeId) {
     WINDOWS.remove(nodeId);
     LumaLinkStore.removeTrustedPeer(Profiles.global(context), nodeId);
+    LinkStream.forget(nodeId);
+    SyncedWorkbenchStore.updateRemoteTasksCache(List.of());
+    MAIN.post(() -> LumaLinkKeepAliveService.reconcile(context.getApplicationContext()));
     notifyListeners();
   }
 
   static LumaLinkStore.TrustedPeer resolvePeerFor(Context context, String preferredNodeId) {
     if (preferredNodeId != null && !preferredNodeId.trim().isEmpty()) {
-      LumaLinkStore.TrustedPeer exact = LumaLinkStore.findPeer(context, preferredNodeId);
-      if (exact != null) return exact;
+      // An explicitly bound environment or ticket cannot migrate to another computer on unpair.
+      return LumaLinkStore.findPeer(context, preferredNodeId);
     }
     List<LumaLinkStore.TrustedPeer> all = LumaLinkStore.listTrustedPeers(context);
     return all.isEmpty() ? null : all.get(0);
@@ -263,6 +267,21 @@ final class LumaLinkManager {
   private static int syncPeerBlocking(Context app, LumaLinkStore.TrustedPeer peer) throws IOException {
     // 1. Probe device.info
     LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_DEVICE_INFO, new JSONObject());
+    int synced = syncEnvironments(app, peer);
+    try { syncVaultWithPeerBlocking(app, peer); } catch (Exception ignored) {}
+    return synced;
+  }
+
+  static void refreshEnvironments(Context app, LumaLinkStore.TrustedPeer peer, Runnable done) {
+    WORKER.execute(() -> {
+      try {
+        if (LumaLinkStore.isTrusted(app, peer.nodeId)) syncEnvironments(app, peer);
+      } catch (Exception ignored) {}
+      finally { notifyListeners(); MAIN.post(done); }
+    });
+  }
+
+  private static int syncEnvironments(Context app, LumaLinkStore.TrustedPeer peer) throws IOException {
     // 2. Fetch env.list
     JSONObject listResp = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_ENV_LIST, new JSONObject());
     if (!listResp.optBoolean("ok", false)) {
@@ -300,8 +319,6 @@ final class LumaLinkManager {
         synced++;
       }
     }
-    // 3. Best-effort vault.sync
-    try { syncVaultWithPeerBlocking(app, peer); } catch (Exception ignored) {}
     return synced;
   }
 
@@ -384,6 +401,8 @@ final class LumaLinkManager {
         }
         List<LumaLinkProtocol.RemoteDownloadTask> tasks =
             LumaLinkProtocol.parseRemoteDownloadTasks(resp.optJSONObject("result"));
+        LumaLinkStore.TrustedPeer primary = resolvePeerFor(app, "");
+        if (primary == null || !primary.nodeId.equals(peer.nodeId)) throw new IOException("电脑已切换");
         SyncedWorkbenchStore.updateRemoteTasksCache(tasks);
         deliver(callback, true, tasks, "");
       } catch (Exception e) {
@@ -581,6 +600,29 @@ final class LumaLinkManager {
         }, callback);
   }
 
+  static void openUrlOnPc(Context context, String node, String uuid, String url, ResultCallback<String> callback) {
+    Context app = Profiles.global(context).getApplicationContext();
+    WORKER.execute(() -> {
+      JSONObject request = LinkEvents.openUrl(uuid, url);
+      LumaLinkStore.TrustedPeer peer = LumaLinkStore.findPeer(app, node);
+      if (request == null || peer == null) {
+        deliver(callback, false, "", "请打开网页并确认此环境已配对");
+        return;
+      }
+      try {
+        JSONObject response = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_PC_CONTROL, request);
+        boolean fallback = LinkEvents.unsupported(response);
+        if (fallback && LumaLinkStore.isTrusted(app, node)) {
+          LumaLinkProtocol.InboxItem item = new LumaLinkProtocol.InboxItem(
+              java.util.UUID.randomUUID().toString(), uuid, "url", url, "来自手机", System.currentTimeMillis());
+          response = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_INBOX_SEND, item.toJson());
+        }
+        if (!response.optBoolean("ok")) throw new IOException();
+        deliver(callback, true, "", fallback ? "已发到旧版电脑的对应环境收件箱" : "已在电脑对应环境打开");
+      } catch (Exception ignored) { deliver(callback, false, "", "电脑未能打开，请检查连接或网址"); }
+    });
+  }
+
   static void fetchApolloCompanionInfo(Context context, ResultCallback<LumaLinkProtocol.ApolloCompanionInfo> callback) {
     desktopRequest(context, LumaLinkProtocol.METHOD_APOLLO_INFO, LumaLinkProtocol.buildApolloInfoParams(),
         (node, result) -> new LumaLinkProtocol.ApolloCompanionInfo(result), callback);
@@ -594,6 +636,7 @@ final class LumaLinkManager {
       try {
         if (target == null) throw new IOException();
         JSONObject response = LumaLinkNode.rpcCallBlocking(app, target, method, params);
+        if (!LumaLinkStore.isTrusted(app, target.nodeId)) throw new IOException();
         JSONObject result = response.optJSONObject("result");
         if (!response.optBoolean("ok", false) || result == null) throw new IOException();
         deliver(callback, true, decode.apply(target.nodeId, result), "");

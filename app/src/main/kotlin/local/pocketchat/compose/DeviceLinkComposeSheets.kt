@@ -307,6 +307,21 @@ internal object DeviceLinkComposeSheets {
                     }
                 }
 
+                val keepAlive = remember(tick) { LumaLinkKeepAliveService.enabled(activity) }
+                PocketSheetGroupedList {
+                    PocketSwitchPreference(
+                        title = { Text(t("后台常驻保活", "Stay connected in background")) },
+                        checked = keepAlive, showTopSeparator = false,
+                        description = t("需配对电脑。Android 15 后台同步每天共享 6 小时，到时暂停，回到前台后恢复。",
+                            "Pair first. Android 15 shares 6 background hours per day. Reopen the app to resume."),
+                        onCheckedChange = { on ->
+                            if (!LumaLinkKeepAliveService.setEnabled(activity, on))
+                                statusMessage = t("请确认配对状态和系统权限", "Check pairing and system permissions")
+                            tick++
+                        },
+                    )
+                }
+
                 // Quick Sync Data & Offline Bundle Section
                 var cloudStatus by remember { mutableStateOf("未配置 · 可选异地加密备份") }
                 LaunchedEffect(tick) {
@@ -684,11 +699,31 @@ internal object DeviceLinkComposeSheets {
         }
     }
 
+    @JvmStatic
+    fun showTabs(activity: SyncedBrowserActivity) {
+        PocketGlasmioDialogs.sheet(activity, "当前环境标签", bottomFade = false) { close ->
+            LinkSheetColumn {
+                activity.tabNames().forEachIndexed { index, name ->
+                    LinkPanel {
+                        Text(name, style = PocketType.rowTitle, color = LocalGlassColors.current.content,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PocketLinkPrimaryButton(if (index == activity.activeIndex()) "当前标签" else "切换",
+                                { close(); activity.switchTab(index) }, Modifier.weight(1f), compact = true)
+                            PocketLinkSecondaryButton("关闭标签", { close(); activity.closeTab(index) },
+                                Modifier.weight(1f), compact = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /** FLAG_SECURE 1Password-style synced vault & live 6-digit 2FA viewer. */
     @JvmStatic
     fun showSyncedVaultSheet(activity: Activity, filterSyncUuid: String?) {
         val s = workspaceStringsFor(activity)
-        PocketGlasmioDialogs.sheet(activity, s("同步账号与 2FA", "Synced accounts & 2FA")) { _ ->
+        PocketGlasmioDialogs.sheet(activity, s("同步账号与 2FA", "Synced accounts & 2FA")) { close ->
             SecureSheet(activity)
             val t = workspaceStrings()
             val colors = LocalGlassColors.current
@@ -800,6 +835,12 @@ internal object DeviceLinkComposeSheets {
                                             tone = if (totp.remainingSec <= 5) StatusTone.WARNING else StatusTone.POSITIVE,
                                         )
                                     }
+                                }
+                                if (activity is SyncedBrowserActivity && activity.canFill(entry)) {
+                                    PocketLinkPrimaryButton("一键填表", {
+                                        close()
+                                        activity.fillVisibleFields(entry)
+                                    }, Modifier.fillMaxWidth())
                                 }
                                 if (totp != null) {
                                     Row(

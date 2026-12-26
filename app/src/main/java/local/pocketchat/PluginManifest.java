@@ -28,6 +28,8 @@ final class PluginManifest {
   static final String ID_WIDGET_TIMER = "widget-timer";
   static final String ID_WIDGET_CLIPBOARD = "widget-clipboard";
   static final String ID_WIDGET_SECTION = "widget-section";
+  static final String ID_AI_QUOTA = "ai-quota-radar";
+  static final String KIND_AI_QUOTA = "ai_quota_radar";
   static final String ID_PC_REMOTE_DESKTOP = "pc-remote-desktop";
   static final String ID_PC_REMOTE_TRANSFER = "pc-remote-transfer";
 
@@ -191,7 +193,7 @@ final class PluginManifest {
   static boolean validKind(String kind) {
     return KIND_CLOUD_DRIVE.equals(kind)
         || KIND_VIDEO_DOWNLOADER.equals(kind)
-        || KIND_PC_REMOTE_DESKTOP.equals(kind)
+        || KIND_AI_QUOTA.equals(kind) || KIND_PC_REMOTE_DESKTOP.equals(kind)
         || KIND_PC_REMOTE_TRANSFER.equals(kind)
         || KIND_WEB_TOOL.equals(kind)
         || KIND_CUSTOM_EXTRACTOR.equals(kind)
@@ -217,7 +219,7 @@ final class PluginManifest {
     if (SIZE_1X1.equals(raw) || SIZE_2X1.equals(raw) || SIZE_2X2.equals(raw)) {
       return raw;
     }
-    if (KIND_CLOUD_DRIVE.equals(kind) || KIND_WIDGET_MEMO.equals(kind) || KIND_PC_REMOTE_DESKTOP.equals(kind)
+    if (KIND_CLOUD_DRIVE.equals(kind) || KIND_WIDGET_MEMO.equals(kind) || KIND_AI_QUOTA.equals(kind) || KIND_PC_REMOTE_DESKTOP.equals(kind)
         || KIND_PC_REMOTE_TRANSFER.equals(kind)) return SIZE_2X2;
     if (KIND_WIDGET_CLIPBOARD.equals(kind)) return SIZE_2X1;
     return SIZE_1X1;

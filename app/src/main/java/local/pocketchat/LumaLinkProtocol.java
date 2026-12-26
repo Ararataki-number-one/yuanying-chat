@@ -38,6 +38,10 @@ final class LumaLinkProtocol {
   static final String ALPN_PAIR = "/lumapocket/pair/1";
   static final String ALPN_RPC = "/lumapocket/rpc/1";
   static final String ALPN_PROXY = "/lumapocket/proxy/1";
+  static final String ALPN_EVENTS = "/lumapocket/events/1";
+  static final byte[] ALPN_EVENTS_BYTES = ALPN_EVENTS.getBytes(StandardCharsets.US_ASCII);
+  static final String METHOD_QUOTA = "ai.quota_status";
+  static final String METHOD_SWITCH = "ai.switch_account";
   static final String ALPN_BLOB = "/lumapocket/blob/1";
 
   static final byte[] ALPN_PAIR_BYTES = ALPN_PAIR.getBytes(StandardCharsets.US_ASCII);
@@ -144,6 +148,7 @@ final class LumaLinkProtocol {
     final String serviceName, version, webUiUrl, downloadUrl, artemisDownloadUrl, moonlightDownloadUrl, guidance;
     final int httpsPort, httpPort;
     final List<String> hostAddresses, apps;
+    final List<LinkEvents.NetworkTarget> networkEndpoints;
 
     ApolloCompanionInfo(JSONObject o) {
       installed = o.optBoolean("installed", false);
@@ -159,6 +164,7 @@ final class LumaLinkProtocol {
       httpsPort = o.optInt("httpsPort", 47984);
       httpPort = o.optInt("httpPort", 47989);
       hostAddresses = stringList(o.optJSONArray("hostAddresses"));
+      networkEndpoints = LinkEvents.targets(o.optJSONArray("networkEndpoints"), hostAddresses);
       apps = appNames(o.optJSONArray("apps"));
     }
   }
@@ -467,14 +473,19 @@ final class LumaLinkProtocol {
     caps.put("pc_control");
     caps.put("apollo_companion");
     caps.put("cloud_sync_age");
+    caps.put("events_stream");
+    caps.put("ai_quota_radar");
+    Map<String, Boolean> flags = new LinkedHashMap<>();
+    for (int i = 0; i < caps.length(); i++) flags.put(caps.optString(i), true);
     return J.obj(
         "nodeId", nodeId == null ? "" : nodeId,
         "deviceName", deviceName == null ? "PocketChat Android" : deviceName,
         "platform", PLATFORM_ANDROID,
         "appName", APP_NAME,
-        "appVersion", appVersion == null ? "4.7.0" : appVersion,
+        "appVersion", appVersion == null ? "4.8.0" : appVersion,
         "protocolVersion", PROTOCOL_VERSION,
-        "capabilities", caps);
+        "capabilities", caps,
+        "capabilityMap", new JSONObject(flags));
   }
 
   static JSONObject buildProxyOpenRequest(String syncUuid, String host, int port) {

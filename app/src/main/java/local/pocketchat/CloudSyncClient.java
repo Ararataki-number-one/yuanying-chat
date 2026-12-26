@@ -31,9 +31,16 @@ final class CloudSyncClient {
   static final class Config {
     final String provider, endpointUrl, basePath, passphrase, username, password;
     final String region, bucket, accessKeyId, secretAccessKey;
+    final boolean autoSyncEnabled;
 
     Config(String provider, String endpointUrl, String basePath, String passphrase, String username,
         String password, String region, String bucket, String accessKeyId, String secretAccessKey) {
+      this(provider, endpointUrl, basePath, passphrase, username, password, region, bucket, accessKeyId, secretAccessKey, false);
+    }
+
+    Config(String provider, String endpointUrl, String basePath, String passphrase, String username,
+        String password, String region, String bucket, String accessKeyId, String secretAccessKey, boolean autoSyncEnabled) {
+      this.autoSyncEnabled = autoSyncEnabled;
       this.provider = provider;
       this.endpointUrl = endpointUrl.trim().replaceAll("/+$", "");
       this.basePath = basePath.trim().isEmpty() ? DEFAULT_PATH : ("/" + basePath.trim() + "/").replaceAll("/+", "/");
@@ -108,6 +115,7 @@ final class CloudSyncClient {
     String host = uri.getHost();
     // Plain HTTP is reserved for local loopback.
     boolean local = "localhost".equals(host) || "127.0.0.1".equals(host);
+    if (c.autoSyncEnabled && !"https".equals(uri.getScheme())) throw new IOException("HTTPS required");
     if (host == null || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
         || !("https".equals(uri.getScheme()) || (local && "http".equals(uri.getScheme())))
         || c.passphrase.isEmpty() || edgeSpace(c.passphrase.charAt(0))

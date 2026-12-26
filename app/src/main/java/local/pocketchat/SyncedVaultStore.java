@@ -72,7 +72,8 @@ final class SyncedVaultStore {
     synchronized (GATE) {
       List<LumaLinkProtocol.SyncVaultEntry> current = loadAllIncludingTombstones(context);
       LumaLinkProtocol.VaultMergeResult res = LumaLinkProtocol.mergeVaultEntries(current, incoming);
-      saveLocked(Profiles.global(context), res.merged);
+      if (!toJsonArray(current).toString().equals(toJsonArray(res.merged).toString()))
+        saveLocked(Profiles.global(context), res.merged);
       return res;
     }
   }
@@ -135,6 +136,7 @@ final class SyncedVaultStore {
     byte[] raw = toJsonArray(entries).toString().getBytes(StandardCharsets.UTF_8);
     try {
       store.put(SLOT_KEY, raw);
+      CloudSyncManager.changed(global);
     } catch (Exception e) {
       throw new IOException("无法保存同步账号库", e);
     } finally {

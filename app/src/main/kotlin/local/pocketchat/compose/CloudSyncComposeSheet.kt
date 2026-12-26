@@ -59,6 +59,7 @@ internal object CloudSyncComposeSheet {
             val user = remember { TextFieldState(if (s3) c?.accessKeyId.orEmpty() else c?.username.orEmpty()) }
             val secret = remember { TextFieldState(if (s3) c?.secretAccessKey.orEmpty() else c?.password.orEmpty()) }
             val pass = remember { TextFieldState(c?.passphrase.orEmpty()) }
+            var automatic by remember { mutableStateOf(c?.autoSyncEnabled == true) }
             var busy by remember { mutableStateOf(false) }
             var status by remember { mutableStateOf(if (c == null) "" else saved.lastSummary.orEmpty()) }
             var manifest by remember { mutableStateOf<CloudSyncClient.Manifest?>(null) }
@@ -69,7 +70,11 @@ internal object CloudSyncComposeSheet {
                 val input = CloudSyncClient.Config(if (s3) CloudSyncClient.PROVIDER_S3 else CloudSyncClient.PROVIDER_WEBDAV,
                     endpoint.text.toString(), path.text.toString(), pass.text.toString(),
                     if (s3) "" else id, if (s3) "" else credential, region.text.toString(), bucket.text.toString(),
-                    if (s3) id else "", if (s3) credential else "")
+                    if (s3) id else "", if (s3) credential else "", automatic)
+                if (automatic && !input.endpointUrl.startsWith("https://")) {
+                    status = "自动同步需要 HTTPS 地址"
+                    return
+                }
                 busy = true
                 status = "处理中…"
                 manifest = null
@@ -101,6 +106,12 @@ internal object CloudSyncComposeSheet {
                 Secret("零知识加密口令 · age v1", pass)
             }
             LinkPanel {
+                PocketSwitchPreference(
+                    title = { Text("自动加密同步") },
+                    checked = automatic, showTopSeparator = false,
+                    description = "保存后生效。数据变更 15 秒后静默上传，仅适用 HTTPS。",
+                    onCheckedChange = { automatic = it },
+                )
                 PocketLinkPrimaryButton("保存并测试连接", { run(0) }, Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PocketLinkSecondaryButton("加密上传快照", { run(1) }, Modifier.weight(1f))

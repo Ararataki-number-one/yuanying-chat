@@ -411,8 +411,8 @@ internal object SettingsComposeSheets {
                 onDismissRequest = { showNotes = false },
                 title = "PocketChat $version",
                 message = s(
-                    "4.7.0 · 按需安装「电脑桌面远控」，管理窗口、热切代理或连接 Apollo 虚拟桌面。设备互联新增 WebDAV、S3 / R2 加密备份。暖砂主题下回传和一键打开配色统一。",
-                    "4.7.0 · Install PC Remote Desktop to manage windows and proxies or stream via Apollo. Device Link adds encrypted WebDAV and S3 / R2 backups. Warm Sand now uses matching browser actions."
+                    "4.8.0 · 新增 AI 额度与切号、实时事件与自动拉回。支持后台保活、自动加密备份、电脑打开、多标签和同源填表。",
+                    "4.8.0 · AI Quota & Switcher, live events, automatic transfers, optional background sync, and multi-tab PC browsing."
                 ),
                 buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
             )

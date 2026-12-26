@@ -67,19 +67,56 @@ final class CloudSyncManager {
     return new SyncOutcome(manifest, summary);
   }
 
+  private static final java.util.concurrent.atomic.AtomicLong GENERATION = new java.util.concurrent.atomic.AtomicLong();
+  private static final ThreadLocal<Boolean> RESTORING = new ThreadLocal<>();
+  private static final Object DEBOUNCE = new Object();
+
+  static synchronized void changed(Context context) {
+    if (Boolean.TRUE.equals(RESTORING.get())) return;
+    Context app = Profiles.global(context).getApplicationContext();
+    long stamp = GENERATION.incrementAndGet();
+    app.getSharedPreferences("cloud-changes", 0).edit().putBoolean("dirty", true).apply();
+    MAIN.removeCallbacksAndMessages(DEBOUNCE);
+    MAIN.postDelayed(() -> WORKER.execute(() -> {
+      if (GENERATION.get() != stamp) return;
+      CloudSyncStore state = null;
+      try {
+        state = CloudSyncStore.load(app);
+        if (state != null && state.config.autoSyncEnabled && state.config.endpointUrl.startsWith("https://"))
+          upload(app, state.config);
+        synchronized (CloudSyncManager.class) {
+          if (GENERATION.get() == stamp) app.getSharedPreferences("cloud-changes", 0).edit().remove("dirty").apply();
+        }
+      } catch (Exception unavailable) {
+        if (state == null) return;
+        try {
+          new CloudSyncStore(state.config, state.lastSyncAtMs, state.lastDirection,
+              "自动同步暂未成功，将在下次变更或回到前台重试").save(app);
+          LumaLinkManager.notifyListeners();
+        } catch (Exception ignored) {}
+      }
+    }), DEBOUNCE, 15_000L);
+  }
+
+  static void retryDirty(Context context) {
+    if (context.getSharedPreferences("cloud-changes", 0).getBoolean("dirty", false)) changed(context);
+  }
+
   static void uploadSnapshotNow(Context context, Config config, ResultCallback<SyncOutcome> callback) {
     Context app = Profiles.global(context);
-    submit(() -> {
-      CloudSyncClient client = new CloudSyncClient(config);
-      JSONArray envs = new JSONArray();
-      for (JSONObject env : SyncedEnvironmentCatalog.get(app).loadAllPayloads()) envs.put(env);
-      SyncedWorkbenchStore.Snapshot board = SyncedWorkbenchStore.loadLocalSnapshot(app);
-      JSONObject bundle = J.obj("schema", LumaLinkProtocol.SCHEMA_BUNDLE_V2,
-          "exportedAtMs", System.currentTimeMillis(), "environments", envs,
-          "vault", SyncedVaultStore.toJsonArray(SyncedVaultStore.loadAllIncludingTombstones(app)),
-          "workbench", LumaLinkProtocol.buildWorkbenchSyncParams(board.memos, board.cloudBookmarks, board.webTools));
-      return record(app, config, client.uploadSnapshot(bundle, "PocketChat Android"), "upload", envs.length());
-    }, callback);
+    submit(() -> upload(app, config), callback);
+  }
+
+  private static SyncOutcome upload(Context app, Config config) throws Exception {
+    CloudSyncClient client = new CloudSyncClient(config);
+    JSONArray envs = new JSONArray();
+    for (JSONObject env : SyncedEnvironmentCatalog.get(app).loadAllPayloads()) envs.put(env);
+    SyncedWorkbenchStore.Snapshot board = SyncedWorkbenchStore.loadLocalSnapshot(app);
+    JSONObject bundle = J.obj("schema", LumaLinkProtocol.SCHEMA_BUNDLE_V2,
+        "exportedAtMs", System.currentTimeMillis(), "environments", envs,
+        "vault", SyncedVaultStore.toJsonArray(SyncedVaultStore.loadAllIncludingTombstones(app)),
+        "workbench", LumaLinkProtocol.buildWorkbenchSyncParams(board.memos, board.cloudBookmarks, board.webTools));
+    return record(app, config, client.uploadSnapshot(bundle, "PocketChat Android"), "upload", envs.length());
   }
 
   static void pullAndMergeSnapshotNow(Context context, Config config, ResultCallback<SyncOutcome> callback) {
@@ -98,14 +135,17 @@ final class CloudSyncManager {
       }
       JSONObject board = bundle.has("workbench") ? bundle.getJSONObject("workbench") : null;
       SyncedEnvironmentCatalog catalog = SyncedEnvironmentCatalog.get(app);
-      if (!vault.isEmpty()) SyncedVaultStore.mergeFromRemote(app, vault);
-      for (JSONObject env : envs) catalog.mergeCloudPayload(env);
-      if (board != null) {
-        SyncedWorkbenchStore.mergeFromRemote(app,
-            LumaLinkProtocol.parseSyncMemos(board.optJSONArray("memos")),
-            LumaLinkProtocol.parseSyncCloudBookmarks(board.optJSONArray("cloudBookmarks")),
-            LumaLinkProtocol.parseSyncWebTools(board.optJSONArray("webTools")));
-      }
+      RESTORING.set(true);
+      try {
+        if (!vault.isEmpty()) SyncedVaultStore.mergeFromRemote(app, vault);
+        for (JSONObject env : envs) catalog.mergeCloudPayload(env);
+        if (board != null) {
+          SyncedWorkbenchStore.mergeFromRemote(app,
+              LumaLinkProtocol.parseSyncMemos(board.optJSONArray("memos")),
+              LumaLinkProtocol.parseSyncCloudBookmarks(board.optJSONArray("cloudBookmarks")),
+              LumaLinkProtocol.parseSyncWebTools(board.optJSONArray("webTools")));
+        }
+      } finally { RESTORING.remove(); }
       return record(app, config, client.lastManifest, "pull", envs.size());
     }, callback);
   }

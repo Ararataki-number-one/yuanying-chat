@@ -71,6 +71,16 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private CefriumProfile profile;
   private CefriumBrowser browser;
   private LumaProxyTunnel tunnel;
+  private static final class Tab {
+    String url, title = "";
+    CefriumBrowser view;
+    Tab(String url) { this.url = url; }
+  }
+
+  private final List<Tab> tabs = new ArrayList<>();
+  private Tab activeTab;
+  private int loadGeneration, pageGeneration;
+  private Button tabButton;
   private String currentUrl = "";
   private String currentPageTitle = "";
   private String routeBadgeText = "正在连接线路…";
@@ -183,6 +193,17 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     header.addView(pushBtn, pushLp);
 
     root.addView(header, new LinearLayout.LayoutParams(-1, -2));
+    LinearLayout actions = DesignUi.row(this);
+    actions.setPadding(dp(10), 0, dp(10), dp(7));
+    tabButton = compactActionButton("标签 1", false, () -> DeviceLinkComposeSheets.showTabs(this));
+    actions.addView(tabButton, new LinearLayout.LayoutParams(0, dp(36), 1f));
+    for (Button button : List.of(compactActionButton("新标签", false, this::newTab),
+        compactActionButton("电脑打开", false, this::openOnPc))) {
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+      lp.leftMargin = dp(6);
+      actions.addView(button, lp);
+    }
+    root.addView(actions, new LinearLayout.LayoutParams(-1,-2));
 
     View topDivider = new View(this);
     topDivider.setBackgroundColor(ReferenceUi.dividerColor());
@@ -245,12 +266,12 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     bottomBar.setPadding(dp(10), dp(8), dp(10), dp(10));
 
     Button navBack = compactActionButton("‹", false, () -> {
-      if (browser != null && browser.canGoBack()) browser.goBack();
+      if (browser != null && browser.canGoBack()) { resetPageBanner(); browser.goBack(); }
     });
     bottomBar.addView(navBack, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
     Button navFwd = compactActionButton("›", false, () -> {
-      if (browser != null && browser.canGoForward()) browser.goForward();
+      if (browser != null && browser.canGoForward()) { resetPageBanner(); browser.goForward(); }
     });
     LinearLayout.LayoutParams fwdLp = new LinearLayout.LayoutParams(dp(40), dp(40));
     fwdLp.leftMargin = dp(6);
@@ -278,7 +299,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     bottomBar.addView(addressInput, addrLp);
 
     Button reloadBtn = compactActionButton("刷新", false, () -> {
-      if (browser != null) browser.reload();
+      if (browser != null) { resetPageBanner(); browser.reload(); }
     });
     bottomBar.addView(reloadBtn, new LinearLayout.LayoutParams(-2, dp(40)));
 
@@ -313,7 +334,14 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     if (intent == null) { finish(); return; }
     String targetUuid = intent.getStringExtra(EXTRA_SYNC_UUID);
     if (targetUuid == null || targetUuid.trim().isEmpty()) { finish(); return; }
+    if (syncUuid.equals(targetUuid.trim()) && browser != null) {
+      String next = intent.getStringExtra(EXTRA_OPEN_URL);
+      if (next != null && BrowserAddressPolicy.allowed(next)) appendTab(next);
+      return;
+    }
+    loadGeneration++;
     if (!syncUuid.isEmpty() && !syncUuid.equals(targetUuid.trim())) {
+      SyncedWorkbenchStore.unregisterLiveTab(syncUuid);
       LIVE.remove(syncUuid, this);
       teardownSession();
     }
@@ -339,7 +367,19 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     String startUrl = resolveStartUrl(explicitUrl);
     currentUrl = startUrl;
     currentPageTitle = record.name;
-    SyncedWorkbenchStore.registerLiveTab(syncUuid, record.name, currentPageTitle, currentUrl, true);
+    tabs.clear();
+    activeTab = null;
+    JSONObject savedTabs = payload == null ? null : payload.optJSONObject("tabs");
+    JSONArray urls = savedTabs == null ? null : savedTabs.optJSONArray("urls");
+    for (int i = 0; urls != null && i < urls.length(); i++) {
+      String url = urls.optString(i, "");
+      if (!BrowserAddressPolicy.allowed(url)) continue;
+      Tab tab = new Tab(url);
+      tabs.add(tab);
+      if (url.equals(startUrl) && (activeTab == null || i == savedTabs.optInt("activeIndex"))) activeTab = tab;
+    }
+    if (activeTab == null) { activeTab = new Tab(startUrl); tabs.add(activeTab); }
+    publishTabs();
     addressInput.setText(startUrl);
     refreshScopedInboxCapsule();
     setupTunnelAndBrowser(startUrl);
@@ -369,6 +409,8 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   }
 
   private void setupTunnelAndBrowser(String startUrl) {
+    int generation = loadGeneration;
+    String uuid = syncUuid;
     routePill.setText("正在建立安全线路…");
     io.execute(() -> {
       LumaProxyTunnel createdTunnel = null;
@@ -381,7 +423,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       if (preferPc && peer != null) {
         try {
           LumaLinkNode.ensureStartedBlocking(this);
-          createdTunnel = LumaProxyTunnel.startPcTunnel(this, peer, syncUuid);
+          createdTunnel = LumaProxyTunnel.startPcTunnel(this, peer, uuid);
           String geo = record != null ? record.geoSummary() : "";
           badge = "电脑同 IP 隧道 · " + peer.name + (geo.isEmpty() ? "" : " · " + geo);
         } catch (IOException e) {
@@ -407,7 +449,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       LumaProxyTunnel readyTunnel = createdTunnel;
       String readyBadge = badge;
       main.post(() -> {
-        if (destroyed || isFinishing()) {
+        if (destroyed || isFinishing() || generation != loadGeneration) {
           if (readyTunnel != null) readyTunnel.close();
           return;
         }
@@ -421,6 +463,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   }
 
   private void initCefriumAndInjectCookies(String startUrl) {
+    int generation = loadGeneration;
     try {
       CefriumEngine.ensureInitialized(this);
       String profileName = SyncedEnvironmentCatalog.profileNameFor(syncUuid);
@@ -442,7 +485,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       CefriumCookieManager cm = profile.getCookieManager();
       AtomicInteger remaining = new AtomicInteger(syncCookies.size());
       Runnable finishInject = () -> cm.flush(() -> main.post(() -> {
-        if (!destroyed && !isFinishing()) attachAndLoadBrowser(startUrl);
+        if (!destroyed && !isFinishing() && generation == loadGeneration) attachAndLoadBrowser(startUrl);
       }));
       for (BrowserCookieCodec.Entry c : syncCookies) {
         String targetUrl = BrowserCookieCodec.targetUrl(c);
@@ -466,8 +509,12 @@ public final class SyncedBrowserActivity extends ThemedActivity {
 
   private void attachAndLoadBrowser(String startUrl) {
     if (profile == null) return;
-    if (browser == null) {
-      browser = CefriumBrowser.createWithSurface(this, profile);
+    Tab tab = activeTab;
+    if (tab == null) return;
+    boolean fresh = tab.view == null;
+    if (fresh) {
+      tab.view = CefriumBrowser.createWithSurface(this, profile);
+      browser = tab.view;
       try {
         browser.setDarkMode(AppAppearance.webDark());
         browser.setBackgroundColor(ReferenceUi.canvasBg());
@@ -476,17 +523,19 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       browser.setNavigationClient(new CefriumNavigationClient() {
         @Override public void onUrlChanged(CefriumBrowser source, String url) {
           main.post(() -> {
-            if (destroyed || url == null) return;
+            if (destroyed || url == null || !tabs.contains(tab)) return;
+            tab.url = url;
+            publishTabs();
+            if (tab != activeTab) return;
+            pageGeneration++;
+            if (!url.equals(currentUrl)) resetPageBanner();
             currentUrl = url;
-            if (record != null) {
-              SyncedWorkbenchStore.registerLiveTab(syncUuid, record.name, currentPageTitle, currentUrl, true);
-            }
             if (!addressInput.isFocused()) addressInput.setText(url);
           });
         }
         @Override public void onProgressChanged(CefriumBrowser source, int value) {
           main.post(() -> {
-            if (destroyed) return;
+            if (destroyed || tab != activeTab) return;
             progressBar.setProgress(value);
             progressBar.setVisibility(value > 0 && value < 100 ? View.VISIBLE : View.GONE);
           });
@@ -494,7 +543,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
         @Override public void onLoadError(CefriumBrowser source, CefriumLoadError error) {
           if (error == null || BrowserStabilityPolicy.isIgnorableLoadError(error.getErrorCode())) return;
           main.post(() -> {
-            if (!destroyed) {
+            if (!destroyed && tab == activeTab) {
               showBanner(BrowserStabilityPolicy.describeLoadError(error.getErrorCode(), error.getDescription()));
             }
           });
@@ -503,28 +552,104 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       browser.setChromeClient(new CefriumChromeClient() {
         @Override public void onTitleChanged(CefriumBrowser source, String title) {
           main.post(() -> {
-            if (destroyed || record == null) return;
+            if (destroyed || record == null || !tabs.contains(tab)) return;
             if (title != null && !title.trim().isEmpty()) {
-              currentPageTitle = title.trim();
+              tab.title = title.trim();
+              publishTabs();
+              if (tab != activeTab) return;
+              currentPageTitle = tab.title;
               String pageTitle = record.name + " · " + currentPageTitle;
               titleView.setText(pageTitle);
-              SyncedWorkbenchStore.registerLiveTab(syncUuid, record.name, currentPageTitle, currentUrl, true);
             }
           });
         }
       });
-      webContainer.removeAllViews();
-      FrameLayout surface = browser.getSurfaceContainer();
-      if (surface != null) {
-        if (surface.getParent() instanceof android.view.ViewGroup) {
-          ((android.view.ViewGroup) surface.getParent()).removeView(surface);
-        }
-        webContainer.addView(surface, new FrameLayout.LayoutParams(-1, -1));
-      }
-      browser.onResume();
     }
+    browser = tab.view;
+    webContainer.removeAllViews();
+    FrameLayout surface = browser.getSurfaceContainer();
+    if (surface != null) {
+      if (surface.getParent() instanceof android.view.ViewGroup) {
+        ((android.view.ViewGroup) surface.getParent()).removeView(surface);
+      }
+      webContainer.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+    }
+    browser.onResume();
     SyncedEnvironmentCatalog.get(this).markOpened(syncUuid, !mirrorOnly);
-    browser.loadUrl(startUrl);
+    if (fresh) browser.loadUrl(startUrl);
+  }
+
+  private void publishTabs() {
+    if (record == null || destroyed || activeTab == null) return;
+    List<LumaLinkProtocol.SyncedTabItem> rows = new ArrayList<>();
+    for (Tab tab : tabs) {
+      if (BrowserAddressPolicy.allowed(tab.url))
+        rows.add(new LumaLinkProtocol.SyncedTabItem(syncUuid,record.name,tab.title.isEmpty()?record.name:tab.title,
+            tab.url, tab == activeTab));
+    }
+    SyncedWorkbenchStore.registerLiveTabs(syncUuid, rows);
+    tabButton.setText(getString(R.string.link_tab_count, tabs.size()));
+    if (!record.peerNodeId.isEmpty()) LinkStream.emit("env","env_updated",record.peerNodeId);
+  }
+
+  List<String> tabNames() {
+    List<String> names = new ArrayList<>();
+    for (Tab tab : tabs) names.add(tab.title.isEmpty() ? tab.url : tab.title);
+    return names;
+  }
+
+  int activeIndex() { return tabs.indexOf(activeTab); }
+
+  private void newTab() {
+    if (browser == null) return;
+    appendTab(BrowserAddressPolicy.home());
+    addressInput.requestFocus();
+    addressInput.selectAll();
+  }
+
+  private void appendTab(String url) {
+    tabs.add(new Tab(url));
+    switchTab(tabs.size()-1);
+  }
+
+  void switchTab(int i) {
+    if (profile == null || i < 0 || i >= tabs.size()) return;
+    if (browser != null) browser.onPause();
+    activeTab = tabs.get(i);
+    resetPageBanner();
+    currentUrl = activeTab.url;
+    currentPageTitle = activeTab.title;
+    pageGeneration++;
+    addressInput.clearFocus();
+    addressInput.setText(currentUrl);
+    titleView.setText(currentPageTitle.isEmpty() ? record.name : getString(R.string.link_tab_title,record.name,currentPageTitle));
+    progressBar.setVisibility(View.GONE);
+    attachAndLoadBrowser(currentUrl);
+    publishTabs();
+  }
+
+  void closeTab(int i) {
+    if (i < 0 || i >= tabs.size()) return;
+    if (tabs.size() == 1) { persistAndFinish(); return; }
+    Tab removed = tabs.remove(i);
+    if (removed == activeTab) switchTab(Math.min(i,tabs.size()-1));
+    if (removed.view != null) removed.view.close();
+    publishTabs();
+  }
+
+  private void openOnPc() {
+    if (record == null || activePage().isEmpty()) {
+      showBanner("网页仍在加载，请稍后重试");
+      return;
+    }
+    LumaLinkManager.openUrlOnPc(this, record.peerNodeId, syncUuid, currentUrl,
+        (ok, value, message) -> { if (!destroyed) showBanner(message); });
+  }
+
+  private void persistTabs(List<BrowserCookieCodec.Entry> cookies) {
+    List<String> urls = new ArrayList<>();
+    for (Tab tab : tabs) urls.add(tab.url);
+    SyncedEnvironmentCatalog.get(this).updateLiveBrowserState(syncUuid, urls, Math.max(0,activeIndex()), cookies);
   }
 
   private void navigateUserInput(String raw) {
@@ -537,6 +662,8 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     } catch (IllegalArgumentException bad) {
       url = QrScanPolicy.searchUrl(trimmed);
     }
+    pageGeneration++;
+    resetPageBanner();
     currentUrl = url;
     addressInput.setText(url);
     addressInput.clearFocus();
@@ -547,16 +674,67 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     DeviceLinkComposeSheets.showSyncedVaultSheet(this, syncUuid);
   }
 
+  private String activePage() {
+    if (destroyed || browser == null || browser.isClosed() || !currentUrl.equals(browser.getUrl())) return "";
+    return currentUrl;
+  }
+
+  boolean canFill(LumaLinkProtocol.SyncVaultEntry item) {
+    return !LinkEvents.formOrigin(activePage(), item).isEmpty();
+  }
+
+  void fillVisibleFields(LumaLinkProtocol.SyncVaultEntry item) {
+    String url = activePage();
+    if (LinkEvents.formOrigin(url, item).isEmpty()) { showBanner("当前网页与账号来源不匹配"); return; }
+    CefriumBrowser source = browser;
+    int generation = pageGeneration;
+    String reject = "网页已变化或没有可见的匹配输入框，请确认后重试";
+    try {
+      source.executeDevToolsMethod("Page.getFrameTree", "{}", (ok,raw) -> main.post(() -> {
+        if (destroyed || source != browser || generation != pageGeneration || !url.equals(activePage())) return;
+        try {
+          if (!ok) { showBanner(reject); return; }
+          JSONObject frame = new JSONObject(raw).getJSONObject("frameTree").getJSONObject("frame");
+          if (!url.split("#",2)[0].equals(frame.getString("url").split("#",2)[0])) { showBanner(reject); return; }
+          // Bind to a top-level, isolated world. Navigation destroys it. Never fall back to the page JS realm.
+          JSONObject world = J.obj("frameId",frame.getString("id"),"worldName","PocketChatForm");
+          source.executeDevToolsMethod("Page.createIsolatedWorld", world.toString(), (created,data) -> main.post(() -> {
+            if (destroyed || source != browser || generation != pageGeneration || !url.equals(activePage())) return;
+            try {
+              if (!created) { showBanner(reject); return; }
+              int contextId = new JSONObject(data).getInt("executionContextId");
+              String otp = "";
+              if (!item.totpSecret.isEmpty()) {
+                TotpGenerator.Result totp = TotpGenerator.generate(item.totpSecret, System.currentTimeMillis());
+                if (totp != null) otp = totp.code;
+              }
+              String js = LinkEvents.fillScript(url, item, otp);
+              JSONObject command = J.obj("expression", js, "contextId", contextId,
+                  "returnByValue",true, "silent",true, "includeCommandLineAPI",false);
+              source.executeDevToolsMethod("Runtime.evaluate", command.toString(), (done,value) -> main.post(() -> {
+                if (destroyed || source != browser || generation != pageGeneration) return;
+                boolean filled = false;
+                try { filled = done && new JSONObject(value).getJSONObject("result").optBoolean("value"); }
+                catch (Exception ignored) {}
+                showBanner(filled ? "已填入可见字段，请核对后手动提交" : reject);
+              }));
+            } catch (Exception ignored) { showBanner(reject); }
+          }));
+        } catch (Exception ignored) { showBanner(reject); }
+      }));
+    } catch (RuntimeException ignored) { showBanner(reject); }
+  }
+
   private void pushBackToPc() {
     if (mirrorOnly) {
       showBanner("镜像只读模式默认不主动覆盖电脑端；如需接力请在首页选择「从电脑接力」。");
       return;
     }
     showBanner("正在提取实时 Cookie 并加密回传至电脑…");
+    int generation = loadGeneration;
     exportLiveCookies(cookies -> {
-      List<String> urls = new ArrayList<>();
-      if (currentUrl != null && !currentUrl.isEmpty()) urls.add(currentUrl);
-      SyncedEnvironmentCatalog.get(this).updateLiveBrowserState(syncUuid, urls, 0, cookies);
+      if (destroyed || generation != loadGeneration) return;
+      persistTabs(cookies);
       LumaLinkManager.pushEnvToPc(this, syncUuid, false, (ok, val, msg) -> {
         if (!destroyed) showBanner(msg);
       });
@@ -584,10 +762,13 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   }
 
   private void persistStateAndClose(CountDownLatch done) {
+    int generation = loadGeneration;
     exportLiveCookies(cookies -> {
-      List<String> urls = new ArrayList<>();
-      if (currentUrl != null && !currentUrl.isEmpty()) urls.add(currentUrl);
-      SyncedEnvironmentCatalog.get(this).updateLiveBrowserState(syncUuid, urls, 0, cookies);
+      if (destroyed || generation != loadGeneration) {
+        if (done != null) done.countDown();
+        return;
+      }
+      persistTabs(cookies);
       if (profile != null) {
         try { profile.getCookieManager().flush(() -> {}); } catch (RuntimeException ignored) {}
       }
@@ -602,6 +783,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
 
   private void handleBackPress() {
     if (browser != null && browser.canGoBack()) {
+      resetPageBanner();
       browser.goBack();
     } else {
       persistAndFinish();
@@ -682,6 +864,10 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     }
   }
 
+  private void resetPageBanner() {
+    showBanner(mirrorOnly ? "镜像只读模式默认不主动覆盖电脑端。" : "");
+  }
+
   private void showBanner(String msg) {
     if (msg == null || msg.trim().isEmpty()) {
       statusBanner.setVisibility(View.GONE);
@@ -694,9 +880,14 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private void teardownSession() {
     if (browser != null) {
       try { browser.onPause(); } catch (RuntimeException ignored) {}
-      try { browser.close(); } catch (RuntimeException ignored) {}
       browser = null;
     }
+    for (Tab tab : tabs) if (tab.view != null) {
+      try { tab.view.close(); } catch (RuntimeException ignored) {}
+    }
+    tabs.clear();
+    activeTab = null;
+    profile = null;
     if (tunnel != null) {
       tunnel.close();
       tunnel = null;
@@ -727,8 +918,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     destroyed = true;
     SyncedWorkbenchStore.removeInboxListener(inboxListener);
     if (!syncUuid.isEmpty()) {
-      LIVE.remove(syncUuid, this);
-      SyncedWorkbenchStore.unregisterLiveTab(syncUuid);
+      if (LIVE.remove(syncUuid, this)) SyncedWorkbenchStore.unregisterLiveTab(syncUuid);
     }
     teardownSession();
     io.shutdownNow();

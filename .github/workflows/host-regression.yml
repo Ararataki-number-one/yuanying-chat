@@ -45,6 +45,7 @@ on:
       - 'app/src/main/java/local/pocketchat/PluginStore.java'
       - 'app/src/main/java/local/pocketchat/CloudDriveResolver.java'
       - 'app/src/main/java/local/pocketchat/MediaLinkResolver.java'
+      - 'app/src/main/java/local/pocketchat/LinkEvents.java'
       - 'app/src/main/java/local/pocketchat/CloudSyncClient.java'
       - 'app/src/main/java/local/pocketchat/AgeV1Codec.java'
       - 'app/src/main/java/local/pocketchat/LumaLinkProtocol.java'
@@ -57,6 +58,7 @@ on:
       - 'tests/browser-runtime/PluginSystemTest.java'
       - 'tests/browser-runtime/AgeV1CodecTest.java'
       - 'tests/browser-runtime/LumaLinkProtocolTest.java'
+      - 'tests/browser-runtime/Phase4EventsAndAiQuotaTest.java'
       - 'tests/browser-runtime/Phase2SyncProtocolTest.java'
       - 'tests/browser-runtime/Phase3SyncCloudTest.java'
       - '.github/workflows/host-regression.yml'
@@ -103,6 +105,7 @@ on:
       - 'app/src/main/java/local/pocketchat/PluginStore.java'
       - 'app/src/main/java/local/pocketchat/CloudDriveResolver.java'
       - 'app/src/main/java/local/pocketchat/MediaLinkResolver.java'
+      - 'app/src/main/java/local/pocketchat/LinkEvents.java'
       - 'app/src/main/java/local/pocketchat/CloudSyncClient.java'
       - 'app/src/main/java/local/pocketchat/AgeV1Codec.java'
       - 'app/src/main/java/local/pocketchat/LumaLinkProtocol.java'
@@ -115,6 +118,7 @@ on:
       - 'tests/browser-runtime/PluginSystemTest.java'
       - 'tests/browser-runtime/AgeV1CodecTest.java'
       - 'tests/browser-runtime/LumaLinkProtocolTest.java'
+      - 'tests/browser-runtime/Phase4EventsAndAiQuotaTest.java'
       - 'tests/browser-runtime/Phase2SyncProtocolTest.java'
       - 'tests/browser-runtime/Phase3SyncCloudTest.java'
   workflow_dispatch:
@@ -183,6 +187,7 @@ jobs:
             app/src/main/java/local/pocketchat/PluginStore.java \
             app/src/main/java/local/pocketchat/CloudDriveResolver.java \
             app/src/main/java/local/pocketchat/MediaLinkResolver.java \
+            app/src/main/java/local/pocketchat/LinkEvents.java \
             app/src/main/java/local/pocketchat/CloudSyncClient.java \
             app/src/main/java/local/pocketchat/AgeV1Codec.java \
             app/src/main/java/local/pocketchat/LumaLinkProtocol.java \
@@ -195,9 +200,10 @@ jobs:
             tests/browser-runtime/PluginSystemTest.java \
             tests/browser-runtime/AgeV1CodecTest.java \
             tests/browser-runtime/LumaLinkProtocolTest.java \
+            tests/browser-runtime/Phase4EventsAndAiQuotaTest.java \
             tests/browser-runtime/Phase2SyncProtocolTest.java \
             tests/browser-runtime/Phase3SyncCloudTest.java
-          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest AppearanceColorsTest AppearancePaletteTest; do
+          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest Phase4EventsAndAiQuotaTest AppearanceColorsTest AppearancePaletteTest; do
             java -Dpocketchat.repo.root=. -cp "$OUT:$OUT/android-json.jar" "local.pocketchat.$test"
           done
           java -Dpocketchat.rust.lib="$OUT/missing.so" -cp "$OUT:$OUT/android-json.jar" local.pocketchat.PocketRustCoreJniTest fallback

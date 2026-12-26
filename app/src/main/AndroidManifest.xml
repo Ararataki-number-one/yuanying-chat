@@ -8,6 +8,7 @@
   <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
   <uses-feature android:name="android.hardware.microphone" android:required="false" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -41,6 +42,7 @@
     <activity android:name="local.pocketchat.BrowserActivity$Profile7" android:taskAffinity="local.pocketchat.browser7" android:exported="false" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" tools:ignore="DiscouragedApi,LockedOrientationActivity" android:screenOrientation="user" />
     <meta-data android:name="local.pocketchat.UPDATE_CHANNEL" android:value="${releaseChannel}" />
     <meta-data android:name="local.pocketchat.CANDIDATE_NUMBER" android:value="${candidateNumber}" />
+    <service android:name="local.pocketchat.LumaLinkKeepAliveService" android:exported="false" android:foregroundServiceType="dataSync" />
     <service android:name="local.pocketchat.NetworkTransportService" android:process=":network" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Keeps independent per-environment proxy tunnels while the user browses" /></service>
     <activity android:name="local.pocketchat.MainActivity" android:launchMode="singleTask" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" tools:ignore="DiscouragedApi,LockedOrientationActivity" android:screenOrientation="user">
       

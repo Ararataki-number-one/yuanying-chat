@@ -110,6 +110,11 @@ internal object PcRemoteTransferSheet {
             var savedFromPull by remember { mutableStateOf("") }
             var queueError by remember { mutableStateOf("") }
             var queueNotice by remember { mutableStateOf("") }
+            LaunchedEffect(linkRev, primaryPeer?.nodeId) {
+                tasks = SyncedWorkbenchStore.cachedRemoteTasks().toList()
+                if (primaryPeer != null && LinkStream.autoPullFailed(primaryPeer.nodeId))
+                    queueError = "自动拉回未完成，请在队列中手动重试"
+            }
 
             // Tab 1 state: Bidirectional Workbench Sync
             var syncingWorkbench by remember { mutableStateOf(false) }

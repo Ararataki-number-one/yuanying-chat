@@ -46,7 +46,7 @@ public final class Phase3SyncCloudTest {
         && info.virtualDisplayRecommended && LumaLinkProtocol.buildApolloInfoParams().length() == 0, "Apollo");
     String caps = LumaLinkProtocol.buildDeviceInfoResult("a", "b", "c").toString();
     check(caps.contains("pc_control") && caps.contains("cloud_sync_age") && caps.contains("apollo_companion"), "capabilities");
-    check(LumaLinkProtocol.buildDeviceInfoResult("a", "b", null).getString("appVersion").equals("4.7.0"), "version");
+    check(LumaLinkProtocol.buildDeviceInfoResult("a", "b", null).getString("appVersion").equals("4.8.0"), "version");
     vector();
     roundTrip(false);
     roundTrip(true);

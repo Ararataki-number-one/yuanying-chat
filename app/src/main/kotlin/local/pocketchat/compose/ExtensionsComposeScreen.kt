@@ -173,6 +173,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         when (m.kind) {
             PluginManifest.KIND_CLOUD_DRIVE -> CloudDrivePluginSheet.show(host, plugin, initialInput = prefillText)
             PluginManifest.KIND_VIDEO_DOWNLOADER -> VideoDownloaderPluginSheet.show(host, plugin, initialInput = prefillText)
+            PluginManifest.KIND_AI_QUOTA -> AiQuotaRadarSheet.show(host)
             PluginManifest.KIND_PC_REMOTE_DESKTOP -> PcRemoteDesktopSheet.show(host)
             PluginManifest.KIND_PC_REMOTE_TRANSFER -> PcRemoteTransferSheet.show(host, plugin, initialInput = prefillText)
             PluginManifest.KIND_WIDGET_MEMO -> showMemoEditorSheet(plugin)
@@ -1614,6 +1615,9 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             coordsHolder = coordsHolder,
                             onOpenMenu = onOpenMenu,
                         )
+                        PluginManifest.KIND_AI_QUOTA -> QuotaWidgetBody(
+                            s, plugin, size, baseAccent, accentInk, editMode, coordsHolder, onOpenMenu,
+                        )
                         PluginManifest.KIND_PC_REMOTE_DESKTOP -> PcRemoteDesktopWidgetBody(
                             s, plugin, size, baseAccent, accentInk, editMode, coordsHolder, onOpenMenu,
                         )
@@ -2029,6 +2033,49 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                         WidgetMiniChip(s("解析", "Parse"), baseAccent, accentInk, dark)
                     }
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun QuotaWidgetBody(
+        s: WorkspaceStrings,
+        plugin: PluginStore.InstalledPlugin,
+        size: String,
+        baseAccent: Color,
+        accentInk: Color,
+        editMode: Boolean,
+        coordsHolder: Array<LayoutCoordinates?>,
+        onOpenMenu: (Rect?) -> Unit,
+    ) {
+        val colors = LocalGlassColors.current
+        val dark = colors.isDark
+        val title = plugin.displayTitle(s.english)
+        var linkRev by remember { mutableIntStateOf(0) }
+        DisposableEffect(Unit) {
+            val l = Runnable { linkRev++ }
+            LumaLinkManager.addListener(l)
+            onDispose { LumaLinkManager.removeListener(l) }
+        }
+        val peer = remember(linkRev) { LumaLinkStore.listTrustedPeers(host).firstOrNull() }
+        val node = peer?.nodeId.orEmpty()
+        LaunchedEffect(node) { if (node.isNotEmpty()) LinkStream.refreshQuota(host.applicationContext, node) }
+        val quota = remember(linkRev, node) { LinkStream.quota(node) }
+        val compact = size == PluginManifest.SIZE_1X1
+        val active = quota?.activeName?.ifBlank { null } ?: if (peer == null) "请先配对电脑" else "未设置主号"
+        val status = quota?.let { "可用 " + it.available + " / " + it.accounts.size } ?: "等待连接"
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            WidgetTopBar(plugin, title, if (compact) null else active, baseAccent, accentInk,
+                compact, editMode, coordsHolder, onOpenMenu, trailing = {
+                    if (!compact) WidgetMiniChip(status, baseAccent, accentInk, dark)
+                })
+            if (compact) {
+                Text(active, style = PocketType.rowSubtitle, color = colors.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                SemanticStatusPill(status, StatusTone.NEUTRAL)
+            }
+            if (size == PluginManifest.SIZE_2X2) {
+                QuotaMeter("最低剩余额度", quota?.minimum ?: -1.0)
+                if (!editMode) PocketLinkPrimaryButton("查看额度与切号", { AiQuotaRadarSheet.show(host) }, Modifier.fillMaxWidth())
             }
         }
     }

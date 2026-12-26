@@ -25,7 +25,12 @@ final class AppVisibility {
       @Override public void onActivitySaveInstanceState(Activity activity,Bundle state){}
     });installed=true;
   }
-  private static synchronized void start(Activity activity){if(started.add(activity)){starts++;revision++;lastEventAt=SystemClock.elapsedRealtime();}}
-  private static synchronized void stop(Activity activity){if(started.remove(activity)){stops++;revision++;lastEventAt=SystemClock.elapsedRealtime();if(started.isEmpty())AppLockManager.markBackgrounded(activity);}}
+  private static synchronized void start(Activity activity){if(started.add(activity)){
+      if (started.size()==1 && CefriumSetupProvider.isMainProcess(activity)) LumaLinkKeepAliveService.visible(activity,true);
+      starts++;revision++;lastEventAt=SystemClock.elapsedRealtime();}}
+  private static synchronized void stop(Activity activity){if(started.remove(activity)){stops++;revision++;lastEventAt=SystemClock.elapsedRealtime();if(started.isEmpty()){
+      AppLockManager.markBackgrounded(activity);
+      if (CefriumSetupProvider.isMainProcess(activity)) LumaLinkKeepAliveService.visible(activity,false);
+    }}}
   static synchronized Bundle snapshot(){Bundle value=new Bundle();value.putInt("schema",1);value.putBoolean("known",installed);value.putInt("pid",Process.myPid());value.putInt("uid",Process.myUid());value.putInt("slot",Profiles.processSlot());value.putInt("actualActivityStartedCount",started.size());value.putLong("activityStarts",starts);value.putLong("activityStops",stops);value.putLong("revision",revision);value.putLong("lastEventAt",lastEventAt);return value;}
 }

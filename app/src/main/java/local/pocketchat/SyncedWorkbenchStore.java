@@ -38,7 +38,7 @@ final class SyncedWorkbenchStore {
       new ConcurrentHashMap<>();
   private static final List<LumaLinkProtocol.InboxItem> CLIPBOARD_INBOX =
       Collections.synchronizedList(new ArrayList<>());
-  private static final ConcurrentHashMap<String, LumaLinkProtocol.SyncedTabItem> LIVE_TABS =
+  private static final ConcurrentHashMap<String, List<LumaLinkProtocol.SyncedTabItem>> LIVE_TABS =
       new ConcurrentHashMap<>();
   private static volatile List<LumaLinkProtocol.RemoteDownloadTask> LAST_REMOTE_TASKS = List.of();
   private static volatile long LAST_SYNC_AT_MS = 0L;
@@ -124,15 +124,8 @@ final class SyncedWorkbenchStore {
 
   // ---- Live SyncedBrowserActivity Tabs Registry (tabs.list for PC Ctrl+K) ----
 
-  static void registerLiveTab(String syncUuid, String envName, String title, String url, boolean active) {
-    if (syncUuid == null || syncUuid.trim().isEmpty() || url == null || url.trim().isEmpty()) return;
-    String cleanUuid = syncUuid.trim();
-    LIVE_TABS.put(cleanUuid, new LumaLinkProtocol.SyncedTabItem(
-        cleanUuid,
-        envName == null ? "" : envName.trim(),
-        (title == null || title.trim().isEmpty()) ? envName : title.trim(),
-        url.trim(),
-        active));
+  static void registerLiveTabs(String syncUuid, List<LumaLinkProtocol.SyncedTabItem> tabs) {
+    LIVE_TABS.put(syncUuid, List.copyOf(tabs));
   }
 
   static void unregisterLiveTab(String syncUuid) {
@@ -142,8 +135,11 @@ final class SyncedWorkbenchStore {
   static List<LumaLinkProtocol.SyncedTabItem> listAllSyncedTabs(Context context) {
     Map<String, LumaLinkProtocol.SyncedTabItem> merged = new LinkedHashMap<>();
     // Live active SyncedBrowserActivity tabs take priority.
-    for (LumaLinkProtocol.SyncedTabItem live : LIVE_TABS.values()) {
-      merged.put(live.syncUuid + "\0" + live.url, live);
+    for (List<LumaLinkProtocol.SyncedTabItem> tabs : LIVE_TABS.values()) {
+      for (int i = 0; i < tabs.size(); i++) {
+        LumaLinkProtocol.SyncedTabItem live = tabs.get(i);
+        merged.put(live.syncUuid + "\0" + i, live);
+      }
     }
     // Fallback to persisted open tabs from SyncedEnvironmentCatalog for non-live synced environments.
     try {
@@ -159,7 +155,7 @@ final class SyncedWorkbenchStore {
           for (int i = 0; i < urls.length(); i++) {
             String u = urls.optString(i, "").trim();
             if (u.isEmpty()) continue;
-            String key = rec.syncUuid + "\0" + u;
+            String key = rec.syncUuid + "\0" + i;
             if (!merged.containsKey(key)) {
               merged.put(key, new LumaLinkProtocol.SyncedTabItem(
                   rec.syncUuid, rec.name, rec.name, u, i == activeIdx));
@@ -311,6 +307,7 @@ final class SyncedWorkbenchStore {
           local.webTools, incomingTools);
 
       saveStoredLocked(global, new Snapshot(merged.memos, merged.cloudBookmarks, merged.webTools));
+      CloudSyncManager.changed(global);
       applyMergedMemosToInstalledWidget(global, merged.memos);
 
       LAST_SYNC_AT_MS = System.currentTimeMillis();
@@ -346,7 +343,7 @@ final class SyncedWorkbenchStore {
         for (LumaLinkProtocol.SyncMemoItem it : union.values()) {
           arr.put(it.toJson());
         }
-        pm.updateWidgetData(PluginManifest.ID_WIDGET_MEMO, J.obj("items", arr).toString(), null);
+        pm.updateSyncedMemo(J.obj("items", arr).toString());
       }
     } catch (Exception ignored) {}
   }

@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -24,8 +25,11 @@ import androidx.core.net.toUri
 internal fun LinkSheetColumn(content: @Composable ColumnScope.() -> Unit) {
     val padding = LocalGlasmioSheetContentPadding.current
     Column(
-        Modifier.fillMaxSize().background(pluginSheetCanvas()).verticalScroll(rememberScrollState())
-            .padding(16.dp, padding.calculateTopPadding() + 8.dp, 16.dp, 28.dp),
+        // The Glasmio title and close affordance stay outside the scrolling viewport.
+        Modifier.fillMaxSize().background(pluginSheetCanvas())
+            .padding(top = padding.calculateTopPadding())
+            .clipToBounds().verticalScroll(rememberScrollState())
+            .padding(16.dp, 8.dp, 16.dp, 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
@@ -83,15 +87,16 @@ internal object PcRemoteDesktopSheet {
                     }
                     PocketSegmentedControl(items = listOf(0 to "无画面极速遥控", 1 to "虚拟屏高帧串流"),
                         selected = tab, onSelected = { tab = it }, modifier = Modifier.fillMaxWidth())
-                    if (tab == 0) Windows(a, peer.nodeId) else Streaming(a)
+                    if (tab == 0) Windows(a, peer.nodeId, tick) else Streaming(a)
                 }
             }
         }
     }
 
     @Composable
-    private fun Windows(a: Activity, node: String) {
+    private fun Windows(a: Activity, node: String, tick: Int) {
         var result by remember { mutableStateOf(LumaLinkManager.cachedWindows(node)) }
+        LaunchedEffect(tick) { LumaLinkManager.cachedWindows(node)?.let { result = it } }
         var notice by remember { mutableStateOf("") }
         var confirm by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
@@ -203,13 +208,18 @@ internal object PcRemoteDesktopSheet {
             }
             if (data.virtualDisplayRecommended) SemanticStatusPill("推荐使用虚拟显示器", StatusTone.NEUTRAL)
             LinkNote("HTTPS " + data.httpsPort + "   ·   HTTP " + data.httpPort)
-            data.hostAddresses.forEach { host ->
+            data.networkEndpoints.forEach { target ->
+                val host = target.address
+                val local = target.kind == "lan"
+                SemanticStatusPill(if (local) "局域网直连" else "异地 5G 组网直连 · " + target.kind,
+                    if (local) StatusTone.NEUTRAL else StatusTone.POSITIVE)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(host, Modifier.weight(1f), color = LocalGlassColors.current.content, style = PocketType.rowTitle)
-                    PocketLinkSecondaryButton("复制电脑地址", {
+                    PocketLinkSecondaryButton(if (launch == null) "复制电脑地址" else "复制并唤起", {
                         val addr = if (host.contains(':')) "[" + host.trim('[', ']') + "]" else host
                         a.getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Apollo", addr + ":" + data.httpPort))
+                        if (launch != null) runCatching { a.startActivity(launch) }.onFailure { message = "串流客户端不可用" }
                     }, compact = true)
                 }
             }

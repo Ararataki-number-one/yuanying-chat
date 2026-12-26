@@ -239,6 +239,7 @@ internal object LumaLinkNode {
                             LumaLinkProtocol.ALPN_PAIR_BYTES,
                             LumaLinkProtocol.ALPN_RPC_BYTES,
                             LumaLinkProtocol.ALPN_PROXY_BYTES,
+                            LumaLinkProtocol.ALPN_EVENTS_BYTES,
                             LumaLinkProtocol.ALPN_BLOB_BYTES,
                         )
                     )
@@ -369,6 +370,7 @@ internal object LumaLinkNode {
                         throw IOException(errMsg)
                     }
                     val confirmedNodeId = resp.optString("nodeId", parsed.nodeId).trim().lowercase()
+                    if (confirmedNodeId != parsed.nodeId.lowercase()) throw IOException("配对公钥不一致")
                     val confirmedName = resp.optString("deviceName", parsed.name).trim().ifEmpty { parsed.name }
                     val nowMs = System.currentTimeMillis()
                     val trusted = LumaLinkStore.TrustedPeer(
@@ -483,7 +485,8 @@ internal object LumaLinkNode {
             try {
                 exchange(conn)
             } catch (err: Exception) {
-                if (!reused) throw err
+                if (!reused || method == LumaLinkProtocol.METHOD_SWITCH ||
+                    (method == LumaLinkProtocol.METHOD_PC_CONTROL && params.optString("action") == "open_url")) throw err
                 currentCoroutineContext().ensureActive()
                 exchange(getOrConnectRpc(ep, peer))
             }
@@ -576,8 +579,8 @@ internal object LumaLinkNode {
         val partsDir = File(Profiles.global(context).cacheDir, "lumalink-blob-parts")
         if (!partsDir.exists()) partsDir.mkdirs()
         val safeKey = cleanTicket.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val partFile = File(partsDir, "$safeKey.part")
-        val metaFile = File(partsDir, "$safeKey.meta")
+        val partFile = File(partsDir, "${peer.nodeId}-$safeKey.part")
+        val metaFile = File(partsDir, "${peer.nodeId}-$safeKey.meta")
 
         // Resume from existing .part only if ticketId + sha256 match cleanly.
         var resumeOffset = 0L
@@ -680,6 +683,7 @@ internal object LumaLinkNode {
                 }
 
                 val label = sourceLabel.trim().ifEmpty { "来自电脑 · 工作台" }
+                if (!LumaLinkStore.isTrusted(context, peer.nodeId)) throw IOException("配对已解除")
                 val savedRow = PluginRouteClient.saveLocalFileToDownloadsWithSource(
                     context,
                     0,
@@ -717,7 +721,7 @@ internal object LumaLinkNode {
         return sb.toString()
     }
 
-    private fun buildEndpointAddr(peer: LumaLinkStore.TrustedPeer): EndpointAddr {
+    fun buildEndpointAddr(peer: LumaLinkStore.TrustedPeer): EndpointAddr {
         val id = EndpointId.fromString(peer.nodeId)
         return EndpointAddr(id, peer.relayUrl.ifEmpty { null }, peer.directAddrs)
     }
@@ -776,6 +780,7 @@ internal object LumaLinkNode {
         val alpnName = when {
             alpn.contentEquals(LumaLinkProtocol.ALPN_PAIR_BYTES) -> LumaLinkProtocol.ALPN_PAIR
             alpn.contentEquals(LumaLinkProtocol.ALPN_RPC_BYTES) -> LumaLinkProtocol.ALPN_RPC
+            alpn.contentEquals(LumaLinkProtocol.ALPN_EVENTS_BYTES) -> LumaLinkProtocol.ALPN_EVENTS
             alpn.contentEquals(LumaLinkProtocol.ALPN_BLOB_BYTES) -> LumaLinkProtocol.ALPN_BLOB
             alpn.contentEquals(LumaLinkProtocol.ALPN_PROXY_BYTES) -> LumaLinkProtocol.ALPN_PROXY
             else -> "unknown"
@@ -796,6 +801,8 @@ internal object LumaLinkNode {
             recordTelemetry(remoteId, conn)
             LumaLinkStore.touchLastSeen(context, remoteId)
             handleRpcServerConnection(context, hostNodeId, remoteId, conn)
+        } else if (alpnName == LumaLinkProtocol.ALPN_EVENTS) {
+            LinkStream.serve(context, remoteId, conn)
         } else if (alpnName == LumaLinkProtocol.ALPN_BLOB) {
             recordTelemetry(remoteId, conn)
             LumaLinkStore.touchLastSeen(context, remoteId)
@@ -1078,6 +1085,7 @@ internal object LumaLinkNode {
                     val item = LumaLinkProtocol.InboxItem.fromJson(params)
                     // Strict anti-collision invariant: NEVER writes Android system clipboard for scoped env items!
                     SyncedWorkbenchStore.deliverIncomingInbox(item)
+                    LinkStream.emit("inbox", "inbox_received", remoteId)
                     LumaLinkProtocol.buildRpcOk(
                         id,
                         J.obj("delivered", true, "scope", item.scope),
@@ -1101,12 +1109,12 @@ internal object LumaLinkNode {
         }
     }
 
-    private suspend fun writeJsonFrame(bi: BiStream, json: JSONObject) {
+    suspend fun writeJsonFrame(bi: BiStream, json: JSONObject) {
         val framed = LumaLinkProtocol.encodeJsonFrame(json)
         bi.send().writeAll(framed)
     }
 
-    private suspend fun readJsonFrame(bi: BiStream): JSONObject {
+    suspend fun readJsonFrame(bi: BiStream): JSONObject {
         val hdr = bi.recv().readExact(4u)
         val len = LumaLinkProtocol.decodeFrameLengthHeader(hdr)
         val body = bi.recv().readExact(len.toUInt())

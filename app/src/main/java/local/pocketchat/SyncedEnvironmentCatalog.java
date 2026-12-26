@@ -328,6 +328,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       cv.put("handed_off", prev != null && prev.handedOff ? 1 : 0);
       getWritableDatabase().insertWithOnConflict(TABLE, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
       pruneUnpinnedProfilesLocked(DEFAULT_LRU_CACHE_LIMIT);
+      CloudSyncManager.changed(appContext);
       return find(uuid);
     }
   }
@@ -428,6 +429,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
         cv.put("revision", existing.optLong("revision", 1L));
         cv.put("updated_at_ms", existing.optLong("updatedAtMs", System.currentTimeMillis()));
         cv.put("open_tab_count", urlArr.length());
+        CloudSyncManager.changed(appContext);
         if (liveCookies != null) cv.put("cookie_count", liveCookies.size());
         getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
       } catch (Exception ignored) {}
@@ -447,6 +449,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
         if (SyncedPayloadSlots.decodeOwned(key, store.get(legacy)) != null) store.remove(legacy);
       } catch (Exception ignored) {}
       deleteProfileDirectorySafe(profileNameFor(key));
+      CloudSyncManager.changed(appContext);
     }
   }
 

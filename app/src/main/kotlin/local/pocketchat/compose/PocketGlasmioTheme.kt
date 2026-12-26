@@ -662,9 +662,9 @@ internal fun PocketGroupedFooter(text: String, modifier: Modifier = Modifier) {
 }
 
 internal fun disabledActionTextColor(colors: GlassColors): Color = when {
-    colors.isDark -> Color(0xFF8E8E93)
-    AppAppearance.warm() -> Color(0xFF7B6B5C)
-    else -> Color(0xFF6E6E73)
+    colors.isDark -> Color(0xFFACACB5)
+    AppAppearance.warm() -> Color(0xFF675647)
+    else -> Color(0xFF616168)
 }
 
 internal fun pocketInputWellFill(colors: GlassColors): Color =

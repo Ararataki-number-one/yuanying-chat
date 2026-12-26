@@ -25,7 +25,8 @@ final class CloudSyncStore {
       JSONObject o = new JSONObject(new String(data, StandardCharsets.UTF_8));
       return new CloudSyncStore(new CloudSyncClient.Config(o.getString("provider"), o.getString("endpointUrl"),
           o.getString("basePath"), o.getString("passphrase"), o.getString("username"), o.getString("password"),
-          o.getString("region"), o.getString("bucket"), o.getString("accessKeyId"), o.getString("secretAccessKey")),
+          o.getString("region"), o.getString("bucket"), o.getString("accessKeyId"), o.getString("secretAccessKey"),
+          o.optBoolean("autoSyncEnabled", false)),
           o.getLong("lastSyncAtMs"), o.getString("lastDirection"), o.getString("lastSummary"));
     } finally { Arrays.fill(data, (byte) 0); }
   }
@@ -34,6 +35,7 @@ final class CloudSyncStore {
     byte[] data = J.obj("provider", config.provider, "endpointUrl", config.endpointUrl,
         "basePath", config.basePath, "passphrase", config.passphrase, "username", config.username,
         "password", config.password,
+        "autoSyncEnabled", config.autoSyncEnabled,
         "region", config.region, "bucket", config.bucket,
         "accessKeyId", config.accessKeyId, "secretAccessKey", config.secretAccessKey,
         "lastSyncAtMs", lastSyncAtMs, "lastDirection", lastDirection, "lastSummary", lastSummary)
