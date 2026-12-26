@@ -58,6 +58,7 @@ internal object LumaLinkNode {
         val rttMs: Long,
         val updatedAtMs: Long,
         val lastError: String = "",
+        val pathLabel: String = "",
     )
 
     class ProxyStreamHandle internal constructor(
@@ -292,11 +293,11 @@ internal object LumaLinkNode {
     }
 
     @JvmStatic
-    fun notifyNetworkChanged() {
+    fun notifyNetworkChanged(): Job? {
         clearRpcConnections()
-        val ep = endpoint ?: return
-        if (ep.isClosed()) return
-        scope.launch {
+        val ep = endpoint ?: return null
+        if (ep.isClosed()) return null
+        return scope.launch {
             try { ep.networkChange() } catch (_: Exception) {}
         }
     }
@@ -485,8 +486,7 @@ internal object LumaLinkNode {
             try {
                 exchange(conn)
             } catch (err: Exception) {
-                if (!reused || method == LumaLinkProtocol.METHOD_SWITCH ||
-                    (method == LumaLinkProtocol.METHOD_PC_CONTROL && params.optString("action") == "open_url")) throw err
+                if (!reused || !LumaLinkProtocol.mayRetryCachedRpc(method, params)) throw err
                 currentCoroutineContext().ensureActive()
                 exchange(getOrConnectRpc(ep, peer))
             }
@@ -737,7 +737,13 @@ internal object LumaLinkNode {
                 else -> TransportKind.DIRECT
             }
             val rtt = selected?.rttMs?.toLong() ?: -1L
-            telemetryByPeer[nodeId] = PeerTelemetry(kind, rtt, System.currentTimeMillis())
+            val label = when {
+                selected == null -> "路径未知"
+                selected.isIp -> LumaLinkProtocol.directPath(selected.remoteAddr)
+                selected.isRelay -> "N0 中继"
+                else -> "直连"
+            }
+            telemetryByPeer[nodeId] = PeerTelemetry(kind, rtt, System.currentTimeMillis(), pathLabel = label)
         } catch (_: Exception) {
             telemetryByPeer[nodeId] = PeerTelemetry(TransportKind.DIRECT, -1L, System.currentTimeMillis())
         }
@@ -803,6 +809,18 @@ internal object LumaLinkNode {
             handleRpcServerConnection(context, hostNodeId, remoteId, conn)
         } else if (alpnName == LumaLinkProtocol.ALPN_EVENTS) {
             LinkStream.serve(context, remoteId, conn)
+        } else if (alpnName == LumaLinkProtocol.ALPN_PROXY) {
+            // The phone is not a proxy server. Answer a paired readiness probe without opening a socket.
+            try {
+                val bi = withTimeout(8_000L) { conn.acceptBi() }
+                try {
+                    val request = withTimeout(5_000L) { readJsonFrame(bi) }
+                    if (!LumaLinkProtocol.isChannelProbe(request) ||
+                        !LumaLinkStore.isTrusted(context, remoteId)) return
+                    writeJsonFrame(bi, LumaLinkProtocol.channelProbe(alpnName))
+                    bi.send().finish()
+                } finally { try { bi.close() } catch (_: Exception) {} }
+            } finally { try { conn.close() } catch (_: Exception) {} }
         } else if (alpnName == LumaLinkProtocol.ALPN_BLOB) {
             recordTelemetry(remoteId, conn)
             LumaLinkStore.touchLastSeen(context, remoteId)
@@ -827,6 +845,13 @@ internal object LumaLinkNode {
                     launch {
                         try {
                             val req = withTimeout(RPC_TIMEOUT_MS) { readJsonFrame(bi) }
+                            if (LumaLinkProtocol.isChannelProbe(req)) {
+                                if (LumaLinkStore.isTrusted(context, remoteId)) {
+                                    writeJsonFrame(bi, LumaLinkProtocol.channelProbe(LumaLinkProtocol.ALPN_BLOB))
+                                    bi.send().finish()
+                                }
+                                return@launch
+                            }
                             val ticketId = req.optString("ticketId", "").trim()
                             val offset = req.optLong("offset", 0L)
                             val access = BlobTicketRegistry.shared()

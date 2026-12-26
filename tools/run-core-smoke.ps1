@@ -96,6 +96,7 @@ try {
         "$RepoRoot\tests\browser-runtime\PluginSystemTest.java" `
         "$RepoRoot\tests\browser-runtime\AgeV1CodecTest.java" `
         "$RepoRoot\tests\browser-runtime\LumaLinkProtocolTest.java" `
+        "$RepoRoot\tests\browser-runtime\Phase5LinkTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase4EventsAndAiQuotaTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase2SyncProtocolTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase3SyncCloudTest.java"
@@ -109,6 +110,7 @@ try {
         'local.pocketchat.PluginSystemTest',
         'local.pocketchat.AgeV1CodecTest',
         'local.pocketchat.LumaLinkProtocolTest',
+        'local.pocketchat.Phase5LinkTest',
         'local.pocketchat.Phase4EventsAndAiQuotaTest',
         'local.pocketchat.Phase2SyncProtocolTest',
         'local.pocketchat.Phase3SyncCloudTest',

@@ -99,6 +99,9 @@ internal object PcRemoteDesktopSheet {
         LaunchedEffect(tick) { LumaLinkManager.cachedWindows(node)?.let { result = it } }
         var notice by remember { mutableStateOf("") }
         var confirm by remember { mutableStateOf(false) }
+        var health by remember { mutableStateOf<Map<String, LumaLinkProtocol.Health>>(emptyMap()) }
+        var pendingGroup by remember { mutableStateOf<Pair<String,String>?>(null) }
+        var groupsOpen by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
         fun run(action: String, item: LumaLinkProtocol.PcControlProfile? = null, proxy: String = "") {
             if (busy) return
@@ -116,11 +119,41 @@ internal object PcRemoteDesktopSheet {
                 notice = if (!ok) error else if (value.profiles.isEmpty()) "暂无电脑窗口" else ""
             }
         }
+        fun summary(request: org.json.JSONObject) {
+            if (busy || LumaLinkManager.resolvePeerFor(a, "")?.nodeId != node) return
+            busy = true
+            confirm = false
+            pendingGroup = null
+            val probe = request.optString("action") == "health_check"
+            if (probe) health = emptyMap()
+            LumaLinkManager.requestControlSummary(a, request) { ok, value, _ ->
+                busy = false
+                if (!ok || value == null) {
+                    notice = "请求未完成，请确认电脑在线并升级至 3.6.0"
+                } else if (probe) {
+                    health = value.byUuid
+                    notice = "已体检 " + value.checkedCount + " 个环境 · 正常 " + value.healthyCount + " 个"
+                } else {
+                    notice = "已处理 " + value.affectedCount + " 个窗口" + if (value.capped) " · 本次最多启动 6 个" else ""
+                    LumaLinkManager.fetchPcControlStatus(a) { success, fresh, _ -> if (success) result = fresh }
+                }
+            }
+        }
         LaunchedEffect(node) { run("status") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PocketLinkPrimaryButton("代理体检", { groupsOpen = false; summary(LumaLinkProtocol.healthCheck("", 10)) },
+                Modifier.weight(1f), compact = true, enabled = !busy)
+            PocketLinkSecondaryButton(if (groupsOpen) "收起分组" else "分组管控", {
+                groupsOpen = !groupsOpen
+                pendingGroup = null
+                confirm = false
+                notice = ""
+            }, Modifier.weight(1f), compact = true, enabled = !busy)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PocketLinkSecondaryButton("刷新状态", { run("status") }, Modifier.weight(1f), compact = true)
             PocketLinkSecondaryButton("平铺整理", { run("arrange_windows") }, Modifier.weight(1f), compact = true)
-            PocketLinkSecondaryButton("一键全关", { confirm = true }, Modifier.weight(1f), destructive = true, compact = true)
+            PocketLinkSecondaryButton("一键全关", { pendingGroup = null; groupsOpen = false; confirm = true }, Modifier.weight(1f), destructive = true, compact = true)
         }
         if (confirm) LinkPanel {
             LinkNote("关闭此电脑上的所有窗口？未保存的工作可能丢失。")
@@ -130,6 +163,36 @@ internal object PcRemoteDesktopSheet {
             }
         }
         if (busy) LinkNote("正在与电脑通信…") else if (notice.isNotBlank()) LinkNote(notice)
+        if (groupsOpen) {
+            val groups = result?.profiles.orEmpty().filter { it.syncToPhone && it.group.isNotBlank() }.groupBy { it.group }
+            if (groups.isEmpty()) LinkNote("暂无可操作的窗口分组")
+            groups.forEach { (name, rows) ->
+                LinkPanel {
+                    Text(name, style = PocketType.rowTitle, color = LocalGlassColors.current.content)
+                    LinkNote("已同步 · 运行 " + rows.count { it.running } + " / " + rows.size + " 窗")
+                    val next = pendingGroup?.takeIf { it.first == name }
+                    if (next == null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PocketLinkSecondaryButton("启动分组", { pendingGroup = name to "open" },
+                                Modifier.weight(1f), compact = true, enabled = !busy)
+                            PocketLinkSecondaryButton("关闭分组", { pendingGroup = name to "close" },
+                                Modifier.weight(1f), compact = true, destructive = true, enabled = !busy)
+                        }
+                    } else {
+                        val open = next.second == "open"
+                        LinkNote(if (open) "确定启动该分组的已同步环境？一次最多启动 6 个窗口。"
+                            else "确定关闭该分组下所有运行中的已同步窗口？未保存的工作可能丢失。")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PocketLinkSecondaryButton("取消", { pendingGroup = null }, Modifier.weight(1f), compact = true)
+                            PocketLinkPrimaryButton(if (open) "确认启动" else "确认关闭", {
+                                summary(LumaLinkProtocol.batchGroup(name, next.second))
+                            }, Modifier.weight(1f), compact = true, enabled = !busy)
+                        }
+                    }
+                }
+            }
+            return
+        }
         result?.profiles?.forEach { item ->
             LinkPanel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -141,6 +204,12 @@ internal object PcRemoteDesktopSheet {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (item.group.isNotBlank()) SemanticStatusPill(item.group, StatusTone.NEUTRAL)
                     LinkNote(item.proxySummary.substringAfterLast('@').ifBlank { "直连" })
+                }
+                health[item.syncUuid]?.let { row ->
+                    val country = row.countryCode.ifBlank { "正常" }
+                    val latency = if (row.latencyMs < 0) "" else " · " + row.latencyMs + " ms"
+                    SemanticStatusPill(if (row.healthy) country + latency else "异常",
+                        if (row.healthy) StatusTone.POSITIVE else StatusTone.NEUTRAL)
                 }
                 val address = item.activeUrl.toUri().host.orEmpty()
                 LinkNote(item.tabCount.toString() + " 个标签页" + if (address.isBlank()) "" else "  ·  $address")

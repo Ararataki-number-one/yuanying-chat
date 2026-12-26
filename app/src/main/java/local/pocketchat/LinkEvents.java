@@ -148,7 +148,9 @@ final class LinkEvents {
 
   static final class Account {
     final String id, name, provider, mode, status, maskedKey, balanceText, syncUuid, lastError;
-    final long cooldownUntilMs, resetAtMs, lastCheckedMs, profileId;
+    final long cooldownUntilMs, resetAtMs, providerRetryUntilMs, lastCheckedMs, profileId;
+    final long todayRequests, todayTokens, avgLatencyMs;
+    final String modelFilter;
     final int priority;
     final boolean enabled;
     final double remainingPercent;
@@ -168,11 +170,28 @@ final class LinkEvents {
       balanceText = safe(a.optString("balanceText", ""));
       resetAtMs = a.optLong("resetAtMs",0);
       cooldownUntilMs = a.optLong("cooldownUntilMs",0);
+      // The desktop can clear its own cooldown before a provider's Retry-After expires.
+      // Older peers have only resetAtMs and this exact reason; never echo arbitrary errors.
+      long legacyRetry = "ready".equals(status) && "仍需等待服务商重置".equals(a.optString("lastError"))
+          ? resetAtMs : 0;
+      providerRetryUntilMs = Math.max(0, a.optLong("providerRetryUntilMs",legacyRetry));
       priority = a.optInt("priority",0);
       enabled = a.optBoolean("enabled",true);
       lastCheckedMs = a.optLong("lastCheckedMs",0);
+      todayRequests = metric(a,"todayRequests");
+      todayTokens = metric(a,"todayTokens");
+      avgLatencyMs = metric(a,"avgLatencyMs");
+      modelFilter = a.isNull("modelFilter") ? null : safe(a.optString("modelFilter",""));
     }
-    boolean available() { return enabled && ("ready".equals(status) || "low".equals(status)); }
+    boolean providerLimited(long now) { return providerRetryUntilMs > now; }
+    String statusAt(long now) {
+      if ("cooldown".equals(status) && cooldownUntilMs > 0 && cooldownUntilMs <= now) return "ready";
+      return status;
+    }
+    boolean availableAt(long now) {
+      String current = statusAt(now);
+      return enabled && !providerLimited(now) && ("ready".equals(current) || "low".equals(current));
+    }
   }
 
   static final class SwitchLog {
@@ -186,24 +205,36 @@ final class LinkEvents {
     }
   }
 
+  private static long metric(JSONObject source, String field) {
+    return source.isNull(field) ? -1L : Math.max(-1L, source.optLong(field, -1L));
+  }
+
   static final class Quota {
     final String strategy, activeAccountId, activeName;
     final boolean gatewayRunning;
-    final int gatewayPort, available;
-    final long updatedAtMs;
+    final int gatewayPort;
+    final long updatedAtMs, todayRequests, todayTokens, todayFailovers;
     final double minimum;
     final List<Account> accounts;
     final List<SwitchLog> recentSwitches;
+    int availableAt(long now) {
+      int count = 0;
+      for (Account account : accounts) if (account.availableAt(now)) count++;
+      return count;
+    }
+
     Quota(JSONObject result) {
       strategy = result.optString("strategy","priority");
       gatewayRunning = result.optBoolean("gatewayRunning",false);
       gatewayPort = result.optInt("gatewayPort",0);
       activeAccountId = result.optString("activeAccountId","");
       updatedAtMs = result.optLong("updatedAtMs",0);
+      todayRequests = metric(result,"todayRequests");
+      todayTokens = metric(result,"todayTokens");
+      todayFailovers = metric(result,"todayFailovers");
       JSONArray rows = result.optJSONArray("accounts");
       List<Account> data = new ArrayList<>();
       String active = "";
-      int count = 0;
       double min = -1;
       for (int i=0; rows!=null && i<rows.length(); i++) {
         JSONObject obj = rows.optJSONObject(i);
@@ -212,13 +243,11 @@ final class LinkEvents {
         if (account.id.isEmpty()) continue;
         data.add(account);
         if (account.id.equals(activeAccountId)) active = account.name;
-        if (account.available()) count++;
         if (account.enabled && account.remainingPercent >= 0 && (min < 0 || account.remainingPercent < min))
           min = account.remainingPercent;
       }
       accounts = Collections.unmodifiableList(data);
       activeName = active;
-      available = count;
       minimum = min;
       List<SwitchLog> logs = new ArrayList<>();
       JSONArray log = result.optJSONArray("recentSwitches");

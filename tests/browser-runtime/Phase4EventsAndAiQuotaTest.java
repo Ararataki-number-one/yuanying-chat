@@ -53,7 +53,7 @@ public final class Phase4EventsAndAiQuotaTest {
         "maskedKey",value,"lastError",value));
     var data = new LinkEvents.Quota(J.obj("activeAccountId","a","accounts",accounts,"recentSwitches",
         new JSONArray().put(J.obj("reason","HTTP 429","fromName","B","toName","A"))));
-    check(data.activeName.equals("A") && data.available == 1 && data.minimum == 72.5
+    check(data.activeName.equals("A") && data.availableAt(System.currentTimeMillis()) == 1 && data.minimum == 72.5
         && data.recentSwitches.get(0).toName.equals("A"), "quota");
     check(data.accounts.get(0).maskedKey.equals("••••…abcd") && data.accounts.get(1).maskedKey.isEmpty()
         && !data.accounts.get(1).lastError.contains(value), "redacted fields");

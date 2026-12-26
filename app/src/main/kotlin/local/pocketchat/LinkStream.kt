@@ -44,6 +44,16 @@ internal object LinkStream {
         }
     }
 
+    suspend fun reconnect(app: Context, node: String) {
+        clients.remove(node)?.cancelAndJoin()
+        connected.remove(node)
+        // Request path refresh before opening the replacement subscription and RPC.
+        withTimeoutOrNull(5_000L) { LumaLinkNode.notifyNetworkChanged()?.join() }
+        synchronized(this) {
+            if (active) reconcile(app, true)
+        }
+    }
+
     @JvmStatic fun forget(node: String) {
         clients.remove(node)?.cancel()
         servers.remove(node)?.cancel()
@@ -67,11 +77,20 @@ internal object LinkStream {
     suspend fun serve(app: Context, node: String, conn: Connection) {
         val job = currentCoroutineContext().job
         val queue = Channel<JSONObject>(128)
+        var probeAnswered = false
         try {
             if (!active || !LumaLinkStore.isTrusted(app, node)) return
             val stream = withTimeout(12_000) { conn.acceptBi() }
             try {
                 val hello = withTimeout(12_000) { readJsonFrame(stream) }
+                // Diagnostics must not replace a live subscriber or consume its cursor.
+                if (LumaLinkProtocol.isChannelProbe(hello)) {
+                    if (!active || !LumaLinkStore.isTrusted(app, node)) return
+                    writeJsonFrame(stream, LumaLinkProtocol.channelProbe(LumaLinkProtocol.ALPN_EVENTS))
+                    stream.send().finish()
+                    probeAnswered = true
+                    return
+                }
                 if (hello.optString("type") != "hello") return
                 val topics = hello.optJSONArray("topics") ?: return
                 if (topics.length() !in 1..6) return
@@ -103,7 +122,8 @@ internal object LinkStream {
             servers.remove(node, job)
             synchronized(journal) { outgoing.remove(node, queue) }
             queue.close()
-            try { conn.close(0L, byteArrayOf()) } catch (_: Exception) {}
+            // A QUIC CONNECTION_CLOSE here could race the probe's FIN and response.
+            if (!probeAnswered) try { conn.close(0L, byteArrayOf()) } catch (_: Exception) {}
             try { conn.close() } catch (_: Exception) {}
         }
     }

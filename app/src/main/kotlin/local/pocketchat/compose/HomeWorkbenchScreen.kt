@@ -1,6 +1,8 @@
 package local.pocketchat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -139,6 +141,12 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val selectedCount = host.selectedIds.size
         val syncedPeers = remember(revision) { LumaLinkStore.listTrustedPeers(host) }
         val syncedEnvs = remember(revision) { SyncedEnvironmentCatalog.get(host).list() }
+        val pcSearch = remember(pcMode) { TextFieldState() }
+        val query = pcSearch.text.toString().trim()
+        val filteredEnvs = remember(syncedEnvs, query) {
+            if (query.isEmpty()) syncedEnvs
+            else syncedEnvs.filter { LumaLinkProtocol.matchesPcEnvironment(it.name, it.groupName, query) }
+        }
         val primaryPeer = syncedPeers.firstOrNull()
         val primaryTele = remember(revision, primaryPeer?.nodeId) {
             LumaLinkNode.telemetry(primaryPeer?.nodeId)
@@ -311,7 +319,22 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                             PcSyncEmptyListCard(t)
                         }
                     } else {
-                        items(syncedEnvs, key = { "pc_" + it.syncUuid }, contentType = { "pcSyncedEnv" }) { rec ->
+                        item("pcEnvironmentSearch", contentType = "pcEnvironmentSearch") {
+                            PluginInputWell(t("搜索电脑环境", "Search PC spaces"), pcSearch,
+                                t("输入名称或分组", "Name or group"), trailing = {
+                                    if (pcSearch.text.isNotEmpty()) {
+                                        PocketLinkSecondaryButton(t("清空", "Clear"), {
+                                            pcSearch.setTextAndPlaceCursorAtEnd("")
+                                        }, compact = true)
+                                    }
+                                })
+                        }
+                        if (query.isNotEmpty()) item("pcMatchCount") {
+                            Text(if (filteredEnvs.isEmpty()) t("没有匹配的环境", "No matching spaces")
+                                else t("找到 " + filteredEnvs.size + " 个环境", "Matches: " + filteredEnvs.size),
+                                style = PocketType.rowSubtitle, color = LocalGlassColors.current.content)
+                        }
+                        items(filteredEnvs, key = { "pc_" + it.syncUuid }, contentType = { "pcSyncedEnv" }) { rec ->
                             PcSyncedEnvCard(rec, t)
                         }
                     }

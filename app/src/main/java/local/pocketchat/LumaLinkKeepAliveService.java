@@ -11,7 +11,10 @@ public final class LumaLinkKeepAliveService extends Service {
   private static final int ID = 4815;
   private static final String CHANNEL = "lumalink-events";
   private static final String STOP = "local.pocketchat.STOP_LINK";
-  private static boolean foreground, running;
+  private static boolean foreground;
+  private static volatile boolean running;
+
+  static boolean isRunning() { return running; }
   private String lastStatus = "";
   private final Runnable listener = this::updateNotification;
 

@@ -47,6 +47,17 @@ internal object AiQuotaRadarSheet {
         }
     }
 
+    private fun metric(value: Long): String =
+        if (value < 0) "—" else java.text.NumberFormat.getIntegerInstance().format(value)
+
+    @Composable
+    private fun DayStat(label: String, value: Long, modifier: Modifier) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LinkNote(label)
+            Text(metric(value), style = PocketType.rowTitle, color = LocalGlassColors.current.content)
+        }
+    }
+
     @Composable
     private fun Accounts(a: Activity, node: String, rev: Int) {
         val app = a.applicationContext
@@ -67,7 +78,12 @@ internal object AiQuotaRadarSheet {
             busy = true
             LinkStream.switch(app, node, action, id, strategy) { ok ->
                 busy = false
-                note = if (ok) "电脑已确认操作" else "操作未完成，请检查电脑连接与账号状态"
+                note = when {
+                    ok && action == "clear_cooldown" -> "已解除本机冷却"
+                    ok -> "电脑已确认操作"
+                    action == "clear_cooldown" -> "未解除冷却，请确认电脑端为 3.6.0 或更高版本"
+                    else -> "操作未完成，请检查电脑连接与账号状态"
+                }
             }
         }
         LaunchedEffect(node) {
@@ -83,12 +99,21 @@ internal object AiQuotaRadarSheet {
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (quota != null) {
                 val gateway = if (quota.gatewayRunning) "电脑网关已开启" else "电脑网关已关闭"
-                LinkNote("可用 " + quota.available + " / " + quota.accounts.size + "  ·  " + gateway)
+                LinkNote("可用 " + quota.availableAt(now) + " / " + quota.accounts.size + "  ·  " + gateway)
+                if (quota.todayRequests >= 0 || quota.todayTokens >= 0 || quota.todayFailovers >= 0) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DayStat("今日请求", quota.todayRequests, Modifier.weight(1f))
+                        DayStat("自动切号", quota.todayFailovers, Modifier.weight(1f))
+                        DayStat("总 Token", quota.todayTokens, Modifier.weight(1.2f))
+                    }
+                } else LinkNote("升级电脑端至 3.6.0 可查看今日用量")
                 QuotaMeter("最低剩余额度", quota.minimum)
             }
             if (busy || note.isNotEmpty()) LinkNote(if (busy) "正在与电脑通信…" else note)
-            PocketLinkPrimaryButton("切到下一个满血号", { change("next_ready") }, Modifier.fillMaxWidth(), enabled = !busy)
-            PocketLinkSecondaryButton("检测全部额度", { fetch(true) }, Modifier.fillMaxWidth(), enabled = !busy)
+            val hasNext = quota != null && quota.accounts.any { it.id != quota.activeAccountId && it.availableAt(now) }
+            PocketLinkPrimaryButton("切到下一个满血号", { change("next_ready") }, Modifier.fillMaxWidth(), enabled = !busy && hasNext)
+            PocketLinkSecondaryButton("检测全部额度", { fetch(true) }, Modifier.fillMaxWidth(),
+                enabled = !busy && (quota == null || quota.accounts.isEmpty() || quota.accounts.any { it.enabled && !it.providerLimited(now) }))
         }
         if (quota == null) return
         val choices = listOf("priority" to "优先级", "round_robin" to "轮询", "highest_quota" to "最高余量")
@@ -98,7 +123,9 @@ internal object AiQuotaRadarSheet {
         quota.accounts.forEach { account ->
             LinkPanel {
                 val active = quota.activeAccountId == account.id
-                val state = when (account.status) {
+                val limited = account.providerLimited(now)
+                val localStatus = account.statusAt(now)
+                val state = if (limited) "服务商限流" else when (localStatus) {
                     "ready" -> "就绪"
                     "low" -> "低额预警"
                     "cooldown" -> "冷却中"
@@ -108,7 +135,7 @@ internal object AiQuotaRadarSheet {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(account.name, Modifier.weight(1f), style = PocketType.rowTitle, color = LocalGlassColors.current.content)
                     SemanticStatusPill(if (account.enabled) state else "已停用",
-                        if (account.available()) StatusTone.POSITIVE else StatusTone.NEUTRAL)
+                        if (account.availableAt(now)) StatusTone.POSITIVE else StatusTone.NEUTRAL)
                 }
                 val platform = when (account.provider) {
                     "openai_compatible" -> "OpenAI 兼容"
@@ -116,19 +143,40 @@ internal object AiQuotaRadarSheet {
                     else -> account.provider
                 }
                 LinkNote(listOf(platform, account.maskedKey, account.balanceText).filter { it.isNotBlank() }.joinToString(" · "))
+                if (account.modelFilter != null) {
+                    LinkNote("模型前缀 · " + account.modelFilter.ifBlank { "全部兼容模型" })
+                }
+                if (account.avgLatencyMs >= 0) {
+                    val latency = if (account.avgLatencyMs > 0) account.avgLatencyMs.toString() + " ms" else "—"
+                    LinkNote("平均延迟 " + latency + " · 今日 " + metric(account.todayRequests) + " 次 · " +
+                        metric(account.todayTokens) + " Token")
+                }
                 if (account.status == "error" && account.lastError.isNotEmpty()) LinkNote(account.lastError)
                 if (account.remainingPercent >= 0) QuotaMeter("剩余额度", account.remainingPercent)
-                val until = maxOf(account.cooldownUntilMs, account.resetAtMs.takeIf { account.status != "cooldown" } ?: 0)
+                val until = when {
+                    limited -> account.providerRetryUntilMs
+                    localStatus == "cooldown" -> account.cooldownUntilMs
+                    else -> account.resetAtMs
+                }
                 if (until > now) {
                     val seconds = (until - now + 999) / 1000
-                    val timing = if (account.status == "cooldown") "距恢复 " else "距重置 "
+                    val timing = when {
+                        limited -> "等待服务商重置 · "
+                        localStatus == "cooldown" -> "距恢复 "
+                        else -> "距重置 "
+                    }
                     LinkNote(timing + seconds / 60 + " 分 " + seconds % 60 + " 秒")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PocketLinkSecondaryButton(if (active) "当前主号" else "设为主号",
-                        { change("activate", account.id) }, Modifier.weight(1f), compact = true, enabled = !busy && !active && account.available())
-                    PocketLinkSecondaryButton("冷却 30 分钟", { change("mark_cooldown", account.id) },
-                        Modifier.weight(1f), compact = true, enabled = !busy && account.enabled)
+                        { change("activate", account.id) }, Modifier.weight(1f), compact = true, enabled = !busy && !active && account.availableAt(now))
+                    if (localStatus == "cooldown" || localStatus == "error") {
+                        PocketLinkPrimaryButton("解除冷却", { change("clear_cooldown", account.id) },
+                            Modifier.weight(1f), compact = true, enabled = !busy && account.enabled)
+                    } else {
+                        PocketLinkSecondaryButton("冷却 30 分钟", { change("mark_cooldown", account.id) },
+                            Modifier.weight(1f), compact = true, enabled = !busy && account.availableAt(now))
+                    }
                 }
             }
         }

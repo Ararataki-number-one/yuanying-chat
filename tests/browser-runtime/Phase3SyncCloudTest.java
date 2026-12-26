@@ -46,7 +46,7 @@ public final class Phase3SyncCloudTest {
         && info.virtualDisplayRecommended && LumaLinkProtocol.buildApolloInfoParams().length() == 0, "Apollo");
     String caps = LumaLinkProtocol.buildDeviceInfoResult("a", "b", "c").toString();
     check(caps.contains("pc_control") && caps.contains("cloud_sync_age") && caps.contains("apollo_companion"), "capabilities");
-    check(LumaLinkProtocol.buildDeviceInfoResult("a", "b", null).getString("appVersion").equals("4.8.0"), "version");
+    check(LumaLinkProtocol.buildDeviceInfoResult("a", "b", null).getString("appVersion").equals("4.9.0"), "version");
     vector();
     roundTrip(false);
     roundTrip(true);
@@ -153,6 +153,31 @@ public final class Phase3SyncCloudTest {
         client.downloadAndVerifySnapshot();
         throw new AssertionError("tamper accepted");
       } catch (IOException expected) { check("SHA-256 mismatch".equals(expected.getMessage()), "digest gate"); }
+      byte[] broken = files.get("vault-snapshot.lpenv").clone();
+      try {
+        client.uploadSnapshot(bundle, "Android");
+        throw new AssertionError("corrupt remote was overwritten");
+      } catch (IOException expected) { check(Arrays.equals(broken,files.get("vault-snapshot.lpenv")), "remote retained"); }
+      data[data.length / 2] ^= 1;
+      try {
+        new CloudSyncClient(new CloudSyncClient.Config(provider, endpoint, config.basePath, pass + "x",
+            "u", pass, "", "bucket", "key", pass)).uploadSnapshot(bundle,"Android");
+        throw new AssertionError("wrong passphrase overwrote snapshot");
+      } catch (IOException expected) { check(Arrays.equals(data,files.get("vault-snapshot.lpenv")), "wrong key retained"); }
+      files.remove("manifest.json");
+      try {
+        client.uploadSnapshot(bundle,"Android");
+        throw new AssertionError("orphan remote was overwritten");
+      } catch (IOException expected) { check(!files.containsKey("manifest.json"), "orphan retained"); }
+      files.clear();
+      // Use a genuine opaque age envelope. Only the outer snapshot is opened by the Android client.
+      String ciphertext = Base64.getEncoder().encodeToString(data);
+      bundle.put("aiQuotaPool",J.obj("format","age-v1","ciphertext",ciphertext));
+      client.uploadSnapshot(bundle, "Desktop");
+      bundle.remove("aiQuotaPool");
+      client.uploadSnapshot(bundle, "Android");
+      JSONObject preserved = client.downloadAndVerifySnapshot().getJSONObject("aiQuotaPool");
+      check(preserved.length() == 2 && ciphertext.equals(preserved.getString("ciphertext")), "AI envelope preserved");
       check(calls.containsAll(s3 ? List.of("HEAD", "GET", "PUT") : List.of("PROPFIND", "MKCOL", "GET", "PUT")), "verbs");
     } finally { server.stop(0); }
   }

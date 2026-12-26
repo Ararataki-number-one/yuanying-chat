@@ -2063,7 +2063,18 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         val quota = remember(linkRev, node) { LinkStream.quota(node) }
         val compact = size == PluginManifest.SIZE_1X1
         val active = quota?.activeName?.ifBlank { null } ?: if (peer == null) "请先配对电脑" else "未设置主号"
-        val status = quota?.let { "可用 " + it.available + " / " + it.accounts.size } ?: "等待连接"
+        var now by remember(quota) { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(quota) {
+            // Recompose at the next real transition rather than polling on an idle dashboard.
+            val times = quota?.accounts.orEmpty().flatMap { listOf(it.providerRetryUntilMs, it.cooldownUntilMs) }
+            for (deadline in times.distinct().sorted()) {
+                while (deadline > now) {
+                    delay((deadline - now).coerceIn(1L, 60_000L))
+                    now = System.currentTimeMillis()
+                }
+            }
+        }
+        val status = quota?.let { "可用 " + it.availableAt(now) + " / " + it.accounts.size } ?: "等待连接"
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             WidgetTopBar(plugin, title, if (compact) null else active, baseAccent, accentInk,
                 compact, editMode, coordsHolder, onOpenMenu, trailing = {

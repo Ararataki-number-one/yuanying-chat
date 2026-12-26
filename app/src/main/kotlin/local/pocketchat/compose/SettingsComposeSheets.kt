@@ -411,8 +411,8 @@ internal object SettingsComposeSheets {
                 onDismissRequest = { showNotes = false },
                 title = "PocketChat $version",
                 message = s(
-                    "4.8.0 · 新增 AI 额度与切号、实时事件与自动拉回。支持后台保活、自动加密备份、电脑打开、多标签和同源填表。",
-                    "4.8.0 · AI Quota & Switcher, live events, automatic transfers, optional background sync, and multi-tab PC browsing."
+                    "4.9.0 · 搜索电脑环境，查看 AI 今日用量与模型前缀，解除账号冷却。新增代理体检、分组管控和一键连接诊断。",
+                    "4.9.0 · Search synced spaces, view daily AI usage and model filters, clear cooldowns, check proxies, manage groups and diagnose connections."
                 ),
                 buttons = listOf(GlasmioAlertButtonSpec(s("好", "OK"), { showNotes = false }))
             )

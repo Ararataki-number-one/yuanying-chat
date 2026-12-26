@@ -623,6 +623,11 @@ final class LumaLinkManager {
     });
   }
 
+  static void requestControlSummary(Context context, JSONObject request, ResultCallback<LumaLinkProtocol.ControlSummary> callback) {
+    desktopRequest(context, LumaLinkProtocol.METHOD_PC_CONTROL, request,
+        (node, result) -> new LumaLinkProtocol.ControlSummary(request, result), callback);
+  }
+
   static void fetchApolloCompanionInfo(Context context, ResultCallback<LumaLinkProtocol.ApolloCompanionInfo> callback) {
     desktopRequest(context, LumaLinkProtocol.METHOD_APOLLO_INFO, LumaLinkProtocol.buildApolloInfoParams(),
         (node, result) -> new LumaLinkProtocol.ApolloCompanionInfo(result), callback);
@@ -641,7 +646,8 @@ final class LumaLinkManager {
         if (!response.optBoolean("ok", false) || result == null) throw new IOException();
         deliver(callback, true, decode.apply(target.nodeId, result), "");
       } catch (Exception ignored) {
-        if (target != null && method.equals(LumaLinkProtocol.METHOD_PC_CONTROL)) WINDOWS.remove(target.nodeId);
+        if (target != null && method.equals(LumaLinkProtocol.METHOD_PC_CONTROL)
+            && "status".equals(params.optString("action"))) WINDOWS.remove(target.nodeId);
         deliver(callback, false, null, "请求失败，请检查电脑连接和 LumaBrowse 版本");
       }
       notifyListeners();

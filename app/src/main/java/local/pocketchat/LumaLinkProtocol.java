@@ -94,6 +94,114 @@ final class LumaLinkProtocol {
 
   static JSONObject buildApolloInfoParams() { return new JSONObject(); }
 
+  // Iroh path snapshots expose a socket address. Classify literal addresses only, never resolve a name.
+  static String directPath(String remote) {
+    if (remote == null || remote.isEmpty()) return "直连";
+    String address = remote.trim().toLowerCase(Locale.ROOT);
+    if (address.startsWith("[")) {
+      if (address.startsWith("[fc") || address.startsWith("[fd") || address.startsWith("[fe80:")
+          || address.startsWith("[::1]")) return "LAN 局域网直连";
+      return "WAN 打洞直连";
+    }
+    String[] parts = address.split(":",2)[0].split("\\.");
+    if (parts.length != 4) return "直连";
+    try {
+      int a = Integer.parseInt(parts[0]), b = Integer.parseInt(parts[1]);
+      if (a == 10 || a == 127 || a == 192 && b == 168 || a == 172 && b >= 16 && b <= 31 || a == 169 && b == 254)
+        return "LAN 局域网直连";
+      return "WAN 打洞直连";
+    } catch (NumberFormatException invalid) { return "直连"; }
+  }
+
+  static boolean isChannelProbe(JSONObject frame) {
+    return frame.length() == 1 && "probe".equals(frame.optString("type"));
+  }
+
+  static JSONObject channelProbe(String alpn) {
+    if (!ALPN_PROXY.equals(alpn) && !ALPN_BLOB.equals(alpn) && !ALPN_EVENTS.equals(alpn))
+      throw new IllegalArgumentException("Invalid probe");
+    return J.obj("ok",true,"type","probe","alpn",alpn);
+  }
+
+  static boolean matchesPcEnvironment(String name, String group, String query) {
+    String value = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+    return value.isEmpty() || name != null && name.toLowerCase(Locale.ROOT).contains(value)
+        || group != null && group.toLowerCase(Locale.ROOT).contains(value);
+  }
+
+  static JSONObject healthCheck(String uuid, int limit) {
+    return J.obj("action", "health_check", "syncUuid", uuid == null ? "" : uuid,
+        "limit", Math.min(10, Math.max(1, limit)));
+  }
+
+  // A dropped reply does not mean the command failed. Replaying a capped group
+  // open could start the next six windows even though the user only tapped once.
+  static boolean mayRetryCachedRpc(String method, JSONObject params) {
+    if (METHOD_SWITCH.equals(method)) return false;
+    if (!METHOD_PC_CONTROL.equals(method)) return true;
+    String action = params.optString("action");
+    return !"open_url".equals(action) && !"batch_group".equals(action);
+  }
+
+  static JSONObject batchGroup(String group, String operation) {
+    if (group == null || group.trim().isEmpty() || (!"open".equals(operation) && !"close".equals(operation)))
+      throw new IllegalArgumentException("Invalid group action");
+    return J.obj("action", "batch_group", "group", group, "operation", operation);
+  }
+
+  static final class Health {
+    final boolean healthy;
+    final long latencyMs;
+    final String countryCode;
+
+    Health(JSONObject item) {
+      healthy = item.optBoolean("healthy", false);
+      latencyMs = Math.max(-1L, item.optLong("latencyMs", -1));
+      String region = item.optString("countryCode", "").toUpperCase(Locale.ROOT);
+      countryCode = region.matches("[A-Z]{2}") ? region : "";
+    }
+  }
+
+  // Never propagate an arbitrary proxy, IP, error or message into the UI or log.
+  static final class ControlSummary {
+    final Map<String, Health> byUuid;
+    final int healthyCount, checkedCount, affectedCount;
+    final boolean capped;
+
+    ControlSummary(JSONObject request, JSONObject result) {
+      String action = request.optString("action");
+      if (!result.optBoolean("ok", false) || !action.equals(result.optString("action")))
+        throw new IllegalArgumentException("Invalid control response");
+      Map<String, Health> checks = new LinkedHashMap<>();
+      int healthy = 0;
+      if ("health_check".equals(action)) {
+        JSONArray rows = result.optJSONArray("results");
+        if (rows == null || rows.length() > request.optInt("limit"))
+          throw new IllegalArgumentException("Invalid health response");
+        for (int i=0; i<rows.length(); i++) {
+          JSONObject row = rows.optJSONObject(i);
+          if (row == null) continue;
+          String id = row.optString("syncUuid","").trim();
+          if (!id.isEmpty() && !checks.containsKey(id)) {
+            Health info = new Health(row);
+            checks.put(id, info);
+            if (info.healthy) healthy++;
+          }
+        }
+      } else if (!"batch_group".equals(action) || !request.optString("group").equals(result.optString("group"))
+          || !request.optString("operation").equals(result.optString("operation"))
+          || result.optInt("affectedCount", -1) < 0
+          || ("open".equals(request.optString("operation")) && result.optInt("affectedCount") > 6)) {
+        throw new IllegalArgumentException("Invalid group response");
+      }
+      byUuid = java.util.Collections.unmodifiableMap(checks);
+      checkedCount = checks.size();
+      healthyCount = healthy;
+      affectedCount = result.optInt("affectedCount",0);
+      capped = result.optBoolean("capped",false);
+    }
+  }
+
   static final class PcControlProfile {
     final long profileId;
     final String syncUuid, name, group, proxySummary, activeUrl;
@@ -475,6 +583,10 @@ final class LumaLinkProtocol {
     caps.put("cloud_sync_age");
     caps.put("events_stream");
     caps.put("ai_quota_radar");
+    caps.put("ai_quota_v2");
+    caps.put("pc_health");
+    caps.put("batch_group");
+    caps.put("link_diagnostics");
     Map<String, Boolean> flags = new LinkedHashMap<>();
     for (int i = 0; i < caps.length(); i++) flags.put(caps.optString(i), true);
     return J.obj(
@@ -482,7 +594,7 @@ final class LumaLinkProtocol {
         "deviceName", deviceName == null ? "PocketChat Android" : deviceName,
         "platform", PLATFORM_ANDROID,
         "appName", APP_NAME,
-        "appVersion", appVersion == null ? "4.8.0" : appVersion,
+        "appVersion", appVersion == null ? "4.9.0" : appVersion,
         "protocolVersion", PROTOCOL_VERSION,
         "capabilities", caps,
         "capabilityMap", new JSONObject(flags));

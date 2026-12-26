@@ -307,6 +307,9 @@ internal object DeviceLinkComposeSheets {
                     }
                 }
 
+                PocketLinkSecondaryButton(t("连接诊断", "Connection diagnostics"), {
+                    LinkDiagnosticSheet.show(activity)
+                }, Modifier.fillMaxWidth(), compact = true)
                 val keepAlive = remember(tick) { LumaLinkKeepAliveService.enabled(activity) }
                 PocketSheetGroupedList {
                     PocketSwitchPreference(

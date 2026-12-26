@@ -307,8 +307,36 @@ final class CloudSyncClient {
     return info == null ? null : Manifest.decode(info);
   }
 
+  /** The phone only carries the sealed envelope. It never opens the inner account pool. */
+  static JSONObject sealedPool(JSONObject bundle) throws IOException {
+    if (!bundle.has("aiQuotaPool")) return null;
+    JSONObject pool = bundle.optJSONObject("aiQuotaPool");
+    if (pool == null || pool.length() != 2 || !"age-v1".equals(pool.opt("format"))
+        || !(pool.opt("ciphertext") instanceof String)) throw new IOException("Unsupported encrypted pool");
+    String encoded = pool.optString("ciphertext","");
+    try {
+      byte[] value = Base64.getDecoder().decode(encoded);
+      if (!Base64.getEncoder().encodeToString(value).equals(encoded) || !AgeV1Codec.isAgeV1File(value))
+        throw new IOException("Invalid encrypted pool");
+      return pool;
+    } catch (IllegalArgumentException invalid) { throw new IOException("Invalid encrypted pool"); }
+  }
+
   Manifest uploadSnapshot(JSONObject bundle, String device) throws IOException {
     if (!LumaLinkProtocol.SCHEMA_BUNDLE_V2.equals(bundle.opt("schema"))) throw new IOException("Invalid bundle");
+    byte[] index = request("GET", INDEX, EMPTY, true);
+    JSONObject pool = sealedPool(bundle);
+    if (index != null) {
+      // An unknown format, stale manifest or wrong passphrase must never erase an existing backup.
+      pool = sealedPool(downloadAndVerifySnapshot(Manifest.decode(index)));
+    } else if (request("GET", SNAPSHOT, EMPTY, true) != null) {
+      throw new IOException("Incomplete remote snapshot");
+    }
+    try {
+      JSONObject outgoing = new JSONObject(bundle.toString());
+      outgoing.put("aiQuotaPool", pool);
+      bundle = outgoing;
+    } catch (JSONException invalid) { throw new IOException("Invalid bundle"); }
     byte[] plain = bundle.toString().getBytes(UTF_8);
     ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     try (GZIPOutputStream gzip = new GZIPOutputStream(buffer)) {
@@ -337,13 +365,18 @@ final class CloudSyncClient {
         throw new IOException("DAV " + status);
       }
     }
+    if (!Arrays.equals(index, request("GET", INDEX, EMPTY, true)))
+      throw new IOException("Snapshot changed during upload");
     request("PUT", SNAPSHOT, encrypted, false);
     request("PUT", INDEX, info.encode(), false);
     return info;
   }
 
   JSONObject downloadAndVerifySnapshot() throws IOException {
-    Manifest info = Manifest.decode(request("GET", INDEX, EMPTY, false));
+    return downloadAndVerifySnapshot(Manifest.decode(request("GET", INDEX, EMPTY, false)));
+  }
+
+  private JSONObject downloadAndVerifySnapshot(Manifest info) throws IOException {
     byte[] encrypted = request("GET", SNAPSHOT, EMPTY, false);
     if (encrypted.length != info.sizeBytes || !sha256(encrypted).equals(info.snapshotSha256)) {
       throw new IOException("SHA-256 mismatch");
@@ -358,6 +391,7 @@ final class CloudSyncClient {
         JSONObject bundle = parse(raw);
         if (!LumaLinkProtocol.SCHEMA_BUNDLE_V2.equals(bundle.opt("schema"))
             || bundle.optJSONArray("environments") == null) throw new IOException("Invalid bundle");
+        sealedPool(bundle);
         lastManifest = info;
         return bundle;
       } finally { Arrays.fill(raw, (byte) 0); }
