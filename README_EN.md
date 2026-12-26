@@ -12,14 +12,18 @@
 
 **PocketChat (Yuanying Chat)** is an open-source, multi-environment Android (12+) privacy & anti-detect browser powered by an **embedded standalone Chromium 158 (Cefrium 0.22.0)** engine, a **Rust Core 2.0 native layer**, and a **Jetpack Compose + Glasmio Liquid Glass** interface. Completely independent of Android System WebView, each of up to 8 environments runs with its own isolated `CefriumProfile` directory, per-environment Mihomo proxy/DoH routing, 18-item live fingerprint audit, 1Password-style quick Vault & live 2FA card, and time-grouped Downloads manager.
 
-## PocketChat 4.7.0 (184)
+## PocketChat 4.8.0 (185)
 
-Install **PC Remote Desktop** from the Marketplace to control windows on a paired LumaBrowse 3.4.0 PC. Start or close a window, arrange windows, or switch a proxy. For streaming, install Apollo on the PC and Artemis or Moonlight on Android.
+Pair with LumaBrowse 3.5.0 to receive live updates about PC windows, transfers and shared workbench items. Enable automatic retrieval when submitting a download to save the result on your phone after SHA-256 verification. Install **AI Quota & Switcher** from the Marketplace to check remaining quota and cooldowns, review account changes or choose an active account.
 
-Device Link now supports **age v1 encrypted snapshots** on WebDAV, S3 and R2. Pull before uploading because each upload replaces the previous snapshot. Keep a separate backup of the phone's standalone vault, which only PocketChat restores. The eight local browser spaces stay separate.
+PC Link now supports multiple tabs, opening the current page on your PC, and Apollo addresses for local and remote networks. Tap to fill visible fields on a matching HTTPS site, then review the form before submitting.
 
-- [Download 4.7.0 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.7.0-chromium/PocketChat-4.7.0-chromium-arm64.apk)
-- [Release Notes & Verification (`v4.7.0-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.7.0-chromium)
+Background connectivity and automatic encrypted sync are off by default. Android 15 allows six hours of background data sync in a 24-hour period, shared across the app. On HTTPS WebDAV, S3 and R2, automatic sync waits 15 seconds after a change before uploading an age v1 snapshot. Both apps can restore the global vault. Pull first because uploads replace the previous snapshot. The eight local spaces stay separate.
+
+We tested this release on an isolated Android 15 emulator. Testing did not include a physical phone.
+
+- [Download 4.8.0 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.8.0-chromium/PocketChat-4.8.0-chromium-arm64.apk)
+- [Release Notes & Verification (`v4.8.0-chromium`)](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.8.0-chromium)
 - [In-App Update Feed (`app-updates/latest.json`)](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 - [Obtainium One-Click Tracking Config](docs/obtainium-config.json)
 
@@ -67,7 +71,7 @@ Device Link now supports **age v1 encrypted snapshots** on WebDAV, S3 and R2. Pu
 | Area | Capabilities |
 | --- | --- |
 | **LumaBrowse Encrypted Device Link (Phase 1 + Phase 2)** | Embedded **Iroh 1.7 (`iroh-android:2.0.0`)** QUIC + TLS 1.3 + Ed25519 transport with persistent `/lumapocket/rpc/1` connection pooling, QR / `lumapocket://pair/v2` pairing, and fail-closed `403` trust gate. Adds a dedicated **`Local Spaces \| PC Link`** segmented tab keeping the original 8 local slots 100% untouched while opening unlimited PC-synced profiles in an isolated `SyncedBrowserActivity` (`CefriumProfile("profile-pc-<uuid>")`). Includes `/lumapocket/proxy/1` same-exit-IP desktop tunneling, anti-collision Handoff, 2FA vault sync, `.lpenv` offline bundles, and **Phase 2** zero-new-`.so` **`/lumapocket/blob/1`** resumable SHA-256 bidirectional file transfer, PC remote download offload (yt-dlp & 17 cloud drives), bidirectional Bento Workbench sync, scoped anti-collision floating inbox capsules (never writing Android global clipboard), and live `tabs.list` reporting. |
-| **Bento Desktop Widget Workspace & `.pcplugin` Ecosystem** | Modular personal desktop (`Workspace \| Marketplace`) decoupled from the Browser with **0 preinstalled modules**. Supports mixed `1×1 / 2×1 / 2×2` and section dividers, live size morphing, custom headers, 7 high-contrast accents, and 16 SF Symbols. Offers **8** lightweight `< 4 KB` SHA-256 verified official modules (**Cloud Drive Downloader**, **Video & Media Downloader**, **PC Remote Transfer**, **PC Remote Desktop**, **Memo & Checklist**, **Focus Timer**, **Clipboard Radar**, and **Section Divider**), plus custom tool & note cards. |
+| **Bento Desktop Widget Workspace & `.pcplugin` Ecosystem** | Modular personal desktop (`Workspace \| Marketplace`) decoupled from the Browser with **0 preinstalled modules**. Supports mixed `1×1 / 2×1 / 2×2` and section dividers, live size morphing, custom headers, 7 high-contrast accents, and 16 SF Symbols. Offers **9** lightweight `< 4 KB` SHA-256 verified official modules (**Cloud Drive Downloader**, **Video & Media Downloader**, **PC Remote Transfer**, **PC Remote Desktop**, **AI Quota & Switcher**, **Memo & Checklist**, **Focus Timer**, **Clipboard Radar**, and **Section Divider**), plus custom tool & note cards. |
 | **Liquid Glass Hub & 4 Themes** | Native **Jetpack Compose + Glasmio 0.1.7** 5-tab floating Liquid Glass Dock (`Browser / Spaces / Files / Network / Settings`) plus a dedicated trailing `✨` Workspace glass orb. Supports **Auto / Light / Obsidian Dark / Warm Sand**, adjustable glass diffusion, a **Reduce Transparency** `1dp` high-contrast solid mode, and adaptive tablet sidebar + dual-pane inspector. |
 | **Multi-Environment Isolation & Custom Startup** | Embedded **Chromium 158** (zero System WebView dependency) with up to **8 multi-process isolated environments** (independent `CefriumProfile`, cookies, history, bookmarks, zoom, language, and encrypted network). Home offers **Compact / Detailed** dual views, 1-tap environment cloning, Android Home Screen shortcuts, customizable startup landing (`Spaces / Last Space / Default`), and local **Rust FTS5 global memory & command search**. |
 | **Quark-Style Browser Core** | Native Chromium `GestureListenerManager` drives true **`0px` scroll auto-hide top bar** (zero JS injection, zero fingerprint footprint); slim `46dp` frameless bottom bar retains horizontal swipe tab switching and swipe-up tab wall; smart clipboard address overlay; streamlined 8-tool quick sheet with **zero-restriction 21-tool drag/pin customization**; and **Grid / List** swipe-to-close tab switcher with batch delete. |
@@ -94,6 +98,7 @@ Tested directly on signed Android 15 Release builds:
 
 | Version | VersionCode | Highlights | Release Notes |
 | --- | --- | --- | --- |
+| **4.8.0** | 185 | AI Quota & Switcher, live events, automatic file retrieval, opt-in background sync, multiple PC tabs and same-origin form filling | [RELEASE-v4.8.0.md](docs/RELEASE-v4.8.0.md) |
 | **4.7.0** | 184 | Control PC windows, launch Artemis or Moonlight, and back up encrypted snapshots to WebDAV, S3 or R2 | [RELEASE-v4.7.0.md](docs/RELEASE-v4.7.0.md) |
 | **4.6.0** | 183 | Remote downloads, resumable PC transfers, workbench sync and a per-space inbox | [RELEASE-v4.6.0.md](docs/RELEASE-v4.6.0.md) |
 | **4.5.0** | 182 | **LumaBrowse × PocketChat Device Link Phase 1**: `iroh-android:2.0.0` QUIC/TLS 1.3/Ed25519 E2EE pairing & fail-closed `403`, **`Local Spaces \| PC Link`** isolated tab (original 8 slots untouched + unlimited dynamic `CefriumProfile` `SyncedBrowserActivity`), `/lumapocket/proxy/1` same-IP desktop proxy tunnel & anti-collision Handoff, conflict-copy 2FA vault sync, and standard `age` `.lpenv` offline bundles | [RELEASE-v4.5.0.md](docs/RELEASE-v4.5.0.md) |
