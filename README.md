@@ -1,18 +1,18 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.9.1（187）
+## 最新正式版 4.9.2（188）
 
-使用电脑代理浏览网页时，即使请求已经发完，手机也会继续接收电脑返回的内容。断网后实时订阅会暂停，网络恢复时自动重连。大文件传输与电脑控制请求分开调度。
+与 LumaBrowse 3.6.2 配套使用时，云端会先校验新的加密快照，再切换当前版本。已保存的环境读取失败时会停止备份并提示数量。恢复中断后，用原配置重新拉取即可继续。建议先更新手机和电脑，再上传新版备份。
 
-Android 15 达到后台同步时限后，可在「设备互联」重新打开「后台常驻保活」。两个架构的 Rust 内核均已移除本机编译路径。
+切换电脑环境时会保存标签和活动位置。实时 Cookie 采集失败时停止回传。插件更新中断后可恢复上一有效版本，手动额度检测也不会再被普通刷新跳过。
 
 沿用原正式版签名。大多数 Android 手机请选择 ARM64，x86_64 设备请手动下载对应版本。应用内更新通道继续提供 ARM64 安装包。
 
-- [下载 4.9.1 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/PocketChat-4.9.1-chromium-arm64.apk)
-- [下载 4.9.1 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/PocketChat-4.9.1-chromium-x86_64.apk)
-- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/SHA256SUMS.txt)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.1-chromium)
-- [4.9.1 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.1-chromium)
+- [下载 4.9.2 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-arm64.apk)
+- [下载 4.9.2 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-x86_64.apk)
+- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/SHA256SUMS.txt)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.2-chromium)
+- [4.9.2 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.2-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 ---
@@ -134,6 +134,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **4.9.2** | 188 | 云快照校验发布、恢复断点续作、标签与 Cookie 一致性、插件原子更新、搜索错误提示 | [RELEASE-v4.9.2.md](docs/RELEASE-v4.9.2.md) |
 | **4.9.1** | 187 | 改善弱网下的代理响应，断网暂停订阅，网络恢复自动重连，支持手动恢复后台保活，移除内核本机编译路径 | [RELEASE-v4.9.1.md](docs/RELEASE-v4.9.1.md) |
 | **4.9.0** | 186 | 按名称或分组搜索电脑环境、代理体检与分组管控、连接诊断与重连、AI 账号用量与冷却管理 | [RELEASE-v4.9.0.md](docs/RELEASE-v4.9.0.md) |
 | **4.8.0** | 185 | AI 额度与切号、实时事件、自动拉回、可选后台保活和加密同步、电脑互通多标签与同源填表 | [RELEASE-v4.8.0.md](docs/RELEASE-v4.8.0.md) |

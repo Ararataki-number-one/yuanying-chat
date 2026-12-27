@@ -12,18 +12,18 @@
 
 **PocketChat (Yuanying Chat)** is an open-source, multi-environment Android (12+) privacy & anti-detect browser powered by an **embedded standalone Chromium 158 (Cefrium 0.22.0)** engine, a **Rust Core 2.0 native layer**, and a **Jetpack Compose + Glasmio Liquid Glass** interface. Completely independent of Android System WebView, each of up to 8 environments runs with its own isolated `CefriumProfile` directory, per-environment Mihomo proxy/DoH routing, 18-item live fingerprint audit, 1Password-style quick Vault & live 2FA card, and time-grouped Downloads manager.
 
-## PocketChat 4.9.1 (187)
+## PocketChat 4.9.2 (188)
 
-The PC proxy keeps receiving a response after the phone finishes sending its request. Event subscriptions pause offline and reconnect when the network returns. File transfers and PC controls now use separate workers.
+PocketChat and LumaBrowse 3.6.2 verify each new encrypted cloud snapshot before making it current. If a saved environment cannot be read, the backup stops and reports how many failed. To resume an interrupted restore, pull again with the same settings. Update both devices before uploading a new backup.
 
-If Android 15 pauses background sync, turn Stay connected in background back on in Device Link. Both Rust builds now omit local build paths.
+Switching PC environments saves your tabs and active position. If live cookie capture fails, PocketChat stops the transfer. Interrupted plugin updates can recover the last valid version, and manual quota checks now run even during a background refresh.
 
 Choose ARM64 for most Android phones. The in-app update feed remains ARM64. Use the separate download for x86_64 devices.
 
-- [Download 4.9.1 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/PocketChat-4.9.1-chromium-arm64.apk)
-- [Download 4.9.1 Signed APK (Android x86_64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/PocketChat-4.9.1-chromium-x86_64.apk)
-- [SHA-256 Checksums](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/SHA256SUMS.txt)
-- [Release Notes & Verification](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.1-chromium)
+- [Download 4.9.2 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-arm64.apk)
+- [Download 4.9.2 Signed APK (Android x86_64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-x86_64.apk)
+- [SHA-256 Checksums](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/SHA256SUMS.txt)
+- [Release Notes & Verification](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.2-chromium)
 - [In-App Update Feed](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 - [Obtainium One-Click Tracking Config](docs/obtainium-config.json)
 
@@ -98,6 +98,7 @@ Tested directly on signed Android 15 Release builds:
 
 | Version | VersionCode | Highlights | Release Notes |
 | --- | --- | --- | --- |
+| **4.9.2** | 188 | Verified cloud snapshots, resumable restores, tab and cookie consistency, atomic plugin updates and clearer search errors | [RELEASE-v4.9.2.md](docs/RELEASE-v4.9.2.md) |
 | **4.9.1** | 187 | More reliable PC proxy responses, offline subscription pause, automatic reconnection, manual background sync recovery and removal of local build paths | [RELEASE-v4.9.1.md](docs/RELEASE-v4.9.1.md) |
 | **4.9.0** | 186 | Search linked environments, check proxy latency, manage window groups, diagnose connections and track AI usage and cooldowns | [RELEASE-v4.9.0.md](docs/RELEASE-v4.9.0.md) |
 | **4.8.0** | 185 | AI Quota & Switcher, live events, automatic file retrieval, opt-in background sync, multiple PC tabs and same-origin form filling | [RELEASE-v4.8.0.md](docs/RELEASE-v4.8.0.md) |
