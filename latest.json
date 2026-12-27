@@ -1,33 +1,33 @@
 {
   "schema": 1,
   "package": "local.pocketchat",
-  "version": "4.9.1",
-  "versionCode": 187,
+  "version": "4.9.2",
+  "versionCode": 188,
   "abi": "arm64-v8a",
   "minSdk": 31,
-  "bytes": 243354789,
-  "sha256": "9e01e3ab821a741114b2b587add6aa1311f6e4b2c0c8c09e31ef32a44e0417cc",
+  "bytes": 243375269,
+  "sha256": "9fec79ead74cb6d521b6c6badbf52b41f893e2e69b5205788e136d168b3a0567",
   "signerSha256": "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/PocketChat-4.9.1-chromium-arm64.apk",
-  "notes": "# PocketChat Android 4.9.1 · 187\n\n## 电脑互联与代理\n\n改善弱网下网页响应被提前截断的问题。切换网络或断网后，实时事件订阅会等待网络恢复，再自动重连。文件传输与电脑控制请求分开调度，减少大文件传输期间的等待。\n\n## 后台保活\n\nAndroid 15 达到后台同步时限时，设备互联会显示系统暂停状态。需要继续保活时，请在「设备互联」重新打开「后台常驻保活」。连接状态快速变化时会合并通知更新。\n\n## 构建隐私\n\n两个架构的 Rust 内核均从源码重新构建，移除本机编译路径并增加构建检查。\n",
+  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-arm64.apk",
+  "notes": "# PocketChat Android 4.9.2 · 188\n\n本次维护版与 LumaBrowse 3.6.2 配套。建议先更新手机和电脑，再用新版上传云备份。新版仍可读取旧版云快照。\n\n## 云备份与恢复\n\n- 云端采用 `lumapocket.cloud.v2`。每次备份都写入独立的加密快照，回读校验并归档清单后才切换当前版本。保留历史快照，当前快照无法读取或校验失败时，可回退到上一份并显示恢复提示。\n- 批量备份允许跳过仅有摘要的电脑环境。已保存的环境无法读取时，备份会停止并提示失败数量，避免上传不完整的数据。\n- 恢复前先校验数据，随后按账号库、环境和工作台分步提交。中断后用原云端配置重新拉取，即可按加密恢复日志继续。\n- 手机和电脑统一了 `.lpenv` 的容量限制。原始 UTF-8 JSON 和 gzip 数据各不超过 32 MiB，密文或 ASCII Armor 文本不超过 48 MiB。\n\n## 浏览器与电脑互联\n\n- 切换电脑环境或退到后台前，保存标签顺序和当前标签。实时 Cookie 采集失败时停止回传。采集成功后，直接发送刚保存的同一版 Cookie 与标签。\n- 实时事件订阅按连接代次更新状态，旧连接退出不会覆盖新连接的上线状态。普通刷新期间点击「检测全部额度」，仍会执行手动检测。\n\n## 插件、搜索与凭据\n\n- 插件包按内容摘要保存，最后原子更新注册表。更新中断时保留上一份有效版本。\n- `pocket-core` 通过 JNI 区分 SQLite 暂时忙、存储故障和正常空结果，搜索时会给出对应提示。\n- 缩短云凭据和迁移口令的驻留时间，账号库备份失败或取消时也会清理临时缓冲区。\n\n## 安装与校验\n\n大多数 Android 手机请选择 ARM64。应用内更新继续提供 ARM64 安装包，x86_64 设备请手动下载对应版本。两个安装包均沿用原正式版签名，校验值见 `SHA256SUMS.txt` 和各架构清单。\n",
   "notesRole": "user",
-  "sourceCommit": "275f221a307893d881600d9bb400561864cb9a65",
+  "sourceCommit": "7d391ac787312e4dbf5e7e45399b9193f01315a0",
   "channel": "stable",
   "candidateNumber": 0,
-  "releaseTag": "v4.9.1-chromium",
-  "publishedAt": "2026-12-27T05:03:01Z",
+  "releaseTag": "v4.9.2-chromium",
+  "publishedAt": "2026-12-27T06:39:08Z",
   "artifacts": [
     {
       "abi": "arm64-v8a",
-      "bytes": 243354789,
-      "sha256": "9e01e3ab821a741114b2b587add6aa1311f6e4b2c0c8c09e31ef32a44e0417cc",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/PocketChat-4.9.1-chromium-arm64.apk"
+      "bytes": 243375269,
+      "sha256": "9fec79ead74cb6d521b6c6badbf52b41f893e2e69b5205788e136d168b3a0567",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-arm64.apk"
     },
     {
       "abi": "x86_64",
-      "bytes": 255503504,
-      "sha256": "fc705076e6077e59d3998e52e9286b29c722854c279df6fcdf072783eb73e8cc",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/PocketChat-4.9.1-chromium-x86_64.apk"
+      "bytes": 255523984,
+      "sha256": "58284ddef1ca5f50f2e97e7124e8c11beb031695a33c0893d8e9d3bedbc5e58b",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-x86_64.apk"
     }
   ]
 }
