@@ -1,18 +1,18 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.9.5（191）
+## 最新正式版 4.9.6（192）
 
-本版加强了电脑互联、云备份、离线包与插件校验。首启和环境概览改为后台读取目录。在 Android 15 模拟器所测启动与回访路径中，已埋点的主线程目录和密文访问均为 0 次。
+本版完成独立盲审提出的 30 项整改。云端版本冲突时暂停覆盖，待办恢复支持中断重放。接力按会话隔离，文件发送锁定收件电脑，解绑立即撤销旧授权，独立 HTTPS 代理在传输认证信息前验证证书与主机名。
 
-本机测试完成 2,560 次无效输入拒绝检查、50 轮云备份演练和 500 个代理会话。会话结束后，32 个并发许可全部归还。[查看五轮维护记录与测试范围](tests/performance/Wave5-Golden.md)
+Android 15 模拟器覆盖 11 项仪器测试与槽位回归场景，八个本机槽位均通过启动、恢复和关闭检查。本轮主机 JNI 基准重建 2,416 条索引耗时 1,194 ms。[查看逐项整改与测试范围](tests/performance/Wave6-BlindAudit.md)
 
 沿用原正式版签名。大多数 Android 手机请选择 ARM64，x86_64 设备请手动下载对应版本。应用内更新通道继续提供 ARM64 安装包。
 
-- [下载 4.9.5 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.5-chromium/PocketChat-4.9.5-chromium-arm64.apk)
-- [下载 4.9.5 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.5-chromium/PocketChat-4.9.5-chromium-x86_64.apk)
-- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.5-chromium/SHA256SUMS.txt)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.5-chromium)
-- [4.9.5 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.5-chromium)
+- [下载 4.9.6 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.6-chromium/PocketChat-4.9.6-chromium-arm64.apk)
+- [下载 4.9.6 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.6-chromium/PocketChat-4.9.6-chromium-x86_64.apk)
+- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.6-chromium/SHA256SUMS.txt)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.6-chromium)
+- [4.9.6 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.6-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 ---
@@ -134,6 +134,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **4.9.6** | 192 | 修复云同步冲突、待办重放、接力隔离、传输授权与代理 TLS，增加 SQLite 事务归还检查 | [RELEASE-v4.9.6.md](docs/RELEASE-v4.9.6.md) |
 | **4.9.5** | 191 | 加强输入校验、云恢复和代理回收测试，减少首启与环境概览的主线程读取 | [RELEASE-v4.9.5.md](docs/RELEASE-v4.9.5.md) |
 | **4.9.4** | 190 | 拆分工作台、下载与互联模块，固化原生接口与隐私检查，减少大帧分配并加快本地查询 | [RELEASE-v4.9.4.md](docs/RELEASE-v4.9.4.md) |
 | **4.9.3** | 189 | 加快本地搜索与索引重建，减少插件和验证码重复计算，限制热标签及缩略图内存占用 | [RELEASE-v4.9.3.md](docs/RELEASE-v4.9.3.md) |

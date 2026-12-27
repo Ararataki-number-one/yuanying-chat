@@ -12,18 +12,18 @@
 
 **PocketChat (Yuanying Chat)** is an open-source, multi-environment Android (12+) privacy & anti-detect browser powered by an **embedded standalone Chromium 158 (Cefrium 0.22.0)** engine, a **Rust Core 2.0 native layer**, and a **Jetpack Compose + Glasmio Liquid Glass** interface. Completely independent of Android System WebView, each of up to 8 environments runs with its own isolated `CefriumProfile` directory, per-environment Mihomo proxy/DoH routing, 18-item live fingerprint audit, 1Password-style quick Vault & live 2FA card, and time-grouped Downloads manager.
 
-## PocketChat 4.9.5 (191)
+## PocketChat 4.9.6 (192)
 
-This maintenance release tightens validation for device links, cloud backups, offline bundles and plugins. Startup and the environment overview now read the catalog in the background. On the tested Android 15 emulator routes, instrumentation recorded zero main-thread catalog or encrypted storage accesses.
+This release addresses 30 independent audit findings. Cloud uploads pause on conflicts, interrupted checklist restores can resume, and browser handoffs isolate old sessions. File transfers retain the selected recipient. Unpairing revokes access, and HTTPS proxies verify the server before sending credentials.
 
-Local tests covered 2,560 input rejections, 50 cloud backup rounds and 500 proxy sessions. All 32 proxy permits were returned. [Engineering history and test limits](tests/performance/Wave5-Golden.md)
+Android 15 emulator checks covered 11 scenarios, including launch, resume and close for all eight local browser slots. A host JNI benchmark rebuilt 2,416 index entries in 1,194 ms. [Fixes and test coverage](tests/performance/Wave6-BlindAudit.md)
 
 Choose ARM64 for most Android phones. The in-app update feed remains ARM64. Use the separate download for x86_64 devices.
 
-- [Download 4.9.5 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.5-chromium/PocketChat-4.9.5-chromium-arm64.apk)
-- [Download 4.9.5 Signed APK (Android x86_64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.5-chromium/PocketChat-4.9.5-chromium-x86_64.apk)
-- [SHA-256 Checksums](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.5-chromium/SHA256SUMS.txt)
-- [Release Notes & Verification](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.5-chromium)
+- [Download 4.9.6 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.6-chromium/PocketChat-4.9.6-chromium-arm64.apk)
+- [Download 4.9.6 Signed APK (Android x86_64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.6-chromium/PocketChat-4.9.6-chromium-x86_64.apk)
+- [SHA-256 Checksums](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.6-chromium/SHA256SUMS.txt)
+- [Release Notes & Verification](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.6-chromium)
 - [In-App Update Feed](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 - [Obtainium One-Click Tracking Config](docs/obtainium-config.json)
 
@@ -98,6 +98,7 @@ Tested directly on signed Android 15 Release builds:
 
 | Version | VersionCode | Highlights | Release Notes |
 | --- | --- | --- | --- |
+| **4.9.6** | 192 | Cloud conflict protection, checklist recovery, isolated handoffs, transfer authorization, HTTPS proxy verification and SQLite rollback checks | [RELEASE-v4.9.6.md](docs/RELEASE-v4.9.6.md) |
 | **4.9.5** | 191 | Stricter input validation, recovery and proxy tests, and background catalog reads during startup and overview refresh | [RELEASE-v4.9.5.md](docs/RELEASE-v4.9.5.md) |
 | **4.9.4** | 190 | Modular screens and link codecs, native and privacy checks, lower framing allocations and faster local queries | [RELEASE-v4.9.4.md](docs/RELEASE-v4.9.4.md) |
 | **4.9.3** | 189 | Faster indexing and local search, fewer plugin checks and TOTP calculations, bounded live tabs and thumbnail memory | [RELEASE-v4.9.3.md](docs/RELEASE-v4.9.3.md) |
