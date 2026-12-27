@@ -52,7 +52,7 @@ public final class ApkNativeTest {
       Path path = Path.of(file);
       String abi = path.getFileName().toString().contains("-arm64-v8a-") ? "arm64-v8a" : "x86_64";
       int machine = abi.equals("arm64-v8a") ? 183 : 62;
-      Set<String> missing = new HashSet<>(Set.of("libcef.so", "libmihomo.so", "libpocket_core.so", "libglasmio_liquid_menu_sdf.so", "libiroh_ffi.so", "libjnidispatch.so"));
+      Set<String> missing = new HashSet<>(Set.of("libandroidx.graphics.path.so", "libcef.so", "libmihomo.so", "libpocket_core.so", "libglasmio_liquid_menu_sdf.so", "libiroh_ffi.so", "libjnidispatch.so"));
       int count = 0, segments = 0;
       try (ZipFile apk = new ZipFile(file)) {
         checkSymbols(apk);
@@ -60,6 +60,14 @@ public final class ApkNativeTest {
           String name = e.getName();
           check(name.startsWith("lib/" + abi + "/"), name);
           missing.remove(name.substring(name.lastIndexOf('/') + 1));
+          if (name.endsWith("/libpocket_core.so")) {
+            Path original = Path.of(System.getProperty("pocketchat.repo.root", "."),
+                "app/src/main/jniLibs", abi, "libpocket_core.so");
+            try (InputStream core = apk.getInputStream(e)) {
+              check(java.util.Arrays.equals(core.readAllBytes(), java.nio.file.Files.readAllBytes(original)),
+                  name + " changed during packaging");
+            }
+          }
           try (InputStream in = apk.getInputStream(e)) {
             ByteBuffer head = ByteBuffer.wrap(in.readNBytes(64)).order(ByteOrder.LITTLE_ENDIAN);
             check(head.getInt(0) == 0x464c457f && head.get(4) == 2 && head.get(5) == 1 && head.getShort(18) == machine, name);
@@ -72,6 +80,7 @@ public final class ApkNativeTest {
             for (int i = 0; i < n; i++) {
               ByteBuffer h = ByteBuffer.wrap(in.readNBytes(size)).order(ByteOrder.LITTLE_ENDIAN);
               if (h.getInt(0) != 1) continue;
+              check((h.getInt(4) & 3) != 3, name + " writable executable PT_LOAD");
               long align = h.getLong(48);
               check(align >= 16384 && Long.bitCount(align) == 1 &&
                   (h.getLong(8) - h.getLong(16)) % align == 0, name);
@@ -83,6 +92,7 @@ public final class ApkNativeTest {
           }
         }
       }
+      check(count == 7 && segments == 24, path.getFileName() + " native inventory");
       check(missing.isEmpty(), path.getFileName() + " missing " + missing);
       System.out.printf("  [OK] %s bytes=%d ELF=%d PT_LOAD=%d 16KiB%n", path.getFileName(),
           java.nio.file.Files.size(path), count, segments);

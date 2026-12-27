@@ -87,6 +87,9 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\CloudSyncClient.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\AgeV1Codec.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LumaLinkProtocol.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\KeepAlivePolicy.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkRetry.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\ProxySessions.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\BlobTicketRegistry.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SyncedPayloadSlots.java" `
         "$RepoRoot\tests\browser-runtime\AppUpdateTransferTest.java" `
@@ -96,6 +99,8 @@ try {
         "$RepoRoot\tests\browser-runtime\PluginSystemTest.java" `
         "$RepoRoot\tests\browser-runtime\AgeV1CodecTest.java" `
         "$RepoRoot\tests\browser-runtime\LumaLinkProtocolTest.java" `
+        "$RepoRoot\tests\browser-runtime\LumaKeepAliveTest.java" `
+        "$RepoRoot\tests\browser-runtime\LumaProxyTunnelTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase5LinkTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase4EventsAndAiQuotaTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase2SyncProtocolTest.java" `
@@ -110,6 +115,8 @@ try {
         'local.pocketchat.PluginSystemTest',
         'local.pocketchat.AgeV1CodecTest',
         'local.pocketchat.LumaLinkProtocolTest',
+        'local.pocketchat.LumaKeepAliveTest',
+        'local.pocketchat.LumaProxyTunnelTest',
         'local.pocketchat.Phase5LinkTest',
         'local.pocketchat.Phase4EventsAndAiQuotaTest',
         'local.pocketchat.Phase2SyncProtocolTest',
@@ -179,7 +186,7 @@ $x86Apk = Join-Path $RepoRoot "app\build\outputs\apk\release\app-x86_64-release-
 $apks = @($unsignedApk, $x86Apk,
     (Join-Path $RepoRoot 'app\build\outputs\apk\debug\app-arm64-v8a-debug.apk'),
     (Join-Path $RepoRoot 'app\build\outputs\apk\debug\app-x86_64-debug.apk'))
-& $JavaExe "$RepoRoot\tests\browser-runtime\ApkNativeTest.java" @apks
+& $JavaExe "-Dpocketchat.repo.root=$RepoRoot" "$RepoRoot\tests\browser-runtime\ApkNativeTest.java" @apks
 if ($LASTEXITCODE) { throw 'Packaged ELF contract failed' }
 $zipalign = Join-Path $AndroidHome 'build-tools\37.0.0\zipalign.exe'
 foreach ($apk in $apks) {

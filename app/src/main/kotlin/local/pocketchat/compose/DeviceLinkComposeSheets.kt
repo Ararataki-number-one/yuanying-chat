@@ -315,8 +315,10 @@ internal object DeviceLinkComposeSheets {
                     PocketSwitchPreference(
                         title = { Text(t("后台常驻保活", "Stay connected in background")) },
                         checked = keepAlive, showTopSeparator = false,
-                        description = t("需配对电脑。Android 15 后台同步每天共享 6 小时，到时暂停，回到前台后恢复。",
-                            "Pair first. Android 15 shares 6 background hours per day. Reopen the app to resume."),
+                        description = if (LumaLinkKeepAliveService.paused(activity))
+                            t("已因系统省电暂停，点此重新开启", "Paused by Android. Tap to resume.")
+                        else t("需配对电脑。Android 15 后台同步每天共享 6 小时，到时暂停，可手动重新开启。",
+                            "Pair first. Android 15 shares 6 background hours per day. Turn it back on to resume."),
                         onCheckedChange = { on ->
                             if (!LumaLinkKeepAliveService.setEnabled(activity, on))
                                 statusMessage = t("请确认配对状态和系统权限", "Check pairing and system permissions")

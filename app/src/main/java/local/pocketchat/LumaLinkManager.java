@@ -7,7 +7,10 @@ import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -23,11 +26,28 @@ final class LumaLinkManager {
   }
 
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
-  private static final ExecutorService WORKER = Executors.newCachedThreadPool(r -> {
-    Thread t = new Thread(r, "lumalink-worker");
-    t.setDaemon(true);
-    return t;
-  });
+  private static final ExecutorService RPC = workers("lumalink-rpc", 6, 48);
+  private static final ExecutorService TRANSFERS = workers("lumalink-transfer", 2, 12);
+
+  private static ExecutorService workers(String name, int size, int capacity) {
+    ThreadPoolExecutor pool = new ThreadPoolExecutor(size, size, 30, TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(capacity), r -> {
+          Thread t = new Thread(r, name);
+          t.setDaemon(true);
+          return t;
+        });
+    pool.allowCoreThreadTimeOut(true);
+    return pool;
+  }
+
+  private static void submit(ExecutorService pool, ResultCallback<?> callback, Runnable task) {
+    try {
+      pool.execute(task);
+    } catch (RejectedExecutionException busy) {
+      deliver(callback, false, null, "互联任务较多，请稍后重试");
+    }
+  }
+
   private static final CopyOnWriteArraySet<Runnable> LISTENERS = new CopyOnWriteArraySet<>();
 
   static void addListener(Runnable listener) {
@@ -49,7 +69,7 @@ final class LumaLinkManager {
   /** Lazily starts the local Iroh endpoint if at least one PC peer is already paired (or requested explicitly). */
   static void ensureNodeStartedAsync(Context context, ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       try {
         String nodeId = LumaLinkNode.ensureStartedBlocking(app);
         notifyListeners();
@@ -62,7 +82,7 @@ final class LumaLinkManager {
 
   static void startIfPaired(Context context) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, null, () -> {
       if (!LumaLinkStore.listTrustedPeers(app).isEmpty() && !LumaLinkNode.isStarted()) {
         try {
           LumaLinkNode.ensureStartedBlocking(app);
@@ -74,7 +94,7 @@ final class LumaLinkManager {
 
   static void pairWithUri(Context context, String rawUri, ResultCallback<LumaLinkStore.TrustedPeer> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       try {
         LumaLinkStore.TrustedPeer peer = LumaLinkNode.pairWithUriBlocking(app, rawUri);
         MAIN.post(() -> LumaLinkKeepAliveService.reconcile(app));
@@ -92,7 +112,7 @@ final class LumaLinkManager {
 
   static void syncAllPeers(Context context, ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       List<LumaLinkStore.TrustedPeer> peers = LumaLinkStore.listTrustedPeers(app);
       if (peers.isEmpty()) {
         deliver(callback, false, "", "尚未配对电脑");
@@ -120,7 +140,7 @@ final class LumaLinkManager {
 
   static void syncVaultNow(Context context, ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       List<LumaLinkStore.TrustedPeer> peers = LumaLinkStore.listTrustedPeers(app);
       if (peers.isEmpty()) {
         deliver(callback, false, "", "尚未配对电脑");
@@ -143,7 +163,7 @@ final class LumaLinkManager {
   /** Executes {@code env.handoff_acquire} on the paired PC (closing PC tab + grabbing live CDP cookies), then updates local catalog. */
   static void acquireHandoffFromPc(Context context, String syncUuid, ResultCallback<SyncedEnvironmentCatalog.Record> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       SyncedEnvironmentCatalog catalog = SyncedEnvironmentCatalog.get(app);
       SyncedEnvironmentCatalog.Record rec = catalog.find(syncUuid);
       if (rec == null) {
@@ -181,7 +201,7 @@ final class LumaLinkManager {
   /** Pulls latest full payload for a single environment without closing the PC window (mirror/read-only open). */
   static void pullSingleEnv(Context context, String syncUuid, ResultCallback<SyncedEnvironmentCatalog.Record> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       SyncedEnvironmentCatalog catalog = SyncedEnvironmentCatalog.get(app);
       SyncedEnvironmentCatalog.Record rec = catalog.find(syncUuid);
       if (rec == null) {
@@ -216,7 +236,7 @@ final class LumaLinkManager {
   /** Pushes updated cookies & tabs back to PC via {@code env.push} while guaranteeing {@code fingerprints.desktop} is untouched. */
   static void pushEnvToPc(Context context, String syncUuid, boolean handoff, ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       SyncedEnvironmentCatalog catalog = SyncedEnvironmentCatalog.get(app);
       SyncedEnvironmentCatalog.Record rec = catalog.find(syncUuid);
       JSONObject payload = catalog.loadPayload(syncUuid);
@@ -273,7 +293,7 @@ final class LumaLinkManager {
   }
 
   static void refreshEnvironments(Context app, LumaLinkStore.TrustedPeer peer, Runnable done) {
-    WORKER.execute(() -> {
+    submit(RPC, (ok, value, message) -> done.run(), () -> {
       try {
         if (LumaLinkStore.isTrusted(app, peer.nodeId)) syncEnvironments(app, peer);
       } catch (Exception ignored) {}
@@ -354,7 +374,7 @@ final class LumaLinkManager {
       boolean autoPullBack,
       ResultCallback<JSONObject> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
       if (peer == null) {
         deliver(callback, false, null, "尚未配对电脑 LumaBrowse");
@@ -385,7 +405,7 @@ final class LumaLinkManager {
       int limit,
       ResultCallback<List<LumaLinkProtocol.RemoteDownloadTask>> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
       if (peer == null) {
         deliver(callback, false, List.of(), "尚未配对电脑 LumaBrowse");
@@ -424,7 +444,7 @@ final class LumaLinkManager {
       ProgressCallback progressCallback,
       ResultCallback<JSONObject> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(TRANSFERS, callback, () -> {
       LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, peerNodeId);
       if (peer == null) {
         deliver(callback, false, null, "尚未配对目标电脑");
@@ -459,7 +479,7 @@ final class LumaLinkManager {
       String targetScope,
       ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(TRANSFERS, callback, () -> {
       LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, preferredPeerNodeId);
       if (peer == null) {
         deliver(callback, false, "", "尚未配对电脑 LumaBrowse");
@@ -518,7 +538,7 @@ final class LumaLinkManager {
   /** Synchronizes Bento memos/checklists, cloud bookmarks, and custom web tools bidirectionally via {@code workbench.sync}. */
   static void syncWorkbenchNow(Context context, ResultCallback<LumaLinkProtocol.WorkbenchMergeResult> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
       if (peer == null) {
         deliver(callback, false, null, "尚未配对电脑 LumaBrowse");
@@ -557,7 +577,7 @@ final class LumaLinkManager {
       String title,
       ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
       if (peer == null) {
         deliver(callback, false, "", "尚未配对电脑 LumaBrowse");
@@ -602,7 +622,7 @@ final class LumaLinkManager {
 
   static void openUrlOnPc(Context context, String node, String uuid, String url, ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       JSONObject request = LinkEvents.openUrl(uuid, url);
       LumaLinkStore.TrustedPeer peer = LumaLinkStore.findPeer(app, node);
       if (request == null || peer == null) {
@@ -637,7 +657,7 @@ final class LumaLinkManager {
       java.util.function.BiFunction<String, JSONObject, T> decode, ResultCallback<T> callback) {
     Context app = Profiles.global(context).getApplicationContext();
     LumaLinkStore.TrustedPeer target = resolvePeerFor(app, "");
-    WORKER.execute(() -> {
+    submit(RPC, callback, () -> {
       try {
         if (target == null) throw new IOException();
         JSONObject response = LumaLinkNode.rpcCallBlocking(app, target, method, params);

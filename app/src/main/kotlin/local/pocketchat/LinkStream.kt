@@ -6,6 +6,10 @@ import android.util.Log
 import computer.iroh.Connection
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import local.pocketchat.LumaLinkNode.readJsonFrame
@@ -15,6 +19,15 @@ import local.pocketchat.LumaLinkNode.writeJsonFrame
 internal object LinkStream {
     private const val TAG = "LumaLinkNode"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // A generation preserves fast loss/recovery transitions even if StateFlow conflates them.
+    private val network = MutableStateFlow<Long?>(0L)
+    private var generation = 0L
+
+    fun networkChanged(available: Boolean) {
+        network.value = if (available) ++generation else null
+        if (!available) servers.values.forEach { it.cancel() }
+    }
+
     private val clients = ConcurrentHashMap<String, Job>()
     private val servers = ConcurrentHashMap<String, Job>()
     private val connected = ConcurrentHashMap.newKeySet<String>()
@@ -40,7 +53,12 @@ internal object LinkStream {
         servers.keys.filterNot(ids::contains).forEach { servers.remove(it)?.cancel() }
         for (peer in peers) {
             if (clients[peer.nodeId]?.isActive == true) continue
-            clients[peer.nodeId] = scope.launch { subscribe(app, peer) }
+            clients[peer.nodeId] = scope.launch {
+                LumaLinkNode.registerNetworkObserver(app)
+                network.collectLatest { epoch ->
+                    if (epoch != null) subscribe(app, peer)
+                }
+            }
         }
     }
 
@@ -87,7 +105,7 @@ internal object LinkStream {
                 if (LumaLinkProtocol.isChannelProbe(hello)) {
                     if (!active || !LumaLinkStore.isTrusted(app, node)) return
                     writeJsonFrame(stream, LumaLinkProtocol.channelProbe(LumaLinkProtocol.ALPN_EVENTS))
-                    stream.send().finish()
+                    stream.send().use { it.finish() }
                     probeAnswered = true
                     return
                 }
@@ -99,6 +117,7 @@ internal object LinkStream {
                 val since = hello.optLong("sinceMs", 0)
                 val now = System.currentTimeMillis()
                 synchronized(journal) {
+                    if (network.value == null || !active) return
                     servers.put(node, job)?.cancel()
                     outgoing[node] = queue
                     if (since > 0) for ((target, event) in journal) {
@@ -132,7 +151,7 @@ internal object LinkStream {
         val node = peer.nodeId
         val prefs = app.getSharedPreferences("link-event-cursors", Context.MODE_PRIVATE)
         val seen = linkedSetOf<String>()
-        var backoff = 1_000L
+        var attempt = 0
         while (active && currentCoroutineContext().isActive && LumaLinkStore.isTrusted(app, node)) {
             try {
                 val currentPeer = LumaLinkStore.findPeer(app,node) ?: return
@@ -151,7 +170,7 @@ internal object LinkStream {
                         connected.add(node)
                         Log.i(TAG, "events client subscribed")
                         LumaLinkManager.notifyListeners()
-                        backoff = 1_000
+                        attempt = 0
                         if (quota.containsKey(node)) refreshQuota(app, node)
                         while (active && currentCoroutineContext().isActive) {
                             val event = withTimeout(75_000) { readJsonFrame(stream) }
@@ -181,11 +200,10 @@ internal object LinkStream {
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
             } finally {
-                connected.remove(node)
-                LumaLinkManager.notifyListeners()
+                if (connected.remove(node)) LumaLinkManager.notifyListeners()
             }
-            delay(backoff)
-            backoff = minOf(backoff * 2, 60_000L)
+            delay(LinkRetry.delayMillis(attempt))
+            attempt = minOf(5, attempt + 1)
         }
     }
 
@@ -217,9 +235,10 @@ internal object LinkStream {
             try {
                 for (attempt in 0..3) {
                     if (attempt > 0) delay(1_000L shl attempt)
+                    network.filterNotNull().first()
                     val currentPeer = LumaLinkStore.findPeer(app, peer.nodeId) ?: return@launch
                     try {
-                        LumaLinkNode.pullBlobToDownloadsBlocking(app, currentPeer, payload.getString("blobTicketId"),
+                        LumaLinkNode.pullBlobToDownloads(app, currentPeer, payload.getString("blobTicketId"),
                             payload.optString("fileName"), payload.getString("sha256"), "application/octet-stream",
                             "来自电脑 · 自动拉回") { _, total ->
                                 if (total != payload.getLong("sizeBytes")) error("size mismatch")
@@ -251,7 +270,7 @@ internal object LinkStream {
         scope.launch {
             val ok = runCatching {
                 val peer = LumaLinkStore.findPeer(app,node) ?: error("unpaired")
-                val response = LumaLinkNode.rpcCallBlocking(app,peer,LumaLinkProtocol.METHOD_QUOTA,J.obj("refresh",probe))
+                val response = LumaLinkNode.rpcCall(app,peer,LumaLinkProtocol.METHOD_QUOTA,J.obj("refresh",probe))
                 if (!response.optBoolean("ok") || !LumaLinkStore.isTrusted(app,node)) error("offline")
                 quota[node] = LinkEvents.Quota(response.getJSONObject("result"))
             }.isSuccess
@@ -265,7 +284,7 @@ internal object LinkStream {
         scope.launch {
             val ok = runCatching {
                 val peer = LumaLinkStore.findPeer(app,node) ?: error("unpaired")
-                val response = LumaLinkNode.rpcCallBlocking(app,peer,LumaLinkProtocol.METHOD_SWITCH,
+                val response = LumaLinkNode.rpcCall(app,peer,LumaLinkProtocol.METHOD_SWITCH,
                     LinkEvents.switchParams(action,account,1800,strategy))
                 response.optBoolean("ok") && response.getJSONObject("result").optBoolean("ok")
             }.getOrDefault(false)

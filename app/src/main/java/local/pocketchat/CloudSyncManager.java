@@ -11,8 +11,26 @@ import local.pocketchat.LumaLinkManager.ResultCallback;
 import local.pocketchat.CloudSyncClient.Config;
 
 final class CloudSyncManager {
-  private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
+  // Snapshot mutation and config publication must stay ordered. Sealed reads are atomic
+  // and can return the last committed settings while an upload is waiting on the network.
+  private static final ExecutorService WORKER = serial("cloud-snapshots");
+  private static final ExecutorService SETTINGS = serial("cloud-settings");
+
+  private static ExecutorService serial(String name) {
+    ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(16), r -> new Thread(r, name));
+    pool.allowCoreThreadTimeOut(true);
+    return pool;
+  }
+
+  private static void enqueue(ExecutorService pool, Runnable task, Runnable busy) {
+    try {
+      pool.execute(task);
+    } catch (RejectedExecutionException full) {
+      MAIN.post(busy);
+    }
+  }
 
   static class TestResult {
     final CloudSyncClient.Manifest manifest;
@@ -28,7 +46,11 @@ final class CloudSyncManager {
   }
 
   private static <T> void submit(Callable<T> job, ResultCallback<T> callback) {
-    WORKER.execute(() -> {
+    submit(WORKER, job, callback);
+  }
+
+  private static <T> void submit(ExecutorService pool, Callable<T> job, ResultCallback<T> callback) {
+    enqueue(pool, () -> {
       try {
         T result = job.call();
         MAIN.post(() -> callback.onResult(true, result, ""));
@@ -36,12 +58,12 @@ final class CloudSyncManager {
         // Transport errors can contain URLs, account names or response bodies.
         MAIN.post(() -> callback.onResult(false, null, "操作失败，请检查 HTTPS 地址、权限、独立口令与快照完整性"));
       }
-    });
+    }, () -> callback.onResult(false, null, "云同步繁忙，请稍后重试"));
   }
 
   static void readSettings(Context context, ResultCallback<CloudSyncStore> callback) {
     Context app = Profiles.global(context);
-    submit(() -> CloudSyncStore.load(app), callback);
+    submit(SETTINGS, () -> CloudSyncStore.load(app), callback);
   }
 
   static void testConnection(Context context, Config config, ResultCallback<TestResult> callback) {
@@ -77,7 +99,7 @@ final class CloudSyncManager {
     long stamp = GENERATION.incrementAndGet();
     app.getSharedPreferences("cloud-changes", 0).edit().putBoolean("dirty", true).apply();
     MAIN.removeCallbacksAndMessages(DEBOUNCE);
-    MAIN.postDelayed(() -> WORKER.execute(() -> {
+    MAIN.postDelayed(() -> enqueue(WORKER, () -> {
       if (GENERATION.get() != stamp) return;
       CloudSyncStore state = null;
       try {
@@ -95,7 +117,7 @@ final class CloudSyncManager {
           LumaLinkManager.notifyListeners();
         } catch (Exception ignored) {}
       }
-    }), DEBOUNCE, 15_000L);
+    }, () -> { if (GENERATION.get() == stamp) retryDirty(app); }), DEBOUNCE, 15_000L);
   }
 
   static void retryDirty(Context context) {

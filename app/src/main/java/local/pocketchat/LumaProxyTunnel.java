@@ -14,8 +14,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
@@ -47,7 +45,7 @@ final class LumaProxyTunnel implements AutoCloseable {
   private final String upstreamPass;
 
   private final ServerSocket serverSocket;
-  private final ExecutorService pool;
+  private final ProxySessions sessions;
   private final AtomicBoolean closed = new AtomicBoolean(false);
 
   static LumaProxyTunnel startPcTunnel(Context context, LumaLinkStore.TrustedPeer peer, String syncUuid)
@@ -84,12 +82,8 @@ final class LumaProxyTunnel implements AutoCloseable {
     this.serverSocket = new ServerSocket();
     this.serverSocket.setReuseAddress(true);
     this.serverSocket.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 64);
-    this.pool = Executors.newCachedThreadPool(r -> {
-      Thread t = new Thread(r, "luma-proxy-" + serverSocket.getLocalPort());
-      t.setDaemon(true);
-      return t;
-    });
-    pool.execute(this::acceptLoop);
+    sessions = new ProxySessions(16, 120_000);
+    ProxySessions.daemon(this::acceptLoop, "luma-proxy-accept").start();
   }
 
   int localPort() {
@@ -108,52 +102,72 @@ final class LumaProxyTunnel implements AutoCloseable {
     while (!closed.get() && !serverSocket.isClosed()) {
       try {
         Socket client = serverSocket.accept();
-        pool.execute(() -> handleClient(client));
+        sessions.submit(client, this::handleClient);
       } catch (IOException e) {
         if (closed.get()) break;
       }
     }
   }
 
-  private void handleClient(Socket client) {
-    try (Socket sock = client) {
-      sock.setTcpNoDelay(true);
-      sock.setSoTimeout(30_000);
-      BufferedInputStream in = new BufferedInputStream(sock.getInputStream(), 8192);
-      OutputStream out = sock.getOutputStream();
+  private void handleClient(ProxySessions.Session session) throws Exception {
+    Socket sock = session.client;
+    sock.setTcpNoDelay(true);
+    sock.setSoTimeout(30_000);
+    BufferedInputStream in = new BufferedInputStream(sock.getInputStream(), 8192);
+    OutputStream out = sock.getOutputStream();
 
-      String requestLine = readLineCrLf(in);
-      if (requestLine == null || requestLine.isEmpty()) return;
-      String[] parts = requestLine.split(" ");
-      if (parts.length < 3) {
+    String requestLine = readLineCrLf(in);
+    if (requestLine == null || requestLine.isEmpty()) return;
+    String[] parts = requestLine.split(" ");
+    if (parts.length < 3) {
+      writeHttpError(out, "400 Bad Request");
+      return;
+    }
+    String method = parts[0].toUpperCase(Locale.ROOT);
+    String target = parts[1];
+    String version = parts[2];
+
+    ByteArrayOutputStream headersBuf = new ByteArrayOutputStream(512);
+    String hostHeader = "";
+    String line;
+    int headerBytes = 0;
+    while ((line = readLineCrLf(in)) != null && !line.isEmpty()) {
+      headerBytes += line.length() + 2;
+      if (headerBytes > 65536) throw new IOException("Headers too large");
+      if (line.regionMatches(true, 0, "Host:", 0, 5)) {
+        hostHeader = line.substring(5).trim();
+      }
+      if (!line.regionMatches(true, 0, "Proxy-Connection:", 0, 17)
+          && !line.regionMatches(true, 0, "Proxy-Authorization:", 0, 20)) {
+        headersBuf.write(line.getBytes(StandardCharsets.ISO_8859_1));
+        headersBuf.write('\r');
+        headersBuf.write('\n');
+      }
+    }
+
+    String destHost;
+    int destPort;
+    byte[] initialForwardBytes = null;
+
+    if ("CONNECT".equals(method)) {
+      HostPort hp = parseHostPort(target, 443);
+      if (hp == null) {
         writeHttpError(out, "400 Bad Request");
         return;
       }
-      String method = parts[0].toUpperCase(Locale.ROOT);
-      String target = parts[1];
-      String version = parts[2];
-
-      ByteArrayOutputStream headersBuf = new ByteArrayOutputStream(512);
-      String hostHeader = "";
-      String line;
-      while ((line = readLineCrLf(in)) != null && !line.isEmpty()) {
-        if (line.regionMatches(true, 0, "Host:", 0, 5)) {
-          hostHeader = line.substring(5).trim();
-        }
-        if (!line.regionMatches(true, 0, "Proxy-Connection:", 0, 17)
-            && !line.regionMatches(true, 0, "Proxy-Authorization:", 0, 20)) {
-          headersBuf.write(line.getBytes(StandardCharsets.ISO_8859_1));
-          headersBuf.write('\r');
-          headersBuf.write('\n');
-        }
+      destHost = hp.host;
+      destPort = hp.port;
+    } else {
+      URI uri;
+      try {
+        uri = new URI(target);
+      } catch (Exception bad) {
+        writeHttpError(out, "400 Bad Request");
+        return;
       }
-
-      String destHost;
-      int destPort;
-      byte[] initialForwardBytes = null;
-
-      if ("CONNECT".equals(method)) {
-        HostPort hp = parseHostPort(target, 443);
+      String h = uri.getHost();
+      if (h == null || h.isEmpty()) {
+        HostPort hp = parseHostPort(hostHeader, 80);
         if (hp == null) {
           writeHttpError(out, "400 Bad Request");
           return;
@@ -161,102 +175,59 @@ final class LumaProxyTunnel implements AutoCloseable {
         destHost = hp.host;
         destPort = hp.port;
       } else {
-        URI uri;
-        try {
-          uri = new URI(target);
-        } catch (Exception bad) {
-          writeHttpError(out, "400 Bad Request");
-          return;
-        }
-        String h = uri.getHost();
-        if (h == null || h.isEmpty()) {
-          HostPort hp = parseHostPort(hostHeader, 80);
-          if (hp == null) {
-            writeHttpError(out, "400 Bad Request");
-            return;
-          }
-          destHost = hp.host;
-          destPort = hp.port;
-        } else {
-          destHost = h;
-          destPort = uri.getPort() > 0 ? uri.getPort() : ("https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80);
-        }
-        String path = (uri.getRawPath() == null || uri.getRawPath().isEmpty()) ? "/" : uri.getRawPath();
-        if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
-        ByteArrayOutputStream reqOut = new ByteArrayOutputStream(512);
-        reqOut.write((method + " " + path + " " + version + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
-        reqOut.write(headersBuf.toByteArray());
-        reqOut.write("Connection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
-        initialForwardBytes = reqOut.toByteArray();
+        destHost = h;
+        destPort = uri.getPort() > 0 ? uri.getPort() : ("https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80);
       }
+      String path = (uri.getRawPath() == null || uri.getRawPath().isEmpty()) ? "/" : uri.getRawPath();
+      if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
+      ByteArrayOutputStream reqOut = new ByteArrayOutputStream(512);
+      reqOut.write((method + " " + path + " " + version + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+      reqOut.write(headersBuf.toByteArray());
+      reqOut.write("Connection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      initialForwardBytes = reqOut.toByteArray();
+    }
 
-      if (isBlockedLoopbackHost(destHost)) {
-        writeHttpError(out, "403 Forbidden");
-        return;
-      }
+    if (isBlockedLoopbackHost(destHost)) {
+      writeHttpError(out, "403 Forbidden");
+      return;
+    }
 
-      sock.setSoTimeout(0);
-      if (mode == Mode.PC_TUNNEL) {
-        relayViaPcIroh(sock, in, out, "CONNECT".equals(method), destHost, destPort, initialForwardBytes);
-      } else {
-        relayViaStandardProxy(sock, in, out, "CONNECT".equals(method), destHost, destPort, initialForwardBytes);
-      }
-    } catch (Exception ignored) {
+    if (mode == Mode.PC_TUNNEL) {
+      relayViaPcIroh(session, in, out, "CONNECT".equals(method), destHost, destPort, initialForwardBytes);
+    } else {
+      relayViaStandardProxy(session, in, out, "CONNECT".equals(method), destHost, destPort, initialForwardBytes);
     }
   }
 
-  private void relayViaPcIroh(Socket client, InputStream clientIn, OutputStream clientOut,
-      boolean isConnect, String host, int port, byte[] initialBytes) throws IOException {
-    try (LumaLinkNode.ProxyStreamHandle stream =
-             LumaLinkNode.openProxyStreamBlocking(appContext, peer, syncUuid, host, port)) {
-      if (isConnect) {
-        clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
-        clientOut.flush();
-      } else if (initialBytes != null) {
-        stream.writeAllBlocking(initialBytes);
-      }
-
-      Thread readerThread = new Thread(() -> {
-        try {
-          while (!closed.get() && !client.isClosed()) {
-            byte[] chunk = stream.readBlocking(16384);
-            if (chunk == null || chunk.length == 0) break;
-            clientOut.write(chunk);
-            clientOut.flush();
-          }
-        } catch (Exception ignored) {
-        } finally {
-          try { client.shutdownOutput(); } catch (Exception ignored) {}
-        }
-      }, "luma-proxy-dl");
-      readerThread.setDaemon(true);
-      readerThread.start();
-
-      byte[] buf = new byte[16384];
-      try {
-        int n;
-        while (!closed.get() && (n = clientIn.read(buf)) > 0) {
-          byte[] slice = (n == buf.length) ? buf : java.util.Arrays.copyOf(buf, n);
-          stream.writeAllBlocking(slice);
-        }
-      } catch (Exception ignored) {
-      } finally {
-        stream.finishSendBlocking();
-      }
-
-      try { readerThread.join(15_000L); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+  private void relayViaPcIroh(ProxySessions.Session session, InputStream clientIn, OutputStream clientOut,
+      boolean isConnect, String host, int port, byte[] initialBytes) throws Exception {
+    ProxySessions.Remote stream;
+    try {
+      stream = LumaLinkNode.openProxyStreamBlocking(appContext, peer, syncUuid, host, port, session);
     } catch (IOException openErr) {
-      try { writeHttpError(clientOut, "502 Bad Gateway"); } catch (IOException ignored) {}
+      writeHttpError(clientOut, "502 Bad Gateway");
+      return;
     }
+    if (isConnect) {
+      clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+    } else if (initialBytes != null) {
+      stream.writeAllBlocking(initialBytes);
+    }
+    session.relay(clientIn, clientOut, stream);
   }
 
-  private void relayViaStandardProxy(Socket client, InputStream clientIn, OutputStream clientOut,
-      boolean isConnect, String host, int port, byte[] initialBytes) throws IOException {
-    try (Socket upstream = new Socket()) {
+  private void relayViaStandardProxy(ProxySessions.Session session, InputStream clientIn, OutputStream clientOut,
+      boolean isConnect, String host, int port, byte[] initialBytes) throws Exception {
+    Socket upstream = new Socket();
+    session.attach(upstream);
+    upstream.setSoTimeout(30_000);
+    InputStream upIn;
+    OutputStream upOut;
+    try {
       upstream.setTcpNoDelay(true);
       upstream.connect(new InetSocketAddress(upstreamHost, upstreamPort), 15_000);
-      InputStream upIn = upstream.getInputStream();
-      OutputStream upOut = upstream.getOutputStream();
+      upIn = upstream.getInputStream();
+      upOut = upstream.getOutputStream();
 
       if (upstreamScheme.startsWith("socks")) {
         performSocks5Connect(upIn, upOut, host, port);
@@ -298,15 +269,12 @@ final class LumaProxyTunnel implements AutoCloseable {
         }
       }
 
-      InputStream finalUpIn = upIn;
-      Thread dl = new Thread(() -> copyStream(finalUpIn, clientOut, client), "luma-std-dl");
-      dl.setDaemon(true);
-      dl.start();
-      copyStream(clientIn, upOut, upstream);
-      try { dl.join(15_000L); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
     } catch (IOException err) {
-      try { writeHttpError(clientOut, "502 Bad Gateway"); } catch (IOException ignored) {}
+      writeHttpError(clientOut, "502 Bad Gateway");
+      return;
     }
+    upstream.setSoTimeout(0);
+    session.relay(clientIn, clientOut, ProxySessions.tcp(upstream, upIn, upOut));
   }
 
   private void performSocks5Connect(InputStream in, OutputStream out, String host, int port) throws IOException {
@@ -360,20 +328,6 @@ final class LumaProxyTunnel implements AutoCloseable {
       int len = in.read();
       if (len < 0) throw new IOException("SOCKS5 EOF");
       readExactBytes(in, len + 2);
-    }
-  }
-
-  private static void copyStream(InputStream in, OutputStream out, Socket destSocket) {
-    byte[] buf = new byte[16384];
-    try {
-      int n;
-      while ((n = in.read(buf)) > 0) {
-        out.write(buf, 0, n);
-        out.flush();
-      }
-    } catch (IOException ignored) {
-    } finally {
-      try { destSocket.shutdownOutput(); } catch (IOException ignored) {}
     }
   }
 
@@ -447,6 +401,6 @@ final class LumaProxyTunnel implements AutoCloseable {
   @Override public void close() {
     if (!closed.compareAndSet(false, true)) return;
     try { serverSocket.close(); } catch (IOException ignored) {}
-    pool.shutdownNow();
+    sessions.close();
   }
 }

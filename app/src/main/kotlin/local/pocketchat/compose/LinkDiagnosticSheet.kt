@@ -31,7 +31,7 @@ internal object LinkDiagnosticSheet {
             val info = try {
                 val currentPeer = LumaLinkStore.findPeer(app, node) ?: return@withContext Report(
                     "暂不可达", -1, -1, false, false)
-                val reply = LumaLinkNode.rpcCallBlocking(app, currentPeer, LumaLinkProtocol.METHOD_DEVICE_INFO, JSONObject())
+                val reply = LumaLinkNode.rpcCall(app, currentPeer, LumaLinkProtocol.METHOD_DEVICE_INFO, JSONObject())
                 reply.optJSONObject("result")?.takeIf {
                     reply.optBoolean("ok") && it.optString("nodeId", node).equals(node, ignoreCase = true)
                 }
@@ -92,6 +92,7 @@ internal object LinkDiagnosticSheet {
                             val live = LumaLinkKeepAliveService.isRunning()
                             Item("后台保活", when {
                                 live -> "运行中"
+                                LumaLinkKeepAliveService.paused(app) -> "系统省电暂停"
                                 LumaLinkKeepAliveService.enabled(app) -> "已暂停"
                                 else -> "未开启"
                             }, live)

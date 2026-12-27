@@ -28,8 +28,8 @@ android {
         applicationId 'local.pocketchat'
         minSdk 31
         targetSdk 35
-        versionCode 186
-        versionName '4.9.0'
+        versionCode 187
+        versionName '4.9.1'
         manifestPlaceholders = [
             releaseChannel: providers.gradleProperty('releaseChannel').orElse('stable').get(),
             candidateNumber: providers.gradleProperty('candidateNumber').orElse('0').get()
@@ -64,6 +64,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // Cargo already strips this release artifact. Preserve the audited bytes.
+            keepDebugSymbols += ['**/libpocket_core.so']
             // Keep Compose's native graphics helper and JNA in the same two splits as Cefrium.
             excludes += ['**/armeabi-v7a/*.so', '**/x86/*.so', '**/armeabi/*.so', '**/mips/*.so', '**/mips64/*.so']
         }

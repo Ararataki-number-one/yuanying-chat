@@ -16,12 +16,34 @@ public final class LumaLinkKeepAliveService extends Service {
 
   static boolean isRunning() { return running; }
   private String lastStatus = "";
-  private final Runnable listener = this::updateNotification;
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private final KeepAlivePolicy updates = new KeepAlivePolicy();
+  private final Runnable refresh = () -> {
+    if (!running) return;
+    updates.dispatched(SystemClock.elapsedRealtime());
+    updateNotification();
+  };
+  private final Runnable listener = () -> {
+    if (!running) return;
+    long delay = updates.schedule(SystemClock.elapsedRealtime());
+    if (delay >= 0) main.postDelayed(refresh, delay);
+  };
 
   private static SharedPreferences prefs(Context c) {
     return c.getApplicationContext().getSharedPreferences(CHANNEL, MODE_PRIVATE);
   }
-  static boolean enabled(Context c) { return prefs(c).getBoolean("enabled", false); }
+  private static KeepAlivePolicy.State state(Context c) {
+    SharedPreferences p = prefs(c);
+    return KeepAlivePolicy.restore(p.getBoolean("enabled", false), p.getBoolean("systemPaused", false));
+  }
+
+  static boolean enabled(Context c) { return state(c) == KeepAlivePolicy.State.ENABLED; }
+  static boolean paused(Context c) { return state(c) == KeepAlivePolicy.State.SYSTEM_PAUSED; }
+
+  private static void save(Context c, KeepAlivePolicy.State state) {
+    prefs(c).edit().putBoolean("enabled", state == KeepAlivePolicy.State.ENABLED)
+        .putBoolean("systemPaused", state == KeepAlivePolicy.State.SYSTEM_PAUSED).apply();
+  }
 
   static void visible(Context context, boolean visible) {
     foreground = visible;
@@ -52,7 +74,7 @@ public final class LumaLinkKeepAliveService extends Service {
 
   static boolean setEnabled(Activity a, boolean value) {
     if (value && !LumaLinkStore.hasTrustedPeers(a)) return false;
-    prefs(a).edit().putBoolean("enabled", value).apply();
+    save(a, value ? KeepAlivePolicy.State.ENABLED : KeepAlivePolicy.State.OFF);
     if (value) {
       if (!start(a)) return false;
       if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -65,13 +87,21 @@ public final class LumaLinkKeepAliveService extends Service {
   }
 
   private void updateNotification() {
-    if (!running) return;
+    try {
+      publishNotification();
+    } catch (RuntimeException denied) {
+      prefs(this).edit().putBoolean("enabled", false).apply();
+      finishService();
+    }
+  }
+
+  private void publishNotification() {
     LumaLinkStore.TrustedPeer peer = LumaLinkManager.resolvePeerFor(this, "");
     String title = peer != null && LinkStream.connected(peer.nodeId)
         ? "已连接电脑 LumaBrowse · 实时待命" : "LumaBrowse · 正在等待电脑连接";
     if (title.equals(lastStatus)) return;
     NotificationManager manager = getSystemService(NotificationManager.class);
-    manager.createNotificationChannel(new NotificationChannel(CHANNEL,"电脑实时互联",NotificationManager.IMPORTANCE_LOW));
+    if (lastStatus.isEmpty()) manager.createNotificationChannel(new NotificationChannel(CHANNEL,"电脑实时互联",NotificationManager.IMPORTANCE_LOW));
     PendingIntent stop = PendingIntent.getService(this,ID,new Intent(this,getClass()).setAction(STOP),
         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     PendingIntent home = PendingIntent.getActivity(this, ID,
@@ -82,13 +112,14 @@ public final class LumaLinkKeepAliveService extends Service {
         .setSmallIcon(android.R.drawable.stat_notify_sync).setOnlyAlertOnce(true).setOngoing(true)
         .setContentTitle(title).setShowWhen(false).setVisibility(Notification.VISIBILITY_PRIVATE)
         .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null, "断开", stop).build()).build();
-    try {
-      startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-      lastStatus = title;
-    } catch (RuntimeException denied) {
-      prefs(this).edit().putBoolean("enabled", false).apply();
-      finishService();
+    if (lastStatus.isEmpty()) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+    else if (Build.VERSION.SDK_INT < 33 ||
+        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+      manager.notify(ID, n);
+    } else {
+      return;
     }
+    lastStatus = title;
   }
 
   @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -97,12 +128,14 @@ public final class LumaLinkKeepAliveService extends Service {
       finishService();
       return START_NOT_STICKY;
     }
-    running = true;
-    updateNotification();
-    if (!running || !enabled(this) || !LumaLinkStore.hasTrustedPeers(this)) {
+    if (!enabled(this) || !LumaLinkStore.hasTrustedPeers(this)) {
       finishService();
       return START_NOT_STICKY;
     }
+    if (running) return START_NOT_STICKY;
+    running = true;
+    refresh.run();
+    if (!running) return START_NOT_STICKY;
     LumaLinkManager.addListener(listener);
     reconcile(this);
     LumaLinkManager.notifyListeners();
@@ -111,12 +144,20 @@ public final class LumaLinkKeepAliveService extends Service {
 
   private void finishService() {
     running = false;
-    stopForeground(STOP_FOREGROUND_REMOVE);
-    stopSelf();
+    main.removeCallbacks(refresh);
+    LumaLinkManager.removeListener(listener);
+    lastStatus = "";
+    try { stopForeground(STOP_FOREGROUND_REMOVE); }
+    catch (RuntimeException ignored) { /* Already demoted by the system. */ }
+    finally { stopSelf(); }
+    LumaLinkManager.notifyListeners();
     if (!foreground) LinkStream.reconcile(this, false);
   }
-  @Override public void onTimeout(int startId, int fgsType) { finishService(); }
+  @Override public void onTimeout(int startId, int fgsType) {
+    KeepAlivePolicy.onTimeout(state -> save(this, state), this::finishService);
+  }
   @Override public void onDestroy() {
+    main.removeCallbacks(refresh);
     LumaLinkManager.removeListener(listener);
     running = false;
     if (!foreground) LinkStream.reconcile(this, false);
