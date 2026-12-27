@@ -593,7 +593,7 @@ internal object DeviceLinkComposeSheets {
                             busy = false
                             if (ok) {
                                 close()
-                                SyncedBrowserActivity.launch(activity, record.syncUuid, false, null)
+                                SyncedBrowserActivity.launch(activity, record.syncUuid, false, null, true)
                             } else {
                                 notice = msg
                             }

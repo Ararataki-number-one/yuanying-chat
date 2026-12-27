@@ -139,6 +139,22 @@ final class CloudSyncClient {
   Manifest lastManifest;
   boolean recoveredPrevious;
   private String pointerEtag;
+  private String mergedBase;
+  void requireBase(String value) { mergedBase=value; }
+  static String restoreBase(Manifest m,boolean fallback)throws IOException {
+    if(!fallback)return version(m);
+    return "repair/"+version(Manifest.decode(m.encode()));
+  }
+  static String version(Manifest m) {
+    return m==null ? "" : (m.generation==null?"v1":m.generation)+"/"+m.snapshotSha256;
+  }
+  static void validateBundle(JSONObject bundle) throws IOException {
+    try {
+      String raw=bundle.toString();
+      BundleLimits.checkRaw(raw);
+      new RestorePlan("validate",WireJson.object(raw));
+    } catch (Exception invalid) { throw new IOException("云快照结构无效，无法恢复"); }
+  }
 
   // Match the desktop's Unicode White_Space check. Never silently trim a secret.
   private static boolean edgeSpace(char c) {
@@ -401,9 +417,16 @@ final class CloudSyncClient {
     byte[] index = request("GET", INDEX, EMPTY, true);
     String condition = index == null ? "*" : pointerEtag;
     Manifest old = index == null ? null : Manifest.decode(index);
+    boolean repairing=mergedBase!=null && mergedBase.startsWith("repair/");
+    if ((index!=null && (condition==null || !condition.matches("\"[^\\x00-\\x20\\x7f\"]*\""))) ||
+        (mergedBase!=null && !mergedBase.equals((repairing?"repair/":"")+version(old)))) throw new Conflict();
     JSONObject pool = sealedPool(bundle);
     if (index != null) {
       // An unknown format, stale manifest or wrong passphrase must never erase an existing backup.
+      if(repairing){
+        if(old.previous==null)throw new Conflict();
+        old=old.previous;
+      }
       pool = sealedPool(downloadAndVerifySnapshot(old));
     } else if (request("GET", SNAPSHOT, EMPTY, true) != null) {
       throw new IOException("Incomplete remote snapshot");
@@ -417,6 +440,7 @@ final class CloudSyncClient {
       outgoing.put("aiQuotaPool", pool);
       bundle = outgoing;
     } catch (JSONException invalid) { throw new IOException("Invalid bundle"); }
+    validateBundle(bundle);
     byte[] compressed = BundleLimits.compress(bundle.toString());
     byte[] encrypted;
     try { encrypted = AgeV1Codec.encryptWithPassphrase(compressed, config.passphrase); }
@@ -467,6 +491,7 @@ final class CloudSyncClient {
     byte[] bytes;
     try {
       bytes = verified(current);
+      return open(current,bytes);
     } catch (IOException failed) {
       if (current.previous == null) throw failed;
       current = current.previous;
@@ -501,6 +526,7 @@ final class CloudSyncClient {
         if (!LumaLinkProtocol.SCHEMA_BUNDLE_V2.equals(bundle.opt("schema"))
             || bundle.optJSONArray("environments") == null) throw new IOException("Invalid bundle");
         sealedPool(bundle);
+        validateBundle(bundle);
         lastManifest = info;
         return bundle;
       } finally { Arrays.fill(raw, (byte) 0); }

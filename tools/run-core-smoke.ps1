@@ -112,6 +112,10 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\SessionSnapshot.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\RestorePlan.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LinkOperations.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\PeerAccess.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\MemoOps.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\BrowserEpoch.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\DownloadReadGate.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LumaProxyTunnel.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\KeepAlivePolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LinkRetry.java" `
@@ -134,6 +138,7 @@ try {
         "$RepoRoot\tests\browser-runtime\Wave3HotPathTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave4ContractTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave5ChaosFuzzTest.java" `
+        "$RepoRoot\tests\browser-runtime\Wave6BlindAuditFixTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave2CloudTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase3SyncCloudTest.java"
     if ($LASTEXITCODE -ne 0) { throw "javac 失败 ($LASTEXITCODE)" }
@@ -156,6 +161,7 @@ try {
         'local.pocketchat.Wave3HotPathTest',
         'local.pocketchat.Wave4ContractTest',
         'local.pocketchat.Wave5ChaosFuzzTest',
+        'local.pocketchat.Wave6BlindAuditFixTest',
         'local.pocketchat.Wave2CloudTest',
         'local.pocketchat.AppearanceColorsTest',
         'local.pocketchat.AppearancePaletteTest'
@@ -172,6 +178,16 @@ try {
         throw 'Live 23/23 JNI verification requires pocket-core 0.2.0. Specify -RustLibrary.'
     }
     $dll = (Resolve-Path -LiteralPath $RustLibrary).Path
+    $python = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python311\python.exe'
+    if (!(Test-Path -LiteralPath $python)) { $python = (Get-Command python.exe -ErrorAction Stop).Source }
+    & $python "$RepoRoot\tests\memory-host\run.py" --java-home $JavaHome --json-jar $JsonJar --rust-library $dll
+    if ($LASTEXITCODE) { throw 'MemoryHost regression failed' }
+    $libs = Join-Path (Split-Path (Split-Path $GradleBat)) "lib"
+    $ktClasspath = (Get-ChildItem $libs -Filter '*.jar' | Where-Object { $_.Name -match '^kotlin(-stdlib-|x-coroutines-core-jvm-)' } | ForEach-Object FullName) -join ';'
+    & $JavaExe -cp "$libs\*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp $ktClasspath -d $tmp "$RepoRoot\app\src\main\kotlin\local\pocketchat\LifecycleChecks.kt" "$RepoRoot\tests\browser-runtime\Wave6LifecycleTest.kt"
+    if ($LASTEXITCODE) { throw 'Lifecycle Kotlin host compilation failed' }
+    & $JavaExe -cp "$tmp;$ktClasspath" local.pocketchat.Wave6LifecycleTestKt
+    if ($LASTEXITCODE) { throw 'Lifecycle Kotlin test failed' }
     $fixture = @()
     if (Test-Path -LiteralPath $IPadFixture -PathType Leaf) { $fixture += $IPadFixture }
     & $JavaExe --enable-native-access=ALL-UNNAMED -Xcheck:jni "-Dpocketchat.rust.lib=$dll" -cp $classpath $jniTest live @fixture

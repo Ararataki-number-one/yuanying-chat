@@ -52,7 +52,7 @@ internal fun ExtensionsController.MemoWidgetBody(
         if (editMode) return
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         val next = items.map { if (it.id == itemId) it.copy(done = !it.done) else it }
-        saveMemo(plugin.manifest.id, next)
+        saveMemo(plugin.manifest.id, items, next)
     }
 
     when (size) {

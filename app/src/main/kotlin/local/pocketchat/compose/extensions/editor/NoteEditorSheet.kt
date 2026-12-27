@@ -24,6 +24,7 @@ internal fun ExtensionsController.showNoteEditorSheet(plugin: PluginStore.Instal
         val body by produceState<String?>(null, plugin) { value = withContext(Dispatchers.Default) { parseNoteBody(plugin) } }
         val initial = body ?: return@sheet
         val bodyState = remember { TextFieldState(initial) }
+        var saving by remember { mutableStateOf(false) }
 
         Column(Modifier.fillMaxSize()) {
             Column(
@@ -64,9 +65,19 @@ internal fun ExtensionsController.showNoteEditorSheet(plugin: PluginStore.Instal
             ) {
                 NetworkSubmit(s("保存内容", "Save Note")) {
                     val text = bodyState.text.toString().trim()
-                    manager.updateWidget(plugin.manifest.id, { JSONObject().put("text", text).toString() }) {
-                        close()
-                        revision++
+                    if (!saving) {
+                        saving = true
+                        manager.saveNote(plugin.manifest.id, text) { saved ->
+                            saving = false
+                            if (!host.isDestroyed && !host.isFinishing) {
+                                if (saved && text == bodyState.text.toString().trim()) {
+                                    close()
+                                    revision++
+                                } else if (!saved) {
+                                    android.widget.Toast.makeText(host, s("便签超出容量或保存失败，草稿已保留", "Save failed. Draft retained."), android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
                     }
                 }
             }

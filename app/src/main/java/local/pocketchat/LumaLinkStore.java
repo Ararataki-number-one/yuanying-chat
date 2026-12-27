@@ -33,6 +33,7 @@ final class LumaLinkStore {
     final String relayUrl;
     final List<String> directAddrs;
     final long pairedAtMs;
+    final long epoch;
     final long lastSeenMs;
 
     TrustedPeer(String nodeId, String name, String platform, String relayUrl,
@@ -43,6 +44,7 @@ final class LumaLinkStore {
       this.relayUrl = relayUrl == null ? "" : relayUrl.trim();
       this.directAddrs = directAddrs == null ? List.of() : List.copyOf(directAddrs);
       this.pairedAtMs = pairedAtMs;
+      this.epoch = PeerAccess.epoch(this.nodeId);
       this.lastSeenMs = lastSeenMs;
     }
 
@@ -120,13 +122,17 @@ final class LumaLinkStore {
 
   private static final java.util.Set<String> removing = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-  static void revokePending(String node) { removing.add(node); LinkSnapshots.peerChanged(); }
+  static void revokePending(String node) { removing.add(node); PeerAccess.revoke(node); LinkSnapshots.peerChanged(); }
   static void revokeFinished(String node) { removing.remove(node); LinkSnapshots.peerChanged(); }
+
+  private static android.content.SharedPreferences disabled(Context c) {
+    return Profiles.global(c).getSharedPreferences("disabled-peers",0);
+  }
 
   static List<TrustedPeer> listTrustedPeers(Context context) {
     synchronized (LOCK) {
       List<TrustedPeer> current = new ArrayList<>(loadPeerMapLocked(Profiles.global(context)).values());
-      current.removeIf(peer -> removing.contains(peer.nodeId));
+      current.removeIf(peer -> removing.contains(peer.nodeId)||disabled(context).getBoolean(peer.nodeId,false));
       return current;
     }
   }
@@ -139,7 +145,7 @@ final class LumaLinkStore {
     if (nodeId == null) return null;
     synchronized (LOCK) {
       String key = nodeId.trim().toLowerCase(Locale.ROOT);
-      return removing.contains(key) ? null : loadPeerMapLocked(Profiles.global(context)).get(key);
+      return removing.contains(key)||disabled(context).getBoolean(key,false) ? null : loadPeerMapLocked(Profiles.global(context)).get(key);
     }
   }
 
@@ -147,16 +153,38 @@ final class LumaLinkStore {
     return findPeer(context, nodeId) != null;
   }
 
-  static void upsertTrustedPeer(Context context, TrustedPeer peer) throws IOException {
+  static void upsertTrustedPeer(Context context, TrustedPeer peer,long pairingEpoch) throws IOException {
     if (peer == null || !LumaLinkProtocol.isValidEndpointId(peer.nodeId)) {
       throw new IOException("无效的信任设备公钥");
     }
     synchronized (LOCK) {
       Context global = Profiles.global(context);
       Map<String, TrustedPeer> map = loadPeerMapLocked(global);
+      if(PeerAccess.epoch(peer.nodeId)!=pairingEpoch)throw new IOException("配对已取消");
+      if(removing.contains(peer.nodeId)){
+        if(!removeTrustedPeer(global,peer.nodeId))throw new IOException("解除旧配对失败，请重试");
+        revokeFinished(peer.nodeId);
+      }
       map.put(peer.nodeId, peer);
       savePeerMapLocked(global, map);
+      if(!disabled(global).edit().remove(peer.nodeId).commit())throw new IOException("配对授权保存失败");
+      if(PeerAccess.epoch(peer.nodeId)!=pairingEpoch)throw new IOException("配对已取消");
+      PeerAccess.revoke(peer.nodeId);
+      LumaLinkNode.revokePeer(peer.nodeId);
+      LinkStream.forget(peer.nodeId);
+      PeerAccess.enable(peer.nodeId);
       LinkSnapshots.peerChanged();
+    }
+  }
+
+  static boolean retryRemoval(Context context,String nodeId,long expected){
+    synchronized(LOCK){
+      if(!removing.contains(nodeId)||PeerAccess.epoch(nodeId)!=expected)return true;
+      try {
+        if(!removeTrustedPeer(context,nodeId))return false;
+        revokeFinished(nodeId);
+        return true;
+      }catch(RuntimeException failed){return false;}
     }
   }
 
@@ -165,6 +193,7 @@ final class LumaLinkStore {
     synchronized (LOCK) {
       Context global = Profiles.global(context);
       Map<String, TrustedPeer> map = loadPeerMapLocked(global);
+      if (!disabled(global).edit().putBoolean(nodeId,true).commit())return false;
       if (map.remove(nodeId.trim().toLowerCase(Locale.ROOT)) == null) return false;
       try {
         savePeerMapLocked(global, map);

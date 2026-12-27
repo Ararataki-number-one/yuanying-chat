@@ -227,7 +227,8 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
     }
     val menuModel = activeMenuModel ?: lastMenuModel
     if (menuModel != null) {
-        val hasPcPeer = activeMenuModel != null && LinkSnapshots.peers.observe(host).isNotEmpty()
+        val recipient = if (activeMenuModel != null) LinkSnapshots.peers.observe(host).firstOrNull() else null
+        val hasPcPeer = recipient != null
         val itemCount = if (menuModel.saved) (if (hasPcPeer) 5 else 4) else if (menuModel.controllable) 3 else 1
         GlasmioMenu(
             expanded = activeMenuModel != null,
@@ -242,15 +243,15 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
         ) { backdrop, close ->
             val targetRow = rowByKey[menuModel.key]?.takeIf { DownloadCollection.key(it) == menuModel.publication }
             if (menuModel.saved) {
-                if (hasPcPeer) {
-                    GlasmioMenuItem(s("发到电脑", "Send to PC"), {
+                if (recipient != null) {
+                    GlasmioMenuItem(s("发到 " + recipient.name, "Send to " + recipient.name), {
                         close()
                         targetRow?.let { row ->
                             useFile(row) { savedRow ->
                                 notice = ""
                                 infoNotice = s("正在加密发往电脑…", "Sending to PC…")
                                 LumaLinkManager.sendDownloadedFileToPc(
-                                    host, "", savedRow, LumaLinkProtocol.SCOPE_WORKBENCH
+                                    host, recipient.nodeId, recipient.epoch, savedRow, LumaLinkProtocol.SCOPE_WORKBENCH
                                 ) { ok, _, msg ->
                                     if (ok) {
                                         infoNotice = msg

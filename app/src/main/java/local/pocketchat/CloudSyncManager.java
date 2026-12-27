@@ -111,6 +111,8 @@ final class CloudSyncManager {
       try {
         state = CloudSyncStore.load(app);
         if (state == null || !state.config.autoSyncEnabled || !state.config.endpointUrl.startsWith("https://")) return;
+        String base=bases(app).getString(binding(state.config),"");
+        if("conflict".equals(base)||base.startsWith("repair/"))return;
         upload(app, state.config);
         synchronized (CloudSyncManager.class) {
           if (GENERATION.get() == stamp) app.getSharedPreferences("cloud-changes", 0).edit().remove("dirty").apply();
@@ -119,7 +121,7 @@ final class CloudSyncManager {
         if (state == null) return;
         try {
           new CloudSyncStore(state.config, state.lastSyncAtMs, state.lastDirection,
-              unavailable instanceof SyncedPayloadSlots.Incomplete ? unavailable.getMessage() : "自动同步暂未成功，将在下次变更或回到前台重试").save(app);
+              unavailable instanceof CloudSyncClient.Conflict || unavailable instanceof SyncedPayloadSlots.Incomplete ? unavailable.getMessage() : "自动同步暂未成功，将在下次变更或回到前台重试").save(app);
           LumaLinkManager.notifyListeners();
         } catch (Exception ignored) {}
       } finally { if (state != null) state.config.close(); }
@@ -135,9 +137,23 @@ final class CloudSyncManager {
     submit(config, () -> upload(app, config), callback);
   }
 
+  private static String binding(Config config){
+    return Sha256.hash(J.arr(config.provider, config.endpointUrl, config.basePath, config.bucket,
+          config.username, config.accessKeyId, config.region).toString());
+  }
+  private static android.content.SharedPreferences bases(Context app){
+    return Profiles.global(app).getSharedPreferences("cloud-merge-bases",0);
+  }
+  private static void saveBase(Context app,Config config,String base)throws IOException{
+    if(!bases(app).edit().putString(binding(config),base).commit())throw new IOException("无法记录云端同步版本");
+  }
+
   private static SyncOutcome upload(Context app, Config config) throws Exception {
     if (pending(new SecretStore(app)) != null) throw new RestorePlan.RetryRequired("pending", 0);
     CloudSyncClient client = new CloudSyncClient(config);
+    String base=bases(app).getString(binding(config),"");
+    if("conflict".equals(base))throw new CloudSyncClient.Conflict();
+    client.requireBase(base);
     JSONArray envs = new JSONArray();
     for (JSONObject env : SyncedEnvironmentCatalog.get(app).loadAllPayloads()) envs.put(env);
     SyncedWorkbenchStore.Snapshot board = SyncedWorkbenchStore.loadChecked(app);
@@ -145,7 +161,14 @@ final class CloudSyncManager {
         "exportedAtMs", System.currentTimeMillis(), "environments", envs,
         "vault", SyncedVaultStore.toJsonArray(SyncedVaultStore.loadAllIncludingTombstones(app)),
         "workbench", LumaLinkProtocol.buildWorkbenchSyncParams(board.memos, board.cloudBookmarks, board.webTools));
-    return record(app, config, client.uploadSnapshot(bundle, "PocketChat Android", LumaLinkNode.localNodeIdOrEmpty()), "upload", envs.length());
+    try {
+      var info=client.uploadSnapshot(bundle,"PocketChat Android",LumaLinkNode.localNodeIdOrEmpty());
+      saveBase(app,config,CloudSyncClient.version(info));
+      return record(app,config,info,"upload",envs.length());
+    } catch(CloudSyncClient.Conflict conflict){
+      saveBase(app,config,"conflict");
+      throw conflict;
+    }
   }
 
   private static final String JOURNAL = "cloud-restore-journal", STAGE = "cloud-restore-stage";
@@ -169,8 +192,7 @@ final class CloudSyncManager {
     submit(config, () -> {
       SecretStore store = new SecretStore(app);
       JSONObject cursor = pending(store);
-      String binding = Sha256.hash(J.arr(config.provider, config.endpointUrl, config.basePath, config.bucket,
-          config.username, config.accessKeyId, config.region).toString());
+      String binding = binding(config);
       JSONObject bundle;
       CloudSyncClient.Manifest manifest;
       boolean fallback;
@@ -225,6 +247,7 @@ final class CloudSyncManager {
           }
         });
       } finally { RESTORING.remove(); }
+      saveBase(app,config,CloudSyncClient.restoreBase(manifest,fallback));
       try { store.remove(STAGE); } catch (Exception ignored) { /* Committed journal supersedes stale stage. */ }
       return record(app, config, manifest, fallback ? "fallback" : "pull", plan.environments.size());
     }, callback);

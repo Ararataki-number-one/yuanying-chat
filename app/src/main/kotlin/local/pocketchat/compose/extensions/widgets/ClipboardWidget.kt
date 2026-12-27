@@ -38,7 +38,18 @@ internal fun ExtensionsController.ClipboardWidgetBody(
     val title = plugin.displayTitle(s.english)
     val clip = clipboardSnippet
     val hasPcPeer = LinkSnapshots.peers.observe(host).isNotEmpty()
-    val pcClipInbox = remember(revision) { SyncedWorkbenchStore.latestClipboardInbox() }
+    var inboxVersion by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val subscription = InboxSubscription { inboxVersion++ }
+        val listener = SyncedWorkbenchStore.InboxListener { subscription.changed() }
+        SyncedWorkbenchStore.addInboxListener(listener)
+        inboxVersion++
+        onDispose {
+            subscription.dispose()
+            SyncedWorkbenchStore.removeInboxListener(listener)
+        }
+    }
+    val pcClipInbox = remember(inboxVersion) { SyncedWorkbenchStore.latestClipboardInbox() }
     val effectiveClip = clip.ifBlank { pcClipInbox?.content.orEmpty() }
     val cloudTarget = if (effectiveClip.isNotBlank() && CloudDriveResolver.looksLikeCloudShare(effectiveClip)) {
         installedPlugin(PluginManifest.ID_CLOUD_DRIVE)
@@ -66,6 +77,7 @@ internal fun ExtensionsController.ClipboardWidgetBody(
                 if (!editMode) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         WidgetMiniChip(s("刷新", "Scan"), baseAccent, accentInk, dark) {
+                            inboxVersion++
                             clipboardSnippet = readClipboardText(host).trim()
                         }
                     }
@@ -97,7 +109,8 @@ internal fun ExtensionsController.ClipboardWidgetBody(
                                 PcRemoteTransferSheet.show(host, null, initialTab = 0, initialInput = effectiveClip, initialKind = kind)
                             }
                             else -> WidgetMiniChip(s("刷新", "Scan"), baseAccent, accentInk, dark) {
-                                clipboardSnippet = readClipboardText(host).trim()
+                                inboxVersion++
+                            clipboardSnippet = readClipboardText(host).trim()
                             }
                         }
                         if (hasPcPeer && (cloudTarget != null || mediaTarget != null)) {
@@ -156,6 +169,7 @@ internal fun ExtensionsController.ClipboardWidgetBody(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         PluginTonalActionPill(s("刷新雷达", "Refresh"), "arrow.clockwise", accent = true) {
+                            inboxVersion++
                             clipboardSnippet = readClipboardText(host).trim()
                         }
                         if (cloudTarget != null) {

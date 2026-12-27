@@ -47,14 +47,14 @@ internal fun ExtensionsController.showMemoEditorSheet(plugin: PluginStore.Instal
         val inputState = remember { TextFieldState() }
 
         fun persist(next: List<MemoItem>) {
+            saveMemo(plugin.manifest.id, items, next)
             items = next
-            saveMemo(plugin.manifest.id, next)
         }
 
         fun addNew() {
             val txt = inputState.text.toString().trim()
             if (txt.isEmpty()) return
-            val id = "m" + (System.currentTimeMillis() % 1_000_000L)
+            val id = java.util.UUID.randomUUID().toString()
             persist(listOf(MemoItem(id, txt, false)) + items)
             inputState.setTextAndPlaceCursorAtEnd("")
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)

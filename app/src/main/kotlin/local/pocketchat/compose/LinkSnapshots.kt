@@ -18,7 +18,7 @@ internal class UiRows<out T>(rows: Collection<T>) : AbstractList<T>() {
     override fun get(index: Int): T = values[index]
 }
 
-@Immutable internal data class PeerUi(val nodeId: String, val name: String)
+@Immutable internal data class PeerUi(val nodeId: String, val name: String, val epoch: Long)
 @Immutable internal data class SyncedEnvironmentUi(
     val syncUuid: String, val name: String, val groupName: String, val geo: String,
     val preferPcTunnel: Boolean, val cookieCount: Int, val vaultCount: Int, val openTabCount: Int,
@@ -53,7 +53,7 @@ internal class SnapshotDomain<T>(private val empty: T, private val load: (Contex
 
 internal object LinkSnapshots {
     val peers = SnapshotDomain(UiRows<PeerUi>(emptyList())) { app ->
-        UiRows(LumaLinkStore.listTrustedPeers(app).map { PeerUi(it.nodeId,it.name) })
+        UiRows(LumaLinkStore.listTrustedPeers(app).map { PeerUi(it.nodeId,it.name,it.epoch) })
     }
     val environments = SnapshotDomain(UiRows<SyncedEnvironmentUi>(emptyList())) { app ->
         UiRows(SyncedEnvironmentCatalog.get(app).list().map {

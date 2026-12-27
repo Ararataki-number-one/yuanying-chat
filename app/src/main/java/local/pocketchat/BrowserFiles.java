@@ -25,8 +25,8 @@ import org.json.*;
 /** One-shot website file uploads and native embedded-Chromium downloads (including blob:). */
 final class BrowserFiles {
   interface DownloadLifecycle {
-    void onDownloadStarted(CefriumBrowser source);
-    void onDownloadFinished(CefriumBrowser source);
+    void onDownloadStarted(CefriumBrowser source,int id);
+    void onDownloadFinished(CefriumBrowser source,int id);
   }
   static final int FIRST_REQUEST=0x5000,LAST_REQUEST=0x7fff,MAX_FILES=64;
   static final AtomicInteger NEXT_REQUEST=new AtomicInteger(FIRST_REQUEST);
@@ -177,6 +177,7 @@ final class BrowserFiles {
   void cancelFor(CefriumBrowser owner){if(pending!=null&&pending.owner==owner)cancel();}
   void cancel(){++choiceGeneration;clear(pending,true);}
   boolean hasActiveDownload(){return transfer!=null;}
+  int downloadingId(){return transfer==null?-1:transfer.id;}
   boolean isDownloadingFrom(CefriumBrowser browser){Transfer current=transfer;return browser!=null&&current!=null&&current.source==browser;}
   void cancelActiveDownload(){Transfer selected=transfer;if(selected!=null)cancelTransfer(selected,"下载已取消");}
   static boolean webAddress(String url){try{BrowserDownloadTransfer.address(url);return true;}catch(IOException invalid){return false;}}
@@ -201,19 +202,19 @@ final class BrowserFiles {
   private void beginDownload(CefriumBrowser source,CefriumBrowser.DownloadItem item,CefriumBrowser.BeforeDownloadCallback callback){
     if(destroyed||source==null||!browsers.contains(source)){callback.cancel();return;}
     String page=safeUrl(source),target=item.getUrl(),destination=downloadAddress(page,target);
-    if(transfer!=null){callback.cancel();message("已有文件正在下载，可在浏览器下载列表中取消");if(lifecycle!=null)lifecycle.onDownloadFinished(source);return;}
+    if(transfer!=null){callback.cancel();message("已有文件正在下载，可在浏览器下载列表中取消");if(lifecycle!=null)lifecycle.onDownloadFinished(source,item.getId());return;}
     if(destination==null||runtime==null||!runtime.allowed()){
-      callback.cancel();message(destination==null?"此文件地址无法在此网页保存":"浏览器连接尚未确认，未开始下载");if(lifecycle!=null)lifecycle.onDownloadFinished(source);return;
+      callback.cancel();message(destination==null?"此文件地址无法在此网页保存":"浏览器连接尚未确认，未开始下载");if(lifecycle!=null)lifecycle.onDownloadFinished(source,item.getId());return;
     }
     long expected=item.getTotalBytes();
     int slot=Profiles.slot(activity);
     ChromiumRouteLease.Handle lease=ChromiumRouteLease.acquireDownload(activity,slot);
-    if(lease==null){callback.cancel();message("正在应用环境线路，下载尚未开始");if(lifecycle!=null)lifecycle.onDownloadFinished(source);return;}
+    if(lease==null){callback.cancel();message("正在应用环境线路，下载尚未开始");if(lifecycle!=null)lifecycle.onDownloadFinished(source,item.getId());return;}
     ChromiumDownloadTasks.Lease taskLease=null;
     Transfer job=null;
     try{
       taskLease=ChromiumDownloadTasks.tryLease(activity,slot);
-      if(taskLease==null){lease.close();callback.cancel();message("此环境已有文件正在下载，请稍后重试");if(lifecycle!=null)lifecycle.onDownloadFinished(source);return;}
+      if(taskLease==null){lease.close();callback.cancel();message("此环境已有文件正在下载，请稍后重试");if(lifecycle!=null)lifecycle.onDownloadFinished(source,item.getId());return;}
       AppPrefs.requireDownloadNetwork(activity);
       if(expected>BrowserDownloadTransfer.MAX_BYTES)throw new IOException("文件超过 512 MB 下载限额");
       File cache=activity.getCacheDir().getCanonicalFile();
@@ -231,16 +232,16 @@ final class BrowserFiles {
       if(!downloadCurrent(job))throw new IOException("浏览器连接已变化，未开始下载");
       transfer=job;
       job.controls.attach(activity);
+      if(lifecycle!=null)lifecycle.onDownloadStarted(source,item.getId());
       callback.allow(job.payload.getAbsolutePath());
       main.postDelayed(job.monitor,500);
       message("开始下载文件…");
-      if(lifecycle!=null)lifecycle.onDownloadStarted(source);
     }catch(Exception failure){
       if(job==null){if(taskLease!=null)taskLease.close();lease.close();}
       else cancelTransfer(job,null);
       callback.cancel();
       message(failure instanceof IOException&&failure.getMessage()!=null?failure.getMessage():"下载暂时无法开始");
-      if(job==null&&lifecycle!=null)lifecycle.onDownloadFinished(source);
+      if(job==null&&lifecycle!=null)lifecycle.onDownloadFinished(source,item.getId());
     }
   }
 
@@ -320,7 +321,7 @@ final class BrowserFiles {
     final String notice=result;
     main.post(()->{
       if(transfer==job){transfer=null;message(notice);}
-      if(!destroyed&&lifecycle!=null)lifecycle.onDownloadFinished(job.source);
+      if(!destroyed&&lifecycle!=null)lifecycle.onDownloadFinished(job.source,job.id);
       if(committed!=null&&!destroyed&&!activity.isFinishing()&&!activity.isDestroyed()
           &&(!(activity instanceof BrowserActivity)||((BrowserActivity)activity).foreground)){
         showSavedSheet("文件已下载",committed,"打开文件","分享文件");
@@ -357,7 +358,7 @@ final class BrowserFiles {
     job.taskLease.close();
     job.lease.close();
     if(reason!=null)message(reason);
-    if(!destroyed&&lifecycle!=null)lifecycle.onDownloadFinished(job.source);
+    if(!destroyed&&lifecycle!=null)lifecycle.onDownloadFinished(job.source,job.id);
   }
 
   private void cancelTransfer(Transfer job,String reason){failTransfer(job,reason==null?"下载已取消":reason,true);}

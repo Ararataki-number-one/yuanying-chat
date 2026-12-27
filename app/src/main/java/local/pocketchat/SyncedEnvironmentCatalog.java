@@ -33,7 +33,7 @@ import org.json.JSONObject;
  */
 final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   private static final String DB_NAME = "synced-environments.db";
-  private static final int DB_VERSION = 2;
+  private static final int DB_VERSION = 3;
   private static final String TABLE = "synced_envs";
   private static final int DEFAULT_LRU_CACHE_LIMIT = 24;
 
@@ -48,7 +48,8 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
     final String note;
     final int color;
     final boolean favorite;
-    final long revision;
+    final long revision, remoteRevision;
+    final String payloadToken;
     final long updatedAtMs;
     final long lastOpenedMs;
     final boolean pinned;
@@ -67,7 +68,8 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
     Record(String syncUuid, String name, String groupName, String note, int color, boolean favorite,
         long revision, long updatedAtMs, long lastOpenedMs, boolean pinned, boolean preferPcTunnel,
         boolean pcRunning, String peerNodeId, String homeUrl, String countryCode, String city,
-        String exitIp, int cookieCount, int vaultCount, int openTabCount, boolean handedOff) {
+        String exitIp, int cookieCount, int vaultCount, int openTabCount, boolean handedOff,String payloadToken,long remoteRevision) {
+      this.payloadToken=payloadToken;this.remoteRevision=remoteRevision;
       this.syncUuid = syncUuid;
       this.name = name;
       this.groupName = groupName;
@@ -153,6 +155,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
         + "open_tab_count INTEGER NOT NULL DEFAULT 0,"
         + "handed_off INTEGER NOT NULL DEFAULT 0,"
         + "payload_state TEXT NOT NULL DEFAULT 'summary',"
+        + "payload_token TEXT NOT NULL DEFAULT '',remote_revision INTEGER NOT NULL DEFAULT -1,"
         + "public_meta_json TEXT NOT NULL DEFAULT '{}'"
         + ")");
   }
@@ -160,6 +163,11 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
     // v1 had no ownership marker. Missing legacy files block export until a fresh pull.
     if (oldVersion < 2) db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN payload_state TEXT NOT NULL DEFAULT 'legacy'");
+    if(oldVersion<3){
+      db.execSQL("ALTER TABLE "+TABLE+" ADD COLUMN payload_token TEXT NOT NULL DEFAULT ''");
+      db.execSQL("ALTER TABLE "+TABLE+" ADD COLUMN remote_revision INTEGER NOT NULL DEFAULT -1");
+      db.execSQL("UPDATE "+TABLE+" SET payload_token=lower(hex(randomblob(16)))");
+    }
   }
 
   /** Returns a filesystem-safe Cefrium profile directory name strictly isolated under {@code profile-pc-*}. */
@@ -242,6 +250,8 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       cv.put("vault_count", existing != null ? existing.vaultCount : 0);
       cv.put("open_tab_count", urls != null ? urls.length() : (existing != null ? existing.openTabCount : 0));
       cv.put("handed_off", existing != null && existing.handedOff ? 1 : 0);
+      cv.put("payload_token",existing==null?"":existing.payloadToken);
+      cv.put("remote_revision",existing==null || !existing.peerNodeId.equals(peerNodeId) || existing.remoteRevision<summary.optLong("revision",0)?-1L:existing.remoteRevision);
       cv.put("payload_state", payloadState(uuid));
       replace(cv);
     }
@@ -332,6 +342,8 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       cv.put("open_tab_count", tabUrls != null ? tabUrls.length() : 0);
       cv.put("handed_off", prev != null && prev.handedOff ? 1 : 0);
       cv.put("payload_state", next);
+      cv.put("payload_token",java.util.UUID.randomUUID().toString());
+      cv.put("remote_revision",cloud?-1L:normalized.optLong("revision",0L));
       replace(cv);
       pruneUnpinnedProfilesLocked(DEFAULT_LRU_CACHE_LIMIT);
       CloudSyncManager.changed(appContext);
@@ -373,6 +385,15 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       return new SyncedPayloadSlots.PayloadRead(SyncedPayloadSlots.State.FAILED, null,
           SyncedPayloadSlots.ErrorCode.STORAGE);
     }
+  }
+
+  static final class Opened {
+    final Record owner;
+    final JSONObject payload;
+    Opened(Record owner,JSONObject payload){this.owner=owner;this.payload=payload;}
+  }
+  Opened forOpening(String uuid)throws IOException{
+    synchronized(lock){return new Opened(find(uuid),verifiedLocal(uuid));}
   }
 
   JSONObject verifiedLocal(String uuid) throws IOException {
@@ -455,13 +476,14 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   }
 
   /** Updates cached tabs and cookies in SecretStore without mutating {@code fingerprints.desktop}. */
-  SessionSnapshot.Committed updateLiveBrowserState(SessionSnapshot session, CookieCapture.Success capture)
+  SessionSnapshot.Committed updateLiveBrowserState(SessionSnapshot session, CookieCapture.Success capture,String token)
       throws IOException {
     synchronized (lock) {
       String uuid = session.syncUuid;
       JSONObject existing = verifiedLocal(uuid);
       Record owner = find(uuid);
       if (existing == null || owner == null) throw new IOException("环境载荷不可用");
+      if(!owner.payloadToken.equals(token))throw new IOException("已有新接力载荷");
       SessionSnapshot.Committed committed = session.apply(existing, capture, owner.peerNodeId);
       String next = nextSlot(uuid);
       byte[] bytes = committed.json.getBytes(StandardCharsets.UTF_8);
@@ -563,6 +585,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
         c.getInt(c.getColumnIndexOrThrow("cookie_count")),
         c.getInt(c.getColumnIndexOrThrow("vault_count")),
         c.getInt(c.getColumnIndexOrThrow("open_tab_count")),
-        c.getInt(c.getColumnIndexOrThrow("handed_off")) != 0);
+        c.getInt(c.getColumnIndexOrThrow("handed_off")) != 0,
+        c.getString(c.getColumnIndexOrThrow("payload_token")),c.getLong(c.getColumnIndexOrThrow("remote_revision")));
   }
 }

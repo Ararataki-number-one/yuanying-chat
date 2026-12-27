@@ -80,15 +80,19 @@ internal class PocketSearchState {
     var origin by mutableStateOf<Rect?>(null)
         private set
     var query by mutableStateOf(TextFieldValue())
+    var requestId by mutableLongStateOf(0L)
+        private set
+    fun invalidateResults() { requestId++; submit = null }
     var submit: (() -> Unit)? = null
 
     fun open(text: String = "", source: Rect? = null) {
         if (active) return
+        invalidateResults()
         origin = source
         query = TextFieldValue(text, TextRange(text.length))
         active = true
     }
-    fun dismiss() { active = false }
+    fun dismiss() { invalidateResults(); active = false }
 }
 
 @Composable
@@ -104,7 +108,7 @@ internal fun PocketFloatingSearch(
     }
     GlasmioFloatingSearch(
         active = search.active, query = search.query,
-        onQueryChange = { if (it.text.length <= 200) search.query = it },
+        onQueryChange = { if (it.text.length <= 200) { if(it.text != search.query.text) search.invalidateResults(); search.query = it } },
         onSearch = { if (search.active) search.submit?.invoke() }, onDismiss = search::dismiss,
         placeholder = t("搜索环境、记忆与命令", "Search spaces, memory & commands"),
         cancelLabel = t("取消", "Cancel"), backdrop = backdrop,
@@ -135,11 +139,19 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
     LaunchedEffect(scope) { listState.scrollToItem(0) }
     val session = remember(host) { PocketMemoryStore.Search(host) }
     DisposableEffect(session) { onDispose { session.close() } }
-    var hits by remember { mutableStateOf<List<PocketMemoryStore.Hit>?>(null) }
-    var failure by remember { mutableStateOf(PocketRustCore.MemoryError.NONE) }
-    LaunchedEffect(session, query, scope) {
+    val requestId = search.requestId
+    val ticket = remember(query,scope,requestId) { SearchTicket(query,scope,requestId) }
+    var hits by remember(query, scope, requestId) { mutableStateOf<List<PocketMemoryStore.Hit>?>(null) }
+    var failure by remember(query, scope, requestId) { mutableStateOf(PocketRustCore.MemoryError.NONE) }
+    LaunchedEffect(session, query, scope, requestId) {
+        if (!search.active) return@LaunchedEffect
         if (query.isNotBlank()) delay(60L)
-        session.query(query, kinds[scope].ifEmpty { null }) { rows, error -> hits = rows; failure = error }
+        session.query(query, kinds[scope].ifEmpty { null }) { rows, error ->
+            if (search.active && ticket.current(search.query.text,scope,search.requestId)) {
+                hits = rows
+                failure = error
+            }
+        }
     }
     val commands = remember(host) { ActionSearchUi.commands(host).associateBy { it.item.id } }
     val items = remember(commands, t) {
@@ -157,19 +169,19 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
     )
     val results = hits
     fun execute(action: ActionSearchPolicy.Item) {
-        if (!search.active) return
+        if (!search.active || !ticket.current(search.query.text,scope,search.requestId)) return
         search.dismiss()
         AppSettings.put(host, ActionSearchUi.RECENTS, ActionSearchPolicy.remember(action.id, recent))
         commands.getValue(action.id).run.run()
     }
     fun open(hit: PocketMemoryStore.Hit) {
-        if (!search.active) return
+        if (!search.active || !ticket.current(search.query.text,scope,search.requestId)) return
         if (hit.kind == "note" && host !is WindowHomeActivity) note = hit
         else { search.dismiss(); hit.open(host) }
     }
-    DisposableEffect(search, query, matches, results) {
+    DisposableEffect(search, query, scope, requestId, matches, results) {
         search.submit = {
-            if (query == search.query.text) {
+            if (ticket.current(search.query.text,scope,search.requestId)) {
                 if (matches.isNotEmpty()) execute(matches.first())
                 else results?.firstOrNull()?.let(::open)
             }
@@ -192,7 +204,7 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
     ) {
         item("scopeHeader", contentType = "scopeHeader") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PocketSegmentedControl(scopeItems, scope, { scope = it }, Modifier.fillMaxWidth())
+                PocketSegmentedControl(scopeItems, scope, { if (scope != it) { search.invalidateResults(); scope = it } }, Modifier.fillMaxWidth())
                 if (scope == 0) {
                     val count = if (results.isNullOrEmpty()) {
                         t(host.getString(R.string.action_matches, matches.size,

@@ -43,6 +43,8 @@ public class BrowserActivity extends ThemedActivity {
   private boolean resumed, launching;
   private long startTicket, resumeTicket, intentTicket;
   private Bundle pendingState;
+  final BrowserEpoch.Once<String> scan = new BrowserEpoch.Once<>();
+  BrowserCookieUi.ImportWait cookieWait;
   private String homeUrl = BrowserAddressPolicy.home();
   private volatile String heartbeatMode = "线路待核实";
   private volatile boolean closingBrowser;
@@ -73,7 +75,8 @@ public class BrowserActivity extends ThemedActivity {
     int lastDesktopW,lastDesktopH,crashRecoveryCount,bindingRetryCount;
     long lastCrashRecoveryMono;
     Tab openerTab;
-    boolean committedPage,closeAfterDownload,restoringNavigation,desktopMetricsApplied,googleAuthCompatActive,rendererUnresponsive,surfaceResumed,scrollListenerAttached;
+    final BrowserEpoch.Download pendingDownload=new BrowserEpoch.Download();
+    boolean committedPage,restoringNavigation,desktopMetricsApplied,googleAuthCompatActive,rendererUnresponsive,surfaceResumed,scrollListenerAttached;
     Boolean lastSyncedDarkMode;
     float lastAppliedZoom=Float.NaN;
     Runnable pendingThumbCapture,pendingThumbSettledCapture,pendingAuthTransition;
@@ -248,6 +251,8 @@ public class BrowserActivity extends ThemedActivity {
     if(tabs.isEmpty())newTab(homeUrl);
     if(tabs.isEmpty())newTab(BrowserAddressPolicy.home());
     runtime.start();
+    String scanned=scan.take(openedEnvironment.environmentId,openedEnvironment.generation);
+    if(scanned!=null)actionsUi.handleQrScanResult(scanned);
   }
 
   static String intentAddress(Intent intent){return BrowserPreferences.openingAddress(intent);}
@@ -408,6 +413,7 @@ public class BrowserActivity extends ThemedActivity {
   boolean beginPageNavigation(Tab tab,CefriumBrowser view){
     if(!live(tab,view))return false;
     if(surfaceBinder!=null)surfaceBinder.cancelPendingAuthTransition(tab);
+    tab.pendingDownload.cancel();
     Tab selection=selected;
     beforeFingerprintNavigation(tab);
     long navigation=tab.generation;
@@ -438,7 +444,7 @@ public class BrowserActivity extends ThemedActivity {
       if(!BrowserStabilityPolicy.sameOrigin(tab.url,url)&&tabController!=null){
         tabController.invalidateTabThumbnailForNavigation(tab);
       }
-      tab.committedPage=true;
+      tab.pendingDownload.cancel();tab.committedPage=true;
       tab.url=url;
       syncDesktopViewport(tab,source);
       String liveTitle=safeTitle(source);
@@ -807,7 +813,12 @@ public class BrowserActivity extends ThemedActivity {
 
   @Override protected void onActivityResult(int request,int result,Intent data){
     if(request==QrScanActivity.REQUEST_CODE){
-      if(result==RESULT_OK&&data!=null)handleQrScanResult(data.getStringExtra(QrScanActivity.EXTRA_RESULT));
+      if(result==RESULT_OK&&data!=null){
+        String raw=data.getStringExtra(QrScanActivity.EXTRA_RESULT);
+        if(actionsUi!=null)handleQrScanResult(raw);
+        else if(pendingState!=null)scan.set(pendingState.getString(EnvironmentOverviewUi.ID),
+            pendingState.getInt(EnvironmentOverviewUi.GENERATION,-1),raw);
+      }
       return;
     }
     if(fp!=null&&fp.handleFileResult(request,result,data))return;
@@ -952,6 +963,7 @@ public class BrowserActivity extends ThemedActivity {
 
   @Override protected void onDestroy(){
     clearHeartbeat();destroyed=true;
+    BrowserCookieUi.detach(this);
     if(tabController!=null)tabController.cancelBackgroundTrim();
     feedback.cancelProgress();
     if(topBar!=null)topBar.animate().cancel();

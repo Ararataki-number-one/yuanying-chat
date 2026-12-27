@@ -132,6 +132,10 @@ final class BlobTicketRegistry {
     return AccessResult.granted(t);
   }
 
+  void revokePeer(String node) {
+    tickets.forEach((id,t) -> { if(node.equals(t.allowedNodeId)) tickets.remove(id,t); });
+  }
+
   void revoke(String ticketId) {
     if (ticketId != null) tickets.remove(ticketId.trim());
   }

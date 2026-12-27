@@ -126,7 +126,7 @@ internal class ExtensionsController(val host: ThemedActivity) {
 
     fun movePlugin(id: String, delta: Int) = manager.move(id, delta, null)
     fun resizePlugin(id: String, size: String) = manager.updateAppearance(id, null, size, null, null, null)
-    fun saveMemo(id: String, items: List<MemoItem>) = manager.updateWidget(id, { serializeMemoItems(items) }, null)
+    fun saveMemo(id: String, before: List<MemoItem>, items: List<MemoItem>) = manager.editMemo(id, { serializeMemoItems(before) }, { serializeMemoItems(items) })
     fun saveTimer(id: String, minutes: Int) = manager.updateWidget(id, { JSONObject().put("minutes", minutes).toString() }, null)
     fun installedPlugin(id: String) = manager.findInstalled(id)
 }

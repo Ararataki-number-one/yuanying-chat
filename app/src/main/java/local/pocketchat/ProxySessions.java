@@ -89,7 +89,10 @@ final class ProxySessions implements AutoCloseable {
     final Socket client;
     private final AtomicBoolean closed = new AtomicBoolean();
     private volatile long progress = System.nanoTime();
-    private AutoCloseable upstream;
+    private AutoCloseable upstream, cleanup;
+    synchronized void onClose(AutoCloseable hook) {
+      if(closed.get())closeQuietly(hook); else cleanup=hook;
+    }
     private ScheduledFuture<?> timeout;
 
     Session(Socket client) {
@@ -157,6 +160,7 @@ final class ProxySessions implements AutoCloseable {
       if (!closed.compareAndSet(false, true)) return;
       timeout.cancel(false);
       closeQuietly(client);
+      if (cleanup != null) closeQuietly(cleanup);
       if (upstream != null) closeQuietly(upstream);
     }
   }

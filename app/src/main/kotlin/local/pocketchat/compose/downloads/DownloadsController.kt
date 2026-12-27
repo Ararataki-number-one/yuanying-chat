@@ -107,7 +107,8 @@ internal class DownloadsController(val host: ThemedActivity, val actions: SavedF
     fun pause() {
         if (watch == null) return
         host.contentResolver.unregisterContentObserver(changes)
-        main.removeCallbacksAndMessages(null)
+        main.removeCallbacks(tick)
+        main.removeCallbacks(delayedSearch)
         watch?.close()
         refreshing = false
         watch = null
@@ -125,18 +126,23 @@ internal class DownloadsController(val host: ThemedActivity, val actions: SavedF
     fun refresh() {
         if (watch == null || !loaded || !reads.begin(epoch, DownloadLibraryChanges.revision.get())) return
         val ticket = epoch
+        var completed = false
         fun complete() {
+            if (completed) return
+            completed = true
             reads.complete()
             if (watch != null && reads.replay(epoch)) refresh() else refreshing = false
         }
         val sort = query.sort
+        try {
         DownloadDisplayCache.request(host, filter, anchor, viewed, query, scope, { result ->
             if (ticket != epoch || !result.currentFormat()) {
                 complete()
             } else {
-                DownloadDisplayCache.worker.execute {
+                try { DownloadDisplayCache.worker.execute {
                     val mapped = runCatching { mapper.project(result, WorkspaceStrings(AppLanguage.english(host)), sort) }.getOrNull()
                     main.post {
+                        try {
                         if (ticket == epoch && watch != null) {
                             readFailed = mapped == null
                             if (mapped != null) {
@@ -149,14 +155,15 @@ internal class DownloadsController(val host: ThemedActivity, val actions: SavedF
                                         DownloadListPolicy.busy(it.model.state) }) main.postDelayed(tick, 2000)
                             }
                         }
-                        complete()
+                        } finally { complete() }
                     }
-                }
+                } } catch (busy: java.util.concurrent.RejectedExecutionException) { complete() }
             }
         }, {
             if (ticket == epoch) readFailed = true
             complete()
         })
+        } catch (busy: java.util.concurrent.RejectedExecutionException) { complete() }
     }
 
     fun navigate(target: String = "") {

@@ -121,6 +121,7 @@ public final class Phase3SyncCloudTest {
           } else if (!files.containsKey(name)) http.sendResponseHeaders(404, -1);
           else if ("HEAD".equals(method)) http.sendResponseHeaders(200, -1);
           else {
+            if (name.equals("manifest.json")) http.getResponseHeaders().set("ETag","\"fixture\"");
             http.sendResponseHeaders(200, 0);
             http.getResponseBody().write(files.get(name));
           }

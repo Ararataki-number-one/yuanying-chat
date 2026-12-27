@@ -357,6 +357,32 @@ final class PluginManager {
     notifyChanged();
   }
 
+  void editMemo(String id,java.util.function.Supplier<String> before,java.util.function.Supplier<String> after){
+    io.execute(()->{
+      try{
+        SyncedWorkbenchStore.editMemo(app,store(),id,before.get(),after.get());
+        workbenchChanged();
+        notifyChanged();
+      }catch(Exception failed){
+        main.post(()->android.widget.Toast.makeText(app,"待办保存失败，请重试",android.widget.Toast.LENGTH_LONG).show());
+        notifyChanged();
+      }
+    });
+  }
+
+  void saveNote(String id,String text,java.util.function.Consumer<Boolean> completed){
+    io.execute(()->{
+      boolean saved=false;
+      try{
+        String data=J.obj("text",text).toString();
+        saved=store().updateWidgetData(id,data);
+        if(saved){workbenchChanged();notifyChanged();}
+      }catch(IOException|RuntimeException failed){ /* retain draft */ }
+      boolean result=saved;
+      main.post(()->completed.accept(result));
+    });
+  }
+
   void updateWidgetData(String id, String widgetDataJson, Runnable onDone) {
     updateWidget(id, () -> widgetDataJson, onDone);
   }

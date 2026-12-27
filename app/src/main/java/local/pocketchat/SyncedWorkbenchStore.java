@@ -201,6 +201,7 @@ final class SyncedWorkbenchStore {
   // ---- Workbench Persistence (Memos + Cloud Bookmarks + Web Tools) ----
 
   static final class Snapshot {
+    String projectionSha="";
     final List<LumaLinkProtocol.SyncMemo> memos;
     final List<LumaLinkProtocol.SyncCloudBookmark> cloudBookmarks;
     final List<LumaLinkProtocol.SyncWebTool> webTools;
@@ -236,6 +237,7 @@ final class SyncedWorkbenchStore {
         for (PluginStore.InstalledPlugin inst : pm.installedForSync()) {
           String kind = inst.manifest.kind;
           if (PluginManifest.KIND_WIDGET_MEMO.equals(kind)) {
+            if(stored.projectionSha.equals(Sha256.hash(inst.record.widgetDataJson)))continue;
             List<LumaLinkProtocol.SyncMemoItem> items = parseWidgetMemoItems(inst.record.widgetDataJson);
             LumaLinkProtocol.SyncMemo prev = memoMap.get(PRIMARY_MEMO_ID);
             long ts = prev != null ? Math.max(prev.updatedAtMs, inst.record.installedAt) : System.currentTimeMillis();
@@ -327,7 +329,7 @@ final class SyncedWorkbenchStore {
       saveStoredLocked(global, new Snapshot(merged.memos, merged.cloudBookmarks, merged.webTools));
       LinkSnapshots.boardChanged();
       CloudSyncManager.changed(global);
-      applyMergedMemosToInstalledWidget(global, merged.memos, false);
+
 
       LAST_SYNC_AT_MS = System.currentTimeMillis();
       int activeMemos = 0, activeBm = 0, activeTools = 0;
@@ -340,11 +342,11 @@ final class SyncedWorkbenchStore {
     return merged;
   }
 
-  private static void applyMergedMemosToInstalledWidget(Context global, List<LumaLinkProtocol.SyncMemo> memos, boolean preview) throws IOException {
+  private static String applyMergedMemosToInstalledWidget(Context global, List<LumaLinkProtocol.SyncMemo> memos, boolean preview) throws IOException {
     try {
       PluginManager pm = PluginManager.get(global);
-      PluginStore.InstalledPlugin memoWidget = pm.findInstalled(PluginManifest.ID_WIDGET_MEMO);
-      if (memoWidget == null) return; // Strictly preserve 0-preinstalled Workspace!
+      PluginStore.InstalledPlugin memoWidget = pm.installedForSync().stream().filter(it->PluginManifest.ID_WIDGET_MEMO.equals(it.manifest.id)).findFirst().orElse(null);
+      if (memoWidget == null) return null; // Strictly preserve 0-preinstalled Workspace!
       // Combine active checklist items from primary memo + desktop memos into widget-memo display.
       Map<String, LumaLinkProtocol.SyncMemoItem> union = new LinkedHashMap<>();
       for (LumaLinkProtocol.SyncMemo m : memos) {
@@ -357,14 +359,14 @@ final class SyncedWorkbenchStore {
           union.put("memo-" + m.id, new LumaLinkProtocol.SyncMemoItem("memo-" + m.id, lineText, false));
         }
       }
-      if (!union.isEmpty()) {
+      {
         JSONArray arr = new JSONArray();
         for (LumaLinkProtocol.SyncMemoItem it : union.values()) {
           arr.put(it.toJson());
         }
         String data = J.obj("items", arr).toString();
         if (data.length() > 65536) throw new IOException("便签容量不足");
-        if (!preview) pm.updateSyncedMemo(data);
+        return data;
       }
     } catch (Exception failure) { throw new IOException("同步便签失败", failure); }
   }
@@ -403,11 +405,18 @@ final class SyncedWorkbenchStore {
         return new Snapshot(List.of(), List.of(), List.of());
       }
       JSONObject obj = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+      boolean migrated=false;
+      JSONArray rows=obj.optJSONArray("memos");
+      for(int i=0;rows!=null&&i<rows.length();i++)migrated|=MemoOps.migrate(rows.getJSONObject(i).optJSONArray("items"));
       RestorePlan.validateBoard(obj);
-      return new Snapshot(
+      if(migrated)persistBoard(global,obj);
+      MemoOps.recover(obj, value->persistBoard(global,value), data->project(global,data));
+      Snapshot restored=new Snapshot(
           LumaLinkProtocol.parseSyncMemos(obj.optJSONArray("memos")),
           LumaLinkProtocol.parseSyncCloudBookmarks(obj.optJSONArray("cloudBookmarks")),
           LumaLinkProtocol.parseSyncWebTools(obj.optJSONArray("webTools")));
+      restored.projectionSha=obj.optString("projectionSha","");
+      return restored;
     } catch (Exception failure) {
       throw new IOException("工作台读取失败", failure);
     } finally {
@@ -417,6 +426,31 @@ final class SyncedWorkbenchStore {
 
   private static void saveStoredLocked(Context global, Snapshot snap) throws IOException {
     JSONObject obj = LumaLinkProtocol.buildWorkbenchSyncParams(snap.memos, snap.cloudBookmarks, snap.webTools);
+    String target=applyMergedMemosToInstalledWidget(global,snap.memos,true);
+    try {
+      if(target==null)persistBoard(global,obj);
+      else MemoOps.prepare(obj,target,value->persistBoard(global,value),data->project(global,data));
+    } catch(Exception failure){throw new IOException("工作台投影未完成，请重试",failure);}
+  }
+
+  private static void project(Context global,String data)throws IOException {
+    PluginManager manager=PluginManager.get(global);
+    for(var item:manager.installedForSync())if(PluginManifest.ID_WIDGET_MEMO.equals(item.manifest.id)){
+      if(!data.equals(item.record.widgetDataJson))manager.updateSyncedMemo(data);
+      return;
+    }
+  }
+
+  static void editMemo(Context global,PluginStore store,String id,String before,String after)throws IOException{
+    synchronized(LOCK){
+      readStoredLocked(global);
+      var current=store.getInstalled(id);
+      if(current==null||!store.updateWidgetData(id,MemoOps.patch(before,after,current.record.widgetDataJson)))
+        throw new IOException("待办组件已变更");
+    }
+  }
+
+  private static void persistBoard(Context global,JSONObject obj)throws IOException{
     byte[] raw = obj.toString().getBytes(StandardCharsets.UTF_8);
     try {
       new SecretStore(global).put(WORKBENCH_KEY, raw);

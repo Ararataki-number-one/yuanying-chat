@@ -187,7 +187,21 @@ final class BrowserCookieUi {
 
   }
 
-  private static final Map<Integer, List<Runnable>> STAGED_IMPORT_WAITERS = new HashMap<>();
+  private static final android.os.Handler TIMEOUT=new android.os.Handler(android.os.Looper.getMainLooper());
+  static final class ImportWait {
+    final BrowserEpoch.Waiters waiters=new BrowserEpoch.Waiters();
+    final EnvironmentSpec.Identity identity;
+    Runnable timeout;
+    ImportWait(EnvironmentSpec.Identity identity){this.identity=identity;}
+  }
+
+  static void detach(BrowserActivity a){
+    ImportWait task=a.cookieWait;
+    if(task==null)return;
+    a.cookieWait=null;
+    task.waiters.cancel();
+    TIMEOUT.removeCallbacks(task.timeout);
+  }
   private static final long STAGED_COOKIE_WAIT_TIMEOUT_MS = 2500L;
 
   /** Triggers staged cookie import opportunistically (deduplicated per slot). */
@@ -220,53 +234,38 @@ final class BrowserCookieUi {
       if (onReady != null) onReady.run();
       return;
     }
-    synchronized (STAGED_IMPORT_WAITERS) {
-      List<Runnable> existing = STAGED_IMPORT_WAITERS.get(slot);
-      if (existing != null) {
-        if (onReady != null) existing.add(onReady);
-        return;
-      }
-      List<Runnable> waiters = new ArrayList<>(2);
-      if (onReady != null) waiters.add(onReady);
-      STAGED_IMPORT_WAITERS.put(slot, waiters);
+    final EnvironmentSpec.Identity expectedIdentity=a.runtime.identity;
+    if(a.cookieWait!=null&&java.util.Objects.equals(expectedIdentity,a.cookieWait.identity)){
+      if(onReady!=null)a.cookieWait.waiters.pending.add(onReady);
+      return;
     }
-
-    final EnvironmentSpec.Identity expectedIdentity = a.runtime.identity;
-    final AtomicBoolean releasedWaiters = new AtomicBoolean(false);
-    final Runnable releaseWaiters = () -> {
-      if (!releasedWaiters.compareAndSet(false, true)) return;
-      List<Runnable> pending;
-      synchronized (STAGED_IMPORT_WAITERS) {
-        pending = STAGED_IMPORT_WAITERS.remove(slot);
-      }
-      if (pending == null || pending.isEmpty()) return;
-      a.fingerprintMain.post(() -> {
-        if (a.destroyed) return;
-        for (Runnable r : pending) {
-          if (r != null) r.run();
-        }
-      });
-    };
-
-    final Runnable timeoutGuard = releaseWaiters;
-    a.fingerprintMain.postDelayed(timeoutGuard, STAGED_COOKIE_WAIT_TIMEOUT_MS);
+    detach(a);
+    ImportWait task=new ImportWait(expectedIdentity);
+    a.cookieWait=task;
+    if(onReady!=null)task.waiters.pending.add(onReady);
+    Runnable releaseWaiters=()->TIMEOUT.post(()->{
+      if(a.cookieWait!=task)return;
+      List<Runnable> pending=task.waiters.drain(a.cookieWait.waiters);
+      detach(a);
+      if(!a.destroyed && a.runtime!=null && java.util.Objects.equals(a.runtime.identity,expectedIdentity))
+        for(Runnable callback:pending)callback.run();
+    });
+    task.timeout=releaseWaiters;
+    TIMEOUT.postDelayed(task.timeout,STAGED_COOKIE_WAIT_TIMEOUT_MS);
 
     new Thread(() -> {
       if (!EnvironmentBundleManager.hasStagedCookies(envCtx)) {
-        a.fingerprintMain.removeCallbacks(timeoutGuard);
         releaseWaiters.run();
         return;
       }
       EnvironmentBundleManager.StagedBatch batch = EnvironmentBundleManager.peekStagedCookies(envCtx, expectedIdentity);
       final List<BrowserCookieCodec.Entry> entries = BrowserCookieCodec.mergeImport(batch.entries);
       if (entries.isEmpty()) {
-        a.fingerprintMain.removeCallbacks(timeoutGuard);
         releaseWaiters.run();
         return;
       }
       a.fingerprintMain.post(() -> {
-        if (a.destroyed) {
-          a.fingerprintMain.removeCallbacks(timeoutGuard);
+        if (a.destroyed || a.cookieWait!=task) {
           releaseWaiters.run();
           return;
         }
@@ -279,7 +278,7 @@ final class BrowserCookieUi {
           if (!flushStarted.compareAndSet(false, true)) return;
           try {
             cm.flush(() -> {
-              a.fingerprintMain.removeCallbacks(timeoutGuard);
+              if(a.destroyed||a.cookieWait!=task)return;
               final int okCount = succeeded.get();
               final int triedCount = attempted.get();
               // Only clear PENDING_COOKIES_SLOT after Chromium confirms flush completion!
@@ -295,7 +294,6 @@ final class BrowserCookieUi {
               }
             });
           } catch (RuntimeException ignored) {
-            a.fingerprintMain.removeCallbacks(timeoutGuard);
             releaseWaiters.run();
           }
         };

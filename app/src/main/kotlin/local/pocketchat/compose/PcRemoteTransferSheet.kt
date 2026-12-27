@@ -137,7 +137,7 @@ internal object PcRemoteTransferSheet {
                 queueError = ""
                 LumaLinkManager.fetchRemoteDownloadStatus(a, "", 20) { ok, list, msg ->
                     loadingQueue = false
-                    tasks = list
+                    if (ok && list != null) tasks = list
                     if (!ok && msg.isNotBlank()) queueError = msg
                 }
             }

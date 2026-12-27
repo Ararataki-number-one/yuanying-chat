@@ -71,14 +71,17 @@ final class BrowserDownloadStore {
     return save(result,requested,valid,id,owner,null);
   }
   JSONObject save(BrowserDownloadTransfer.Result result,String requested,BooleanSupplier valid,String id,EnvironmentSpec.Identity owner,String sourceLabel)throws IOException {
+    return save(result,requested,valid,id,owner,sourceLabel,null);
+  }
+  JSONObject save(BrowserDownloadTransfer.Result result,String requested,BooleanSupplier valid,String id,EnvironmentSpec.Identity owner,String sourceLabel,String expectedSha)throws IOException {
     Target target=create(requested,result.mime);boolean[] entered={false};
-    try{return SavedFileDeletion.lease(context,target.uri,()->{entered[0]=true;return saveOwned(target,result,valid,id,owner,sourceLabel);});}
+    try{return SavedFileDeletion.lease(context,target.uri,()->{entered[0]=true;return saveOwned(target,result,valid,id,owner,sourceLabel,expectedSha);});}
     catch(IOException failed){throw failed;}
     catch(Exception failed){throw new IOException("下载保存未完成，请在下载中心核对",failed);}
     finally{if(!entered[0])target.abort();}
   }
   /** Caller retains the same URI publication lease through library confirmation or rollback. */
-  private JSONObject saveOwned(Target target,BrowserDownloadTransfer.Result result,BooleanSupplier valid,String id,EnvironmentSpec.Identity owner,String sourceLabel)throws Exception {
+  private JSONObject saveOwned(Target target,BrowserDownloadTransfer.Result result,BooleanSupplier valid,String id,EnvironmentSpec.Identity owner,String sourceLabel,String expectedSha)throws Exception {
     DownloadLibrary library=null;JSONObject row=new JSONObject();boolean indexAttempted=false;File receipt=null;
     try{
       library=DownloadLibrary.get(context);
@@ -101,7 +104,9 @@ final class BrowserDownloadStore {
       }
       if(bytes!=result.bytes||!valid.getAsBoolean())throw new IOException("文件保存未完成");
       row.put("time",library.publicationTime(target.uri));row.put("actualName",target.name);row.put("actualMime",result.mime);DownloadMetadataValues.checked(row,bytes,"published-copy","known");
-      receipt=DownloadPublicationJournal.prepare(context,row,digest.digest());
+      byte[] hash=digest.digest();
+      if(expectedSha!=null)PeerAccess.verify(result.bytes,bytes,expectedSha,hash);
+      receipt=DownloadPublicationJournal.prepare(context,row,hash);
       if(owner!=null&&!owner.equals(catalog.identity(slot)))throw new IOException("下载环境已变化，文件未保存");
       if(!valid.getAsBoolean())throw new IOException("文件保存已取消");
       target.publish();

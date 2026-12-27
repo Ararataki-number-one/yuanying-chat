@@ -250,8 +250,7 @@ final class PluginStore {
 
     RegistrySnapshot snap = readRegistryLocked();
     File target = versioned(manifest.id, verifiedSha);
-    atomicWrite(target, rawBytes);
-    fault.check("package");
+
     List<Record> records = snap.records;
     Record existing = null;
     int existingPos = -1;
@@ -283,7 +282,7 @@ final class PluginStore {
     } else {
       records.add(next);
     }
-    writeRegistryLocked(snap.header, records);
+    writeRegistryLocked(snap.header, records,target,rawBytes);
     return new InstalledPlugin(manifest, next);
   }
 
@@ -332,6 +331,19 @@ final class PluginStore {
   synchronized LocalSnapshot snapshot(boolean full) {
     if (full) parsed.clear();
     RegistrySnapshot snap = readRegistryLocked();
+    boolean migrated=false;
+    try {
+      for(int i=0;i<snap.records.size();i++){
+        Record row=snap.records.get(i);
+        if(!PluginManifest.ID_WIDGET_MEMO.equals(row.id))continue;
+        String fixed=MemoOps.normalize(row.widgetDataJson);
+        if(!fixed.equals(row.widgetDataJson)){
+          snap.records.set(i,row.withWidgetData(fixed));
+          migrated=true;
+        }
+      }
+      if(migrated)writeRegistryLocked(snap.header,snap.records);
+    }catch(IOException error){state=RegistryState.CORRUPT;}
     List<InstalledPlugin> items = new ArrayList<>();
     java.util.Set<String> live = new java.util.HashSet<>();
     for (Record r : snap.records) {
@@ -574,7 +586,37 @@ final class PluginStore {
     return new RegistrySnapshot(new WorkspaceHeader("", ""), new ArrayList<>());
   }
 
-  private void writeRegistryLocked(WorkspaceHeader header, List<Record> records) throws IOException {
+  private void writeRegistryLocked(WorkspaceHeader header,List<Record> records)throws IOException {
+    writeRegistryLocked(header,records,null,null);
+  }
+
+  // Called under the same in-process and cross-process lease as package creation.
+  // A missing registry is empty. An unreadable one forbids reclamation.
+  private void collectOrphans() {
+    try {
+      Map<String,Integer> refs=new HashMap<>();
+      for(File registry:new File[]{registryFile,backup()}){
+        if(!registry.exists())continue;
+        JSONObject root=WireJson.objectFromBytes(readAllBytes(registry,PluginManifest.MAX_CATALOG_BYTES));
+        if(root.getInt("schemaVersion")!=PluginManifest.SCHEMA_VERSION)return;
+        JSONArray rows=root.getJSONArray("records");
+        for(int i=0;i<rows.length();i++){
+          Record record=Record.fromJson(rows.getJSONObject(i));
+          if(record==null)return;
+          refs.merge(versioned(record.id,record.sha256).getName(),1,Integer::sum);
+        }
+      }
+      File[] files=rootDir.listFiles();
+      if(files==null)return;
+      for(File file:files){
+        String name=file.getName();
+        if(!refs.containsKey(name)&&name.matches("[a-zA-Z0-9_.-]+-[a-f0-9]{64}[.]pcplugin")&&file.isFile())
+          java.nio.file.Files.deleteIfExists(file.toPath());
+      }
+    }catch(Exception ignored){ /* retry under the next commit lease */ }
+  }
+
+  private void writeRegistryLocked(WorkspaceHeader header,List<Record> records,File target,byte[] bytes)throws IOException {
     ensureRootDir();
     JSONArray arr = new JSONArray();
     for (int i = 0; i < records.size(); i++) {
@@ -596,15 +638,18 @@ final class PluginStore {
     if (damaged) throw new IOException("模块注册表损坏，已停止写入");
     byte[] data = json.getBytes(StandardCharsets.UTF_8);
     if (data.length > PluginManifest.MAX_CATALOG_BYTES) throw new IOException("模块注册表过大");
-    decode(data);
     fault.check("serialized");
     synchronized (COMMIT) {
       try (java.io.RandomAccessFile guard = new java.io.RandomAccessFile(new File(rootDir, ".registry.lock"), "rw");
            java.nio.channels.FileLock lease = guard.getChannel().lock()) {
         byte[] current = registryFile.exists() ? readAllBytes(registryFile, PluginManifest.MAX_CATALOG_BYTES) : null;
         if (!java.util.Arrays.equals(current, expectedRegistry)) throw new IOException("模块已更新，请重试");
-        if (state == RegistryState.CURRENT) atomicWrite(backup(), current);
-        atomicWrite(registryFile, data);
+        try {
+          if(target!=null){atomicWrite(target,bytes);fault.check("package");}
+          decode(data);
+          if (state == RegistryState.CURRENT) atomicWrite(backup(), current);
+          atomicWrite(registryFile, data);
+        } finally { collectOrphans(); }
       }
     }
   }

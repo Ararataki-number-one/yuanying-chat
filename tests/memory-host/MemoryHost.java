@@ -41,7 +41,10 @@ public final class MemoryHost {
   private static List<PocketMemoryStore.Hit> query(PocketMemoryStore.Search search,
       String text, String kind) throws Exception {
     AtomicReference<List<PocketMemoryStore.Hit>> result = new AtomicReference<>();
-    search.query(text, kind, result::set);
+    search.query(text,kind,(rows,error)->{
+      check(error==PocketRustCore.MemoryError.NONE,"successful search error="+error);
+      result.set(rows);
+    });
     next().run();
     return result.get();
   }
@@ -57,6 +60,10 @@ public final class MemoryHost {
   }
 
   private static void run(boolean live, Path files) throws Exception {
+    var busy=PocketRustCore.decodeMemory("{\"ok\":false,\"error\":\"storage_unavailable\",\"retryable\":true}",JSONArray.class);
+    var failed=PocketRustCore.decodeMemory("{\"ok\":false,\"error\":\"storage_failure\"}",JSONArray.class);
+    check(busy.retryable()&&busy.value==null,"busy");
+    check(!failed.retryable()&&failed.value==null&&failed.error==PocketRustCore.MemoryError.STORAGE_FAILURE,"storage failure");
     home.files = files.toFile();
     Profiles.root = home;
     Path db = files.resolve("pocket_memory.sqlite3");
@@ -99,9 +106,9 @@ public final class MemoryHost {
     check(home.launched.slot == 0 && URL.equals(home.launched.url), "URL resolved from source at open");
     home.launched = null;
     // Hold posted callbacks until the generation is superseded or the sheet is dismissed.
-    search.query("history", null, hits -> { throw new AssertionError("superseded result"); });
+    search.query("history", null, (hits,error) -> { throw new AssertionError("superseded result"); });
     Runnable obsolete = next();
-    search.query("example", null, hits -> { throw new AssertionError("closed result"); });
+    search.query("example", null, (hits,error) -> { throw new AssertionError("closed result"); });
     Runnable closed = next();
     obsolete.run();
     search.close();

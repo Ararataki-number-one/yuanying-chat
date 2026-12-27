@@ -8,16 +8,16 @@ final class BrowserDownloadBridge implements BrowserFiles.DownloadLifecycle {
 
   BrowserDownloadBridge(BrowserActivity host) { this.host = host; }
 
-  @Override public void onDownloadStarted(CefriumBrowser source){
+  @Override public void onDownloadStarted(CefriumBrowser source,int id){
     Tab tab=host.findTab(source);
     if(tab!=null&&tab.openerTab!=null&&!tab.committedPage){
-      tab.closeAfterDownload=true;
+      tab.pendingDownload.start(id,tab.generation);
       if(host.selected==tab&&host.tabs.contains(tab.openerTab))host.select(tab.openerTab);
     }
   }
-  @Override public void onDownloadFinished(CefriumBrowser source){
+  @Override public void onDownloadFinished(CefriumBrowser source,int id){
     Tab tab=host.findTab(source);
-    if(tab!=null&&(tab.closeAfterDownload||tab.openerTab!=null&&!tab.committedPage)){
+    if(tab!=null&&tab.pendingDownload.finish(id,tab.generation)){
       host.closeTab(tab);
     }
   }

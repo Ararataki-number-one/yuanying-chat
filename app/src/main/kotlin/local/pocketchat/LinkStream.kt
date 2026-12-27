@@ -79,11 +79,14 @@ internal object LinkStream {
     }
 
     suspend fun reconnect(app: Context, node: String) {
-        clients.remove(node)?.cancelAndJoin()
-        // Request path refresh before opening the replacement subscription and RPC.
-        withTimeoutOrNull(5_000L) { LumaLinkNode.notifyNetworkChanged()?.join() }
-        val version = intentVersion.get()
-        if (active) applyPeers(version, app, true, LumaLinkStore.listTrustedPeers(app))
+        val context = app.applicationContext
+        resetSubscription(scope, {
+            clients.remove(node)?.cancelAndJoin()
+            withTimeoutOrNull(5_000L) { LumaLinkNode.notifyNetworkChanged()?.join() }
+        }) {
+            val version = intentVersion.get()
+            if (active) applyPeers(version, context, true, LumaLinkStore.listTrustedPeers(context))
+        }
     }
 
     @JvmStatic @Synchronized fun forget(node: String) {
@@ -208,7 +211,7 @@ internal object LinkStream {
                             if (topic == "transfer" && kind == "download_completed" && LinkEvents.autoPull(payload)) {
                                 pull(app, currentPeer, payload)
                             }
-                            if (topic == "ai_quota") refreshQuota(app, node)
+                            if (topic == "ai_quota") refreshQuota(app, node, changed = true)
                             if (LumaLinkManager.resolvePeerFor(app, "")?.nodeId == node)
                                 refresh(app, currentPeer, topic)
                             val ts = event.optLong("tsMs")
@@ -282,32 +285,34 @@ internal object LinkStream {
         }
     }
 
-    fun refreshQuota(app: Context, node: String, probe: Boolean = false, completed: (Boolean) -> Unit = {}) {
+    fun refreshQuota(app: Context, node: String, probe: Boolean = false, changed: Boolean = false, completed: (Boolean) -> Unit = {}) {
         val pending = quotaRequests.computeIfAbsent(node) { LinkOperations.PendingQuotaRefresh() }
-        if (!pending.offer(probe) { completed(it) }) return
+        if (!pending.offer(probe, changed) { completed(it) }) return
         scope.launch {
             var requireProbe = probe
             while (true) {
-                val ok = runCatching {
+                val result = runCatching {
                     val peer = LumaLinkStore.findPeer(app,node) ?: error("unpaired")
                     val response = LumaLinkNode.rpcCall(app,peer,LumaLinkProtocol.METHOD_QUOTA,J.obj("refresh",requireProbe))
                     if (!response.optBoolean("ok") || quotaRequests[node] !== pending || !LumaLinkStore.isTrusted(app,node))
                         error("offline")
-                    val result = LinkEvents.Quota(response.getJSONObject("result"))
-                    synchronized(this@LinkStream) {
-                        if (quotaRequests[node] !== pending) error("unpaired")
-                        quota[node] = result
-                    }
-                }.isSuccess
+                    LinkEvents.Quota(response.getJSONObject("result"))
+                }.getOrNull()
                 val ready = pending.finish()
                 if (ready != null) {
+                    val ok = synchronized(this@LinkStream) {
+                        if (result != null && quotaRequests[node] === pending) {
+                            quota[node] = result
+                            true
+                        } else false
+                    }
                     withContext(Dispatchers.Main) {
                         ready.forEach { waiter -> try { waiter.accept(ok && quotaRequests[node] === pending) } catch (_: RuntimeException) {} }
                         LumaLinkManager.notifyListeners()
                     }
                     break
                 }
-                requireProbe = true
+                requireProbe = pending.probing()
             }
         }
     }
@@ -320,7 +325,7 @@ internal object LinkStream {
                     LinkEvents.switchParams(action,account,1800,strategy))
                 response.optBoolean("ok") && response.getJSONObject("result").optBoolean("ok")
             }.getOrDefault(false)
-            if (ok) refreshQuota(app,node)
+            if (ok) refreshQuota(app,node, changed = true)
             withContext(Dispatchers.Main) { completed(ok) }
         }
     }

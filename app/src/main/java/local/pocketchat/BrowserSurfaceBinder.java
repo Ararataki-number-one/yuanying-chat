@@ -420,7 +420,7 @@ final class BrowserSurfaceBinder {
             }
             tab.url=curUrl;
           }
-          tab.committedPage=true;
+          tab.pendingDownload.cancel();tab.committedPage=true;
         }
         if(GoogleAuthCompatPolicy.isGoogleAuthUrl(curUrl)!=tab.googleAuthCompatActive){
           scheduleDeferredGoogleAuthNavigation(tab,source,curUrl,false);
@@ -616,7 +616,7 @@ final class BrowserSurfaceBinder {
         if(targetTab==null)return;
         BrowserActivity.Tab parent=targetTab.openerTab;
         if(a.files!=null&&a.files.isDownloadingFrom(popup)){
-          targetTab.closeAfterDownload=true;
+          targetTab.pendingDownload.start(a.files.downloadingId(),targetTab.generation);
           if(parent!=null&&a.tabs.contains(parent))a.select(parent);
           return;
         }

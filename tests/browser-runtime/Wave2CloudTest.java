@@ -70,7 +70,7 @@ public final class Wave2CloudTest {
         synchronized (files) {
           value = files.get(name);
           if (value == null) { http.sendResponseHeaders(404,-1); return; }
-          if (name.equals(INDEX)) http.getResponseHeaders().set("ETag",tag());
+          if (name.equals(INDEX)&&!fault.equals("noTag")) http.getResponseHeaders().set("ETag",fault.equals("weak")?"W/"+tag():tag());
         }
         http.sendResponseHeaders(200,value.length);
         http.getResponseBody().write(value);

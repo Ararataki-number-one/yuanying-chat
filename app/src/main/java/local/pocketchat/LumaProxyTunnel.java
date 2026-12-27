@@ -65,6 +65,8 @@ final class LumaProxyTunnel implements AutoCloseable {
     int port = standardProxy.optInt("port", 0);
     String user = standardProxy.optString("username", "");
     String pass = standardProxy.optString("password", "");
+    if (!java.util.Set.of("http","https","socks","socks5").contains(scheme))
+      throw new IOException("不支持的代理协议");
     if (host.isEmpty() || port <= 0 || port > 65535) {
       throw new IOException("Invalid synced fallback proxy host or port");
     }
@@ -234,6 +236,17 @@ final class LumaProxyTunnel implements AutoCloseable {
     try {
       upstream.setTcpNoDelay(true);
       upstream.connect(new InetSocketAddress(upstreamHost, upstreamPort), 15_000);
+      if ("https".equals(upstreamScheme)) {
+        var factory=(javax.net.ssl.SSLSocketFactory)javax.net.ssl.SSLSocketFactory.getDefault();
+        var tls=(javax.net.ssl.SSLSocket)factory.createSocket(upstream,upstreamHost,upstreamPort,true);
+        session.attach(tls);
+        var params=tls.getSSLParameters();
+        params.setEndpointIdentificationAlgorithm("HTTPS");
+        tls.setSSLParameters(params);
+        tls.setSoTimeout(30000);
+        tls.startHandshake();
+        upstream=tls;
+      }
       upIn = upstream.getInputStream();
       upOut = upstream.getOutputStream();
 
