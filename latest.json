@@ -1,33 +1,33 @@
 {
   "schema": 1,
   "package": "local.pocketchat",
-  "version": "4.9.4",
-  "versionCode": 190,
+  "version": "4.9.5",
+  "versionCode": 191,
   "abi": "arm64-v8a",
   "minSdk": 31,
-  "bytes": 243498149,
-  "sha256": "210e6f0e6e84a3283020b92f848e3db59e15a1e6e427f508ae69098dee15a3f6",
+  "bytes": 243502245,
+  "sha256": "e6fd1c25ae66cd6ebfda57cae21616e1b9de72995100aa775d49f09b2eec53bd",
   "signerSha256": "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.4-chromium/PocketChat-4.9.4-chromium-arm64.apk",
-  "notes": "# PocketChat Android 4.9.4 · 190\n\n这次维护版减少了电脑互联传输大块数据时的内存分配，并进一步加快本地索引重建和查询。八个本机浏览器槽位、插件和现有互联协议保持兼容。\n\n## 传输与搜索\n\n与 4.9.3 相比，在同一台 Windows 主机上测得以下结果。\n\n- 将已序列化的 4 MiB ASCII 消息封装为传输帧时，分配量从 8,388,648 字节降至 4,194,328 字节，减少 **50%**。一组测试的中位耗时从 1.75 ms 降至 1.50 ms，缩短约 **14.4%**。\n- SQLite 重建 2,416 条索引耗时下降 **5.3%**，1,000 次热查询耗时下降 **8.2%**，混合全文搜索平均耗时下降 **9.6%**。热查询 p95 保持在 0.80 ms。\n\n以上为主机基准，实际速度因设备与数据而异。[测试方法与范围](https://github.com/Ararataki-number-one/yuanying-chat/blob/v4.9.4-chromium/tests/performance/Wave4.md)\n\n## 模块化与兼容性\n\n- 工作台、下载中心、浏览器工具栏和互联协议按职责拆分。共享内核 pocket-core 将 JNI 接口与数据库、订阅、传输和 Cookie 处理分层。\n- 构建时逐项核对 191 个动态导出、31 个 UniFFI 校验值、23 个 JNI 签名和 373 项协议接口与常量。检测到意外变更时阻止构建通过。\n- 全仓文件和原生库均接受 UTF-8、UTF-16 LE 与 UTF-16 BE 三种编码的私人路径检查。九个官方插件及内置镜像逐字节校验，工作台默认不预装插件。\n- 两种架构均已接入 Baseline Profile，覆盖启动和常用页面。Android 15 模拟器已验证八个槽位的启动、恢复与关闭。\n\n## 安装与校验\n\n大多数 Android 手机请选择 ARM64。应用内更新继续提供 ARM64 安装包，x86_64 设备请手动下载对应版本。两份安装包沿用原正式版签名，校验值见 SHA256SUMS.txt 和各架构清单。\n",
+  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.5-chromium/PocketChat-4.9.5-chromium-arm64.apk",
+  "notes": "# PocketChat Android 4.9.5 · 191\n\n这次维护版加强了电脑互联、云备份、离线环境包和插件的输入校验，减少首次启动和环境概览对主线程的占用。八个本机浏览器槽位、既有插件及互联协议保持兼容。\n\n## Wave 5 稳定性验证\n\n- **输入校验**　Rust 的确定性测试覆盖全部 1,048,576 个 Unicode 补充平面字符，以及搜索、订阅、Cookie、传输和账号库边界。修正了超长空白查询、过量 Base64 填充和非法 UTF-8 的处理。JVM 完成 2,560 次无效输入拒绝检查，涵盖截断帧、异常 JSON、离线包、云快照路径及插件。\n- **备份与恢复**　在本机 WebDAV 测试服务上演练 50 轮、10 类情形，覆盖传输中断、并发冲突、确认丢失、快照损坏与旧版迁移。每轮均能读取并验证预期快照。50 次恢复日志重放均未产生重复记录。\n- **代理与标签**　双隧道并发达到 32 路，累计完成 500 个会话。结束后活跃会话、代理线程和测试进程持有的 TCP 端点均为 0，32 个许可全部归还。另通过 500 轮连接与保活状态测试、200 次切换环境和 600 次热标签预算检查。\n- **启动与概览**　首启设置改为后台读取，环境概览每轮原有的三次主线程目录读取合并为一次后台读取。Android 15 模拟器在首次启动、断网进入概览、冷启动回访和退后台再进入时，已埋点的主线程目录及密文访问均为 0 次。\n\n## 五轮维护回顾\n\n1. 4.9.1 清除原生库内的本机构建路径，改进代理半关闭、断网等待和 Android 15 保活超时处理。\n2. 4.9.2 引入不可变云快照与恢复日志，解决备份遗漏、Cookie 回传及插件提交一致性问题。\n3. 4.9.3 复用 SQLite 连接和预编译语句。与 4.9.2 的同机 JNI 基准相比，重建 2,416 条索引从 42.91 秒缩短至 1.60 秒，速度约为原来的 26.9 倍。\n4. 4.9.4 拆分工作台、下载、浏览器与内核模块，接入 Baseline Profile，固定原生接口、协议与隐私检查。\n5. 4.9.5 将输入边界、断点恢复、连接回收与切换环境测试纳入日常构建。\n\n以上结果来自固定测试语料、回环连接和 Android 15 x86_64 模拟器。远端 QUIC、恢复写入及系统超时采用可控替身或策略层测试，未覆盖实体手机断电、真实公网长期掉线或多日驻留。[完整测试方法与限制](https://github.com/Ararataki-number-one/yuanying-chat/blob/v4.9.5-chromium/tests/performance/Wave5-Golden.md)\n\n## 安装与校验\n\n大多数 Android 手机请选择 ARM64。应用内更新继续提供 ARM64 安装包，x86_64 设备可手动下载对应版本。两份安装包均沿用原正式版签名，校验值见 SHA256SUMS.txt 和各架构清单。\n",
   "notesRole": "user",
-  "sourceCommit": "e30e11e5cd02e31eba69fb4fb1eabaaf4e928f3b",
+  "sourceCommit": "27fbc2d7726308f0d09068aa04e62a8d0c68f819",
   "channel": "stable",
   "candidateNumber": 0,
-  "releaseTag": "v4.9.4-chromium",
-  "publishedAt": "2026-12-27T11:15:42Z",
+  "releaseTag": "v4.9.5-chromium",
+  "publishedAt": "2026-12-27T12:29:50Z",
   "artifacts": [
     {
       "abi": "arm64-v8a",
-      "bytes": 243498149,
-      "sha256": "210e6f0e6e84a3283020b92f848e3db59e15a1e6e427f508ae69098dee15a3f6",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.4-chromium/PocketChat-4.9.4-chromium-arm64.apk"
+      "bytes": 243502245,
+      "sha256": "e6fd1c25ae66cd6ebfda57cae21616e1b9de72995100aa775d49f09b2eec53bd",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.5-chromium/PocketChat-4.9.5-chromium-arm64.apk"
     },
     {
       "abi": "x86_64",
-      "bytes": 255646864,
-      "sha256": "99eddfa2a351658062f10d957d99f3354cc7f18abc9181c986c6d1b17639f188",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.4-chromium/PocketChat-4.9.4-chromium-x86_64.apk"
+      "bytes": 255655056,
+      "sha256": "4390c021918b2a558b468201f012894f34f3711d025de1559d535fa267778bf5",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.5-chromium/PocketChat-4.9.5-chromium-x86_64.apk"
     }
   ]
 }
