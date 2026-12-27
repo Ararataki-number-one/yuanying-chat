@@ -53,7 +53,9 @@ final class LumaLinkProtocol {
   static final long CLOSE_CODE_UNSUPPORTED_ALPN = 404L;
 
   static final int MAX_RPC_FRAME_BYTES = 8 * 1024 * 1024;
-  static final int MAX_LPENV_DECOMPRESSED_BYTES = 32 * 1024 * 1024;
+  static final int MAX_LPENV_RAW_JSON_BYTES = BundleLimits.Layer.RAW.bytes;
+  static final int MAX_LPENV_GZIP_BYTES = BundleLimits.Layer.GZIP.bytes;
+  static final int MAX_LPENV_CIPHERTEXT_BYTES = BundleLimits.Layer.CIPHERTEXT.bytes;
   static final int MAX_COOKIES_PER_ENV = 2000;
   static final int PAIRING_CODE_LEN = 32;
   static final int BLOB_STREAM_CHUNK_BYTES = 64 * 1024;
@@ -1043,35 +1045,13 @@ final class LumaLinkProtocol {
         "schema", SCHEMA_BUNDLE_V2,
         "exportedAtMs", System.currentTimeMillis(),
         "environments", arr);
-    byte[] jsonBytes = root.toString().getBytes(StandardCharsets.UTF_8);
-    ByteArrayOutputStream baos = new ByteArrayOutputStream(Math.max(256, jsonBytes.length / 2));
-    try (GZIPOutputStream gzip = new GZIPOutputStream(baos)) {
-      gzip.write(jsonBytes);
-    }
-    return baos.toByteArray();
+    return BundleLimits.compress(root.toString());
   }
 
   private static LpenvBundle gunzipAndParseLpenv(byte[] maybeGzip) throws IOException {
-    byte[] jsonBytes;
-    if (maybeGzip.length >= 2 && (maybeGzip[0] == (byte) 0x1f) && (maybeGzip[1] == (byte) 0x8b)) {
-      ByteArrayOutputStream baos = new ByteArrayOutputStream();
-      try (GZIPInputStream gis = new GZIPInputStream(new ByteArrayInputStream(maybeGzip))) {
-        byte[] buf = new byte[8192];
-        int total = 0;
-        int n;
-        while ((n = gis.read(buf)) > 0) {
-          total += n;
-          if (total > MAX_LPENV_DECOMPRESSED_BYTES) {
-            throw new IOException("Decompressed .lpenv exceeds 32 MiB safety limit");
-          }
-          baos.write(buf, 0, n);
-        }
-      }
-      jsonBytes = baos.toByteArray();
-    } else {
-      jsonBytes = maybeGzip;
-    }
-
+    BundleLimits.Layer.GZIP.check(maybeGzip.length);
+    byte[] jsonBytes = maybeGzip.length >= 2 && maybeGzip[0] == (byte) 0x1f && maybeGzip[1] == (byte) 0x8b
+        ? BundleLimits.expand(maybeGzip) : maybeGzip;
     try {
       JSONObject root = new JSONObject(new String(jsonBytes, StandardCharsets.UTF_8));
       String schema = root.optString("schema", "");
@@ -1731,6 +1711,7 @@ final class LumaLinkProtocol {
           mergedContent = winnerTrim.isEmpty() ? loserTrim : (winnerTrim + "\n---\n" + loserTrim);
           unionAdded = true;
         }
+        if (!winnerTrim.isEmpty() && loserTrim.contains(winnerTrim + "\n---\n")) mergedContent = loser.content;
         long ts = Math.max(winner.updatedAtMs, loser.updatedAtMs);
         SyncMemo combined = new SyncMemo(winner.id,
             winner.title.isEmpty() ? loser.title : winner.title,

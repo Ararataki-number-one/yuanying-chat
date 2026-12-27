@@ -106,7 +106,7 @@ public final class Phase3SyncCloudTest {
           check(auth.equals("Basic " + Base64.getEncoder().encodeToString(("u:" + pass).getBytes())), "basic");
         }
         calls.add(method);
-        String name = path.substring(path.lastIndexOf('/') + 1);
+        String name = path.substring(path.indexOf("a%20b/") + 6);
         if ("PROPFIND".equals(method)) {
           check("0".equals(h.getFirst("Depth")), "depth");
           http.sendResponseHeaders(207, -1);
@@ -115,7 +115,7 @@ public final class Phase3SyncCloudTest {
         } else {
           check(path.equals("/dav/" + (s3 ? "bucket/" : "") + "sync/a%20b/" + name), "path");
           if ("PUT".equals(method)) {
-            check(!name.equals("manifest.json") || files.containsKey("vault-snapshot.lpenv"), "publish last");
+            check(!name.equals("manifest.json") || files.containsKey(CloudSyncClient.Manifest.decode(body).manifestPath), "publish last");
             files.put(name, body);
             http.sendResponseHeaders(200, -1);
           } else if (!files.containsKey(name)) http.sendResponseHeaders(404, -1);
@@ -140,7 +140,8 @@ public final class Phase3SyncCloudTest {
       JSONObject bundle = J.obj("schema", "lumapocket.bundle.v2", "exportedAtMs", 123L,
           "environments", new JSONArray().put(env), "vault", vault, "workbench", board);
       client.uploadSnapshot(bundle, "Android");
-      byte[] data = files.get("vault-snapshot.lpenv");
+      String snapshotPath = client.testConnection().snapshotPath;
+      byte[] data = files.get(snapshotPath);
       check(AgeV1Codec.isAgeV1File(data) && client.testConnection().sizeBytes == data.length, "age");
       check(client.downloadAndVerifySnapshot().toString().equals(bundle.toString()), "lossless");
       try {
@@ -153,17 +154,18 @@ public final class Phase3SyncCloudTest {
         client.downloadAndVerifySnapshot();
         throw new AssertionError("tamper accepted");
       } catch (IOException expected) { check("SHA-256 mismatch".equals(expected.getMessage()), "digest gate"); }
-      byte[] broken = files.get("vault-snapshot.lpenv").clone();
+      byte[] broken = files.get(snapshotPath).clone();
       try {
         client.uploadSnapshot(bundle, "Android");
         throw new AssertionError("corrupt remote was overwritten");
-      } catch (IOException expected) { check(Arrays.equals(broken,files.get("vault-snapshot.lpenv")), "remote retained"); }
+      } catch (IOException expected) { check(Arrays.equals(broken,files.get(snapshotPath)), "remote retained"); }
       data[data.length / 2] ^= 1;
       try {
         new CloudSyncClient(new CloudSyncClient.Config(provider, endpoint, config.basePath, pass + "x",
             "u", pass, "", "bucket", "key", pass)).uploadSnapshot(bundle,"Android");
         throw new AssertionError("wrong passphrase overwrote snapshot");
-      } catch (IOException expected) { check(Arrays.equals(data,files.get("vault-snapshot.lpenv")), "wrong key retained"); }
+      } catch (IOException expected) { check(Arrays.equals(data,files.get(snapshotPath)), "wrong key retained"); }
+      files.put("vault-snapshot.lpenv", data);
       files.remove("manifest.json");
       try {
         client.uploadSnapshot(bundle,"Android");

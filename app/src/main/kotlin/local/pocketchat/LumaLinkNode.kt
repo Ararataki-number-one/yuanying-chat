@@ -1078,8 +1078,8 @@ internal object LumaLinkNode {
                 }
                 LumaLinkProtocol.METHOD_ENV_HANDOFF_ACQUIRE -> {
                     val syncUuid = params.optString("syncUuid", "").trim()
-                    SyncedBrowserActivity.releaseForPcHandoffBlocking(syncUuid)
-                    val payload = catalog.loadPayload(syncUuid)
+                    val payload = SyncedBrowserActivity.releaseForPcHandoffBlocking(syncUuid)?.let { JSONObject(it) }
+                        ?: catalog.loadPayload(syncUuid)
                         ?: return LumaLinkProtocol.buildRpcErr(id, "not_found", "Unknown syncUuid")
                     LumaLinkManager.notifyListeners()
                     LumaLinkProtocol.buildRpcOk(id, J.obj("released", true, "payload", payload))

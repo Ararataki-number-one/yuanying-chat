@@ -187,7 +187,20 @@ public final class PocketRustCoreJniTest {
       check(PocketRustCore.memoryStats(db, "b").getJSONObject("by_kind").getInt("history") == 1,
           "per-environment statistics");
       check(PocketRustCore.memoryStats(db, null).getInt("total") == 2, "global count");
+      check(PocketRustCore.searchResult(db,null,null,"nohit",4).error == PocketRustCore.MemoryError.NONE,
+          "RT-15 empty search is successful");
       if (nativeExpected) {
+        check(PocketRustCore.searchResult(dir.toString(),null,null,"term",4).error ==
+            PocketRustCore.MemoryError.STORAGE_FAILURE, "RT-15 invalid database location");
+        check(PocketRustCore.searchResult("",null,null,"term",4).error ==
+            PocketRustCore.MemoryError.INVALID_INPUT, "RT-15 invalid input");
+        if (System.getProperty("os.name").startsWith("Windows")) {
+          try (var channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE);
+               var lock = channel.lock(0x40000000L,512,false)) {
+            var result = PocketRustCore.searchResult(db,null,null,"term",4);
+            check(result.value == null && result.retryable(), "RT-15 SQLite busy is retryable");
+          }
+        }
         check(PocketRustCore.memoryStats(db, null).getLong("db_bytes") > 0, "SQLite file allocation");
         byte[] bytes = Files.readAllBytes(file);
         check(new String(bytes, 0, 16, UTF_8).equals("SQLite format 3\0") && bytes[18] == 2 && bytes[19] == 2,

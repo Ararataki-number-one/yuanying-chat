@@ -135,13 +135,13 @@ final class EnvironmentBundleCodec {
     String name = cap(b.envName, 24).replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim();
     JSONObject archive = J.obj("schema", PORTABLE, "name", name.isEmpty() ? "PocketChat" : name,
         "region", b.portableRegion, "fingerprint", b.portableProfile, "exceptions", hosts);
-    return PocketRustCore.sealBundleV2(archive.toString(), new String(password)).getBytes(StandardCharsets.UTF_8);
+    return PocketRustCore.sealBundleV2(archive.toString(), password).getBytes(StandardCharsets.UTF_8);
   }
 
   private static Bundle decryptPortable(byte[] sealed, char[] password) throws IOException {
     if (password == null || password.length == 0 || sealed.length > MAX_ENCRYPTED_BYTES)
       throw new IOException("无效的 PCENV.v2 文件或口令");
-    String json = PocketRustCore.openBundleV2(new String(sealed, StandardCharsets.UTF_8), new String(password));
+    String json = PocketRustCore.openBundleV2(new String(sealed, StandardCharsets.UTF_8), password);
     try {
       JSONObject archive = new JSONObject(json);
       String name = archive.getString("name"), region = archive.getString("region");
@@ -272,20 +272,26 @@ final class EnvironmentBundleCodec {
 
   static byte[] readBounded(InputStream in) throws IOException {
     if (in == null) throw new IOException("无法读取迁移包输入流");
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    byte[] buf = new byte[8192];
-    int total = 0, limit = MAX_ENCRYPTED_BYTES;
-    int n;
-    while ((n = in.read(buf, 0, Math.min(buf.length, limit - total + 1))) != -1) {
-      if (n == 0) continue;
-      if (total + n > limit) {
-        throw new IOException("环境迁移包超过体积上限");
-      }
-      out.write(buf, 0, n);
-      if (total < MAGIC_V2.length && total + n >= MAGIC_V2.length && !isV2(out.toByteArray())) limit = MAX_V1_BYTES;
-      total += n;
+    // A fragmented stream may not contain the full age header in its first read.
+    byte[] prefix = new byte[128];
+    int used = 0;
+    while (used < prefix.length) {
+      int n = in.read(prefix, used, prefix.length - used);
+      if (n < 0) break;
+      used += n;
     }
-    return out.toByteArray();
+    int limit = AgeV1Codec.isAgeV1File(prefix) ? BundleLimits.Layer.CIPHERTEXT.bytes
+        : isV2(prefix) ? MAX_ENCRYPTED_BYTES : MAX_V1_BYTES;
+    try (BundleLimits.Buffer out = new BundleLimits.Buffer(BundleLimits.Layer.CIPHERTEXT)) {
+      out.write(prefix, 0, used);
+      byte[] buf = new byte[8192];
+      for (int n; (n = in.read(buf)) >= 0;) {
+        if (used + n > limit) throw new BundleLimits.TooLarge(BundleLimits.Layer.CIPHERTEXT);
+        out.write(buf, 0, n);
+        used += n;
+      }
+      return out.copy();
+    }
   }
 
   private static byte[] deriveKey(char[] password, byte[] salt, int iterations) throws GeneralSecurityException {

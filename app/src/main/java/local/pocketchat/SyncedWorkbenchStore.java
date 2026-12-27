@@ -124,12 +124,16 @@ final class SyncedWorkbenchStore {
 
   // ---- Live SyncedBrowserActivity Tabs Registry (tabs.list for PC Ctrl+K) ----
 
-  static void registerLiveTabs(String syncUuid, List<LumaLinkProtocol.SyncedTabItem> tabs) {
+  private static final Map<String, Long> OWNERS = new java.util.HashMap<>();
+
+  static synchronized void registerLiveTabs(String syncUuid, long generation, List<LumaLinkProtocol.SyncedTabItem> tabs) {
+    if (OWNERS.getOrDefault(syncUuid, -1L) > generation) return;
+    OWNERS.put(syncUuid, generation);
     LIVE_TABS.put(syncUuid, List.copyOf(tabs));
   }
 
-  static void unregisterLiveTab(String syncUuid) {
-    if (syncUuid != null) LIVE_TABS.remove(syncUuid.trim());
+  static synchronized void unregisterLiveTab(String syncUuid, long generation) {
+    if (OWNERS.remove(syncUuid, generation)) LIVE_TABS.remove(syncUuid);
   }
 
   static List<LumaLinkProtocol.SyncedTabItem> listAllSyncedTabs(Context context) {
@@ -212,6 +216,11 @@ final class SyncedWorkbenchStore {
 
   /** Reads combined local state (persisted sync store + live installed widget-memo & custom web_tool plugins). */
   static Snapshot loadLocalSnapshot(Context context) {
+    try { return loadChecked(context); }
+    catch (IOException failure) { return new Snapshot(List.of(), List.of(), List.of()); }
+  }
+
+  static Snapshot loadChecked(Context context) throws IOException {
     synchronized (LOCK) {
       Context global = Profiles.global(context);
       Snapshot stored = readStoredLocked(global);
@@ -224,7 +233,7 @@ final class SyncedWorkbenchStore {
       // Bridge live widget-memo & custom web_tool / widget_note from PluginManager without installing anything.
       try {
         PluginManager pm = PluginManager.get(global);
-        for (PluginStore.InstalledPlugin inst : pm.installed()) {
+        for (PluginStore.InstalledPlugin inst : pm.installedForSync()) {
           String kind = inst.manifest.kind;
           if (PluginManifest.KIND_WIDGET_MEMO.equals(kind)) {
             List<LumaLinkProtocol.SyncMemoItem> items = parseWidgetMemoItems(inst.record.widgetDataJson);
@@ -255,7 +264,7 @@ final class SyncedWorkbenchStore {
                 false));
           }
         }
-      } catch (Exception ignored) {}
+      } catch (Exception failed) { throw new IOException("工作台组件无法读取", failed); }
 
       return new Snapshot(
           new ArrayList<>(memoMap.values()),
@@ -292,6 +301,15 @@ final class SyncedWorkbenchStore {
   }
 
   /** Merges incoming remote workbench payload into encrypted local store and live widget-memo (if installed). */
+  static void validateMerge(Context app, JSONObject board) throws IOException {
+    Snapshot current = loadChecked(app);
+    var merged = LumaLinkProtocol.mergeWorkbench(current.memos, LumaLinkProtocol.parseSyncMemos(board.optJSONArray("memos")),
+        current.cloudBookmarks, LumaLinkProtocol.parseSyncCloudBookmarks(board.optJSONArray("cloudBookmarks")),
+        current.webTools, LumaLinkProtocol.parseSyncWebTools(board.optJSONArray("webTools")));
+    BundleLimits.checkRaw(LumaLinkProtocol.buildWorkbenchSyncParams(merged.memos, merged.cloudBookmarks, merged.webTools).toString());
+    applyMergedMemosToInstalledWidget(Profiles.global(app), merged.memos, true);
+  }
+
   static LumaLinkProtocol.WorkbenchMergeResult mergeFromRemote(
       Context context,
       List<LumaLinkProtocol.SyncMemo> incomingMemos,
@@ -300,7 +318,7 @@ final class SyncedWorkbenchStore {
     final LumaLinkProtocol.WorkbenchMergeResult merged;
     synchronized (LOCK) {
       Context global = Profiles.global(context);
-      Snapshot local = loadLocalSnapshot(global);
+      Snapshot local = loadChecked(global);
       merged = LumaLinkProtocol.mergeWorkbench(
           local.memos, incomingMemos,
           local.cloudBookmarks, incomingBookmarks,
@@ -308,7 +326,7 @@ final class SyncedWorkbenchStore {
 
       saveStoredLocked(global, new Snapshot(merged.memos, merged.cloudBookmarks, merged.webTools));
       CloudSyncManager.changed(global);
-      applyMergedMemosToInstalledWidget(global, merged.memos);
+      applyMergedMemosToInstalledWidget(global, merged.memos, false);
 
       LAST_SYNC_AT_MS = System.currentTimeMillis();
       int activeMemos = 0, activeBm = 0, activeTools = 0;
@@ -321,7 +339,7 @@ final class SyncedWorkbenchStore {
     return merged;
   }
 
-  private static void applyMergedMemosToInstalledWidget(Context global, List<LumaLinkProtocol.SyncMemo> memos) {
+  private static void applyMergedMemosToInstalledWidget(Context global, List<LumaLinkProtocol.SyncMemo> memos, boolean preview) throws IOException {
     try {
       PluginManager pm = PluginManager.get(global);
       PluginStore.InstalledPlugin memoWidget = pm.findInstalled(PluginManifest.ID_WIDGET_MEMO);
@@ -343,9 +361,11 @@ final class SyncedWorkbenchStore {
         for (LumaLinkProtocol.SyncMemoItem it : union.values()) {
           arr.put(it.toJson());
         }
-        pm.updateSyncedMemo(J.obj("items", arr).toString());
+        String data = J.obj("items", arr).toString();
+        if (data.length() > 65536) throw new IOException("便签容量不足");
+        if (!preview) pm.updateSyncedMemo(data);
       }
-    } catch (Exception ignored) {}
+    } catch (Exception failure) { throw new IOException("同步便签失败", failure); }
   }
 
   private static List<LumaLinkProtocol.SyncMemoItem> parseWidgetMemoItems(String json) {
@@ -374,7 +394,7 @@ final class SyncedWorkbenchStore {
     return true;
   }
 
-  private static Snapshot readStoredLocked(Context global) {
+  private static Snapshot readStoredLocked(Context global) throws IOException {
     byte[] raw = null;
     try {
       raw = new SecretStore(global).get(WORKBENCH_KEY);
@@ -382,12 +402,13 @@ final class SyncedWorkbenchStore {
         return new Snapshot(List.of(), List.of(), List.of());
       }
       JSONObject obj = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+      RestorePlan.validateBoard(obj);
       return new Snapshot(
           LumaLinkProtocol.parseSyncMemos(obj.optJSONArray("memos")),
           LumaLinkProtocol.parseSyncCloudBookmarks(obj.optJSONArray("cloudBookmarks")),
           LumaLinkProtocol.parseSyncWebTools(obj.optJSONArray("webTools")));
-    } catch (Exception ignored) {
-      return new Snapshot(List.of(), List.of(), List.of());
+    } catch (Exception failure) {
+      throw new IOException("工作台读取失败", failure);
     } finally {
       if (raw != null) Arrays.fill(raw, (byte) 0);
     }

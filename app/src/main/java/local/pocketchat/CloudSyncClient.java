@@ -19,18 +19,21 @@ import org.json.*;
 final class CloudSyncClient {
   static final String PROVIDER_WEBDAV = "webdav", PROVIDER_S3 = "s3";
   static final String DEFAULT_PATH = "/lumapocket-sync/";
-  private static final String SCHEMA = "lumapocket.cloud.v1";
+  private static final String SCHEMA = "lumapocket.cloud.v2";
   private static final String INDEX = "manifest.json", SNAPSHOT = "vault-snapshot.lpenv";
-  private static final int LIMIT = LumaLinkProtocol.MAX_LPENV_DECOMPRESSED_BYTES;
-  private static final int MAX_OBJECT = LIMIT + 1024 * 1024;
+  private static final int MAX_OBJECT = LumaLinkProtocol.MAX_LPENV_CIPHERTEXT_BYTES;
   private static final int TIMEOUT = 20000;
   private static final byte[] EMPTY = new byte[0];
   private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'", Locale.ROOT)
       .withZone(ZoneOffset.UTC);
 
-  static final class Config {
-    final String provider, endpointUrl, basePath, passphrase, username, password;
-    final String region, bucket, accessKeyId, secretAccessKey;
+  static final class Config implements AutoCloseable {
+    final String provider, endpointUrl, basePath, username;
+    final String region, bucket, accessKeyId;
+    final char[] passphrase, password, secretAccessKey;
+    public void close() {
+      for (char[] value : new char[][]{passphrase, password, secretAccessKey}) Arrays.fill(value, '\0');
+    }
     final boolean autoSyncEnabled;
 
     Config(String provider, String endpointUrl, String basePath, String passphrase, String username,
@@ -38,51 +41,89 @@ final class CloudSyncClient {
       this(provider, endpointUrl, basePath, passphrase, username, password, region, bucket, accessKeyId, secretAccessKey, false);
     }
 
-    Config(String provider, String endpointUrl, String basePath, String passphrase, String username,
-        String password, String region, String bucket, String accessKeyId, String secretAccessKey, boolean autoSyncEnabled) {
+    private static char[] copy(CharSequence text) {
+      char[] chars = new char[text.length()];
+      for (int i = 0; i < chars.length; i++) chars[i] = text.charAt(i);
+      return chars;
+    }
+
+    Config(String provider, String endpointUrl, String basePath, CharSequence passphrase, String username,
+        CharSequence password, String region, String bucket, String accessKeyId, CharSequence secretAccessKey, boolean autoSyncEnabled) {
       this.autoSyncEnabled = autoSyncEnabled;
       this.provider = provider;
       this.endpointUrl = endpointUrl.trim().replaceAll("/+$", "");
       this.basePath = basePath.trim().isEmpty() ? DEFAULT_PATH : ("/" + basePath.trim() + "/").replaceAll("/+", "/");
-      this.passphrase = passphrase;
+      this.passphrase = copy(passphrase);
       this.username = username.trim();
-      this.password = password;
+      this.password = copy(password);
       this.region = region.trim().isEmpty() ? "auto" : region.trim();
       this.bucket = bucket.trim();
       this.accessKeyId = accessKeyId.trim();
-      this.secretAccessKey = secretAccessKey;
+      this.secretAccessKey = copy(secretAccessKey);
     }
   }
 
+  static final class Conflict extends IOException {
+    Conflict() { super("云端备份已变更，请重新拉取后重试"); }
+  }
+
   static final class Manifest {
-    final String schema = SCHEMA, format = "age-v1";
-    final String deviceName, snapshotSha256;
+    final String schema, generation, snapshotPath, manifestPath, deviceName, snapshotSha256;
     final long updatedAtMs, sizeBytes;
+    final Manifest previous;
+    private final JSONObject fields;
 
-    Manifest(long time, String name, String digest, long size) throws IOException {
-      if (time < 0 || name == null || name.length() > 512 || !digest.matches("[a-f0-9]{64}")
-          || size <= 0 || size > MAX_OBJECT) throw new IOException("Invalid manifest");
-      updatedAtMs = time;
-      deviceName = name;
-      snapshotSha256 = digest;
-      sizeBytes = size;
+    private Manifest(JSONObject o, boolean prior) throws IOException {
+      fields = o;
+      boolean legacy = !o.has("schema") || "lumapocket.cloud.v1".equals(o.opt("schema"));
+      if ((!legacy && !SCHEMA.equals(o.opt("schema"))) ||
+          (o.has("format") && !"age-v1".equals(o.opt("format")))) throw invalid();
+      String gen = prior ? "previousGeneration" : "generation";
+      boolean fixed = legacy || (prior && o.isNull(gen));
+      generation = fixed ? null : o.optString(gen, "");
+      schema = fixed ? "lumapocket.cloud.v1" : SCHEMA;
+      snapshotPath = fixed ? SNAPSHOT : "snapshots/" + generation + ".lpenv";
+      manifestPath = fixed ? null : "manifests/" + generation + ".json";
+      if (!fixed && (!generation.matches("[0-9]{10,16}-[0-9a-f]{8}") ||
+          (!prior && !manifestPath.equals(o.opt("manifestPath"))))) throw invalid();
+      if (!legacy && !snapshotPath.equals(o.opt(prior ? "previousSnapshotPath" : "snapshotPath"))) throw invalid();
+      if (!prior && o.has("sha256") && o.has("snapshotSha256") &&
+          !Objects.equals(o.opt("sha256"), o.opt("snapshotSha256"))) throw invalid();
+      Object digest = o.opt(prior ? "previousSha256" : o.has("sha256") ? "sha256" : "snapshotSha256");
+      Object size = o.opt(prior ? "previousSizeBytes" : "sizeBytes");
+      if (!(digest instanceof String) || !((String) digest).matches("[0-9a-fA-F]{64}") ||
+          !(size instanceof Long || size instanceof Integer)) throw invalid();
+      snapshotSha256 = ((String) digest).toLowerCase(Locale.ROOT);
+      sizeBytes = ((Number) size).longValue();
+      updatedAtMs = prior ? (fixed ? 0 : Long.parseLong(generation.split("-")[0])) : o.optLong("updatedAtMs", 0);
+      deviceName = prior ? "上一份备份" : o.optString("deviceName", "");
+      if (sizeBytes < 1 || sizeBytes > MAX_OBJECT || updatedAtMs < 0 || deviceName.length() > 512) throw invalid();
+      previous = !legacy && !prior && (!o.isNull("previousSnapshotPath") || !o.isNull("previousGeneration")
+          || !o.isNull("previousSha256") || !o.isNull("previousSizeBytes")) ? new Manifest(o, true) : null;
+      if (previous != null && snapshotPath.equals(previous.snapshotPath)) throw invalid();
     }
 
-    byte[] encode() {
-      return J.obj("schema", schema, "updatedAtMs", updatedAtMs, "deviceName", deviceName,
-          "snapshotSha256", snapshotSha256, "sizeBytes", sizeBytes, "format", format).toString().getBytes(UTF_8);
-    }
+    private static IOException invalid() { return new IOException("Invalid manifest"); }
+    byte[] encode() { return fields.toString().getBytes(UTF_8); }
+    static Manifest decode(byte[] raw) throws IOException { return new Manifest(parse(raw), false); }
 
-    static Manifest decode(byte[] raw) throws IOException {
-      JSONObject o = parse(raw);
-      if (!SCHEMA.equals(o.opt("schema")) || !"age-v1".equals(o.opt("format"))
-          || !(o.opt("deviceName") instanceof String) || !(o.opt("snapshotSha256") instanceof String)
-          || !integer(o.opt("sizeBytes")) || !integer(o.opt("updatedAtMs"))) throw new IOException("Invalid manifest");
-      return new Manifest(o.optLong("updatedAtMs"), o.optString("deviceName"),
-          o.optString("snapshotSha256"), o.optLong("sizeBytes"));
+    static Manifest prepare(JSONObject bundle, String device, String node, byte[] data, Manifest old) throws IOException {
+      long time = System.currentTimeMillis();
+      String id = time + "-" + UUID.randomUUID().toString().substring(0, 8);
+      String digest = sha256(data);
+      int envs = bundle.optJSONArray("environments").length();
+      int vault = bundle.optJSONArray("vault") == null ? 0 : bundle.optJSONArray("vault").length();
+      int quota = old == null ? 0 : old.fields.optInt("aiQuotaCount", 0);
+      JSONObject summary = J.obj("environments", envs, "vaultCount", vault, "aiQuotaCount", quota, "nodeId", node);
+      JSONObject o = J.obj("schema", SCHEMA, "version", 2, "format", "age-v1", "updatedAtMs", time,
+          "deviceName", device, "nodeId", node, "generation", id, "snapshotPath", "snapshots/" + id + ".lpenv",
+          "manifestPath", "manifests/" + id + ".json", "sha256", digest, "snapshotSha256", digest,
+          "sizeBytes", data.length, "envCount", envs, "vaultCount", vault, "aiQuotaCount", quota, "summary", summary,
+          "previousGeneration", old == null || old.generation == null ? JSONObject.NULL : old.generation,
+          "previousSnapshotPath", old == null ? null : old.snapshotPath,
+          "previousSha256", old == null ? null : old.snapshotSha256, "previousSizeBytes", old == null ? null : old.sizeBytes);
+      return new Manifest(o, false);
     }
-
-    private static boolean integer(Object n) { return n instanceof Integer || n instanceof Long; }
   }
 
   private static JSONObject parse(byte[] bytes) throws IOException {
@@ -100,6 +141,8 @@ final class CloudSyncClient {
   private final boolean s3;
   private final String root, prefix;
   Manifest lastManifest;
+  boolean recoveredPrevious;
+  private String pointerEtag;
 
   // Match the desktop's Unicode White_Space check. Never silently trim a secret.
   private static boolean edgeSpace(char c) {
@@ -118,11 +161,11 @@ final class CloudSyncClient {
     if (c.autoSyncEnabled && !"https".equals(uri.getScheme())) throw new IOException("HTTPS required");
     if (host == null || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
         || !("https".equals(uri.getScheme()) || (local && "http".equals(uri.getScheme())))
-        || c.passphrase.isEmpty() || edgeSpace(c.passphrase.charAt(0))
-        || edgeSpace(c.passphrase.charAt(c.passphrase.length() - 1)) || (!s3 && !PROVIDER_WEBDAV.equals(c.provider))
+        || c.passphrase.length == 0 || edgeSpace(c.passphrase[0])
+        || edgeSpace(c.passphrase[c.passphrase.length - 1]) || (!s3 && !PROVIDER_WEBDAV.equals(c.provider))
         || (s3 && (!c.bucket.matches("[a-zA-Z0-9][a-zA-Z0-9.-]*") || !c.region.matches("[a-z0-9-]+")
-            || !c.accessKeyId.matches("[A-Za-z0-9_-]+") || c.secretAccessKey.isEmpty()))
-        || (!s3 && (c.username.contains(":") || c.username.isEmpty() || c.password.isEmpty()))) {
+            || !c.accessKeyId.matches("[A-Za-z0-9_-]+") || c.secretAccessKey.length == 0))
+        || (!s3 && (c.username.contains(":") || c.username.isEmpty() || c.password.length == 0))) {
       throw new IOException("Invalid configuration");
     }
     root = uri.getScheme() + "://" + uri.getRawAuthority() + path(uri.getPath()) + (s3 ? "/" + c.bucket : "");
@@ -176,7 +219,20 @@ final class CloudSyncClient {
   }
 
   static byte[] signingKey(String secret, String date, String region) throws IOException {
-    return hmac(hmac(hmac(hmac(("AWS4" + secret).getBytes(UTF_8), date), region), "s3"), "aws4_request");
+    char[] chars = secret.toCharArray();
+    try { return signingKey(chars, date, region); }
+    finally { Arrays.fill(chars, '\0'); }
+  }
+
+  private static byte[] combine(String prefix, char[] secret) {
+    char[] chars = Arrays.copyOf(prefix.toCharArray(), prefix.length() + secret.length);
+    System.arraycopy(secret, 0, chars, prefix.length(), secret.length);
+    try { return AgeV1Codec.charsToUtf8(chars); }
+    finally { Arrays.fill(chars, '\0'); }
+  }
+
+  private static byte[] signingKey(char[] secret, String date, String region) throws IOException {
+    return hmac(hmac(hmac(hmac(combine("AWS4", secret), date), region), "s3"), "aws4_request");
   }
 
   static final class Signature {
@@ -213,7 +269,7 @@ final class CloudSyncClient {
   }
 
   private String basic() {
-    byte[] raw = (config.username + ":" + config.password).getBytes(UTF_8);
+    byte[] raw = combine(config.username + ":", config.password);
     try { return "Basic " + Base64.getEncoder().encodeToString(raw); }
     finally { Arrays.fill(raw, (byte) 0); }
   }
@@ -260,6 +316,11 @@ final class CloudSyncClient {
   }
 
   private byte[] request(String method, String object, byte[] payload, boolean allowMissing) throws IOException {
+    return request(method, object, payload, allowMissing, null);
+  }
+
+  private byte[] request(String method, String object, byte[] payload, boolean allowMissing, String condition)
+      throws IOException {
     URL url = new URL(root + prefix + object);
     HttpURLConnection connection = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
     try {
@@ -269,6 +330,7 @@ final class CloudSyncClient {
       connection.setUseCaches(false);
       connection.setRequestMethod(method);
       connection.setRequestProperty("Accept-Encoding", "identity");
+      if (condition != null) connection.setRequestProperty("*".equals(condition) ? "If-None-Match" : "If-Match", condition);
       if (s3) {
         String hash = sha256(payload), stamp = DATE.format(Instant.now());
         connection.setRequestProperty("x-amz-date", stamp);
@@ -280,17 +342,28 @@ final class CloudSyncClient {
         connection.setRequestProperty("Authorization", basic());
       }
       if ("PUT".equals(method)) {
-        connection.setRequestProperty("Content-Type", INDEX.equals(object) ? "application/json" : "application/octet-stream");
+        connection.setRequestProperty("Content-Type", object.endsWith(".json") ? "application/json" : "application/octet-stream");
         connection.setDoOutput(true);
         connection.setFixedLengthStreamingMode(payload.length);
         try (OutputStream out = connection.getOutputStream()) { out.write(payload); }
       }
       int status = connection.getResponseCode();
+      if (status == 412) throw new Conflict();
+      if ("GET".equals(method) && INDEX.equals(object)) {
+        String tag = connection.getHeaderField("ETag");
+        pointerEtag = tag != null && tag.startsWith("\"") && tag.endsWith("\"") ? tag : null;
+      }
       if (allowMissing && status == 404) return null;
       if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
       if (!"GET".equals(method)) return EMPTY;
       try (InputStream in = connection.getInputStream()) {
-        return J.read(in, INDEX.equals(object) ? 16384 : MAX_OBJECT);
+        if (object.endsWith(".json")) return J.read(in, 65536);
+        if (connection.getContentLengthLong() > MAX_OBJECT) throw new BundleLimits.TooLarge(BundleLimits.Layer.CIPHERTEXT);
+        try (BundleLimits.Buffer buffer = new BundleLimits.Buffer(BundleLimits.Layer.CIPHERTEXT)) {
+          byte[] chunk = new byte[16384];
+          for (int n; (n = in.read(chunk)) >= 0;) buffer.write(chunk, 0, n);
+          return buffer.copy();
+        }
       }
     } finally { connection.disconnect(); }
   }
@@ -323,35 +396,36 @@ final class CloudSyncClient {
   }
 
   Manifest uploadSnapshot(JSONObject bundle, String device) throws IOException {
-    if (!LumaLinkProtocol.SCHEMA_BUNDLE_V2.equals(bundle.opt("schema"))) throw new IOException("Invalid bundle");
+    return uploadSnapshot(bundle, device, "");
+  }
+
+  Manifest uploadSnapshot(JSONObject bundle, String device, String node) throws IOException {
+    if (!LumaLinkProtocol.SCHEMA_BUNDLE_V2.equals(bundle.opt("schema")) || bundle.optJSONArray("environments") == null)
+      throw new IOException("Invalid bundle");
     byte[] index = request("GET", INDEX, EMPTY, true);
+    String condition = index == null ? "*" : pointerEtag;
+    Manifest old = index == null ? null : Manifest.decode(index);
     JSONObject pool = sealedPool(bundle);
     if (index != null) {
       // An unknown format, stale manifest or wrong passphrase must never erase an existing backup.
-      pool = sealedPool(downloadAndVerifySnapshot(Manifest.decode(index)));
+      pool = sealedPool(downloadAndVerifySnapshot(old));
     } else if (request("GET", SNAPSHOT, EMPTY, true) != null) {
       throw new IOException("Incomplete remote snapshot");
     }
     try {
-      JSONObject outgoing = new JSONObject(bundle.toString());
+      JSONObject outgoing = new JSONObject();
+      for (Iterator<String> keys = bundle.keys(); keys.hasNext();) {
+        String key = keys.next();
+        outgoing.put(key, bundle.get(key));
+      }
       outgoing.put("aiQuotaPool", pool);
       bundle = outgoing;
     } catch (JSONException invalid) { throw new IOException("Invalid bundle"); }
-    byte[] plain = bundle.toString().getBytes(UTF_8);
-    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-    try (GZIPOutputStream gzip = new GZIPOutputStream(buffer)) {
-      if (plain.length > LIMIT) throw new IOException("Bundle too large");
-      gzip.write(plain);
-    } finally { Arrays.fill(plain, (byte) 0); }
-    byte[] compressed = buffer.toByteArray();
-    char[] pass = config.passphrase.toCharArray();
+    byte[] compressed = BundleLimits.compress(bundle.toString());
     byte[] encrypted;
-    try { encrypted = AgeV1Codec.encryptWithPassphrase(compressed, pass); }
-    finally {
-      Arrays.fill(pass, '\0');
-      Arrays.fill(compressed, (byte) 0);
-    }
-    Manifest info = new Manifest(System.currentTimeMillis(), device, sha256(encrypted), encrypted.length);
+    try { encrypted = AgeV1Codec.encryptWithPassphrase(compressed, config.passphrase); }
+    finally { Arrays.fill(compressed, (byte) 0); }
+    Manifest info = Manifest.prepare(bundle, device, node, encrypted, old);
     if (!s3) {
       for (int i = 1; i < prefix.length(); i++) {
         if (prefix.charAt(i) != '/') continue;
@@ -364,29 +438,68 @@ final class CloudSyncClient {
         }
         throw new IOException("DAV " + status);
       }
+      for (String sub : List.of("snapshots/", "manifests/")) {
+        int status = dav("MKCOL", prefix + sub);
+        if (status != 201 && status != 405 && !List.of(200, 207).contains(dav("PROPFIND", prefix + sub)))
+          throw new IOException("DAV " + status);
+      }
     }
-    if (!Arrays.equals(index, request("GET", INDEX, EMPTY, true)))
-      throw new IOException("Snapshot changed during upload");
-    request("PUT", SNAPSHOT, encrypted, false);
-    request("PUT", INDEX, info.encode(), false);
+    // Immutable uploads first. The pointer is the only publication point.
+    request("PUT", info.snapshotPath, encrypted, false, "*");
+    verify(info, request("GET", info.snapshotPath, EMPTY, false));
+    byte[] raw = info.encode();
+    request("PUT", info.manifestPath, raw, false, "*");
+    if (!Arrays.equals(raw, request("GET", info.manifestPath, EMPTY, false)))
+      throw new IOException("Archive verification failed");
+    if (!Arrays.equals(index, request("GET", INDEX, EMPTY, true))) throw new Conflict();
+    try {
+      request("PUT", INDEX, raw, false, condition);
+    } catch (Conflict conflict) {
+      throw conflict;
+    } catch (IOException uncertain) {
+      if (!Arrays.equals(raw, request("GET", INDEX, EMPTY, false))) throw uncertain;
+      return info;
+    }
+    if (!Arrays.equals(raw, request("GET", INDEX, EMPTY, false))) throw new Conflict();
+    // As on desktop, retain every immutable generation until a cross-writer lease exists.
     return info;
   }
 
   JSONObject downloadAndVerifySnapshot() throws IOException {
-    return downloadAndVerifySnapshot(Manifest.decode(request("GET", INDEX, EMPTY, false)));
+    recoveredPrevious = false;
+    Manifest current = Manifest.decode(request("GET", INDEX, EMPTY, false));
+    byte[] bytes;
+    try {
+      bytes = verified(current);
+    } catch (IOException failed) {
+      if (current.previous == null) throw failed;
+      current = current.previous;
+      bytes = verified(current);
+      recoveredPrevious = true;
+    }
+    return open(current, bytes);
   }
 
-  private JSONObject downloadAndVerifySnapshot(Manifest info) throws IOException {
-    byte[] encrypted = request("GET", SNAPSHOT, EMPTY, false);
+  private byte[] verified(Manifest info) throws IOException {
+    byte[] bytes = request("GET", info.snapshotPath, EMPTY, false);
+    verify(info, bytes);
+    return bytes;
+  }
+
+  private static void verify(Manifest info, byte[] encrypted) throws IOException {
     if (encrypted.length != info.sizeBytes || !sha256(encrypted).equals(info.snapshotSha256)) {
       throw new IOException("SHA-256 mismatch");
     }
-    char[] pass = config.passphrase.toCharArray();
-    byte[] compressed;
-    try { compressed = AgeV1Codec.decryptWithPassphrase(encrypted, pass); }
-    finally { Arrays.fill(pass, '\0'); }
-    try (GZIPInputStream gz = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
-      byte[] raw = J.read(gz, LIMIT);
+  }
+
+  private JSONObject downloadAndVerifySnapshot(Manifest info) throws IOException {
+    return open(info, verified(info));
+  }
+
+  private JSONObject open(Manifest info, byte[] encrypted) throws IOException {
+    byte[] compressed = AgeV1Codec.decryptWithPassphrase(encrypted, config.passphrase);
+    try {
+      byte[] raw = BundleLimits.expand(compressed);
       try {
         JSONObject bundle = parse(raw);
         if (!LumaLinkProtocol.SCHEMA_BUNDLE_V2.equals(bundle.opt("schema"))

@@ -87,6 +87,12 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\CloudSyncClient.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\AgeV1Codec.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LumaLinkProtocol.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\BundleLimits.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\SensitiveBytes.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\CookieCapture.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\SessionSnapshot.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\RestorePlan.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkOperations.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\KeepAlivePolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LinkRetry.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\ProxySessions.java" `
@@ -104,6 +110,8 @@ try {
         "$RepoRoot\tests\browser-runtime\Phase5LinkTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase4EventsAndAiQuotaTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase2SyncProtocolTest.java" `
+        "$RepoRoot\tests\browser-runtime\Wave2IntegrityTest.java" `
+        "$RepoRoot\tests\browser-runtime\Wave2CloudTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase3SyncCloudTest.java"
     if ($LASTEXITCODE -ne 0) { throw "javac 失败 ($LASTEXITCODE)" }
 
@@ -121,6 +129,8 @@ try {
         'local.pocketchat.Phase4EventsAndAiQuotaTest',
         'local.pocketchat.Phase2SyncProtocolTest',
         'local.pocketchat.Phase3SyncCloudTest',
+        'local.pocketchat.Wave2IntegrityTest',
+        'local.pocketchat.Wave2CloudTest',
         'local.pocketchat.AppearanceColorsTest',
         'local.pocketchat.AppearancePaletteTest'
     )) {

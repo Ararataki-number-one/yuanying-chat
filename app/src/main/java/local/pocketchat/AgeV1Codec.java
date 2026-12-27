@@ -148,6 +148,7 @@ final class AgeV1Codec {
   /** Encrypts plaintext using an {@code age v1} {@code scrypt} passphrase stanza with explicit work factor (log2 N). */
   static byte[] encryptWithPassphrase(byte[] plaintext, char[] passphrase, int workFactor) throws IOException {
     if (plaintext == null) throw new IOException("Plaintext is null");
+    BundleLimits.Layer.GZIP.check(plaintext.length);
     if (passphrase == null || passphrase.length == 0) throw new IOException("Passphrase must not be empty");
     if (workFactor < MIN_SCRYPT_WORK_FACTOR || workFactor > MAX_SCRYPT_WORK_FACTOR) {
       throw new IOException("Unsupported scrypt work factor: " + workFactor);
@@ -179,6 +180,7 @@ final class AgeV1Codec {
   /** Encrypts plaintext for one or more {@code age1...} X25519 recipients. */
   static byte[] encryptWithX25519Recipients(byte[] plaintext, List<String> recipients) throws IOException {
     if (plaintext == null) throw new IOException("Plaintext is null");
+    BundleLimits.Layer.GZIP.check(plaintext.length);
     if (recipients == null || recipients.isEmpty()) throw new IOException("At least one X25519 recipient is required");
     byte[] fileKey = new byte[FILE_KEY_SIZE];
     try {
@@ -305,7 +307,9 @@ final class AgeV1Codec {
   }
 
   /** Wraps binary age v1 bytes into standard ASCII Armor ({@code -----BEGIN AGE ENCRYPTED FILE-----}). */
-  static String armor(byte[] binaryAge) {
+  static String armor(byte[] binaryAge) throws IOException {
+    long encoded = ((binaryAge.length + 2L) / 3) * 4;
+    BundleLimits.Layer.CIPHERTEXT.check(ARMOR_BEGIN.length() + ARMOR_END.length() + 2L + encoded + (encoded + 63) / 64);
     String b64 = Base64.getEncoder().encodeToString(binaryAge);
     StringBuilder sb = new StringBuilder(ARMOR_BEGIN.length() + ARMOR_END.length() + b64.length() + (b64.length() / 64) + 16);
     sb.append(ARMOR_BEGIN).append('\n');
@@ -383,6 +387,8 @@ final class AgeV1Codec {
     byte[] payloadKey = hkdfSha256(fileKey, streamNonce, PAYLOAD_INFO, 32);
 
     try {
+      long chunks = Math.max(1, (plaintext.length + STREAM_CHUNK_SIZE - 1L) / STREAM_CHUNK_SIZE);
+      BundleLimits.Layer.CIPHERTEXT.check(withoutMac.length + 45L + 16 + plaintext.length + chunks * TAG_SIZE);
       ByteArrayOutputStream out = new ByteArrayOutputStream(withoutMac.length + 64 + plaintext.length + 64);
       out.write(withoutMac);
       out.write(' ');
@@ -402,7 +408,8 @@ final class AgeV1Codec {
           boolean isFinal = (offset + take) == plaintext.length;
           fillStreamNonce(chunkNonce, chunkIndex, isFinal);
           byte[] chunk = Arrays.copyOfRange(plaintext, offset, offset + take);
-          out.write(chacha20Poly1305Encrypt(payloadKey, chunkNonce, chunk));
+          try { out.write(chacha20Poly1305Encrypt(payloadKey, chunkNonce, chunk)); }
+          finally { Arrays.fill(chunk, (byte) 0); }
           offset += take;
           chunkIndex++;
         }
@@ -493,7 +500,7 @@ final class AgeV1Codec {
     byte[] payloadKey = hkdfSha256(fileKey, streamNonce, PAYLOAD_INFO, 32);
     int pos = payloadOffset + 16;
     int maxCipherChunk = STREAM_CHUNK_SIZE + TAG_SIZE;
-    ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, data.length - pos));
+    BundleLimits.Buffer out = new BundleLimits.Buffer(BundleLimits.Layer.GZIP);
     byte[] chunkNonce = new byte[12];
     long chunkIndex = 0;
 
@@ -510,17 +517,19 @@ final class AgeV1Codec {
         fillStreamNonce(chunkNonce, chunkIndex, isFinal);
         byte[] cipherChunk = Arrays.copyOfRange(data, pos, pos + take);
         byte[] plainChunk = chacha20Poly1305Decrypt(payloadKey, chunkNonce, cipherChunk);
-        out.write(plainChunk);
+        try { out.write(plainChunk); } finally { Arrays.fill(plainChunk, (byte) 0); }
         pos += take;
         chunkIndex++;
       }
-      return out.toByteArray();
+      return out.copy();
     } finally {
+      out.close();
       Arrays.fill(payloadKey, (byte) 0);
     }
   }
 
   private static byte[] unwrapArmorIfNeeded(byte[] input) throws IOException {
+    BundleLimits.Layer.CIPHERTEXT.check(input.length);
     if (startsWith(input, VERSION_PREFIX_BYTES)) return input;
     String text = new String(input, StandardCharsets.US_ASCII).trim();
     if (!text.startsWith(ARMOR_BEGIN) || !text.endsWith(ARMOR_END)) {
@@ -997,7 +1006,7 @@ final class AgeV1Codec {
     return acc == 0;
   }
 
-  private static byte[] charsToUtf8(char[] chars) {
+  static byte[] charsToUtf8(char[] chars) {
     java.nio.ByteBuffer bb = StandardCharsets.UTF_8.encode(java.nio.CharBuffer.wrap(chars));
     byte[] out = new byte[bb.remaining()];
     bb.get(out);

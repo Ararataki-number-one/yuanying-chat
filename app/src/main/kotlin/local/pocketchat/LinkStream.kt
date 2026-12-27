@@ -30,7 +30,9 @@ internal object LinkStream {
 
     private val clients = ConcurrentHashMap<String, Job>()
     private val servers = ConcurrentHashMap<String, Job>()
-    private val connected = ConcurrentHashMap.newKeySet<String>()
+    private val connected = ConcurrentHashMap<String, Long>()
+    private val generations = java.util.concurrent.atomic.AtomicLong()
+    private val quotaRequests = ConcurrentHashMap<String, LinkOperations.PendingQuotaRefresh>()
     private val autoFailed = ConcurrentHashMap.newKeySet<String>()
     @JvmStatic fun autoPullFailed(node: String) = autoFailed.contains(node)
     private val receiving = ConcurrentHashMap.newKeySet<String>()
@@ -41,7 +43,7 @@ internal object LinkStream {
     private val outgoing = mutableMapOf<String, Channel<JSONObject>>()
     @Volatile private var active = false
 
-    @JvmStatic fun connected(node: String) = connected.contains(node)
+    @JvmStatic fun connected(node: String) = connected.containsKey(node)
     @JvmStatic fun quota(node: String) = quota[node]
 
     @JvmStatic @Synchronized fun reconcile(context: Context, enabled: Boolean) {
@@ -64,7 +66,6 @@ internal object LinkStream {
 
     suspend fun reconnect(app: Context, node: String) {
         clients.remove(node)?.cancelAndJoin()
-        connected.remove(node)
         // Request path refresh before opening the replacement subscription and RPC.
         withTimeoutOrNull(5_000L) { LumaLinkNode.notifyNetworkChanged()?.join() }
         synchronized(this) {
@@ -72,7 +73,8 @@ internal object LinkStream {
         }
     }
 
-    @JvmStatic fun forget(node: String) {
+    @JvmStatic @Synchronized fun forget(node: String) {
+        quotaRequests.remove(node)
         clients.remove(node)?.cancel()
         servers.remove(node)?.cancel()
         connected.remove(node)
@@ -153,6 +155,7 @@ internal object LinkStream {
         val seen = linkedSetOf<String>()
         var attempt = 0
         while (active && currentCoroutineContext().isActive && LumaLinkStore.isTrusted(app, node)) {
+            val generation = generations.incrementAndGet()
             try {
                 val currentPeer = LumaLinkStore.findPeer(app,node) ?: return
                 val ep = LumaLinkNode.ensureStarted(app)
@@ -167,7 +170,8 @@ internal object LinkStream {
                             readJsonFrame(stream)
                         }
                         if (!ack.optBoolean("ok") || ack.optInt("heartbeatSec") != 25 || ack.optLong("serverNowMs") <= 0) error("handshake")
-                        connected.add(node)
+                        currentCoroutineContext().ensureActive()
+                        LinkOperations.acknowledge(connected, node, generation)
                         Log.i(TAG, "events client subscribed")
                         LumaLinkManager.notifyListeners()
                         attempt = 0
@@ -200,7 +204,7 @@ internal object LinkStream {
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
             } finally {
-                if (connected.remove(node)) LumaLinkManager.notifyListeners()
+                if (LinkOperations.release(connected, node, generation)) LumaLinkManager.notifyListeners()
             }
             delay(LinkRetry.delayMillis(attempt))
             attempt = minOf(5, attempt + 1)
@@ -261,22 +265,28 @@ internal object LinkStream {
     }
 
     fun refreshQuota(app: Context, node: String, probe: Boolean = false, completed: (Boolean) -> Unit = {}) {
-        val key = node + "quota"
-        if (!fetching.add(key)) {
-            pending.add(key)
-            completed(false)
-            return
-        }
+        val pending = quotaRequests.computeIfAbsent(node) { LinkOperations.PendingQuotaRefresh() }
+        if (!pending.offer(probe) { completed(it) }) return
         scope.launch {
-            val ok = runCatching {
-                val peer = LumaLinkStore.findPeer(app,node) ?: error("unpaired")
-                val response = LumaLinkNode.rpcCall(app,peer,LumaLinkProtocol.METHOD_QUOTA,J.obj("refresh",probe))
-                if (!response.optBoolean("ok") || !LumaLinkStore.isTrusted(app,node)) error("offline")
-                quota[node] = LinkEvents.Quota(response.getJSONObject("result"))
-            }.isSuccess
-            fetching.remove(key)
-            if (pending.remove(key) && active) refreshQuota(app,node)
-            withContext(Dispatchers.Main) { completed(ok); LumaLinkManager.notifyListeners() }
+            var requireProbe = probe
+            while (true) {
+                val ok = runCatching {
+                    val peer = LumaLinkStore.findPeer(app,node) ?: error("unpaired")
+                    val response = LumaLinkNode.rpcCall(app,peer,LumaLinkProtocol.METHOD_QUOTA,J.obj("refresh",requireProbe))
+                    if (!response.optBoolean("ok") || quotaRequests[node] !== pending || !LumaLinkStore.isTrusted(app,node))
+                        error("offline")
+                    quota[node] = LinkEvents.Quota(response.getJSONObject("result"))
+                }.isSuccess
+                val ready = pending.finish()
+                if (ready != null) {
+                    withContext(Dispatchers.Main) {
+                        ready.forEach { waiter -> try { waiter.accept(ok) } catch (_: RuntimeException) {} }
+                        LumaLinkManager.notifyListeners()
+                    }
+                    break
+                }
+                requireProbe = true
+            }
         }
     }
 

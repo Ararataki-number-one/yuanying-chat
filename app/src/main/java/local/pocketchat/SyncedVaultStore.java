@@ -37,7 +37,8 @@ final class SyncedVaultStore {
         List<LumaLinkProtocol.SyncVaultEntry> out = new ArrayList<>(arr.length());
         for (int i = 0; i < arr.length(); i++) {
           LumaLinkProtocol.SyncVaultEntry e = LumaLinkProtocol.SyncVaultEntry.fromJson(arr.optJSONObject(i));
-          if (e != null) out.add(e);
+          if (e == null || arr.getJSONObject(i).optString("id", "").trim().isEmpty()) throw new IOException("同步账号库记录无效");
+          out.add(e);
         }
         return out;
       } catch (IOException ioe) {
@@ -126,21 +127,14 @@ final class SyncedVaultStore {
 
   private static void saveLocked(Context global, List<LumaLinkProtocol.SyncVaultEntry> entries) throws IOException {
     SecretStore store = new SecretStore(global);
-    try {
-      byte[] prev = store.get(SLOT_KEY);
-      if (prev != null && prev.length > 0) {
-        store.put(BACKUP_KEY, prev);
-        Arrays.fill(prev, (byte) 0);
+    try (SensitiveBytes prev = new SensitiveBytes(store.get(SLOT_KEY))) {
+      if (prev.bytes != null && prev.bytes.length > 0) store.put(BACKUP_KEY, prev.bytes);
+      try (SensitiveBytes next = new SensitiveBytes(toJsonArray(entries).toString().getBytes(StandardCharsets.UTF_8))) {
+        store.put(SLOT_KEY, next.bytes);
       }
-    } catch (Exception ignored) {}
-    byte[] raw = toJsonArray(entries).toString().getBytes(StandardCharsets.UTF_8);
-    try {
-      store.put(SLOT_KEY, raw);
       CloudSyncManager.changed(global);
     } catch (Exception e) {
       throw new IOException("无法保存同步账号库", e);
-    } finally {
-      Arrays.fill(raw, (byte) 0);
     }
   }
 }

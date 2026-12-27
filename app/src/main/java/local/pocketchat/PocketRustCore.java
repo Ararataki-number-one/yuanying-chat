@@ -131,10 +131,20 @@ final class PocketRustCore {
     return invoke(() -> nativeEvaluateFingerprintSelfCheck(profile, observed), JSONObject.class);
   }
 
+  // JNI String ABI is fixed. Convert only at the call boundary and never cache.
+  static String sealBundleV2(String json, char[] password) throws IOException {
+    return sealBundleV2(json, new String(password));
+  }
+
   static String sealBundleV2(String json, String passphrase) throws IOException {
     String sealed = invoke(() -> nativeSealBundleV2(json, passphrase), String.class);
     if (sealed == null || !sealed.startsWith("PCENV.v2.")) throw new IOException("无法加密 PCENV.v2 迁移包");
     return sealed;
+  }
+
+  // JNI String ABI is fixed. Convert only at the call boundary and never cache.
+  static String openBundleV2(String sealed, char[] password) throws IOException {
+    return openBundleV2(sealed, new String(password));
   }
 
   static String openBundleV2(String sealed, String passphrase) throws IOException {
@@ -151,24 +161,61 @@ final class PocketRustCore {
     return invoke(() -> nativeCheckAdblockUrl(url), JSONObject.class);
   }
 
+  enum MemoryError { NONE, INVALID_INPUT, STORAGE_UNAVAILABLE, STORAGE_FAILURE, CORE_ERROR }
+  static final class MemoryResult<T> {
+    final T value;
+    final MemoryError error;
+    MemoryResult(T value, MemoryError error) { this.value = value; this.error = error; }
+    boolean retryable() { return error == MemoryError.STORAGE_UNAVAILABLE; }
+  }
+
+  static <T> MemoryResult<T> decodeMemory(String raw, Class<T> type) {
+    try {
+      JSONObject result = new JSONObject(raw);
+      if (Boolean.TRUE.equals(result.opt("ok")) && type.isInstance(result.opt("data")))
+        return new MemoryResult<>(type.cast(result.opt("data")), MemoryError.NONE);
+      switch (result.optString("error")) {
+        case "invalid_input": return new MemoryResult<>(null, MemoryError.INVALID_INPUT);
+        case "storage_unavailable":
+          if (result.optBoolean("retryable")) return new MemoryResult<>(null, MemoryError.STORAGE_UNAVAILABLE);
+          break;
+        case "storage_failure": return new MemoryResult<>(null, MemoryError.STORAGE_FAILURE);
+      }
+    } catch (Exception ignored) {}
+    return new MemoryResult<>(null, MemoryError.CORE_ERROR);
+  }
+
+  private static <T> MemoryResult<T> memory(Call call, Class<T> type, java.util.function.Supplier<T> fallback) {
+    try {
+      if (isNativeActive()) return decodeMemory(call.run(), type);
+      T value = fallback.get();
+      return new MemoryResult<>(value, value == null ? MemoryError.CORE_ERROR : MemoryError.NONE);
+    } catch (LinkageError incompatible) { Library.active = false; }
+    catch (RuntimeException ignored) {}
+    return new MemoryResult<>(null, MemoryError.CORE_ERROR);
+  }
+
   static boolean memoryUpsert(String db, String item) {
-    if (!isNativeActive()) return MemoryFallback.upsert(db, item);
-    return Boolean.TRUE.equals(invoke(() -> nativeMemoryUpsert(db, item), Boolean.class));
+    return Boolean.TRUE.equals(memory(() -> nativeMemoryUpsert(db,item), Boolean.class,
+        () -> MemoryFallback.upsert(db,item)).value);
+  }
+
+  static MemoryResult<JSONArray> searchResult(String db, String env, String kind, String query, int limit) {
+    return memory(() -> nativeMemorySearch(db,env,kind,query,limit), JSONArray.class,
+        () -> MemoryFallback.search(db,env,kind,query,limit));
   }
 
   static JSONArray memorySearch(String db, String env, String kind, String query, int limit) {
-    if (!isNativeActive()) return MemoryFallback.search(db, env, kind, query, limit);
-    return invoke(() -> nativeMemorySearch(db, env, kind, query, limit), JSONArray.class);
+    return searchResult(db,env,kind,query,limit).value;
   }
 
   static boolean memoryDelete(String db, String id) {
-    if (!isNativeActive()) return MemoryFallback.delete(db, id);
-    return Boolean.TRUE.equals(invoke(() -> nativeMemoryDelete(db, id), Boolean.class));
+    return Boolean.TRUE.equals(memory(() -> nativeMemoryDelete(db,id), Boolean.class,
+        () -> MemoryFallback.delete(db,id)).value);
   }
 
   static JSONObject memoryStats(String db, String env) {
-    if (!isNativeActive()) return MemoryFallback.stats(db, env);
-    return invoke(() -> nativeMemoryStats(db, env), JSONObject.class);
+    return memory(() -> nativeMemoryStats(db,env), JSONObject.class, () -> MemoryFallback.stats(db,env)).value;
   }
 
   static void clearFallbackMemory(String db) {

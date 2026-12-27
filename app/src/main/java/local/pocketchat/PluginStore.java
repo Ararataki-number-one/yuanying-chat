@@ -220,7 +220,16 @@ final class PluginStore {
   private final File rootDir;
   private final File registryFile;
 
-  PluginStore(File rootDir) {
+  interface Fault { void check(String step) throws IOException; }
+  private final Fault fault;
+  private byte[] expectedRegistry;
+  private boolean damaged;
+  private static final Object COMMIT = new Object();
+
+  PluginStore(File rootDir) { this(rootDir, step -> {}); }
+
+  PluginStore(File rootDir, Fault fault) {
+    this.fault = fault;
     this.rootDir = rootDir;
     this.registryFile = new File(rootDir, REGISTRY_FILE);
   }
@@ -237,10 +246,10 @@ final class PluginStore {
     PluginManifest manifest = PluginManifest.parsePackage(rawBytes);
     ensureRootDir();
 
-    File target = packageFile(manifest.id);
-    atomicWrite(target, rawBytes);
-
     RegistrySnapshot snap = readRegistryLocked();
+    File target = versioned(manifest.id, verifiedSha);
+    atomicWrite(target, rawBytes);
+    fault.check("package");
     List<Record> records = snap.records;
     Record existing = null;
     int existingPos = -1;
@@ -306,7 +315,7 @@ final class PluginStore {
     List<InstalledPlugin> result = new ArrayList<>(records.size());
     for (Record rec : records) {
       try {
-        File pkg = packageFile(rec.id);
+        File pkg = resolve(rec);
         if (!pkg.isFile()) continue;
         byte[] bytes = readAllBytes(pkg, PluginManifest.MAX_PACKAGE_BYTES);
         if (!rec.sha256.isEmpty()) {
@@ -452,13 +461,7 @@ final class PluginStore {
         removed = true;
       }
     }
-    File pkg = packageFile(id);
-    if (pkg.exists()) {
-      if (!pkg.delete()) {
-        throw new IOException("无法删除模块文件：" + id);
-      }
-      removed = true;
-    }
+    // Old packages remain reachable from the recovery registry.
     if (removed) {
       writeRegistryLocked(snap.header, records);
     }
@@ -481,27 +484,66 @@ final class PluginStore {
     }
   }
 
-  private RegistrySnapshot readRegistryLocked() {
-    if (!registryFile.isFile()) return new RegistrySnapshot(new WorkspaceHeader("", ""), new ArrayList<>());
+  private File versioned(String id, String hash) throws IOException {
+    if (!PluginManifest.validId(id) || !hash.matches("[a-f0-9]{64}")) throw new IOException("Invalid plugin");
+    return new File(rootDir, id + "-" + hash + ".pcplugin");
+  }
+
+  private File resolve(Record record) throws IOException {
+    File version = versioned(record.id, record.sha256);
+    return version.isFile() ? version : packageFile(record.id);
+  }
+
+  enum RegistryState { EMPTY, CURRENT, RECOVERED, CORRUPT }
+  private RegistryState state;
+  synchronized RegistryState registryState() { readRegistryLocked(); return state; }
+  private File backup() { return new File(rootDir, "registry.previous.json"); }
+
+  private RegistrySnapshot decode(byte[] raw) throws IOException {
     try {
-      byte[] raw = readAllBytes(registryFile, PluginManifest.MAX_CATALOG_BYTES);
       JSONObject root = new JSONObject(new String(raw, StandardCharsets.UTF_8));
-      WorkspaceHeader header = new WorkspaceHeader(
-          root.optString("workspaceTitle", ""),
+      if (root.getInt("schemaVersion") != PluginManifest.SCHEMA_VERSION) throw new IOException();
+      WorkspaceHeader header = new WorkspaceHeader(root.optString("workspaceTitle", ""),
           root.optString("workspaceSubtitle", ""));
-      JSONArray arr = root.optJSONArray("records");
-      List<Record> list = new ArrayList<>();
-      if (arr != null) {
-        for (int i = 0; i < arr.length(); i++) {
-          Record rec = Record.fromJson(arr.optJSONObject(i));
-          if (rec != null) list.add(rec);
-        }
-        list.sort(Comparator.comparingInt(r -> r.orderIndex));
+      JSONArray arr = root.getJSONArray("records");
+      List<Record> records = new ArrayList<>();
+      java.util.Set<String> ids = new java.util.HashSet<>();
+      for (int i = 0; i < arr.length(); i++) {
+        Record rec = Record.fromJson(arr.getJSONObject(i));
+        if (rec == null || !ids.add(rec.id)) throw new IOException();
+        byte[] bytes = readAllBytes(resolve(rec), PluginManifest.MAX_PACKAGE_BYTES);
+        if (!Sha256.hash(bytes).equals(rec.sha256) || !rec.id.equals(PluginManifest.parsePackage(bytes).id))
+          throw new IOException("Invalid package");
+        records.add(rec);
       }
-      return new RegistrySnapshot(header, list);
-    } catch (Exception ignored) {
-      return new RegistrySnapshot(new WorkspaceHeader("", ""), new ArrayList<>());
+      records.sort(Comparator.comparingInt(r -> r.orderIndex));
+      return new RegistrySnapshot(header, records);
+    } catch (Exception failure) { throw new IOException("模块注册表读取失败", failure); }
+  }
+
+  private RegistrySnapshot readRegistryLocked() {
+    expectedRegistry = null;
+    damaged = false;
+    state = RegistryState.EMPTY;
+    if (registryFile.exists() || backup().exists()) {
+      try {
+        if (registryFile.exists()) expectedRegistry = readAllBytes(registryFile, PluginManifest.MAX_CATALOG_BYTES);
+        if (expectedRegistry != null) {
+          RegistrySnapshot current = decode(expectedRegistry);
+          state = RegistryState.CURRENT;
+          return current;
+        }
+      } catch (IOException ignored) { /* Recover only from a complete previous generation. */ }
+      try {
+        RegistrySnapshot previous = decode(readAllBytes(backup(), PluginManifest.MAX_CATALOG_BYTES));
+        state = RegistryState.RECOVERED;
+        return previous;
+      } catch (IOException failed) {
+        state = RegistryState.CORRUPT;
+        damaged = true;
+      }
     }
+    return new RegistrySnapshot(new WorkspaceHeader("", ""), new ArrayList<>());
   }
 
   private void writeRegistryLocked(WorkspaceHeader header, List<Record> records) throws IOException {
@@ -523,7 +565,20 @@ final class PluginStore {
     } catch (JSONException impossible) {
       json = root.toString() + "\n";
     }
-    atomicWrite(registryFile, json.getBytes(StandardCharsets.UTF_8));
+    if (damaged) throw new IOException("模块注册表损坏，已停止写入");
+    byte[] data = json.getBytes(StandardCharsets.UTF_8);
+    if (data.length > PluginManifest.MAX_CATALOG_BYTES) throw new IOException("模块注册表过大");
+    decode(data);
+    fault.check("serialized");
+    synchronized (COMMIT) {
+      try (java.io.RandomAccessFile guard = new java.io.RandomAccessFile(new File(rootDir, ".registry.lock"), "rw");
+           java.nio.channels.FileLock lease = guard.getChannel().lock()) {
+        byte[] current = registryFile.exists() ? readAllBytes(registryFile, PluginManifest.MAX_CATALOG_BYTES) : null;
+        if (!java.util.Arrays.equals(current, expectedRegistry)) throw new IOException("模块已更新，请重试");
+        if (state == RegistryState.CURRENT) atomicWrite(backup(), current);
+        atomicWrite(registryFile, data);
+      }
+    }
   }
 
   private static byte[] readAllBytes(File file, int maxBytes) throws IOException {
@@ -532,26 +587,19 @@ final class PluginStore {
     }
   }
 
-  private static void atomicWrite(File dest, byte[] data) throws IOException {
-    File parent = dest.getParentFile();
-    if (parent != null && !parent.exists() && !parent.mkdirs()) {
-      throw new IOException("无法创建模块写入目录");
-    }
-    File tmp = new File(parent, dest.getName() + ".tmp");
-    try (FileOutputStream out = new FileOutputStream(tmp)) {
-      out.write(data);
-      out.getFD().sync();
-    } catch (IOException error) {
-      tmp.delete();
-      throw error;
-    }
-    if (dest.exists() && !dest.delete()) {
-      tmp.delete();
-      throw new IOException("无法更新模块文件：" + dest.getName());
-    }
-    if (!tmp.renameTo(dest)) {
-      tmp.delete();
-      throw new IOException("无法提交模块文件：" + dest.getName());
-    }
+  private void atomicWrite(File dest, byte[] data) throws IOException {
+    File tmp = File.createTempFile("plugin-", ".tmp", rootDir);
+    try {
+      try (FileOutputStream out = new FileOutputStream(tmp)) {
+        out.write(data);
+        out.getFD().sync();
+      }
+      if (dest.equals(registryFile)) fault.check("synced");
+      if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+      java.nio.file.Files.move(tmp.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+          java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+      if (!java.util.Arrays.equals(data, readAllBytes(dest, data.length))) throw new IOException("模块提交失败");
+      if (dest.equals(registryFile)) fault.check("committed");
+    } finally { java.nio.file.Files.deleteIfExists(tmp.toPath()); }
   }
 }

@@ -322,13 +322,17 @@ final class PluginManager {
     });
   }
 
-  void updateSyncedMemo(String data) {
-    io.execute(() -> {
-      try {
-        store.updateWidgetData(PluginManifest.ID_WIDGET_MEMO, data);
-        notifyChanged();
-      } catch (IOException ignored) {}
-    });
+  List<PluginStore.InstalledPlugin> installedForSync() throws IOException {
+    if (store.registryState() == PluginStore.RegistryState.CORRUPT)
+      throw new IOException("模块注册表无法读取");
+    return store.listInstalled();
+  }
+
+  // Called on the sync worker. The restore cursor may advance only after this write.
+  void updateSyncedMemo(String data) throws IOException {
+    if (!store.updateWidgetData(PluginManifest.ID_WIDGET_MEMO, data))
+      throw new IOException("便签组件已变更");
+    notifyChanged();
   }
 
   void updateWidgetData(String id, String widgetDataJson, Runnable onDone) {

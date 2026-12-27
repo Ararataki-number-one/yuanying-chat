@@ -562,7 +562,7 @@ public final class EnvironmentConfigBackupActivity extends ThemedActivity {
   }
   static boolean validExport(byte[] encrypted){
     return encrypted!=null&&encrypted.length>=EnvironmentConfigBackup.HEADER+17
-        &&encrypted.length<=EnvironmentBundleCodec.MAX_ENCRYPTED_BYTES;
+        &&encrypted.length<=(AgeV1Codec.isAgeV1File(encrypted)?LumaLinkProtocol.MAX_LPENV_CIPHERTEXT_BYTES:EnvironmentBundleCodec.MAX_ENCRYPTED_BYTES);
   }
   @Override protected void onActivityResult(int request,int code,Intent data){
     super.onActivityResult(request,code,data);if((request!=EXPORT&&request!=IMPORT)||picker!=request)return;picker=0;

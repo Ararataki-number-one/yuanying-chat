@@ -33,11 +33,11 @@ final class CloudSyncStore {
 
   void save(Context context) throws Exception {
     byte[] data = J.obj("provider", config.provider, "endpointUrl", config.endpointUrl,
-        "basePath", config.basePath, "passphrase", config.passphrase, "username", config.username,
-        "password", config.password,
+        "basePath", config.basePath, "passphrase", new String(config.passphrase), "username", config.username,
+        "password", new String(config.password),
         "autoSyncEnabled", config.autoSyncEnabled,
         "region", config.region, "bucket", config.bucket,
-        "accessKeyId", config.accessKeyId, "secretAccessKey", config.secretAccessKey,
+        "accessKeyId", config.accessKeyId, "secretAccessKey", new String(config.secretAccessKey),
         "lastSyncAtMs", lastSyncAtMs, "lastDirection", lastDirection, "lastSummary", lastSummary)
         .toString().getBytes(StandardCharsets.UTF_8);
     try { new SecretStore(Profiles.global(context)).put(SLOT, data); }

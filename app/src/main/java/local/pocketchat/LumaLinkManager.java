@@ -235,21 +235,31 @@ final class LumaLinkManager {
 
   /** Pushes updated cookies & tabs back to PC via {@code env.push} while guaranteeing {@code fingerprints.desktop} is untouched. */
   static void pushEnvToPc(Context context, String syncUuid, boolean handoff, ResultCallback<String> callback) {
+    push(context, syncUuid, handoff, null, callback);
+  }
+
+  static void pushCommitted(Context context, String uuid, SessionSnapshot.Committed saved, ResultCallback<String> callback) {
+    push(context, uuid, false, saved, callback);
+  }
+
+  private static void push(Context context, String syncUuid, boolean handoff, SessionSnapshot.Committed saved,
+      ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
     submit(RPC, callback, () -> {
-      SyncedEnvironmentCatalog catalog = SyncedEnvironmentCatalog.get(app);
-      SyncedEnvironmentCatalog.Record rec = catalog.find(syncUuid);
-      JSONObject payload = catalog.loadPayload(syncUuid);
-      if (rec == null || payload == null) {
-        deliver(callback, false, "", "暂无可回传的环境数据");
-        return;
-      }
-      LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, rec.peerNodeId);
-      if (peer == null) {
-        deliver(callback, false, "", "尚未配对目标电脑");
-        return;
-      }
       try {
+        SyncedEnvironmentCatalog catalog = SyncedEnvironmentCatalog.get(app);
+        SyncedEnvironmentCatalog.Record rec = catalog.find(syncUuid);
+        JSONObject payload = saved == null ? catalog.loadPayload(syncUuid) : new JSONObject(saved.json);
+        if (rec == null || payload == null || !syncUuid.equals(payload.optString("syncUuid"))
+            || (saved != null && (!saved.peer.equals(rec.peerNodeId) || saved.revision != payload.optLong("revision")))) {
+          deliver(callback, false, "", "暂无可回传的环境数据");
+          return;
+        }
+        LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, rec.peerNodeId);
+        if (peer == null) {
+          deliver(callback, false, "", "尚未配对目标电脑");
+          return;
+        }
         JSONObject resp = LumaLinkNode.rpcCallBlocking(
             app, peer, LumaLinkProtocol.METHOD_ENV_PUSH,
             J.obj("syncUuid", syncUuid, "handoff", handoff, "payload", payload));
@@ -258,7 +268,7 @@ final class LumaLinkManager {
           throw new IOException(err != null ? err.optString("message", "回传失败") : "回传失败");
         }
         notifyListeners();
-        deliver(callback, true, "", "已加密回传最新 Cookie 与标签到「" + peer.name + "」");
+        deliver(callback, true, "", (saved == null ? "已回传本地缓存到「" : "已回传实时 Cookie 与标签到「") + peer.name + "」");
       } catch (Exception e) {
         notifyListeners();
         deliver(callback, false, "", e.getMessage() == null ? "电脑离线，更改已保存在本机" : e.getMessage());

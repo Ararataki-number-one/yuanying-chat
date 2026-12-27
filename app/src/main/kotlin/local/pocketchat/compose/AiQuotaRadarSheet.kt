@@ -65,10 +65,13 @@ internal object AiQuotaRadarSheet {
         var busy by remember { mutableStateOf(false) }
         var note by remember { mutableStateOf("") }
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        var automatic by remember(node) { mutableStateOf(false) }
         fun fetch(probe: Boolean) {
-            if (busy) return
+            if (busy && !(probe && automatic)) return
+            automatic = !probe
             busy = true
             LinkStream.refreshQuota(app, node, probe) { ok ->
+                automatic = false
                 busy = false
                 note = if (ok) "" else "请确认电脑在线并升级至 LumaBrowse 3.5.0"
             }
@@ -113,7 +116,7 @@ internal object AiQuotaRadarSheet {
             val hasNext = quota != null && quota.accounts.any { it.id != quota.activeAccountId && it.availableAt(now) }
             PocketLinkPrimaryButton("切到下一个满血号", { change("next_ready") }, Modifier.fillMaxWidth(), enabled = !busy && hasNext)
             PocketLinkSecondaryButton("检测全部额度", { fetch(true) }, Modifier.fillMaxWidth(),
-                enabled = !busy && (quota == null || quota.accounts.isEmpty() || quota.accounts.any { it.enabled && !it.providerLimited(now) }))
+                enabled = (!busy || automatic) && (quota == null || quota.accounts.isEmpty() || quota.accounts.any { it.enabled && !it.providerLimited(now) }))
         }
         if (quota == null) return
         val choices = listOf("priority" to "优先级", "round_robin" to "轮询", "highest_quota" to "最高余量")

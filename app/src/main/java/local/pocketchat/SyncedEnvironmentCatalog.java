@@ -33,7 +33,7 @@ import org.json.JSONObject;
  */
 final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   private static final String DB_NAME = "synced-environments.db";
-  private static final int DB_VERSION = 1;
+  private static final int DB_VERSION = 2;
   private static final String TABLE = "synced_envs";
   private static final int DEFAULT_LRU_CACHE_LIMIT = 24;
 
@@ -152,12 +152,14 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
         + "vault_count INTEGER NOT NULL DEFAULT 0,"
         + "open_tab_count INTEGER NOT NULL DEFAULT 0,"
         + "handed_off INTEGER NOT NULL DEFAULT 0,"
+        + "payload_state TEXT NOT NULL DEFAULT 'summary',"
         + "public_meta_json TEXT NOT NULL DEFAULT '{}'"
         + ")");
   }
 
   @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-    onCreate(db);
+    // v1 had no ownership marker. Missing legacy files block export until a fresh pull.
+    if (oldVersion < 2) db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN payload_state TEXT NOT NULL DEFAULT 'legacy'");
   }
 
   /** Returns a filesystem-safe Cefrium profile directory name strictly isolated under {@code profile-pc-*}. */
@@ -237,7 +239,8 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       cv.put("vault_count", existing != null ? existing.vaultCount : 0);
       cv.put("open_tab_count", urls != null ? urls.length() : (existing != null ? existing.openTabCount : 0));
       cv.put("handed_off", existing != null && existing.handedOff ? 1 : 0);
-      getWritableDatabase().insertWithOnConflict(TABLE, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+      cv.put("payload_state", payloadState(uuid));
+      replace(cv);
     }
   }
 
@@ -253,10 +256,8 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   void mergeCloudPayload(JSONObject payload) throws IOException {
     String uuid = payload.optString("syncUuid", "");
     synchronized (lock) {
-      JSONObject local = loadPayload(uuid);
-      if (local != null && (local.optLong("revision") > payload.optLong("revision")
-          || (local.optLong("revision") == payload.optLong("revision")
-          && local.optLong("updatedAtMs") >= payload.optLong("updatedAtMs")))) return;
+      JSONObject local = verifiedLocal(uuid);
+      if (!RestorePlan.shouldApply(local, payload)) return;
       Record prev = find(uuid);
       storePayload(payload, prev == null ? "" : prev.peerNodeId, prev != null && prev.pcRunning, true);
     }
@@ -268,15 +269,16 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       // Authoritative full snapshots carry desktop fields. Mobile-only updates inherit them.
       JSONObject fp = rawPayload.optJSONObject("fingerprints");
       JSONObject existingPayload = cloud && fp != null && fp.optJSONObject("desktop") != null
-          ? null : loadPayload(rawPayload.optString("syncUuid", ""));
+          ? null : verifiedLocal(rawPayload.optString("syncUuid", ""));
       JSONObject normalized = LumaLinkProtocol.preserveDesktopFingerprint(existingPayload, rawPayload);
       String uuid = normalized.optString("syncUuid", "").trim();
       Record prev = find(uuid);
 
       // Save full payload (including cookies, vault, proxy creds, desktop 46-item fingerprint) encrypted at rest.
+      String next = nextSlot(uuid);
       byte[] payloadBytes = normalized.toString().getBytes(StandardCharsets.UTF_8);
       try {
-        secrets().put(secretSlotKey(uuid), payloadBytes);
+        secrets().put(next, payloadBytes);
       } catch (Exception e) {
         throw new IOException("无法加密保存电脑同步环境", e);
       } finally {
@@ -326,39 +328,72 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       cv.put("vault_count", vaultArr != null ? vaultArr.length() : 0);
       cv.put("open_tab_count", tabUrls != null ? tabUrls.length() : 0);
       cv.put("handed_off", prev != null && prev.handedOff ? 1 : 0);
-      getWritableDatabase().insertWithOnConflict(TABLE, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+      cv.put("payload_state", next);
+      replace(cv);
       pruneUnpinnedProfilesLocked(DEFAULT_LRU_CACHE_LIMIT);
       CloudSyncManager.changed(appContext);
       return find(uuid);
     }
   }
 
-  /** Loads the decrypted full {@code SyncedEnvPayload} from SecretStore, or null if absent. */
-  JSONObject loadPayload(String syncUuid) {
-    if (syncUuid == null || syncUuid.trim().isEmpty()) return null;
-    synchronized (lock) {
-      String uuid = syncUuid.trim();
-      SecretStore store = secrets();
-      try {
-        byte[] raw = store.get(secretSlotKey(uuid));
-        if (raw == null) raw = store.get(legacySecretSlotKey(uuid));
-        return SyncedPayloadSlots.decodeOwned(uuid, raw);
-      } catch (Exception ignored) {
-        return null;
-      }
+  private void replace(ContentValues values) {
+    if (getWritableDatabase().insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE) < 0)
+      throw new IllegalStateException("环境目录提交失败");
+  }
+
+  private String payloadState(String uuid) {
+    try (Cursor c = getReadableDatabase().query(TABLE, new String[]{"payload_state"}, "sync_uuid=?",
+        new String[]{uuid}, null, null, null)) {
+      return c.moveToFirst() ? c.getString(0) : "summary";
     }
   }
 
-  /** Returns all decrypted payloads for offline {@code .lpenv} batch export. */
-  List<JSONObject> loadAllPayloads() {
+  // SQLite selects one of two sealed files. A failed commit leaves the previous file live.
+  private String nextSlot(String uuid) {
+    String primary = secretSlotKey(uuid);
+    return (primary + "-next").equals(payloadState(uuid)) ? primary : primary + "-next";
+  }
+
+  private SyncedPayloadSlots.PayloadRead readPayload(String uuid, String state) {
+    try {
+      if ("summary".equals(state)) return SyncedPayloadSlots.read(uuid, true, null);
+      String key = secretSlotKey(uuid);
+      boolean legacy = "legacy".equals(state);
+      if (!legacy && !state.equals(key) && !state.equals(key + "-next")) throw new IOException();
+      SecretStore store = secrets();
+      byte[] raw = store.get(legacy ? key : state);
+      if (raw == null && legacy) raw = store.get(legacySecretSlotKey(uuid));
+      return SyncedPayloadSlots.read(uuid, false, raw);
+    } catch (Exception failed) {
+      return new SyncedPayloadSlots.PayloadRead(SyncedPayloadSlots.State.FAILED, null,
+          SyncedPayloadSlots.ErrorCode.STORAGE);
+    }
+  }
+
+  JSONObject verifiedLocal(String uuid) throws IOException {
     synchronized (lock) {
-      List<Record> recs = list();
-      List<JSONObject> out = new ArrayList<>(recs.size());
-      for (Record r : recs) {
-        JSONObject p = loadPayload(r.syncUuid);
-        if (p != null) out.add(p);
+      String state = payloadState(uuid);
+      SyncedPayloadSlots.PayloadRead r = readPayload(uuid, state);
+      if (r.state == SyncedPayloadSlots.State.FAILED || (r.state == SyncedPayloadSlots.State.MISSING && !"legacy".equals(state)))
+        throw new SyncedPayloadSlots.Incomplete(1);
+      return r.value;
+    }
+  }
+
+  JSONObject loadPayload(String syncUuid) {
+    if (syncUuid == null || syncUuid.trim().isEmpty()) return null;
+    try { return verifiedLocal(syncUuid.trim()); }
+    catch (Exception ignored) { return null; }
+  }
+
+  List<JSONObject> loadAllPayloads() throws IOException {
+    synchronized (lock) {
+      List<SyncedPayloadSlots.PayloadRead> reads = new ArrayList<>();
+      try (Cursor c = getReadableDatabase().query(TABLE, new String[]{"sync_uuid","payload_state"},
+          null, null, null, null, "sync_uuid")) {
+        while (c.moveToNext()) reads.add(readPayload(c.getString(0), c.getString(1)));
       }
-      return out;
+      return SyncedPayloadSlots.complete(reads);
     }
   }
 
@@ -378,7 +413,12 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
           }
           net.put("preferPcTunnel", prefer);
           byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
-          try { secrets().put(secretSlotKey(syncUuid.trim()), bytes); } finally { Arrays.fill(bytes, (byte) 0); }
+          try {
+            String slot = nextSlot(syncUuid.trim());
+            secrets().put(slot, bytes);
+            cv.put("payload_state", slot);
+            getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
+          } finally { Arrays.fill(bytes, (byte) 0); }
         } catch (Exception ignored) {}
       }
     }
@@ -405,34 +445,29 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   }
 
   /** Updates cached tabs and cookies in SecretStore without mutating {@code fingerprints.desktop}. */
-  void updateLiveBrowserState(String syncUuid, List<String> openUrls, int activeIndex,
-      List<BrowserCookieCodec.Entry> liveCookies) {
-    if (syncUuid == null || syncUuid.trim().isEmpty()) return;
+  SessionSnapshot.Committed updateLiveBrowserState(SessionSnapshot session, CookieCapture.Success capture)
+      throws IOException {
     synchronized (lock) {
-      JSONObject existing = loadPayload(syncUuid);
-      if (existing == null) return;
-      try {
-        JSONArray urlArr = new JSONArray();
-        if (openUrls != null) {
-          for (String u : openUrls) if (u != null && !u.trim().isEmpty()) urlArr.put(u.trim());
-        }
-        existing.put("tabs", J.obj("activeIndex", Math.max(0, activeIndex), "urls", urlArr));
-        if (liveCookies != null) {
-          existing.put("cookies", LumaLinkProtocol.entriesToSyncCookies(liveCookies));
-        }
-        existing.put("revision", existing.optLong("revision", 1L) + 1L);
-        existing.put("updatedAtMs", System.currentTimeMillis());
-        byte[] bytes = existing.toString().getBytes(StandardCharsets.UTF_8);
-        try { secrets().put(secretSlotKey(syncUuid.trim()), bytes); } finally { Arrays.fill(bytes, (byte) 0); }
-
-        ContentValues cv = new ContentValues();
-        cv.put("revision", existing.optLong("revision", 1L));
-        cv.put("updated_at_ms", existing.optLong("updatedAtMs", System.currentTimeMillis()));
-        cv.put("open_tab_count", urlArr.length());
-        CloudSyncManager.changed(appContext);
-        if (liveCookies != null) cv.put("cookie_count", liveCookies.size());
-        getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
-      } catch (Exception ignored) {}
+      String uuid = session.syncUuid;
+      JSONObject existing = verifiedLocal(uuid);
+      Record owner = find(uuid);
+      if (existing == null || owner == null) throw new IOException("环境载荷不可用");
+      SessionSnapshot.Committed committed = session.apply(existing, capture, owner.peerNodeId);
+      String next = nextSlot(uuid);
+      byte[] bytes = committed.json.getBytes(StandardCharsets.UTF_8);
+      try { secrets().put(next, bytes); }
+      catch (Exception e) { throw new IOException("保存失败", e); }
+      finally { Arrays.fill(bytes, (byte) 0); }
+      ContentValues cv = new ContentValues();
+      cv.put("payload_state", next);
+      cv.put("revision", committed.revision);
+      cv.put("updated_at_ms", existing.optLong("updatedAtMs"));
+      cv.put("open_tab_count", session.tabs.size());
+      if (capture != null) cv.put("cookie_count", capture.entries.size());
+      if (getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{uuid}) != 1)
+        throw new IOException("环境目录提交失败");
+      CloudSyncManager.changed(appContext);
+      return committed;
     }
   }
 
@@ -443,6 +478,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
     synchronized (lock) {
       getWritableDatabase().delete(TABLE, "sync_uuid=?", new String[]{key});
       SecretStore store = secrets();
+      try { store.remove(secretSlotKey(key) + "-next"); } catch (Exception ignored) {}
       try { store.remove(secretSlotKey(key)); } catch (Exception ignored) {}
       try {
         String legacy = legacySecretSlotKey(key);

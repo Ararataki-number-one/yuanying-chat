@@ -47,6 +47,7 @@ internal object CloudSyncComposeSheet {
     @Composable
     private fun Editor(a: Activity, saved: CloudSyncStore?) {
         val config = saved?.config
+        androidx.compose.runtime.DisposableEffect(config) { onDispose { config?.close() } }
         var s3 by remember { mutableStateOf(config?.provider == CloudSyncClient.PROVIDER_S3) }
         PocketSegmentedControl(items = listOf(false to "WebDAV", true to "S3 / R2"),
             selected = s3, onSelected = { s3 = it }, modifier = Modifier.fillMaxWidth())
@@ -57,8 +58,8 @@ internal object CloudSyncComposeSheet {
             val region = remember { TextFieldState(c?.region ?: "auto") }
             val bucket = remember { TextFieldState(c?.bucket.orEmpty()) }
             val user = remember { TextFieldState(if (s3) c?.accessKeyId.orEmpty() else c?.username.orEmpty()) }
-            val secret = remember { TextFieldState(if (s3) c?.secretAccessKey.orEmpty() else c?.password.orEmpty()) }
-            val pass = remember { TextFieldState(c?.passphrase.orEmpty()) }
+            val secret = remember { TextFieldState(if (s3) c?.secretAccessKey?.concatToString().orEmpty() else c?.password?.concatToString().orEmpty()) }
+            val pass = remember { TextFieldState(c?.passphrase?.concatToString().orEmpty()) }
             var automatic by remember { mutableStateOf(c?.autoSyncEnabled == true) }
             var busy by remember { mutableStateOf(false) }
             var status by remember { mutableStateOf(if (c == null) "" else saved.lastSummary.orEmpty()) }
@@ -66,12 +67,13 @@ internal object CloudSyncComposeSheet {
             fun run(action: Int) {
                 if (busy) return
                 val id = user.text.toString()
-                val credential = secret.text.toString()
+                val credential = secret.text
                 val input = CloudSyncClient.Config(if (s3) CloudSyncClient.PROVIDER_S3 else CloudSyncClient.PROVIDER_WEBDAV,
-                    endpoint.text.toString(), path.text.toString(), pass.text.toString(),
+                    endpoint.text.toString(), path.text.toString(), pass.text,
                     if (s3) "" else id, if (s3) "" else credential, region.text.toString(), bucket.text.toString(),
                     if (s3) id else "", if (s3) credential else "", automatic)
                 if (automatic && !input.endpointUrl.startsWith("https://")) {
+                    input.close()
                     status = "自动同步需要 HTTPS 地址"
                     return
                 }
@@ -119,10 +121,10 @@ internal object CloudSyncComposeSheet {
                 }
                 if (status.isNotBlank()) LinkNote(status)
                 manifest?.let {
-                    val time = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.updatedAtMs))
+                    val time = if (it.updatedAtMs == 0L) "时间未知" else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.updatedAtMs))
                     LinkNote(it.deviceName + " · " + time + "\n" + it.sizeBytes + " B · SHA-256 " + it.snapshotSha256.take(12) + "…")
                 }
-                LinkNote("端到端 age v1 加密，只同步电脑环境、互通账号库和工作台，不触碰本地 8 个隔离槽位。云端可见清单元数据。上传将替换快照，请先拉取并保管好独立口令。")
+                LinkNote("端到端 age v1 加密，只同步电脑环境、互通账号库和工作台，不触碰本地 8 个隔离槽位。云端可见清单元数据。上传会保留历史快照。请先拉取并保管好独立口令。")
             }
         }
     }

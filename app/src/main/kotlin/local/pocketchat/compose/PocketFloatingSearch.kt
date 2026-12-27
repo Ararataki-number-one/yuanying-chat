@@ -136,9 +136,10 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
     val session = remember(host) { PocketMemoryStore.Search(host) }
     DisposableEffect(session) { onDispose { session.close() } }
     var hits by remember { mutableStateOf<List<PocketMemoryStore.Hit>?>(null) }
+    var failure by remember { mutableStateOf(PocketRustCore.MemoryError.NONE) }
     LaunchedEffect(session, query, scope) {
         if (query.isNotBlank()) delay(60L)
-        session.query(query, kinds[scope].ifEmpty { null }) { hits = it }
+        session.query(query, kinds[scope].ifEmpty { null }) { rows, error -> hits = rows; failure = error }
     }
     val commands = remember(host) { ActionSearchUi.commands(host).associateBy { it.item.id } }
     val items = remember(commands, t) {
@@ -229,7 +230,13 @@ private fun MemoryResults(host: ThemedActivity, search: PocketSearchState, paddi
                 }
             }
         }
-        if (results == null) item("loading", contentType = "loading") {
+        if (failure != PocketRustCore.MemoryError.NONE) item("failure") {
+            Text(when (failure) {
+                PocketRustCore.MemoryError.STORAGE_UNAVAILABLE -> t("记忆库正忙，请稍后重试", "Memory is busy. Try again shortly.")
+                PocketRustCore.MemoryError.INVALID_INPUT -> t("请缩短搜索内容", "Try a shorter query.")
+                else -> t("记忆库读取失败，请检查存储", "Could not read memory. Check storage.")
+            })
+        } else if (results == null) item("loading", contentType = "loading") {
             Text(t("正在检索…", "Searching…"), style = GlasmioTheme.textStyles.subheadline,
                 color = LocalGlassColors.current.secondaryContent)
         } else if (results.isEmpty() && matches.isEmpty()) item("empty", contentType = "empty") {

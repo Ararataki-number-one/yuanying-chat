@@ -51,6 +51,12 @@ on:
       - 'app/src/main/java/local/pocketchat/LumaLinkProtocol.java'
       - 'app/src/main/java/local/pocketchat/BlobTicketRegistry.java'
       - 'app/src/main/java/local/pocketchat/SyncedPayloadSlots.java'
+      - 'app/src/main/java/local/pocketchat/RestorePlan.java'
+      - 'app/src/main/java/local/pocketchat/SensitiveBytes.java'
+      - 'app/src/main/java/local/pocketchat/CookieCapture.java'
+      - 'app/src/main/java/local/pocketchat/SessionSnapshot.java'
+      - 'app/src/main/java/local/pocketchat/LinkOperations.java'
+      - 'app/src/main/java/local/pocketchat/BundleLimits.java'
       - 'plugins/**'
       - 'app/src/main/assets/plugins-mirror/**'
       - 'tests/browser-runtime/AppUpdate*.java'
@@ -59,6 +65,8 @@ on:
       - 'tests/browser-runtime/AgeV1CodecTest.java'
       - 'tests/browser-runtime/LumaLinkProtocolTest.java'
       - 'tests/browser-runtime/Phase5LinkTest.java'
+      - 'tests/browser-runtime/Wave2IntegrityTest.java'
+      - 'tests/browser-runtime/Wave2CloudTest.java'
       - 'tests/browser-runtime/Phase4EventsAndAiQuotaTest.java'
       - 'tests/browser-runtime/Phase2SyncProtocolTest.java'
       - 'tests/browser-runtime/Phase3SyncCloudTest.java'
@@ -112,6 +120,12 @@ on:
       - 'app/src/main/java/local/pocketchat/LumaLinkProtocol.java'
       - 'app/src/main/java/local/pocketchat/BlobTicketRegistry.java'
       - 'app/src/main/java/local/pocketchat/SyncedPayloadSlots.java'
+      - 'app/src/main/java/local/pocketchat/RestorePlan.java'
+      - 'app/src/main/java/local/pocketchat/SensitiveBytes.java'
+      - 'app/src/main/java/local/pocketchat/CookieCapture.java'
+      - 'app/src/main/java/local/pocketchat/SessionSnapshot.java'
+      - 'app/src/main/java/local/pocketchat/LinkOperations.java'
+      - 'app/src/main/java/local/pocketchat/BundleLimits.java'
       - 'plugins/**'
       - 'app/src/main/assets/plugins-mirror/**'
       - 'tests/browser-runtime/AppUpdate*.java'
@@ -120,6 +134,8 @@ on:
       - 'tests/browser-runtime/AgeV1CodecTest.java'
       - 'tests/browser-runtime/LumaLinkProtocolTest.java'
       - 'tests/browser-runtime/Phase5LinkTest.java'
+      - 'tests/browser-runtime/Wave2IntegrityTest.java'
+      - 'tests/browser-runtime/Wave2CloudTest.java'
       - 'tests/browser-runtime/Phase4EventsAndAiQuotaTest.java'
       - 'tests/browser-runtime/Phase2SyncProtocolTest.java'
       - 'tests/browser-runtime/Phase3SyncCloudTest.java'
@@ -195,6 +211,12 @@ jobs:
             app/src/main/java/local/pocketchat/LumaLinkProtocol.java \
             app/src/main/java/local/pocketchat/BlobTicketRegistry.java \
             app/src/main/java/local/pocketchat/SyncedPayloadSlots.java \
+            app/src/main/java/local/pocketchat/RestorePlan.java \
+            app/src/main/java/local/pocketchat/SensitiveBytes.java \
+            app/src/main/java/local/pocketchat/CookieCapture.java \
+            app/src/main/java/local/pocketchat/SessionSnapshot.java \
+            app/src/main/java/local/pocketchat/LinkOperations.java \
+            app/src/main/java/local/pocketchat/BundleLimits.java \
             tests/browser-runtime/AppUpdateTransferTest.java \
             tests/browser-runtime/AppUpdateParallelTest.java \
             tests/browser-runtime/AppUpdateZipReuseTest.java \
@@ -203,10 +225,12 @@ jobs:
             tests/browser-runtime/AgeV1CodecTest.java \
             tests/browser-runtime/LumaLinkProtocolTest.java \
             tests/browser-runtime/Phase5LinkTest.java \
+            tests/browser-runtime/Wave2IntegrityTest.java \
+            tests/browser-runtime/Wave2CloudTest.java \
             tests/browser-runtime/Phase4EventsAndAiQuotaTest.java \
             tests/browser-runtime/Phase2SyncProtocolTest.java \
             tests/browser-runtime/Phase3SyncCloudTest.java
-          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest Phase4EventsAndAiQuotaTest Phase5LinkTest AppearanceColorsTest AppearancePaletteTest; do
+          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest Phase4EventsAndAiQuotaTest Phase5LinkTest Wave2IntegrityTest Wave2CloudTest AppearanceColorsTest AppearancePaletteTest; do
             java -Dpocketchat.repo.root=. -cp "$OUT:$OUT/android-json.jar" "local.pocketchat.$test"
           done
           java -Dpocketchat.rust.lib="$OUT/missing.so" -cp "$OUT:$OUT/android-json.jar" local.pocketchat.PocketRustCoreJniTest fallback

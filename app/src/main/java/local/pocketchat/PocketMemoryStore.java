@@ -181,23 +181,31 @@ final class PocketMemoryStore {
     Search(Context context){
       app=Profiles.global(context);
       IO.execute(()->{
-        reconcile(app,false);
-        try{current=sources(app);}catch(RuntimeException unavailable){current=Collections.emptyMap();}
+        if (reconcile(app,false) >= 0) {
+          try { current=sources(app); } catch(RuntimeException unavailable) { current=null; }
+        }
       });
     }
     void close(){generation++;}
-    void query(String query,String kind,Consumer<List<Hit>> callback){
+    void query(String query,String kind,java.util.function.BiConsumer<List<Hit>,PocketRustCore.MemoryError> callback){
       int token=++generation;
       IO.execute(()->{
         if(token!=generation)return;
-        JSONArray found=PocketRustCore.memorySearch(path(app),null,kind,query.trim(),60);
+        PocketRustCore.MemoryResult<JSONArray> result=PocketRustCore.searchResult(path(app),null,kind,query.trim(),60);
+        if (current == null && result.value != null && reconcile(app,false) >= 0) {
+          try { current=sources(app); } catch(RuntimeException unavailable) { current=null; }
+          result=PocketRustCore.searchResult(path(app),null,kind,query.trim(),60);
+        }
+        PocketRustCore.MemoryError error = current == null && result.value != null
+            ? PocketRustCore.MemoryError.STORAGE_FAILURE : result.error;
+        JSONArray found=current == null ? null : result.value;
         List<Hit> hits=new ArrayList<>();
         if(found!=null)for(int i=0;i<found.length();i++){
           JSONObject row=found.optJSONObject(i);
           Entry item=current.get(row.optString("id"));
           if(item!=null&&item.matches(row))hits.add(new Hit(item));
         }
-        MAIN.post(()->{if(token==generation)callback.accept(hits);});
+        MAIN.post(()->{if(token==generation)callback.accept(hits,error);});
       });
     }
   }
