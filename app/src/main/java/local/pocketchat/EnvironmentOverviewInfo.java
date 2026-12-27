@@ -84,10 +84,14 @@ final class EnvironmentOverviewInfo {
   }
 
   static Snapshot read(Context host,EnvironmentSpec.Identity identity){
+    return read(host,identity,ProfileChatPrefs.read(host,identity.slot));
+  }
+
+  // Chromium state stays on the main thread. The polling worker owns the storage snapshot.
+  static Snapshot read(Context host,EnvironmentSpec.Identity identity,ProfileChatPrefs configuredPrefs){
     Snapshot value=new Snapshot();
     value.provider=clean(BrowserActivity.providerVersion());
     Context context=Profiles.context(host,identity.slot);
-    ProfileChatPrefs configuredPrefs=ProfileChatPrefs.read(host,identity.slot);
     value.connection=configuredRoute(configuredPrefs);
 
     ChromiumRuntime runtime=ChromiumRuntime.owner(identity.slot);

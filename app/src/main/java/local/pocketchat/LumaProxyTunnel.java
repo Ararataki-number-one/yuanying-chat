@@ -1,6 +1,5 @@
 package local.pocketchat;
 
-import android.content.Context;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -34,10 +33,11 @@ import org.json.JSONObject;
 final class LumaProxyTunnel implements AutoCloseable {
   enum Mode { PC_TUNNEL, STANDARD_PROXY }
 
-  private final Context appContext;
+  interface Opener {
+    ProxySessions.Remote open(String host, int port, ProxySessions.Session session) throws IOException;
+  }
+  private final Opener opener;
   private final Mode mode;
-  private final LumaLinkStore.TrustedPeer peer;
-  private final String syncUuid;
   private final String upstreamScheme;
   private final String upstreamHost;
   private final int upstreamPort;
@@ -48,12 +48,17 @@ final class LumaProxyTunnel implements AutoCloseable {
   private final ProxySessions sessions;
   private final AtomicBoolean closed = new AtomicBoolean(false);
 
-  static LumaProxyTunnel startPcTunnel(Context context, LumaLinkStore.TrustedPeer peer, String syncUuid)
-      throws IOException {
-    return new LumaProxyTunnel(context, Mode.PC_TUNNEL, peer, syncUuid, "", "", 0, "", "");
+  static LumaProxyTunnel startPcTunnel(Opener opener) throws IOException {
+    return startPcTunnel(opener, 120_000);
   }
 
-  static LumaProxyTunnel startStandardProxy(Context context, JSONObject standardProxy) throws IOException {
+  static LumaProxyTunnel startPcTunnel(Opener opener, long idleMillis) throws IOException {
+    return new LumaProxyTunnel(opener, idleMillis, "", "", 0, "", "");
+  }
+
+  int activeCount() { return sessions.count(); }
+
+  static LumaProxyTunnel startStandardProxy(JSONObject standardProxy) throws IOException {
     if (standardProxy == null) throw new IOException("No synced standard proxy configured");
     String scheme = standardProxy.optString("scheme", "http").trim().toLowerCase(Locale.ROOT);
     String host = standardProxy.optString("host", "").trim();
@@ -63,27 +68,30 @@ final class LumaProxyTunnel implements AutoCloseable {
     if (host.isEmpty() || port <= 0 || port > 65535) {
       throw new IOException("Invalid synced fallback proxy host or port");
     }
-    return new LumaProxyTunnel(context, Mode.STANDARD_PROXY, null, "", scheme, host, port, user, pass);
+    return new LumaProxyTunnel(null, 120_000, scheme, host, port, user, pass);
   }
 
-  private LumaProxyTunnel(Context context, Mode mode, LumaLinkStore.TrustedPeer peer, String syncUuid,
+  private LumaProxyTunnel(Opener opener, long idleMillis,
       String upstreamScheme, String upstreamHost, int upstreamPort, String upstreamUser, String upstreamPass)
       throws IOException {
-    this.appContext = Profiles.global(context).getApplicationContext();
-    this.mode = mode;
-    this.peer = peer;
-    this.syncUuid = syncUuid == null ? "" : syncUuid;
+    this.opener = opener;
+    this.mode = opener == null ? Mode.STANDARD_PROXY : Mode.PC_TUNNEL;
     this.upstreamScheme = upstreamScheme;
     this.upstreamHost = upstreamHost;
     this.upstreamPort = upstreamPort;
     this.upstreamUser = upstreamUser == null ? "" : upstreamUser;
     this.upstreamPass = upstreamPass == null ? "" : upstreamPass;
 
-    this.serverSocket = new ServerSocket();
-    this.serverSocket.setReuseAddress(true);
-    this.serverSocket.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 64);
-    sessions = new ProxySessions(16, 120_000);
-    ProxySessions.daemon(this::acceptLoop, "luma-proxy-accept").start();
+    serverSocket = new ServerSocket();
+    sessions = new ProxySessions(16, idleMillis);
+    try {
+      serverSocket.setReuseAddress(true);
+      serverSocket.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 64);
+      ProxySessions.daemon(this::acceptLoop, "luma-proxy-accept").start();
+    } catch (IOException | RuntimeException failure) {
+      close();
+      throw failure;
+    }
   }
 
   int localPort() {
@@ -203,7 +211,7 @@ final class LumaProxyTunnel implements AutoCloseable {
       boolean isConnect, String host, int port, byte[] initialBytes) throws Exception {
     ProxySessions.Remote stream;
     try {
-      stream = LumaLinkNode.openProxyStreamBlocking(appContext, peer, syncUuid, host, port, session);
+      stream = opener.open(host, port, session);
     } catch (IOException openErr) {
       writeHttpError(clientOut, "502 Bad Gateway");
       return;

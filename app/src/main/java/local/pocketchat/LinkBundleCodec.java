@@ -1,12 +1,10 @@
 package local.pocketchat;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 import static local.pocketchat.LumaLinkProtocol.*;
 
@@ -74,7 +72,7 @@ final class LinkBundleCodec {
     byte[] jsonBytes = maybeGzip.length >= 2 && maybeGzip[0] == (byte) 0x1f && maybeGzip[1] == (byte) 0x8b
         ? BundleLimits.expand(maybeGzip) : maybeGzip;
     try {
-      JSONObject root = new JSONObject(new String(jsonBytes, StandardCharsets.UTF_8));
+      JSONObject root = WireJson.objectFromBytes(jsonBytes);
       String schema = root.optString("schema", "");
       if (!SCHEMA_BUNDLE_V2.equals(schema)) {
         throw new IOException("Unsupported .lpenv schema: " + schema);
@@ -89,8 +87,6 @@ final class LinkBundleCodec {
         envs.add(normalizeSyncedEnvPayload(arr.optJSONObject(i)));
       }
       return new LpenvBundle(exportedAtMs, envs);
-    } catch (JSONException e) {
-      throw new IOException("Malformed JSON inside .lpenv bundle", e);
     } finally {
       Arrays.fill(jsonBytes, (byte) 0);
     }

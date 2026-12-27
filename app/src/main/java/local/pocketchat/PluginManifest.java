@@ -271,12 +271,12 @@ final class PluginManifest {
     if (rawBytes.length > MAX_PACKAGE_BYTES) {
       throw new IOException("插件包超出 256 KB 轻量化上限");
     }
-    String text = new String(rawBytes, StandardCharsets.UTF_8);
+    String text = WireJson.utf8(rawBytes);
     return parsePackage(text, rawBytes.length, Sha256.hash(rawBytes));
   }
 
   static PluginManifest parsePackage(String rawJson) throws IOException {
-    if (rawJson == null || rawJson.trim().isEmpty()) {
+    if (rawJson == null || rawJson.length() > MAX_PACKAGE_BYTES || rawJson.trim().isEmpty()) {
       throw new IOException("插件清单 JSON 不能为空");
     }
     byte[] bytes = rawJson.getBytes(StandardCharsets.UTF_8);
@@ -287,28 +287,18 @@ final class PluginManifest {
   }
 
   private static PluginManifest parsePackage(String rawJson, long actualSize, String actualSha) throws IOException {
-    final JSONObject obj;
-    try {
-      obj = new JSONObject(rawJson);
-    } catch (JSONException bad) {
-      throw new IOException("插件清单不是有效的 JSON 格式", bad);
-    }
+    final JSONObject obj = WireJson.object(rawJson);
     return parseObject(obj, false, actualSize, actualSha, rawJson);
   }
 
   static Catalog parseCatalog(String rawJson) throws IOException {
-    if (rawJson == null || rawJson.trim().isEmpty()) {
+    if (rawJson == null || rawJson.length() > MAX_CATALOG_BYTES || rawJson.trim().isEmpty()) {
       throw new IOException("组件市场目录为空");
     }
     if (rawJson.getBytes(StandardCharsets.UTF_8).length > MAX_CATALOG_BYTES) {
       throw new IOException("组件市场目录超出大小上限");
     }
-    final JSONObject obj;
-    try {
-      obj = new JSONObject(rawJson);
-    } catch (JSONException bad) {
-      throw new IOException("组件市场目录 JSON 解析失败", bad);
-    }
+    final JSONObject obj = WireJson.object(rawJson);
     int schema = obj.optInt("schemaVersion", 0);
     if (schema != SCHEMA_VERSION) {
       throw new IOException("不支持的组件目录协议版本：" + schema);

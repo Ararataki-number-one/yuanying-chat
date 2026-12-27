@@ -78,6 +78,7 @@ final class BundleLimits {
   }
 
   static byte[] expand(byte[] compressed) throws IOException {
+    if (compressed == null) throw new IOException("Missing gzip data");
     Layer.GZIP.check(compressed.length);
     try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(compressed));
          Buffer bytes = new Buffer(Layer.RAW)) {

@@ -85,6 +85,9 @@ public final class PocketRustCoreJniTest {
     check("uri".equals(PocketRustCore.parseSubscriptionPayload(uri).getString("format")), "URI");
     String encoded = Base64.getEncoder().encodeToString(uri.getBytes(UTF_8));
     check("base64".equals(PocketRustCore.parseSubscriptionPayload(encoded).getString("format")), "Base64");
+    check(PocketRustCore.parseSubscriptionPayload(encoded+"===")==null, "reject excess Base64 padding");
+    check(PocketRustCore.cleanSubscriptionUrl("\udfff")==null, "isolated low surrogate");
+    check(PocketRustCore.cleanSubscriptionUrl("")==null, "empty JNI URL");
     check(PocketRustCore.parseSubscriptionPayload("proxies: [") == null, "invalid YAML");
 
     String profile = J.obj("os", "android", "seed", 42, "timezone", "Asia/Tokyo").toString();

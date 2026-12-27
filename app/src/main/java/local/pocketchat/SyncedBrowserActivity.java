@@ -488,7 +488,9 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       if (preferPc && peer != null) {
         try {
           LumaLinkNode.ensureStartedBlocking(this);
-          createdTunnel = LumaProxyTunnel.startPcTunnel(this, peer, uuid);
+          android.content.Context app = Profiles.global(this).getApplicationContext();
+          createdTunnel = LumaProxyTunnel.startPcTunnel((host, port, session) ->
+              LumaLinkNode.openProxyStreamBlocking(app, peer, uuid, host, port, session));
           String geo = record != null ? record.geoSummary() : "";
           badge = "电脑同 IP 隧道 · " + peer.name + (geo.isEmpty() ? "" : " · " + geo);
         } catch (IOException e) {
@@ -501,7 +503,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
 
       if (createdTunnel == null && std != null && !std.optString("host", "").isEmpty()) {
         try {
-          createdTunnel = LumaProxyTunnel.startStandardProxy(this, std);
+          createdTunnel = LumaProxyTunnel.startStandardProxy(std);
           badge = "独立同步代理 · " + std.optString("scheme", "http").toUpperCase(java.util.Locale.ROOT) + " " + std.optString("host", "");
         } catch (IOException ignored) {
           createdTunnel = null;

@@ -21,7 +21,11 @@ final class EnvironmentOverviewUi {
   private static final String IP_LOOKUP_URL="https://ip123.in/zh/";
   private enum Destination { BROWSER, NETWORK, IP_LOOKUP, COOKIE, FINGERPRINT }
   private final MainActivity a;
-  private final Set<String> consumed=new LinkedHashSet<>();
+  private static final java.util.concurrent.ExecutorService STORAGE =
+      java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r,"overview-storage"));
+  private long request, refresh;
+  private boolean reading;
+  private Runnable pendingShow;
   private Dialog dialog;
   private EnvironmentOverviewState state;
   private EnvironmentDashboardCompose dashboard;
@@ -31,8 +35,6 @@ final class EnvironmentOverviewUi {
 
   EnvironmentOverviewUi(MainActivity a){
     this.a=a;
-    String seen=a.getSharedPreferences(SEEN,0).getString("consumed","");
-    for(String nonce:seen.split("\n"))if(!nonce.isEmpty())consumed.add(nonce);
   }
 
   static Intent opening(Context context,int slot){
@@ -80,17 +82,37 @@ final class EnvironmentOverviewUi {
       &&identity.environmentId.equals(intent.getStringExtra(ID));
   }
 
-  boolean consume(Intent intent){
-    if(!requested(intent)){close();return false;}
-    EnvironmentSpec.Identity identity=identity();
-    String nonce=intent.getStringExtra(NONCE);
-    boolean accepted=identity!=null&&fresh(intent,identity)&&!consumed.contains(nonce);
-    for(String key:new String[]{SOURCE,NONCE,ID,SLOT,GENERATION,AT})intent.removeExtra(key);
-    if(!accepted){close();return false;}
-    consumed.add(nonce);
-    if(consumed.size()>32)consumed.remove(consumed.iterator().next());
-    if(!a.getSharedPreferences(SEEN,0).edit().putString("consumed",TextUtils.join("\n",consumed)).commit())return false;
+  void consume(Intent intent){
     close();
+    if(!requested(intent))return;
+    Intent opening=new Intent(intent);
+    for(String key:new String[]{SOURCE,NONCE,ID,SLOT,GENERATION,AT})intent.removeExtra(key);
+    long ticket=request;
+    STORAGE.execute(()->{
+      EnvironmentSpec.Identity identity=identity();
+      if(identity==null||!fresh(opening,identity))return;
+      String nonce=opening.getStringExtra(NONCE);
+      // Serialize the durable single-use check across Activity recreation.
+      try{
+        android.content.SharedPreferences prefs=a.getSharedPreferences(SEEN,0);
+        Set<String> consumed=new LinkedHashSet<>();
+        for(String value:prefs.getString("consumed","").split("\n"))if(!value.isEmpty())consumed.add(value);
+        if(!consumed.add(nonce))return;
+        while(consumed.size()>32)consumed.remove(consumed.iterator().next());
+        if(!prefs.edit().putString("consumed",TextUtils.join("\n",consumed)).commit())return;
+        if(!identity.equals(identity()))return;
+      }catch(RuntimeException unavailable){return;}
+      a.handler.post(()->{
+        if(ticket!=request||a.isFinishing()||a.isDestroyed())return;
+        pendingShow=()->{
+          if(ticket==request&&fresh(opening,identity))show(nonce,identity);
+        };
+        if(a.active)resume();
+      });
+    });
+  }
+
+  private void show(String nonce,EnvironmentSpec.Identity identity){
     state=new EnvironmentOverviewState(nonce,identity.environmentId,identity.slot,identity.generation);
     Dialog shown=new androidx.activity.ComponentDialog(a,AppAppearance.theme());
     dialog=shown;
@@ -113,9 +135,7 @@ final class EnvironmentOverviewUi {
       window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
     }
     autoProbeOnOpen(identity);
-    render();
     resume();
-    return true;
   }
 
   private void autoProbeOnOpen(EnvironmentSpec.Identity identity){
@@ -182,9 +202,33 @@ final class EnvironmentOverviewUi {
   }
 
   void render(){
-    EnvironmentSpec.Identity identity=visibleIdentity();
-    if(identity==null)return;
-    EnvironmentOverviewInfo.Snapshot snap=EnvironmentOverviewInfo.read(a,identity);
+    EnvironmentOverviewState owner=state;
+    if(reading||owner==null||!a.active||dialog==null||!dialog.isShowing())return;
+    reading=true;
+    long ticket=refresh;
+    STORAGE.execute(()->{
+      org.json.JSONObject row;
+      ProfileChatPrefs prefs;
+      try{
+        row=ProfileCatalog.get(a).item(owner.slot);
+        prefs=ProfileChatPrefs.read(a,owner.slot);
+      }catch(RuntimeException unavailable){
+        a.handler.post(()->{if(ticket==refresh&&owner==state)close();});
+        return;
+      }
+      a.handler.post(()->{
+        if(ticket!=refresh||owner!=state)return;
+        reading=false;
+        if(!a.active||a.isFinishing()||a.isDestroyed()||dialog==null||!dialog.isShowing())return;
+        if(!AppSettings.selectable(row)||!owner.matches(row.optString("environmentId"),row.optInt("slot",-1),
+            row.optInt("generation",-1))){close();return;}
+        present(new EnvironmentSpec.Identity(owner.slot,owner.generation,owner.environmentId),row,prefs);
+      });
+    });
+  }
+
+  private void present(EnvironmentSpec.Identity identity,org.json.JSONObject row,ProfileChatPrefs prefs){
+    EnvironmentOverviewInfo.Snapshot snap=EnvironmentOverviewInfo.read(a,identity,prefs);
     if(!snap.connected&&!snap.checking){
       if(externalChecking){
         snap.checking=true;snap.ipValue="检测中…";snap.connection="正在检测当前线路与出口 IP…";
@@ -199,7 +243,7 @@ final class EnvironmentOverviewUi {
         snap.connection=externalError;
       }
     }
-    dashboard.render(snap,ProfileCatalog.get(a).item(identity.slot));
+    dashboard.render(snap,row);
   }
 
   private void continueBrowsing(){openDashboardDestination(Destination.BROWSER);}
@@ -231,17 +275,27 @@ final class EnvironmentOverviewUi {
 
   private final Runnable tick=new Runnable(){
     @Override public void run(){
-      if(visibleIdentity()==null){close();return;}
+      if(dialog==null||!dialog.isShowing()||!a.active)return;
       render();
       a.handler.postDelayed(this,1000);
     }
   };
 
-  void resume(){pause();if(dialog!=null)a.handler.post(tick);}
-  void pause(){a.handler.removeCallbacks(tick);}
+  void resume(){
+    if(pendingShow!=null){
+      Runnable next=pendingShow;
+      pendingShow=null;
+      next.run();
+      return;
+    }
+    a.handler.removeCallbacks(tick);
+    if(dialog!=null)a.handler.post(tick);
+  }
+  void pause(){refresh++;reading=false;a.handler.removeCallbacks(tick);}
   boolean back(){if(dialog==null)return false;close();return true;}
 
   void close(){
+    request++;pendingShow=null;
     pause();
     if(state!=null)state.close();
     Dialog old=dialog;

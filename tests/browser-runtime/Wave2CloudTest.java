@@ -14,6 +14,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 public final class Wave2CloudTest {
   final Map<String,byte[]> files = new ConcurrentHashMap<>();
   final AtomicInteger version = new AtomicInteger();
+  final AtomicInteger partialWrites = new AtomicInteger(), conflicts = new AtomicInteger();
   volatile String fault = "";
   volatile CyclicBarrier race;
   static final String INDEX = "manifest.json", OLD = "vault-snapshot.lpenv";
@@ -26,9 +27,20 @@ public final class Wave2CloudTest {
       String verb = http.getRequestMethod();
       if (verb.equals("MKCOL")) { http.sendResponseHeaders(201,-1); return; }
       if (verb.equals("PUT")) {
+        if (fault.equals("partial") && name.startsWith("snapshots/")) {
+          int length = Integer.parseInt(http.getRequestHeaders().getFirst("Content-Length"));
+          files.put(name,http.getRequestBody().readNBytes(length / 2));
+          partialWrites.incrementAndGet();
+          return;
+        }
         byte[] value = http.getRequestBody().readAllBytes();
         if (fault.equals("archive") && name.startsWith("manifests/")) { http.sendResponseHeaders(500,-1); return; }
         if (name.equals(INDEX)) {
+          if (fault.equals("conflict")) {
+            conflicts.incrementAndGet();
+            http.sendResponseHeaders(412,-1);
+            return;
+          }
           if (fault.equals("publish")) { http.sendResponseHeaders(500,-1); return; }
           CyclicBarrier barrier = race;
           if (barrier != null) {

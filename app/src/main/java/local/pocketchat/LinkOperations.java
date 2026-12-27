@@ -7,6 +7,11 @@ import java.util.function.Consumer;
 final class LinkOperations {
   private LinkOperations() {}
 
+  // Called under the same lock as network changes and peer removal.
+  static boolean acceptEpoch(Long current, long opening, boolean active, boolean jobActive) {
+    return active && jobActive && current != null && current == opening;
+  }
+
   static void acknowledge(ConcurrentHashMap<String, Long> connected, String node, long generation) {
     connected.merge(node, generation, Math::max);
   }

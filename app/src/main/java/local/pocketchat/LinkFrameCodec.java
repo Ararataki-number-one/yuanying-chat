@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import org.json.JSONException;
 import org.json.JSONObject;
 import static local.pocketchat.LumaLinkProtocol.*;
 
@@ -71,26 +70,30 @@ final class LinkFrameCodec {
   static byte[] readFrame(InputStream in) throws IOException {
     byte[] hdr = readExact(in, 4);
     int len = decodeFrameLengthHeader(hdr);
-    return readExact(in, len);
+    // A truncated large frame should not allocate its declared length at EOF.
+    if (len <= 65536) return readExact(in, len);
+    byte[] prefix = readExact(in, 65536);
+    byte[] frame = java.util.Arrays.copyOf(prefix, len);
+    fill(in, frame, prefix.length);
+    return frame;
   }
 
   static JSONObject readJsonFrame(InputStream in) throws IOException {
-    byte[] raw = readFrame(in);
-    try {
-      return new JSONObject(new String(raw, StandardCharsets.UTF_8));
-    } catch (JSONException e) {
-      throw new IOException("Invalid JSON in RPC frame", e);
-    }
+    return WireJson.objectFromBytes(readFrame(in));
   }
 
   static byte[] readExact(InputStream in, int length) throws IOException {
     byte[] buf = new byte[length];
-    int off = 0;
+    fill(in, buf, 0);
+    return buf;
+  }
+
+  private static void fill(InputStream in, byte[] buf, int off) throws IOException {
+    int length = buf.length;
     while (off < length) {
       int n = in.read(buf, off, length - off);
-      if (n < 0) throw new IOException("Unexpected EOF while reading frame");
+      if (n <= 0) throw new IOException("Unexpected EOF while reading frame");
       off += n;
     }
-    return buf;
   }
 }

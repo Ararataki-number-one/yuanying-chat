@@ -23,9 +23,15 @@ internal object LinkStream {
     private val network = MutableStateFlow<Long?>(0L)
     private var generation = 0L
 
-    fun networkChanged(available: Boolean) {
+    @Synchronized fun networkChanged(available: Boolean) {
         network.value = if (available) ++generation else null
-        if (!available) servers.values.forEach { it.cancel() }
+        if (!available) {
+            servers.values.forEach { it.cancel() }
+            if (connected.isNotEmpty()) {
+                connected.clear()
+                LumaLinkManager.notifyListeners()
+            }
+        }
     }
 
     private val clients = ConcurrentHashMap<String, Job>()
@@ -66,7 +72,7 @@ internal object LinkStream {
             clients[peer.nodeId] = scope.launch {
                 LumaLinkNode.registerNetworkObserver(app)
                 network.collectLatest { epoch ->
-                    if (epoch != null) subscribe(app, peer)
+                    if (epoch != null) subscribe(app, peer, epoch)
                 }
             }
         }
@@ -156,7 +162,7 @@ internal object LinkStream {
         }
     }
 
-    private suspend fun subscribe(app: Context, peer: LumaLinkStore.TrustedPeer) {
+    private suspend fun subscribe(app: Context, peer: LumaLinkStore.TrustedPeer, epoch: Long) {
         val node = peer.nodeId
         val prefs = app.getSharedPreferences("link-event-cursors", Context.MODE_PRIVATE)
         val seen = linkedSetOf<String>()
@@ -177,16 +183,20 @@ internal object LinkStream {
                             readJsonFrame(stream)
                         }
                         if (!ack.optBoolean("ok") || ack.optInt("heartbeatSec") != 25 || ack.optLong("serverNowMs") <= 0) error("handshake")
-                        currentCoroutineContext().ensureActive()
-                        LinkOperations.acknowledge(connected, node, generation)
-                        acknowledgements.value = generations.incrementAndGet()
+                        val context = currentCoroutineContext()
+                        synchronized(this@LinkStream) {
+                            if (!LinkOperations.acceptEpoch(network.value, epoch, active, context.isActive)) return
+                            LinkOperations.acknowledge(connected, node, generation)
+                            acknowledgements.value = generations.incrementAndGet()
+                        }
                         Log.i(TAG, "events client subscribed")
                         LumaLinkManager.notifyListeners()
                         attempt = 0
                         if (quota.containsKey(node)) refreshQuota(app, node)
                         while (active && currentCoroutineContext().isActive) {
                             val event = withTimeout(75_000) { readJsonFrame(stream) }
-                            if (!LumaLinkStore.isTrusted(app, node)) return
+                            if (!LinkOperations.acceptEpoch(network.value, epoch, active, currentCoroutineContext().isActive)
+                                || connected[node] != generation || !LumaLinkStore.isTrusted(app, node)) return
                             val topic = event.optString("topic")
                             if (topic == "ping" || topic !in LinkEvents.TOPICS) continue
                             val payload = event.optJSONObject("payload") ?: continue
@@ -283,12 +293,16 @@ internal object LinkStream {
                     val response = LumaLinkNode.rpcCall(app,peer,LumaLinkProtocol.METHOD_QUOTA,J.obj("refresh",requireProbe))
                     if (!response.optBoolean("ok") || quotaRequests[node] !== pending || !LumaLinkStore.isTrusted(app,node))
                         error("offline")
-                    quota[node] = LinkEvents.Quota(response.getJSONObject("result"))
+                    val result = LinkEvents.Quota(response.getJSONObject("result"))
+                    synchronized(this@LinkStream) {
+                        if (quotaRequests[node] !== pending) error("unpaired")
+                        quota[node] = result
+                    }
                 }.isSuccess
                 val ready = pending.finish()
                 if (ready != null) {
                     withContext(Dispatchers.Main) {
-                        ready.forEach { waiter -> try { waiter.accept(ok) } catch (_: RuntimeException) {} }
+                        ready.forEach { waiter -> try { waiter.accept(ok && quotaRequests[node] === pending) } catch (_: RuntimeException) {} }
                         LumaLinkManager.notifyListeners()
                     }
                     break

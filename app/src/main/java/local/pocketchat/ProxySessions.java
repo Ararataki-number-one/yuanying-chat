@@ -83,6 +83,7 @@ final class ProxySessions implements AutoCloseable {
   }
 
   int count() { return active.size(); }
+  static int availablePermits() { return PROCESS_LIMIT.availablePermits(); }
 
   final class Session implements AutoCloseable {
     final Socket client;

@@ -74,7 +74,12 @@ on:
       - 'app/src/main/java/local/pocketchat/CookieCapture.java'
       - 'app/src/main/java/local/pocketchat/SessionSnapshot.java'
       - 'app/src/main/java/local/pocketchat/LinkOperations.java'
+      - 'app/src/main/java/local/pocketchat/LumaProxyTunnel.java'
+      - 'app/src/main/java/local/pocketchat/ProxySessions.java'
+      - 'app/src/main/java/local/pocketchat/LinkRetry.java'
+      - 'app/src/main/java/local/pocketchat/KeepAlivePolicy.java'
       - 'app/src/main/java/local/pocketchat/BundleLimits.java'
+      - 'app/src/main/java/local/pocketchat/WireJson.java'
       - 'plugins/**'
       - 'app/src/main/assets/plugins-mirror/**'
       - 'tests/browser-runtime/AppUpdate*.java'
@@ -86,6 +91,7 @@ on:
       - 'tests/browser-runtime/Wave2IntegrityTest.java'
       - 'tests/browser-runtime/Wave3HotPathTest.java'
       - 'tests/browser-runtime/Wave4ContractTest.java'
+      - 'tests/browser-runtime/Wave5ChaosFuzzTest.java'
       - 'tools/contracts/**'
       - 'tools/verify-wave4-contracts.py'
       - 'app/src/main/AndroidManifest.xml'
@@ -171,7 +177,12 @@ on:
       - 'app/src/main/java/local/pocketchat/CookieCapture.java'
       - 'app/src/main/java/local/pocketchat/SessionSnapshot.java'
       - 'app/src/main/java/local/pocketchat/LinkOperations.java'
+      - 'app/src/main/java/local/pocketchat/LumaProxyTunnel.java'
+      - 'app/src/main/java/local/pocketchat/ProxySessions.java'
+      - 'app/src/main/java/local/pocketchat/LinkRetry.java'
+      - 'app/src/main/java/local/pocketchat/KeepAlivePolicy.java'
       - 'app/src/main/java/local/pocketchat/BundleLimits.java'
+      - 'app/src/main/java/local/pocketchat/WireJson.java'
       - 'plugins/**'
       - 'app/src/main/assets/plugins-mirror/**'
       - 'tests/browser-runtime/AppUpdate*.java'
@@ -183,6 +194,7 @@ on:
       - 'tests/browser-runtime/Wave2IntegrityTest.java'
       - 'tests/browser-runtime/Wave3HotPathTest.java'
       - 'tests/browser-runtime/Wave4ContractTest.java'
+      - 'tests/browser-runtime/Wave5ChaosFuzzTest.java'
       - 'tools/contracts/**'
       - 'tools/verify-wave4-contracts.py'
       - 'app/src/main/AndroidManifest.xml'
@@ -291,7 +303,12 @@ jobs:
             app/src/main/java/local/pocketchat/CookieCapture.java \
             app/src/main/java/local/pocketchat/SessionSnapshot.java \
             app/src/main/java/local/pocketchat/LinkOperations.java \
+            app/src/main/java/local/pocketchat/LumaProxyTunnel.java \
+            app/src/main/java/local/pocketchat/ProxySessions.java \
+            app/src/main/java/local/pocketchat/LinkRetry.java \
+            app/src/main/java/local/pocketchat/KeepAlivePolicy.java \
             app/src/main/java/local/pocketchat/BundleLimits.java \
+            app/src/main/java/local/pocketchat/WireJson.java \
             tests/browser-runtime/AppUpdateTransferTest.java \
             tests/browser-runtime/AppUpdateParallelTest.java \
             tests/browser-runtime/AppUpdateZipReuseTest.java \
@@ -303,11 +320,12 @@ jobs:
             tests/browser-runtime/Wave2IntegrityTest.java \
             tests/browser-runtime/Wave3HotPathTest.java \
             tests/browser-runtime/Wave4ContractTest.java \
+            tests/browser-runtime/Wave5ChaosFuzzTest.java \
             tests/browser-runtime/Wave2CloudTest.java \
             tests/browser-runtime/Phase4EventsAndAiQuotaTest.java \
             tests/browser-runtime/Phase2SyncProtocolTest.java \
             tests/browser-runtime/Phase3SyncCloudTest.java
-          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest Phase4EventsAndAiQuotaTest Phase5LinkTest Wave2IntegrityTest Wave3HotPathTest Wave4ContractTest Wave2CloudTest AppearanceColorsTest AppearancePaletteTest; do
+          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest Phase4EventsAndAiQuotaTest Phase5LinkTest Wave2IntegrityTest Wave3HotPathTest Wave4ContractTest Wave5ChaosFuzzTest Wave2CloudTest AppearanceColorsTest AppearancePaletteTest; do
             java -Dpocketchat.repo.root=. -cp "$OUT:$OUT/android-json.jar" "local.pocketchat.$test"
           done
           java -Dpocketchat.rust.lib="$OUT/missing.so" -cp "$OUT:$OUT/android-json.jar" local.pocketchat.PocketRustCoreJniTest fallback

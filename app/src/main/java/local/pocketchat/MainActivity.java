@@ -20,7 +20,7 @@ public class MainActivity extends ThemedActivity {
   SavedFileActions nativeSavedFiles;
   Bundle downloadUiState;
   boolean active,destroyed;
-  private boolean deferredBrowser;
+  private boolean deferredBrowser, deferredOverview;
   private long launchSequence;
   private static final java.util.concurrent.ExecutorService LAUNCH =
       java.util.concurrent.Executors.newSingleThreadExecutor(r->new Thread(r,"profile-launch"));
@@ -33,6 +33,10 @@ public class MainActivity extends ThemedActivity {
     super.onCreate(state);
     handleBack(this::navigateBack);
     Intent requested=getIntent();
+    if(state==null && EnvironmentOverviewUi.requested(requested)){
+      deferredOverview=true;
+      return;
+    }
     if(state==null && !BrowserSettingsUi.ownerOpening(this,requested)
         && !BrowserPreferences.nativeOpening(requested) && !EnvironmentOverviewUi.requested(requested)){
       deferredBrowser=true;
@@ -46,6 +50,11 @@ public class MainActivity extends ThemedActivity {
       startActivity(new Intent(this,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
       finish();return;
     }
+    initializeAdmittedWorkspace(state);
+  }
+
+  private void initializeAdmittedWorkspace(Bundle state){
+    deferredOverview=false;
     getWindow().setDecorFitsSystemWindows(false);
     prefs=getSharedPreferences("chat",MODE_PRIVATE);
     nativeSavedFiles=SavedFileActions.restore(this,state);
@@ -61,10 +70,17 @@ public class MainActivity extends ThemedActivity {
     super.onNewIntent(intent);
     launchSequence++;
     setIntent(intent);
+    if(deferredOverview){
+      if(active) verifyWorkspace();
+      return;
+    }
     if(deferredBrowser){
       deferredBrowser=false;
       initializeWorkspace(null);
-    }else handleOpening(intent);
+    }else {
+      handleOpening(intent);
+      if(active&&!isFinishing())verifyWorkspace();
+    }
   }
 
   void handleOpening(Intent intent){
@@ -195,8 +211,31 @@ public class MainActivity extends ThemedActivity {
       });
       return;
     }
-    if(!ProfileCatalog.get(this).available(Profiles.slot(this))){finish();return;}
     active=true;
+    verifyWorkspace();
+  }
+
+  private void verifyWorkspace(){
+    long ticket=++launchSequence;
+    LAUNCH.execute(()->{
+      boolean available;
+      try{available=ProfileCatalog.get(this).available(Profiles.slot(this));}
+      catch(RuntimeException unavailable){available=false;}
+      boolean admitted=available;
+      handler.post(()->{
+        if(!active||destroyed||isFinishing()||ticket!=launchSequence)return;
+        if(!admitted){
+          if(deferredOverview)startActivity(new Intent(this,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+          finish();
+          return;
+        }
+        if(deferredOverview)initializeAdmittedWorkspace(null);
+        resumeWorkspace();
+      });
+    });
+  }
+
+  private void resumeWorkspace(){
     if(environmentOverview!=null)environmentOverview.resume();
     if(hub!=null){hub.downloadsVisible(true);hub.refresh();handler.removeCallbacks(hub.tick);handler.post(hub.tick);}
   }

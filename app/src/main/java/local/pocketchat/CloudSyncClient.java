@@ -86,7 +86,7 @@ final class CloudSyncClient {
       manifestPath = fixed ? null : "manifests/" + generation + ".json";
       if (!fixed && (!generation.matches("[0-9]{10,16}-[0-9a-f]{8}") ||
           (!prior && !manifestPath.equals(o.opt("manifestPath"))))) throw invalid();
-      if (!legacy && !snapshotPath.equals(o.opt(prior ? "previousSnapshotPath" : "snapshotPath"))) throw invalid();
+      if ((!legacy || o.has("snapshotPath")) && !snapshotPath.equals(o.opt(prior ? "previousSnapshotPath" : "snapshotPath"))) throw invalid();
       if (!prior && o.has("sha256") && o.has("snapshotSha256") &&
           !Objects.equals(o.opt("sha256"), o.opt("snapshotSha256"))) throw invalid();
       Object digest = o.opt(prior ? "previousSha256" : o.has("sha256") ? "sha256" : "snapshotSha256");
@@ -105,7 +105,10 @@ final class CloudSyncClient {
 
     private static IOException invalid() { return new IOException("Invalid manifest"); }
     byte[] encode() { return fields.toString().getBytes(UTF_8); }
-    static Manifest decode(byte[] raw) throws IOException { return new Manifest(parse(raw), false); }
+    static Manifest decode(byte[] raw) throws IOException {
+      if (raw == null || raw.length > 65536) throw invalid();
+      return new Manifest(parse(raw), false);
+    }
 
     static Manifest prepare(JSONObject bundle, String device, String node, byte[] data, Manifest old) throws IOException {
       long time = System.currentTimeMillis();
@@ -127,14 +130,7 @@ final class CloudSyncClient {
   }
 
   private static JSONObject parse(byte[] bytes) throws IOException {
-    try {
-      JSONTokener reader = new JSONTokener(new String(bytes, UTF_8));
-      Object value = reader.nextValue();
-      if (!(value instanceof JSONObject) || reader.nextClean() != 0) throw new IOException("Invalid JSON");
-      return (JSONObject) value;
-    } catch (JSONException invalid) {
-      throw new IOException("Invalid JSON");
-    }
+    return WireJson.objectFromBytes(bytes);
   }
 
   private final Config config;

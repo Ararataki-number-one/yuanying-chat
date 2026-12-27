@@ -106,11 +106,13 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\LinkWorkbenchCodec.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LinkWorkbenchMerge.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\BundleLimits.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\WireJson.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SensitiveBytes.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\CookieCapture.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SessionSnapshot.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\RestorePlan.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LinkOperations.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LumaProxyTunnel.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\KeepAlivePolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LinkRetry.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\ProxySessions.java" `
@@ -131,6 +133,7 @@ try {
         "$RepoRoot\tests\browser-runtime\Wave2IntegrityTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave3HotPathTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave4ContractTest.java" `
+        "$RepoRoot\tests\browser-runtime\Wave5ChaosFuzzTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave2CloudTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase3SyncCloudTest.java"
     if ($LASTEXITCODE -ne 0) { throw "javac 失败 ($LASTEXITCODE)" }
@@ -152,11 +155,14 @@ try {
         'local.pocketchat.Wave2IntegrityTest',
         'local.pocketchat.Wave3HotPathTest',
         'local.pocketchat.Wave4ContractTest',
+        'local.pocketchat.Wave5ChaosFuzzTest',
         'local.pocketchat.Wave2CloudTest',
         'local.pocketchat.AppearanceColorsTest',
         'local.pocketchat.AppearancePaletteTest'
     )) {
-        & $JavaExe --enable-native-access=ALL-UNNAMED "-Dpocketchat.rust.lib=$tmp\missing.dll" "-Dpocketchat.repo.root=$RepoRoot" -cp $classpath $cls
+        $heap = @()
+        if ($cls -eq 'local.pocketchat.Wave5ChaosFuzzTest') { $heap += '-Xmx512m' }
+        & $JavaExe @heap --enable-native-access=ALL-UNNAMED "-Dpocketchat.rust.lib=$tmp\missing.dll" "-Dpocketchat.repo.root=$RepoRoot" -cp $classpath $cls
         if ($LASTEXITCODE -ne 0) { throw "$cls 失败 ($LASTEXITCODE)" }
     }
     $jniTest = 'local.pocketchat.PocketRustCoreJniTest'

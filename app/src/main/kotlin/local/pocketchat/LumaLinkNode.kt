@@ -1177,6 +1177,6 @@ internal object LumaLinkNode {
         val hdr = receiver.readExact(4u)
         val len = LumaLinkProtocol.decodeFrameLengthHeader(hdr)
         val body = receiver.readExact(len.toUInt())
-        JSONObject(String(body, StandardCharsets.UTF_8))
+        WireJson.objectFromBytes(body)
     }
 }
