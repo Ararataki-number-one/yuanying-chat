@@ -12,18 +12,18 @@
 
 **PocketChat (Yuanying Chat)** is an open-source, multi-environment Android (12+) privacy & anti-detect browser powered by an **embedded standalone Chromium 158 (Cefrium 0.22.0)** engine, a **Rust Core 2.0 native layer**, and a **Jetpack Compose + Glasmio Liquid Glass** interface. Completely independent of Android System WebView, each of up to 8 environments runs with its own isolated `CefriumProfile` directory, per-environment Mihomo proxy/DoH routing, 18-item live fingerprint audit, 1Password-style quick Vault & live 2FA card, and time-grouped Downloads manager.
 
-## PocketChat 4.9.2 (188)
+## PocketChat 4.9.3 (189)
 
-PocketChat and LumaBrowse 3.6.2 verify each new encrypted cloud snapshot before making it current. If a saved environment cannot be read, the backup stops and reports how many failed. To resume an interrupted restore, pull again with the same settings. Update both devices before uploading a new backup.
+Local search now reuses SQLite connections and prepared statements. In a Windows JNI benchmark, rebuilding 2,416 records took 1.60 seconds, down from 42.91 seconds (about 26.9× faster). Hot query p95 fell from 7.60 ms to 0.73 ms.
 
-Switching PC environments saves your tabs and active position. If live cookie capture fails, PocketChat stops the transfer. Interrupted plugin updates can recover the last valid version, and manual quota checks now run even during a background refresh.
+Home and Workspace prepare data in the background. Two-factor codes refresh when their time window changes. The PC-linked browser keeps up to three live tabs in the foreground, two in the background and one under severe memory pressure. Download thumbnails share a 4 MiB cache.
 
 Choose ARM64 for most Android phones. The in-app update feed remains ARM64. Use the separate download for x86_64 devices.
 
-- [Download 4.9.2 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-arm64.apk)
-- [Download 4.9.2 Signed APK (Android x86_64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-x86_64.apk)
-- [SHA-256 Checksums](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/SHA256SUMS.txt)
-- [Release Notes & Verification](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.2-chromium)
+- [Download 4.9.3 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.3-chromium/PocketChat-4.9.3-chromium-arm64.apk)
+- [Download 4.9.3 Signed APK (Android x86_64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.3-chromium/PocketChat-4.9.3-chromium-x86_64.apk)
+- [SHA-256 Checksums](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.3-chromium/SHA256SUMS.txt)
+- [Release Notes & Verification](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.3-chromium)
 - [In-App Update Feed](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 - [Obtainium One-Click Tracking Config](docs/obtainium-config.json)
 
@@ -98,6 +98,7 @@ Tested directly on signed Android 15 Release builds:
 
 | Version | VersionCode | Highlights | Release Notes |
 | --- | --- | --- | --- |
+| **4.9.3** | 189 | Faster indexing and local search, fewer plugin checks and TOTP calculations, bounded live tabs and thumbnail memory | [RELEASE-v4.9.3.md](docs/RELEASE-v4.9.3.md) |
 | **4.9.2** | 188 | Verified cloud snapshots, resumable restores, tab and cookie consistency, atomic plugin updates and clearer search errors | [RELEASE-v4.9.2.md](docs/RELEASE-v4.9.2.md) |
 | **4.9.1** | 187 | More reliable PC proxy responses, offline subscription pause, automatic reconnection, manual background sync recovery and removal of local build paths | [RELEASE-v4.9.1.md](docs/RELEASE-v4.9.1.md) |
 | **4.9.0** | 186 | Search linked environments, check proxy latency, manage window groups, diagnose connections and track AI usage and cooldowns | [RELEASE-v4.9.0.md](docs/RELEASE-v4.9.0.md) |

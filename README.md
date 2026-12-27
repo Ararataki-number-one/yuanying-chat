@@ -1,18 +1,18 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.9.2（188）
+## 最新正式版 4.9.3（189）
 
-与 LumaBrowse 3.6.2 配套使用时，云端会先校验新的加密快照，再切换当前版本。已保存的环境读取失败时会停止备份并提示数量。恢复中断后，用原配置重新拉取即可继续。建议先更新手机和电脑，再上传新版备份。
+本地搜索复用 SQLite 连接和查询语句。在 Windows 主机 JNI 基准中，2,416 条索引重建从 42.91 秒缩短至 1.60 秒，速度约为原来的 26.9 倍。热查询 p95 从 7.60 ms 降至 0.73 ms。
 
-切换电脑环境时会保存标签和活动位置。实时 Cookie 采集失败时停止回传。插件更新中断后可恢复上一有效版本，手动额度检测也不会再被普通刷新跳过。
+首页和插件工作台在后台准备数据，动态验证码按有效期更新。电脑互通浏览器在前台、后台和严重内存压力下分别保留最多 3、2、1 个热标签。下载缩略图缓存上限为 4 MiB。
 
 沿用原正式版签名。大多数 Android 手机请选择 ARM64，x86_64 设备请手动下载对应版本。应用内更新通道继续提供 ARM64 安装包。
 
-- [下载 4.9.2 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-arm64.apk)
-- [下载 4.9.2 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/PocketChat-4.9.2-chromium-x86_64.apk)
-- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.2-chromium/SHA256SUMS.txt)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.2-chromium)
-- [4.9.2 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.2-chromium)
+- [下载 4.9.3 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.3-chromium/PocketChat-4.9.3-chromium-arm64.apk)
+- [下载 4.9.3 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.3-chromium/PocketChat-4.9.3-chromium-x86_64.apk)
+- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.3-chromium/SHA256SUMS.txt)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.3-chromium)
+- [4.9.3 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.3-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 ---
@@ -134,6 +134,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **4.9.3** | 189 | 加快本地搜索与索引重建，减少插件和验证码重复计算，限制热标签及缩略图内存占用 | [RELEASE-v4.9.3.md](docs/RELEASE-v4.9.3.md) |
 | **4.9.2** | 188 | 云快照校验发布、恢复断点续作、标签与 Cookie 一致性、插件原子更新、搜索错误提示 | [RELEASE-v4.9.2.md](docs/RELEASE-v4.9.2.md) |
 | **4.9.1** | 187 | 改善弱网下的代理响应，断网暂停订阅，网络恢复自动重连，支持手动恢复后台保活，移除内核本机编译路径 | [RELEASE-v4.9.1.md](docs/RELEASE-v4.9.1.md) |
 | **4.9.0** | 186 | 按名称或分组搜索电脑环境、代理体检与分组管控、连接诊断与重连、AI 账号用量与冷却管理 | [RELEASE-v4.9.0.md](docs/RELEASE-v4.9.0.md) |
