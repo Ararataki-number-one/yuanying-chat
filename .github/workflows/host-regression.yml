@@ -27,6 +27,8 @@ on:
       - 'app/src/main/java/local/pocketchat/QrScanPolicy.java'
       - 'app/src/main/java/local/pocketchat/SavedTabsCodec.java'
       - 'app/src/main/java/local/pocketchat/TabHibernationPolicy.java'
+      - 'app/src/main/java/local/pocketchat/HotPathPolicy.java'
+      - 'app/src/main/java/local/pocketchat/DownloadCollection.java'
       - 'app/src/main/java/local/pocketchat/TotpGenerator.java'
       - 'app/src/main/java/local/pocketchat/AppearanceColors.java'
       - 'app/src/main/java/local/pocketchat/J.java'
@@ -66,6 +68,7 @@ on:
       - 'tests/browser-runtime/LumaLinkProtocolTest.java'
       - 'tests/browser-runtime/Phase5LinkTest.java'
       - 'tests/browser-runtime/Wave2IntegrityTest.java'
+      - 'tests/browser-runtime/Wave3HotPathTest.java'
       - 'tests/browser-runtime/Wave2CloudTest.java'
       - 'tests/browser-runtime/Phase4EventsAndAiQuotaTest.java'
       - 'tests/browser-runtime/Phase2SyncProtocolTest.java'
@@ -96,6 +99,8 @@ on:
       - 'app/src/main/java/local/pocketchat/QrScanPolicy.java'
       - 'app/src/main/java/local/pocketchat/SavedTabsCodec.java'
       - 'app/src/main/java/local/pocketchat/TabHibernationPolicy.java'
+      - 'app/src/main/java/local/pocketchat/HotPathPolicy.java'
+      - 'app/src/main/java/local/pocketchat/DownloadCollection.java'
       - 'app/src/main/java/local/pocketchat/TotpGenerator.java'
       - 'app/src/main/java/local/pocketchat/AppearanceColors.java'
       - 'app/src/main/java/local/pocketchat/J.java'
@@ -135,6 +140,7 @@ on:
       - 'tests/browser-runtime/LumaLinkProtocolTest.java'
       - 'tests/browser-runtime/Phase5LinkTest.java'
       - 'tests/browser-runtime/Wave2IntegrityTest.java'
+      - 'tests/browser-runtime/Wave3HotPathTest.java'
       - 'tests/browser-runtime/Wave2CloudTest.java'
       - 'tests/browser-runtime/Phase4EventsAndAiQuotaTest.java'
       - 'tests/browser-runtime/Phase2SyncProtocolTest.java'
@@ -199,6 +205,8 @@ jobs:
             app/src/main/java/local/pocketchat/QrScanPolicy.java \
             app/src/main/java/local/pocketchat/SavedTabsCodec.java \
             app/src/main/java/local/pocketchat/TabHibernationPolicy.java \
+            app/src/main/java/local/pocketchat/HotPathPolicy.java \
+            app/src/main/java/local/pocketchat/DownloadCollection.java \
             app/src/main/java/local/pocketchat/TabThumbnailPolicy.java \
             app/src/main/java/local/pocketchat/TotpGenerator.java \
             app/src/main/java/local/pocketchat/PluginManifest.java \
@@ -226,11 +234,12 @@ jobs:
             tests/browser-runtime/LumaLinkProtocolTest.java \
             tests/browser-runtime/Phase5LinkTest.java \
             tests/browser-runtime/Wave2IntegrityTest.java \
+            tests/browser-runtime/Wave3HotPathTest.java \
             tests/browser-runtime/Wave2CloudTest.java \
             tests/browser-runtime/Phase4EventsAndAiQuotaTest.java \
             tests/browser-runtime/Phase2SyncProtocolTest.java \
             tests/browser-runtime/Phase3SyncCloudTest.java
-          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest Phase4EventsAndAiQuotaTest Phase5LinkTest Wave2IntegrityTest Wave2CloudTest AppearanceColorsTest AppearancePaletteTest; do
+          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest Phase4EventsAndAiQuotaTest Phase5LinkTest Wave2IntegrityTest Wave3HotPathTest Wave2CloudTest AppearanceColorsTest AppearancePaletteTest; do
             java -Dpocketchat.repo.root=. -cp "$OUT:$OUT/android-json.jar" "local.pocketchat.$test"
           done
           java -Dpocketchat.rust.lib="$OUT/missing.so" -cp "$OUT:$OUT/android-json.jar" local.pocketchat.PocketRustCoreJniTest fallback

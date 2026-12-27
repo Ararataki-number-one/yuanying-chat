@@ -26,6 +26,10 @@ final class BrowserLibrary {
 
   BrowserLibrary(Context context){app=Profiles.global(context);prefs=context.getSharedPreferences("universal-browser",0);}
 
+  void primeForOpening(){
+    synchronized(lock){loadLocked("history");loadLocked("bookmarks");}
+  }
+
   static int limit(String key){
     if("history".equals(key))return 200;
     if("bookmarks".equals(key))return 100;

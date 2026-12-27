@@ -22,8 +22,13 @@ import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import kotlinx.coroutines.delay
+import io.github.neoruaa.glasmio.ui.*
+import kotlinx.coroutines.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /** Flagship Glasmio sheets for LumaBrowse × PocketChat Device Link (Phase 1). */
 internal object DeviceLinkComposeSheets {
@@ -66,15 +71,14 @@ internal object DeviceLinkComposeSheets {
             var statusMessage by remember { mutableStateOf("") }
             var statusError by remember { mutableStateOf(false) }
             var busy by remember { mutableStateOf(false) }
-            var localNodeId by remember { mutableStateOf(LumaLinkNode.localNodeIdOrEmpty()) }
+            var localNodeId by remember { mutableStateOf("") }
 
             DisposableEffect(Unit) {
                 val listener = Runnable {
-                    localNodeId = LumaLinkNode.localNodeIdOrEmpty()
                     tick++
                 }
                 LumaLinkManager.addListener(listener)
-                if (!LumaLinkNode.isStarted()) {
+                run {
                     LumaLinkManager.ensureNodeStartedAsync(activity) { ok, id, msg ->
                         if (ok && id.isNotEmpty()) {
                             localNodeId = id
@@ -88,10 +92,19 @@ internal object DeviceLinkComposeSheets {
                 onDispose { LumaLinkManager.removeListener(listener) }
             }
 
-            val peers = remember(tick) { LumaLinkStore.listTrustedPeers(activity) }
-            val syncedEnvCount = remember(tick) { SyncedEnvironmentCatalog.get(activity).count() }
-            val vaultCount = remember(tick) { SyncedVaultStore.activeCount(activity) }
-            val deviceName = remember(tick) { LumaLinkStore.deviceName(activity) }
+            tick // in-memory telemetry only
+            val peers = LinkSnapshots.peers.observe(activity)
+            val syncedEnvCount = LinkSnapshots.environments.observe(activity).size
+            val vaultCount = LinkSnapshots.vaultCount.observe(activity)
+            val deviceName by produceState("", activity) {
+                value = withContext(Dispatchers.IO) { LumaLinkStore.deviceName(activity) }
+            }
+            var preferenceRevision by remember { mutableIntStateOf(0) }
+            val keepState by produceState(false to false, LumaLinkKeepAliveService.isRunning(), peers, preferenceRevision) {
+                value = withContext(Dispatchers.IO) {
+                    LumaLinkKeepAliveService.enabled(activity) to LumaLinkKeepAliveService.paused(activity)
+                }
+            }
 
             GlasmioSheetScrollColumn {
                 // Local Node Identity Card
@@ -310,16 +323,17 @@ internal object DeviceLinkComposeSheets {
                 PocketLinkSecondaryButton(t("连接诊断", "Connection diagnostics"), {
                     LinkDiagnosticSheet.show(activity)
                 }, Modifier.fillMaxWidth(), compact = true)
-                val keepAlive = remember(tick) { LumaLinkKeepAliveService.enabled(activity) }
+                val keepAlive = keepState.first
                 PocketSheetGroupedList {
                     PocketSwitchPreference(
                         title = { Text(t("后台常驻保活", "Stay connected in background")) },
                         checked = keepAlive, showTopSeparator = false,
-                        description = if (LumaLinkKeepAliveService.paused(activity))
+                        description = if (keepState.second)
                             t("已因系统省电暂停，点此重新开启", "Paused by Android. Tap to resume.")
                         else t("需配对电脑。Android 15 后台同步每天共享 6 小时，到时暂停，可手动重新开启。",
                             "Pair first. Android 15 shares 6 background hours per day. Turn it back on to resume."),
                         onCheckedChange = { on ->
+                            preferenceRevision++
                             if (!LumaLinkKeepAliveService.setEnabled(activity, on))
                                 statusMessage = t("请确认配对状态和系统权限", "Check pairing and system permissions")
                             tick++
@@ -328,16 +342,7 @@ internal object DeviceLinkComposeSheets {
                 }
 
                 // Quick Sync Data & Offline Bundle Section
-                var cloudStatus by remember { mutableStateOf("未配置 · 可选异地加密备份") }
-                LaunchedEffect(tick) {
-                    CloudSyncManager.readSettings(activity) { ok, saved, message ->
-                        if (!ok) cloudStatus = message
-                        else if (saved != null) {
-                            val provider = if (saved.config.provider == CloudSyncClient.PROVIDER_S3) "S3 / R2" else "WebDAV"
-                            cloudStatus = listOf("已配置", provider, saved.lastSummary).filter { it.isNotBlank() }.joinToString(" · ")
-                        }
-                    }
-                }
+                val cloudStatus = LinkSnapshots.cloud.observe(activity)
                 PocketSheetGroupTitle(t("互通数据与离线兜底", "Synced data & offline fallback"))
                 PocketSheetGroupedList {
                     GlasmioListRow(
@@ -535,7 +540,7 @@ internal object DeviceLinkComposeSheets {
 
     /** Anti-collision Handoff confirmation sheet when the target environment is currently open on PC. */
     @JvmStatic
-    fun showHandoffSheet(activity: Activity, record: SyncedEnvironmentCatalog.Record) {
+    fun showHandoffSheet(activity: Activity, record: SyncedEnvironmentUi) {
         val s = workspaceStringsFor(activity)
         PocketGlasmioDialogs.sheet(activity, s("防撞号接力确认", "Handoff confirmation"), fitContent = true) { close ->
             val t = workspaceStrings()
@@ -617,11 +622,11 @@ internal object DeviceLinkComposeSheets {
 
     /** Context menu sheet for a synced desktop environment row. */
     @JvmStatic
-    fun showSyncedEnvMenuSheet(activity: Activity, record: SyncedEnvironmentCatalog.Record, onChanged: () -> Unit) {
+    fun showSyncedEnvMenuSheet(activity: Activity, record: SyncedEnvironmentUi, onChanged: () -> Unit) {
         val s = workspaceStringsFor(activity)
         PocketGlasmioDialogs.sheet(activity, record.name, fitContent = true) { close ->
             val t = workspaceStrings()
-            val catalog = remember { SyncedEnvironmentCatalog.get(activity) }
+            val app = activity.applicationContext
             GlasmioSheetScrollColumn {
                 PocketSheetGroupedList {
                     GlasmioListRow(
@@ -642,8 +647,7 @@ internal object DeviceLinkComposeSheets {
                         subtitle = t("仅影响此同步环境，不改动本机 8 个环境", "Applies only to this synced space"),
                         systemName = "network",
                         onClick = {
-                            catalog.setPreferPcTunnel(record.syncUuid, !record.preferPcTunnel)
-                            onChanged()
+                            LumaLinkManager.mutate({ SyncedEnvironmentCatalog.get(app).setPreferPcTunnel(record.syncUuid, !record.preferPcTunnel) }, { onChanged() })
                             close()
                         },
                     )
@@ -653,8 +657,7 @@ internal object DeviceLinkComposeSheets {
                         subtitle = t("置顶后不参与 LRU 自动清理", "Pinned spaces are excluded from LRU eviction"),
                         systemName = "star.fill",
                         onClick = {
-                            catalog.setPinned(record.syncUuid, !record.pinned)
-                            onChanged()
+                            LumaLinkManager.mutate({ SyncedEnvironmentCatalog.get(app).setPinned(record.syncUuid, !record.pinned) }, { onChanged() })
                             close()
                         },
                     )
@@ -694,8 +697,7 @@ internal object DeviceLinkComposeSheets {
                                 t("移除", "Remove"),
                                 true,
                             ) {
-                                catalog.delete(record.syncUuid)
-                                onChanged()
+                                LumaLinkManager.mutate({ SyncedEnvironmentCatalog.get(app).delete(record.syncUuid) }, { onChanged() })
                             }
                         },
                     )
@@ -707,15 +709,20 @@ internal object DeviceLinkComposeSheets {
     @JvmStatic
     fun showTabs(activity: SyncedBrowserActivity) {
         PocketGlasmioDialogs.sheet(activity, "当前环境标签", bottomFade = false) { close ->
-            LinkSheetColumn {
-                activity.tabNames().forEachIndexed { index, name ->
+            val tabs = remember { activity.tabNames() }
+            val padding = LocalGlasmioSheetContentPadding.current
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
+                    bottom = padding.calculateBottomPadding() + 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(tabs, key = { it.id }, contentType = { "linked-tab" }) { tab ->
+                    val name = tab.title
                     LinkPanel {
                         Text(name, style = PocketType.rowTitle, color = LocalGlassColors.current.content,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PocketLinkPrimaryButton(if (index == activity.activeIndex()) "当前标签" else "切换",
-                                { close(); activity.switchTab(index) }, Modifier.weight(1f), compact = true)
-                            PocketLinkSecondaryButton("关闭标签", { close(); activity.closeTab(index) },
+                            PocketLinkPrimaryButton(if (tab.active) "当前标签" else "切换",
+                                { close(); activity.switchTabById(tab.id) }, Modifier.weight(1f), compact = true)
+                            PocketLinkSecondaryButton("关闭标签", { close(); activity.closeTabById(tab.id) },
                                 Modifier.weight(1f), compact = true)
                         }
                     }
@@ -732,23 +739,38 @@ internal object DeviceLinkComposeSheets {
             SecureSheet(activity)
             val t = workspaceStrings()
             val colors = LocalGlassColors.current
-            var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             var tick by remember { mutableIntStateOf(0) }
             var copiedToast by remember { mutableStateOf("") }
             var syncing by remember { mutableStateOf(false) }
-
-            LaunchedEffect(Unit) {
-                while (true) {
-                    delay(1000L)
-                    nowMs = System.currentTimeMillis()
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            var resumed by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+            DisposableEffect(lifecycle) {
+                val observer = LifecycleEventObserver { _, _ ->
+                    resumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    if (!resumed) copiedToast = ""
+                }
+                lifecycle.addObserver(observer)
+                onDispose { lifecycle.removeObserver(observer) }
+            }
+            val vaultEpoch by LinkSnapshots.vaultCount.epoch.collectAsState()
+            val peerEpoch by LinkSnapshots.peers.epoch.collectAsState()
+            val authorized by produceState(false, resumed, peerEpoch) {
+                value = false
+                if (resumed) {
+                    while (AppLockManager.shieldVisible()) delay(200)
+                    value = true
                 }
             }
-
-            val entries = remember(tick, filterSyncUuid) {
-                SyncedVaultStore.listActive(activity)
+            if (!resumed || !authorized || AppLockManager.shieldVisible()) return@sheet
+            val entries by produceState<List<LumaLinkProtocol.SyncVaultEntry>>(emptyList(), tick, vaultEpoch, peerEpoch) {
+                value = emptyList()
+                value = withContext(Dispatchers.IO) { SyncedVaultStore.listActive(activity) }
             }
-
-            GlasmioSheetScrollColumn {
+            val padding = LocalGlasmioSheetContentPadding.current
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 600.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
+                    bottom = padding.calculateBottomPadding() + 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item("vault-header", contentType = "header") {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -779,7 +801,8 @@ internal object DeviceLinkComposeSheets {
                     )
                 }
 
-                if (entries.isEmpty()) {
+                }
+                if (entries.isEmpty()) item("vault-empty", contentType = "empty") {
                     PocketSheetCard(Modifier.fillMaxWidth()) {
                         Column(
                             Modifier.fillMaxWidth().padding(18.dp),
@@ -801,11 +824,31 @@ internal object DeviceLinkComposeSheets {
                         }
                     }
                 } else {
-                    entries.forEach { entry ->
-                        val totp = remember(entry.totpSecret, nowMs / 1000L) {
-                            if (entry.totpSecret.isBlank()) null
-                            else try { TotpGenerator.generate(entry.totpSecret, nowMs) } catch (_: Exception) { null }
+                    items(entries, key = { "credential:" + it.id }, contentType = { "account" }) { entry ->
+                        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                        val period by produceState(0, entry) {
+                            value = withContext(Dispatchers.Default) {
+                                runCatching { TotpGenerator.parse(entry.totpSecret)?.period ?: 0 }.getOrDefault(0)
+                            }
                         }
+                        LaunchedEffect(period) {
+                            while (period > 0) {
+                                now = System.currentTimeMillis()
+                                delay(1000L - Math.floorMod(now, 1000L))
+                            }
+                        }
+                        val window = if (period > 0) HotPathPolicy.window(now, period) else 0L
+                        val generated by produceState<Pair<Long, TotpGenerator.Result>?>(null, entry, period, window) {
+                            value = null
+                            if (period > 0) {
+                                val stamp = now
+                                value = withContext(Dispatchers.Default) {
+                                    runCatching { TotpGenerator.generate(entry.totpSecret, stamp) }.getOrNull()?.let { window to it }
+                                }
+                            }
+                        }
+                        val totp = generated?.takeIf { it.first == window }?.second
+                        val remaining = if (period > 0) HotPathPolicy.remaining(now, period) else 0
                         PocketSheetCard(Modifier.fillMaxWidth()) {
                             Column(
                                 Modifier.fillMaxWidth().padding(14.dp),
@@ -836,8 +879,8 @@ internal object DeviceLinkComposeSheets {
                                     }
                                     if (totp != null) {
                                         SemanticStatusPill(
-                                            label = "${totp.remainingSec}s",
-                                            tone = if (totp.remainingSec <= 5) StatusTone.WARNING else StatusTone.POSITIVE,
+                                            label = "${remaining}s",
+                                            tone = if (remaining <= 5) StatusTone.WARNING else StatusTone.POSITIVE,
                                         )
                                     }
                                 }
@@ -854,8 +897,12 @@ internal object DeviceLinkComposeSheets {
                                             .clip(PocketCardShape)
                                             .background(colors.accent.copy(alpha = if (colors.isDark) 0.16f else 0.08f))
                                             .clickable {
+                                                if (HotPathPolicy.window(System.currentTimeMillis(),period) != window) {
+                                                    now = System.currentTimeMillis()
+                                                    return@clickable
+                                                }
                                                 copySensitive(activity, totp.code)
-                                                copiedToast = t("已复制 2FA 验证码 ${totp.formattedCode}", "Copied 2FA ${totp.formattedCode}")
+                                                copiedToast = t("已复制 2FA 验证码", "Copied 2FA")
                                             }
                                             .padding(horizontal = 14.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -907,6 +954,7 @@ internal object DeviceLinkComposeSheets {
                             }
                         }
                     }
+                    item("vault-safety", contentType = "safety") {
                     PocketSheetCard(Modifier.fillMaxWidth()) {
                         Row(
                             Modifier.fillMaxWidth().padding(14.dp),
@@ -934,6 +982,7 @@ internal object DeviceLinkComposeSheets {
                 }
             }
         }
+    }
     }
 
     private fun startQrPairingFlow(activity: Activity) {

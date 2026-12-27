@@ -269,17 +269,19 @@ final class DesignUi {
     static final List<java.lang.ref.WeakReference<Stars>> instances=new ArrayList<>();
     static final Handler main=new Handler(Looper.getMainLooper());
     final Paint p=new Paint(3);final float[] xs=new float[100],ys=new float[100];
+    static volatile boolean configured;
     boolean enabled;LinearGradient gradient;
     Stars(Context c){
       // Settings and geometry are prepared outside draw; even a plain background
       // must not wait for a SQLite reader while handling a frame.
-      enabled=AppSettings.bool(c,"starBackground",false);
+      enabled=configured;
       Random random=new Random(87);for(int i=0;i<xs.length;i++){xs[i]=random.nextFloat();ys[i]=random.nextFloat();}
       synchronized(instances){instances.removeIf(ref->ref.get()==null);instances.add(new java.lang.ref.WeakReference<>(this));}
     }
     static void refresh(Context c){setting(AppSettings.bool(c,"starBackground",false));}
     static void setting(boolean value){
       if(Looper.myLooper()!=Looper.getMainLooper()){main.post(()->setting(value));return;}
+      configured=value;
       synchronized(instances){instances.removeIf(ref->ref.get()==null);for(java.lang.ref.WeakReference<Stars> ref:instances){Stars stars=ref.get();if(stars!=null&&stars.enabled!=value){stars.enabled=value;stars.invalidateSelf();}}}
     }
     @Override protected void onBoundsChange(Rect b){gradient=new LinearGradient(0,0,b.width(),b.height()/2f,new int[]{0x180453a2,0x000453a2},null,Shader.TileMode.CLAMP);}

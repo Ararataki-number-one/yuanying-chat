@@ -106,7 +106,7 @@ internal object VideoDownloaderPluginSheet {
             var savedLabel by remember { mutableStateOf("") }
             var pcOffloading by remember { mutableStateOf(false) }
             var pcOffloadNotice by remember { mutableStateOf("") }
-            val hasPcPeer = remember { LumaLinkStore.hasTrustedPeers(a) }
+            val hasPcPeer = LinkSnapshots.peers.observe(a).isNotEmpty()
             val cancelFlag = remember { AtomicBoolean(false) }
             var activeTransfer by remember { mutableStateOf<BrowserDownloadTransfer?>(null) }
 

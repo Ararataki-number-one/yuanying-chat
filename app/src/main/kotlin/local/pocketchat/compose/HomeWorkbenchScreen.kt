@@ -53,6 +53,10 @@ private data class SpaceRowUi(
 )
 
 @Immutable
+private data class InspectorUi(val slot: Int, val name: String, val hasProblem: Boolean,
+    val status: String?, val route: String)
+
+@Immutable
 private data class MaintenanceTaskUi(
     val key: String,
     val deleting: Boolean,
@@ -123,7 +127,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         revision
         val t = workspaceStrings()
         val pcMode = spaceSection == 1
-        DisposableEffect(Unit) {
+        if (pcMode) DisposableEffect(host) {
             val listener = Runnable { refresh() }
             LumaLinkManager.addListener(listener)
             LumaLinkManager.startIfPaired(host)
@@ -132,20 +136,20 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val model = host.workbench
         val selecting = !pcMode && host.selecting
         val inspected = if (pcMode) null else model.inspected
-        val filters = remember(revision) { host.filters.toList() }
+        val filters = remember(revision) { UiRows(host.filters.toList()) }
         val filter = host.activeFilter
         val notice = host.notice
         val noticeError = host.noticeError
         val preparing = host.preparing
         val swipes = rememberGlasmioSwipeActionsState()
         val selectedCount = host.selectedIds.size
-        val syncedPeers = remember(revision) { LumaLinkStore.listTrustedPeers(host) }
-        val syncedEnvs = remember(revision) { SyncedEnvironmentCatalog.get(host).list() }
+        val syncedPeers = if (pcMode) LinkSnapshots.peers.observe(host) else emptyList()
+        val syncedEnvs = if (pcMode) LinkSnapshots.environments.observe(host) else emptyList()
         val pcSearch = remember(pcMode) { TextFieldState() }
-        val query = pcSearch.text.toString().trim()
+        val query = pcSearch.text.toString().trim().lowercase()
         val filteredEnvs = remember(syncedEnvs, query) {
             if (query.isEmpty()) syncedEnvs
-            else syncedEnvs.filter { LumaLinkProtocol.matchesPcEnvironment(it.name, it.groupName, query) }
+            else syncedEnvs.filter { it.search.contains(query) }
         }
         val primaryPeer = syncedPeers.firstOrNull()
         val primaryTele = remember(revision, primaryPeer?.nodeId) {
@@ -169,7 +173,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         }
         val wide = wideWorkbench()
         PocketThemeState.revision
-        val detailed = AppSettings.HOME_MODE_DETAILED == AppSettings.homeCardMode(host)
+        val detailed = host.detailedCards
         val (spaceRows, rowByKey) = remember(revision, t, selecting, wide, detailed) {
             val now = System.currentTimeMillis()
             val defaultSlot = host.snapshot?.defaultSlot ?: -1
@@ -276,14 +280,19 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             listState = list,
             subtitleTrailing = if (!pcMode && !selecting && !wide && spaceRows.isNotEmpty()) ({
                 CardModeToggle(detailed, t) { nextDetailed ->
-                    AppSettings.setHomeCardMode(
+                    host.detailedCards = nextDetailed
+                    refresh()
+                    host.snapshotWorker.execute { AppSettings.setHomeCardMode(
                         host,
                         if (nextDetailed) AppSettings.HOME_MODE_DETAILED else AppSettings.HOME_MODE_COMPACT
-                    )
-                    if (nextDetailed) host.requestSnapshot()
+                    ) }
+                    host.requestSnapshot()
                 }
             }) else null,
-            inspector = if (!pcMode && !selecting && inspected != null) ({ Inspector(inspected, t) }) else null,
+            inspector = if (!pcMode && !selecting && inspected != null) ({
+                Inspector(InspectorUi(inspected.optInt("slot"), inspected.optString("name"),
+                    inspected.optString("problem").isNotBlank(), status(inspected,t), network(inspected,t)),t) { inspected }
+            }) else null,
         ) { tablet ->
             if (!selecting) {
                 item("spaceSectionSwitcher", contentType = "spaceSectionSwitcher") {
@@ -329,7 +338,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                                     }
                                 })
                         }
-                        if (query.isNotEmpty()) item("pcMatchCount") {
+                        if (query.isNotEmpty()) item("pcMatchCount", contentType = "pcMatchCount") {
                             Text(if (filteredEnvs.isEmpty()) t("没有匹配的环境", "No matching spaces")
                                 else t("找到 " + filteredEnvs.size + " 个环境", "Matches: " + filteredEnvs.size),
                                 style = PocketType.rowSubtitle, color = LocalGlassColors.current.content)
@@ -365,7 +374,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                                     pair.forEach { uiRow ->
                                         key(uiRow.key) {
                                             GlasmioCard(Modifier.weight(1f).pocketReduceBorder(PocketCardShape)) {
-                                                Space(uiRow, rowByKey, true, false, false, selecting, swipes, t)
+                                                Space(uiRow, { rowByKey[uiRow.key] }, true, false, false, selecting, swipes, t)
                                             }
                                         }
                                     }
@@ -376,7 +385,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                             spaceRows.forEach { uiRow ->
                                 key(uiRow.key) {
                                     GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
-                                        Space(uiRow, rowByKey, true, false, false, selecting, swipes, t)
+                                        Space(uiRow, { rowByKey[uiRow.key] }, true, false, false, selecting, swipes, t)
                                     }
                                 }
                             }
@@ -386,14 +395,14 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             } else if (spaceRows.isNotEmpty() && detailed) {
                 items(spaceRows, key = { it.key }, contentType = { "detailedSpace" }) { uiRow ->
                     GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
-                        Space(uiRow, rowByKey, false, true, false, selecting, swipes, t)
+                        Space(uiRow, { rowByKey[uiRow.key] }, false, true, false, selecting, swipes, t)
                     }
                 }
             } else if (spaceRows.isNotEmpty()) item("environments", contentType = "environments") {
                 // At most Profiles.MAX rows. One group keeps the inset hairlines and swipe corners continuous.
                 GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                     spaceRows.forEachIndexed { index, uiRow ->
-                        key(uiRow.key) { Space(uiRow, rowByKey, false, false, index > 0, selecting, swipes, t) }
+                        key(uiRow.key) { Space(uiRow, { rowByKey[uiRow.key] }, false, false, index > 0, selecting, swipes, t) }
                     }
                 }
             }
@@ -467,7 +476,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
 
     @Composable
     private fun PcSyncStatusCard(
-        peer: LumaLinkStore.TrustedPeer,
+        peer: PeerUi,
         tele: LumaLinkNode.PeerTelemetry,
         envCount: Int,
         t: WorkspaceStrings,
@@ -558,11 +567,11 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
     }
 
     @Composable
-    private fun PcSyncedEnvCard(rec: SyncedEnvironmentCatalog.Record, t: WorkspaceStrings) {
+    private fun PcSyncedEnvCard(rec: SyncedEnvironmentUi, t: WorkspaceStrings) {
         val colors = LocalGlassColors.current
         val routeText = if (rec.preferPcTunnel) t("电脑同 IP 隧道", "PC same-IP tunnel")
         else t("独立同步代理", "Standalone proxy")
-        val geo = rec.geoSummary()
+        val geo = rec.geo
         val metaParts = buildList {
             if (rec.groupName.isNotBlank()) add(rec.groupName)
             if (geo.isNotBlank()) add(geo)
@@ -667,7 +676,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
     }
 
     @Composable
-    private fun Filters(t: WorkspaceStrings, values: List<String>, current: String) {
+    private fun Filters(t: WorkspaceStrings, values: UiRows<String>, current: String) {
         val haptics = LocalHapticFeedback.current
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             values.forEach { value ->
@@ -852,11 +861,10 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
 
     @Composable
     private fun Space(
-        ui: SpaceRowUi, rowByKey: Map<String, JSONObject>, tablet: Boolean, detailed: Boolean, separator: Boolean, selecting: Boolean,
+        ui: SpaceRowUi, currentRow: () -> JSONObject?, tablet: Boolean, detailed: Boolean, separator: Boolean, selecting: Boolean,
         swipes: GlasmioSwipeActionsState, t: WorkspaceStrings,
     ) {
         val colors = LocalGlassColors.current
-        fun currentRow(): JSONObject? = rowByKey[ui.key]
         val title: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (ui.favorite) {
@@ -881,7 +889,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val menu: @Composable () -> Unit = {
             if (selecting) SfIcon(if (ui.checked) "checkmark.circle.fill" else "circle",
                 null, tint = if (ui.checked) colors.accent else colors.tertiaryContent)
-            else SpaceMenu(ui.name, ::currentRow, t)
+            else SpaceMenu(ui.name, currentRow, t)
         }
         val modifier = Modifier.fillMaxWidth()
             .then(if (ui.checked) Modifier.background(colors.accent.copy(alpha = .10f)) else Modifier)
@@ -932,7 +940,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     subtitle()
                     if (ui.liveLabel != null && !selecting) {
                         Box(Modifier.padding(top = 4.dp), contentAlignment = Alignment.CenterStart) {
-                            StatusPill(ui.hasProblem, ui.liveLabel, ::currentRow)
+                            StatusPill(ui.hasProblem, ui.liveLabel, currentRow)
                         }
                     }
                 }
@@ -950,7 +958,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                         }
                         if (!selecting) {
                             if (ui.liveLabel != null) {
-                                StatusPill(ui.hasProblem, ui.liveLabel, ::currentRow)
+                                StatusPill(ui.hasProblem, ui.liveLabel, currentRow)
                             } else {
                                 SemanticStatusPill(t("未运行", "Idle"), StatusTone.NEUTRAL, muted = true)
                             }
@@ -978,7 +986,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     leading = { Emblem(ui.slot) }, showTopSeparator = separator, showDisclosure = false,
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (ui.liveLabel != null && !selecting) StatusPill(ui.hasProblem, ui.liveLabel, ::currentRow)
+                            if (ui.liveLabel != null && !selecting) StatusPill(ui.hasProblem, ui.liveLabel, currentRow)
                             menu()
                         }
                     },
@@ -1002,9 +1010,15 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
 
     private fun vault(row: JSONObject, t: WorkspaceStrings) {
         val slot = row.optInt("slot")
-        if (EnvironmentWorkspacePolicy.sameIdentity(row, ProfileCatalog.get(host).item(slot))) {
-            EnvironmentVaultUi.showForEnvironment(host, slot)
-        } else host.showProblem(t("环境已变化，请刷新后重新选择", "The environment changed. Refresh and try again."))
+        host.snapshotWorker.execute {
+            val valid = EnvironmentWorkspacePolicy.sameIdentity(row, ProfileCatalog.get(host).item(slot))
+            host.runOnUiThread {
+                if (!host.isDestroyed && !host.isFinishing) {
+                    if (valid) EnvironmentVaultUi.showForEnvironment(host, slot)
+                    else host.showProblem(t("环境已变化，请刷新后重新选择", "The environment changed. Refresh and try again."))
+                }
+            }
+        }
     }
 
     private fun exportTitle(t: WorkspaceStrings) =
@@ -1040,11 +1054,11 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
     }
 
     @Composable
-    private fun Inspector(row: JSONObject, t: WorkspaceStrings) {
+    private fun Inspector(ui: InspectorUi, t: WorkspaceStrings, current: () -> JSONObject) {
         revision
         val colors = LocalGlassColors.current
         val model = host.workbench
-        val live = status(row, t)
+        val live = ui.status
         val protection = when {
             !model.fingerprintReady -> t("待网页确认", "Awaiting page")
             model.protectedMode -> t("防护模式", "Protected")
@@ -1052,40 +1066,41 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         }
         val device = if (model.desktop) t("电脑版", "Desktop") else t("手机版", "Mobile")
         val score = if (model.score >= 0) " · ${model.score} / 100" else ""
-        val route = if (model.verified) t("内置网络 · 已核验", "Built-in network · Verified") else network(row, t)
+        val route = if (model.verified) t("内置网络 · 已核验", "Built-in network · Verified") else ui.route
         val scroll = rememberScrollState()
         GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
             Box(Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Emblem(row.optInt("slot"))
+                            Emblem(ui.slot)
                             Column(Modifier.weight(1f)) {
-                                Text(row.optString("name"), style = IosTypography.headline, color = colors.content,
+                                Text(ui.name, style = IosTypography.headline, color = colors.content,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(live ?: t("未运行", "Inactive"), style = IosTypography.footnote,
-                                    color = if (row.optString("problem").isNotBlank()) colors.destructive else colors.secondaryContent)
+                                    color = if (ui.hasProblem) colors.destructive else colors.secondaryContent)
                             }
                         }
                         Reading(t("代理线路", "Route"), route)
                         Reading(t("出口 IP", "Exit IP"), model.exitIp.ifBlank { "—" }, monospace = true)
                         Reading(t("指纹防护", "Fingerprint"), "$device · $protection$score")
                         GlasmioButton(
-                            onClick = { model.openBrowser(row) }, emphasis = GlassEmphasis.Prominent,
+                            onClick = { model.openBrowser(current()) }, emphasis = GlassEmphasis.Prominent,
                             size = GlasmioButtonSize.Large, modifier = Modifier.fillMaxWidth(),
                         ) { Text(t("打开浏览器", "Open browser")) }
                     }
                     GlasmioListRow(t("网络配置", "Network"), systemName = "network", showTopSeparator = false,
-                        onClick = { host.openExpected(row, "network", false) })
+                        onClick = { host.openExpected(current(), "network", false) })
                     GlasmioListRow(t("编辑环境", "Edit environment"), systemName = "slider.horizontal.3",
-                        onClick = { host.openExpected(row, "edit", false) })
+                        onClick = { host.openExpected(current(), "edit", false) })
                     GlasmioListRow(t("密码本 / 2FA", "Passwords / 2FA"), systemName = "lock.shield",
-                        onClick = { vault(row, t) })
+                        onClick = { vault(current(), t) })
                     GlasmioListRow(t("速记与分组", "Notes & group"), systemName = "text.pad.header",
-                        onClick = { host.metadata(row) })
-                    GlasmioListRow(exportTitle(t), systemName = "arrow.up.document", onClick = { model.exportBundle(row) })
+                        onClick = { host.metadata(current()) })
+                    GlasmioListRow(exportTitle(t), systemName = "arrow.up.document", onClick = { model.exportBundle(current()) })
                 }
-                if (scroll.canScrollForward) {
+                val more by remember(scroll) { derivedStateOf { scroll.canScrollForward } }
+                if (more) {
                     val fadeBrush = remember(colors.elevatedBackground) {
                         Brush.verticalGradient(
                             0.0f to Color.Transparent,

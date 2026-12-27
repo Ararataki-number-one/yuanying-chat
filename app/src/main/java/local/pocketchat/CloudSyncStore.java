@@ -40,7 +40,7 @@ final class CloudSyncStore {
         "accessKeyId", config.accessKeyId, "secretAccessKey", new String(config.secretAccessKey),
         "lastSyncAtMs", lastSyncAtMs, "lastDirection", lastDirection, "lastSummary", lastSummary)
         .toString().getBytes(StandardCharsets.UTF_8);
-    try { new SecretStore(Profiles.global(context)).put(SLOT, data); }
+    try { new SecretStore(Profiles.global(context)).put(SLOT, data); LinkSnapshots.cloudChanged(); }
     finally { Arrays.fill(data, (byte) 0); }
   }
 }

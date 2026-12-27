@@ -109,7 +109,7 @@ internal object CloudDrivePluginSheet {
             var savedCount by remember { mutableIntStateOf(0) }
             var pcOffloading by remember { mutableStateOf(false) }
             var pcOffloadNotice by remember { mutableStateOf("") }
-            val hasPcPeer = remember { LumaLinkStore.hasTrustedPeers(a) }
+            val hasPcPeer = LinkSnapshots.peers.observe(a).isNotEmpty()
             var activeTransfer by remember { mutableStateOf<BrowserDownloadTransfer?>(null) }
 
             DisposableEffect(Unit) {

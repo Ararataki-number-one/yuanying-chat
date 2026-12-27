@@ -30,6 +30,23 @@ final class CefriumEngine {
 
   private CefriumEngine() {}
 
+  private static final Object PREPARATION = new Object();
+  private static volatile File prepared;
+  private static final java.util.concurrent.ExecutorService PREWARM =
+      java.util.concurrent.Executors.newSingleThreadExecutor();
+  static void prepare(Context context) throws IOException {
+    HotPathPolicy.requireWorker(Looper.getMainLooper().getThread());
+    synchronized (PREPARATION) {
+      if (prepared != null) return;
+      Context app = Profiles.global(context);
+      if (!CefriumSetupProvider.isMainProcess(app)) throw new IOException("Chromium 进程不匹配");
+      ChromiumProfileCleanup.holdEngine(app);
+      File dir = ChromiumProfileCleanup.dataDirectory(app);
+      if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法创建 Chromium 数据目录");
+      prepared = ChromiumProfileCleanup.dataDirectory(app);
+    }
+  }
+
   /** Pre-warms Chromium 158 on an idle UI frame after cold start settles so opening a browser tab feels instant. */
   static void prewarmOnIdle(Context context) {
     if (context == null || Looper.myLooper() != Looper.getMainLooper()) return;
@@ -39,10 +56,19 @@ final class CefriumEngine {
     prewarmScheduled = true;
     new Handler(Looper.getMainLooper()).postDelayed(() -> {
       if (Cefrium.isInitialized()) return;
+      android.app.ActivityManager memory = global.getSystemService(android.app.ActivityManager.class);
+      if (memory == null || memory.isLowRamDevice() || AppVisibility.snapshot().getInt("actualActivityStartedCount") == 0) {
+        prewarmScheduled = false;
+        return;
+      }
       Looper.myQueue().addIdleHandler(() -> {
-        try {
-          if (!Cefrium.isInitialized()) ensureInitialized(global);
-        } catch (Exception | LinkageError ignored) {}
+        PREWARM.execute(() -> {
+          try { prepare(global); } catch (IOException unavailable) { return; }
+          new Handler(Looper.getMainLooper()).post(() -> {
+            try { if (!Cefrium.isInitialized() && AppVisibility.snapshot().getInt("actualActivityStartedCount") > 0) ensureInitialized(global); }
+            catch (Exception | LinkageError ignored) {}
+          });
+        });
         return false;
       });
     }, 3000L);
@@ -91,7 +117,8 @@ final class CefriumEngine {
       Cefrium.setupProcess(global);
     }
     if (Cefrium.isInitialized()) return true;
-    ChromiumProfileCleanup.holdEngine(global);
+    File dataDir = prepared;
+    if (dataDir == null) throw new IOException("Chromium 目录尚未就绪");
     Cefrium.setComponentUpdatesEnabled(false);
     Cefrium.setNetworkTimeQueriesEnabled(false);
     Cefrium.setDrmPreprovisioningAtStartupEnabled(false);
@@ -99,10 +126,6 @@ final class CefriumEngine {
         || Cefrium.areNetworkTimeQueriesEnabled()
         || Cefrium.isDrmPreprovisioningAtStartupEnabled()) {
       throw new IOException("Chromium 的后台联网阻断设置未生效");
-    }
-    File dataDir = ChromiumProfileCleanup.dataDirectory(global);
-    if (!dataDir.exists() && !dataDir.mkdirs()) {
-      throw new IOException("无法创建 Chromium 数据目录");
     }
     Cefrium.setDataDirectory(dataDir);
     // Run Chromium Viz/Skia GPU rasterization in its dedicated :privileged_process0 (matching Android Chrome)

@@ -166,6 +166,13 @@ public final class PocketRustCoreJniTest {
     System.out.println("PocketRustCore 0.2.0: " + methods + "/23 live JNI calls verified");
   }
 
+  private static void awaitIdle(Path file) throws Exception {
+    if (!System.getProperty("os.name").startsWith("Windows")) return;
+    Path wal = file.resolveSibling(file.getFileName() + "-wal");
+    for (int i=0; i<120 && Files.exists(wal); i++) Thread.sleep(50);
+    check(!Files.exists(wal), "idle disk connection releases WAL");
+  }
+
   private static void memory(boolean nativeExpected) throws Exception {
     Path dir = Files.createTempDirectory("pocket-memory-test-");
     Path file = dir.resolve("pocket_memory.sqlite3");
@@ -195,6 +202,8 @@ public final class PocketRustCoreJniTest {
         check(PocketRustCore.searchResult("",null,null,"term",4).error ==
             PocketRustCore.MemoryError.INVALID_INPUT, "RT-15 invalid input");
         if (System.getProperty("os.name").startsWith("Windows")) {
+          // Wait for the idle cache to close its WAL handles before taking a competing lock.
+          awaitIdle(file);
           try (var channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE);
                var lock = channel.lock(0x40000000L,512,false)) {
             var result = PocketRustCore.searchResult(db,null,null,"term",4);
@@ -216,6 +225,7 @@ public final class PocketRustCoreJniTest {
       check(!PocketRustCore.memoryUpsert(db, note.put("kind", "invalid").toString()), "reject unknown kind");
     } finally {
       PocketRustCore.clearFallbackMemory(db);
+      if (nativeExpected) awaitIdle(file);
       Files.deleteIfExists(file);
       Files.deleteIfExists(dir.resolve("pocket_memory.sqlite3-wal"));
       Files.deleteIfExists(dir.resolve("pocket_memory.sqlite3-shm"));

@@ -32,7 +32,7 @@ final class EnvironmentHomeSnapshot {
   final JSONArray rows;
   final Set<Integer> running;
   final int defaultSlot;
-  final boolean stars;
+  final boolean stars, detailed;
   final List<BrowserHomePresets.CustomSite> customHomes;
   final Map<Integer, SpaceNetworkSummary> networkSummaries;
   final String fingerprint;
@@ -49,14 +49,21 @@ final class EnvironmentHomeSnapshot {
   EnvironmentHomeSnapshot(JSONArray rows, Set<Integer> running, int defaultSlot, boolean stars,
                           List<BrowserHomePresets.CustomSite> customHomes,
                           Map<Integer, SpaceNetworkSummary> networkSummaries) {
+    this(rows,running,defaultSlot,stars,customHomes,networkSummaries,false);
+  }
+
+  private EnvironmentHomeSnapshot(JSONArray rows, Set<Integer> running, int defaultSlot, boolean stars,
+                          List<BrowserHomePresets.CustomSite> customHomes,
+                          Map<Integer, SpaceNetworkSummary> networkSummaries, boolean detailed) {
     this.stars = stars;
+    this.detailed = detailed;
     this.rows = rows;
     search = new EnvironmentSearchIndex(rows);
     this.running = Collections.unmodifiableSet(new HashSet<>(running));
     this.defaultSlot = defaultSlot;
     this.customHomes = customHomes == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(customHomes));
     this.networkSummaries = networkSummaries == null ? Collections.emptyMap() : Collections.unmodifiableMap(new HashMap<>(networkSummaries));
-    this.fingerprint = buildFingerprint(rows, this.running, defaultSlot, stars, this.customHomes, this.networkSummaries);
+    this.fingerprint = detailed + "|" + buildFingerprint(rows, this.running, defaultSlot, stars, this.customHomes, this.networkSummaries);
   }
 
   private static String buildFingerprint(JSONArray rows, Set<Integer> running, int defaultSlot, boolean stars,
@@ -193,7 +200,7 @@ final class EnvironmentHomeSnapshot {
         AppSettings.defaultSlot(context),
         AppSettings.bool(allSettings, "starBackground", false),
         BrowserPreferences.customHomeSites(context),
-        summaries
+        summaries, detailed
     );
   }
 }

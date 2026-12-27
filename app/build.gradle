@@ -6,7 +6,13 @@ plugins {
 
 // No separate Compose group-to-source report in the offline toolchain.
 // R8 mapping.txt, release shrinking and source line information remain enabled.
-composeCompiler { includeComposeMappingFile = false }
+composeCompiler {
+    includeComposeMappingFile = false
+    if (providers.gradleProperty('pocketComposeReports').isPresent()) {
+        reportsDestination = layout.buildDirectory.dir("reports/compose")
+        metricsDestination = layout.buildDirectory.dir("reports/compose")
+    }
+}
 
 // Native-only Cefrium AAR manifests omit uses-sdk. Including them in the
 // manifest merge implicitly grants legacy storage and phone permissions.
@@ -28,8 +34,8 @@ android {
         applicationId 'local.pocketchat'
         minSdk 31
         targetSdk 35
-        versionCode 188
-        versionName '4.9.2'
+        versionCode 189
+        versionName '4.9.3'
         manifestPlaceholders = [
             releaseChannel: providers.gradleProperty('releaseChannel').orElse('stable').get(),
             candidateNumber: providers.gradleProperty('candidateNumber').orElse('0').get()

@@ -596,7 +596,7 @@ internal fun readClipboardText(a: Activity): String {
         val cm = a.getSystemService(ClipboardManager::class.java)
         val clip = cm?.primaryClip
         if (clip != null && clip.itemCount > 0) {
-            clip.getItemAt(0).coerceToText(a)?.toString().orEmpty()
+            clip.getItemAt(0).let { it.text?.toString() ?: it.uri?.toString().orEmpty() }
         } else ""
     } catch (_: RuntimeException) {
         ""

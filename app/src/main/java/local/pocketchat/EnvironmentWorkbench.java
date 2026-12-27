@@ -23,26 +23,17 @@ final class EnvironmentWorkbench {
   void openBrowser(JSONObject expected){
     EnvironmentSpec.Identity selected=WindowHomeActivity.selectionIdentity(expected);
     if(selected==null)return;
-    Intent request=EnvironmentOverviewUi.browserOpening(home,selected.slot);
-    ProfileCatalog catalog=ProfileCatalog.get(home);
-    if(!EnvironmentOverviewUi.matchesBrowserRequest(request,selected)
-        ||!EnvironmentWorkspacePolicy.sameIdentity(expected,catalog.item(selected.slot))){
-      home.showProblem("环境已变化，请刷新后重新选择");
-      return;
-    }
-    catalog.opened(selected.slot);
-    home.startActivity(request);
+    home.checkedAction(expected,()->{
+      Intent request=EnvironmentOverviewUi.browserOpening(home,selected.slot);
+      if(!EnvironmentOverviewUi.matchesBrowserRequest(request,selected))return null;
+      ProfileCatalog.get(home).opened(selected.slot);
+      return ()->home.startActivity(request);
+    });
   }
 
   void exportBundle(JSONObject expected){
     EnvironmentSpec.Identity key=WindowHomeActivity.selectionIdentity(expected);
-    if(key==null)return;
-    int slot=expected.optInt("slot");
-    if(!EnvironmentWorkspacePolicy.sameIdentity(expected,ProfileCatalog.get(home).item(slot))){
-      home.showProblem("环境已变化，请刷新后重新选择");
-      return;
-    }
-    home.startActivity(EnvironmentConfigBackupActivity.exportIntent(home,key,false));
+    if(key!=null)home.checkedAction(expected,()->()->home.startActivity(EnvironmentConfigBackupActivity.exportIntent(home,key,false)));
   }
 
   void inspect(JSONObject row){

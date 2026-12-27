@@ -18,6 +18,12 @@ final class DownloadCollection {
     for(JSONObject prior:selected.values())if(prior.optString("uri").equals(row.optString("uri")))return false;
     try{selected.put(key,new JSONObject(row.toString()));return true;}catch(JSONException invalid){return false;}
   }
+  void addPage(List<JSONObject> rows){
+    for(JSONObject row:rows){
+      if(size()>=LIMIT)break;
+      if(eligible(row)&&!contains(row))toggle(row);
+    }
+  }
   JSONArray snapshot(){JSONArray out=new JSONArray();for(JSONObject row:selected.values())out.put(row);return out;}
   int size(){return selected.size();}
   void clear(){selected.clear();}

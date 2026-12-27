@@ -109,12 +109,26 @@ final class EnvironmentVaultUi {
           browserActivity.message("网页已切换、跳转或不再是同源 HTTPS 站点，为保护凭据安全已取消自动填入");
           return;
         }
-        String otpCode = "";
-        if (entry.hasTotp()) {
-          try { otpCode = TotpGenerator.generate(entry.totpSecret, System.currentTimeMillis()).code; }
-          catch (Exception ignored) {}
-        }
-        String js = EnvironmentVaultCodec.buildAutofillJs(liveOrigin, entry.username, entry.password, otpCode);
+        VAULT_IO.execute(() -> {
+          long stamp=System.currentTimeMillis();
+          TotpGenerator.Result otp=null;
+          if(entry.hasTotp()){
+            try { otp=TotpGenerator.generate(entry.totpSecret, stamp); }
+            catch (Exception ignored) {}
+          }
+          String js=EnvironmentVaultCodec.buildAutofillJs(liveOrigin,entry.username,entry.password,otp==null?"":otp.code);
+          int period=otp==null?0:otp.periodSec;
+          browserActivity.fingerprintMain.post(()->{
+            if(browserActivity.destroyed||!browserActivity.foreground||AppLockManager.shieldVisible()
+                ||browserActivity.selected!=curTab||curTab.web!=web||web.isClosed()
+                ||curTab.generation!=autofillTarget.generation||!effectiveLiveUrl.equals(BrowserActivity.safeUrl(web))
+                ||(period>0&&HotPathPolicy.window(stamp,period)!=HotPathPolicy.window(System.currentTimeMillis(),period)))return;
+            submit(browserActivity,dismiss,web,js);
+          });
+        });
+  }
+
+  private static void submit(BrowserActivity browserActivity,Runnable dismiss,CefriumBrowser web,String js){
         dismiss.run();
         try {
           web.evaluateJavaScript(js, res -> browserActivity.fingerprintMain.post(() -> {

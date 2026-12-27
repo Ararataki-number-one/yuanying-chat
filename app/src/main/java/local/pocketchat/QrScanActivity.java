@@ -475,6 +475,7 @@ public final class QrScanActivity extends Activity {
   }
 
   @Override protected void onPause() {
+    AppLockManager.cancelCheck(this);
     resumed = false;
     if (overlayView != null) overlayView.setLaserActive(false);
     closeCamera();

@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -276,9 +277,25 @@ final class LumaLinkManager {
     });
   }
 
+  private static final ExecutorService MUTATIONS = Executors.newSingleThreadExecutor();
+  static void mutate(Runnable change, Runnable complete) {
+    MUTATIONS.execute(() -> {
+      try { change.run(); MAIN.post(complete); }
+      catch (RuntimeException unavailable) { notifyListeners(); }
+    });
+  }
+
   static void unpairPeer(Context context, String nodeId) {
+    Context app = context.getApplicationContext();
+    LumaLinkStore.revokePending(nodeId);
+    LinkStream.forget(nodeId);
+    mutate(() -> removePeer(app,nodeId), LumaLinkManager::notifyListeners);
+  }
+
+  private static void removePeer(Context context, String nodeId) {
     WINDOWS.remove(nodeId);
-    LumaLinkStore.removeTrustedPeer(Profiles.global(context), nodeId);
+    try { LumaLinkStore.removeTrustedPeer(Profiles.global(context), nodeId); }
+    finally { LumaLinkStore.revokeFinished(nodeId); }
     LinkStream.forget(nodeId);
     SyncedWorkbenchStore.updateRemoteTasksCache(List.of());
     MAIN.post(() -> LumaLinkKeepAliveService.reconcile(context.getApplicationContext()));
@@ -666,12 +683,14 @@ final class LumaLinkManager {
   private static <T> void desktopRequest(Context context, String method, JSONObject params,
       java.util.function.BiFunction<String, JSONObject, T> decode, ResultCallback<T> callback) {
     Context app = Profiles.global(context).getApplicationContext();
-    LumaLinkStore.TrustedPeer target = resolvePeerFor(app, "");
+    long epoch = LinkSnapshots.peerEpoch();
+    String requested = LinkSnapshots.primaryId();
     submit(RPC, callback, () -> {
+      LumaLinkStore.TrustedPeer target = resolvePeerFor(app, requested);
       try {
-        if (target == null) throw new IOException();
+        if (target == null || epoch != LinkSnapshots.peerEpoch()) throw new IOException();
         JSONObject response = LumaLinkNode.rpcCallBlocking(app, target, method, params);
-        if (!LumaLinkStore.isTrusted(app, target.nodeId)) throw new IOException();
+        if (epoch != LinkSnapshots.peerEpoch() || !LumaLinkStore.isTrusted(app, target.nodeId)) throw new IOException();
         JSONObject result = response.optJSONObject("result");
         if (!response.optBoolean("ok", false) || result == null) throw new IOException();
         deliver(callback, true, decode.apply(target.nodeId, result), "");

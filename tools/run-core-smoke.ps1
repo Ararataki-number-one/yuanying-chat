@@ -77,6 +77,8 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\QrScanPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SavedTabsCodec.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\TabHibernationPolicy.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\HotPathPolicy.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\DownloadCollection.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\TabThumbnailPolicy.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\TotpGenerator.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\PluginManifest.java" `
@@ -111,6 +113,7 @@ try {
         "$RepoRoot\tests\browser-runtime\Phase4EventsAndAiQuotaTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase2SyncProtocolTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave2IntegrityTest.java" `
+        "$RepoRoot\tests\browser-runtime\Wave3HotPathTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave2CloudTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase3SyncCloudTest.java"
     if ($LASTEXITCODE -ne 0) { throw "javac 失败 ($LASTEXITCODE)" }
@@ -130,6 +133,7 @@ try {
         'local.pocketchat.Phase2SyncProtocolTest',
         'local.pocketchat.Phase3SyncCloudTest',
         'local.pocketchat.Wave2IntegrityTest',
+        'local.pocketchat.Wave3HotPathTest',
         'local.pocketchat.Wave2CloudTest',
         'local.pocketchat.AppearanceColorsTest',
         'local.pocketchat.AppearancePaletteTest'

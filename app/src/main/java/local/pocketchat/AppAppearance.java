@@ -21,7 +21,10 @@ final class AppAppearance {
   private static boolean dark;
   private static boolean installed;
   private static boolean paletteReady;
-  private static boolean syncedFromDisk;
+  private static int loadTicket;
+  private static final java.util.concurrent.ExecutorService IO =
+      java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r,"appearance-read"));
+  private static final android.os.Handler UI=new android.os.Handler(android.os.Looper.getMainLooper());
   private static boolean lastSystemNight;
   private static final Set<Activity> activities=Collections.newSetFromMap(new WeakHashMap<>());
   private static final Set<Dialog> dialogs=Collections.newSetFromMap(new WeakHashMap<>());
@@ -75,6 +78,7 @@ final class AppAppearance {
     if(android.os.Process.myUid()!=app.getApplicationInfo().uid)return;
     if(!AppearanceColors.ownsUi(app.getPackageName(),Application.getProcessName()))return;
     installed=true;
+    AppLanguage.cacheFrom(app.getString(R.string.app_ui_language));
     refresh(app,null,true);
     IntentFilter filter=new IntentFilter(app.getPackageName()+".APPEARANCE_CHANGED");
     BroadcastReceiver receiver=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){refresh(c,null,true);}};
@@ -88,25 +92,37 @@ final class AppAppearance {
   static void refresh(Context context,Configuration overrideConfig){refresh(context,overrideConfig,false);}
   private static void refresh(Context context,Configuration overrideConfig,boolean forceDisk){
     if(!installed)return;
+    if(forceDisk){
+      Context app=context.getApplicationContext();
+      int ticket=++loadTicket;
+      IO.execute(()->{
+        try{
+          Map<String,String> settings=AppSettings.all(app);
+          UI.post(()->{if(ticket==loadTicket)applySettings(app,null,settings);});
+        }catch(RuntimeException ignored){/* Retain platform defaults until the next refresh. */}
+      });
+    }
+    applySettings(context,overrideConfig,null);
+  }
+  private static void applySettings(Context context,Configuration overrideConfig,Map<String,String> all){
     Configuration cfg=overrideConfig!=null?overrideConfig:context.getResources().getConfiguration();
     boolean system=(cfg.uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
-    if(!forceDisk&&syncedFromDisk&&paletteReady&&system==lastSystemNight)return;
+    if(all==null&&paletteReady&&system==lastSystemNight)return;
     lastSystemNight=system;
     String selected;
     boolean sync;
     float diffusion=0.5f;
     boolean reduced;
     boolean languageChanged=false;
-    if(forceDisk||!syncedFromDisk){
-      Map<String,String> all=AppSettings.all(context);
-      syncedFromDisk=true;
+    if(all!=null){
+      DesignUi.Stars.setting(AppSettings.bool(all,"starBackground",false));
       selected=AppearanceColors.mode(AppSettings.str(all,KEY,"system"));
       sync=AppSettings.bool(all,WEB_SYNC,true);
       try{diffusion=normalizeDiffusion(Float.parseFloat(AppSettings.str(all,DIFFUSION,"0.5")));}
       catch(NumberFormatException ignored){}
       reduced=AppSettings.bool(all,REDUCE,false);
       String prevLang=AppLanguage.currentUiLanguage(context);
-      AppLanguage.cacheFrom(all.get(AppLanguage.SETTING));
+      AppLanguage.cacheFrom(AppSettings.str(all,AppLanguage.SETTING,context.getString(R.string.app_ui_language)));
       languageChanged=!prevLang.equals(AppLanguage.currentUiLanguage(context));
     }else{
       selected=mode;

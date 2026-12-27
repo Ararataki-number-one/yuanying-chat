@@ -68,6 +68,9 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -117,6 +120,7 @@ private data class DownloadRowUi(
     val isApk: Boolean,
     val bucket: DownloadTimeBucket,
     val badge: FormatBadgeSpec,
+    val publication: String,
     val selectable: Boolean,
     val picked: Boolean,
     val controllable: Boolean,
@@ -143,42 +147,37 @@ private sealed interface DownloadListEntry {
 }
 
 private object DownloadThumbCache {
-    private const val TARGET_PX = 88
-    private val cache = LruCache<String, ImageBitmap>(24)
-    private val missing = HashSet<String>(32)
+    private val cache = object : LruCache<String, android.graphics.Bitmap>(HotPathPolicy.IMAGE_BYTES) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.allocationByteCount
+    }
+    private val missing = LruCache<String, Long>(128)
+    private val locks = Array(32) { Mutex() }
+    private val decoders = Dispatchers.IO.limitedParallelism(2)
+    fun peek(key: String): ImageBitmap? = cache.get(key)?.asImageBitmap()
 
-    @Synchronized
-    fun peek(uri: String): ImageBitmap? = cache.get(uri)
-
-    @Synchronized
-    fun isKnownMissing(uri: String): Boolean = missing.contains(uri)
-
-    suspend fun load(context: Context, uriString: String): ImageBitmap? {
-        if (uriString.isBlank() || isKnownMissing(uriString)) return null
-        peek(uriString)?.let { return it }
-        val decoded = withContext(Dispatchers.IO) {
-            runCatching {
-                val uri = uriString.toUri()
-                val resolver = context.contentResolver
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-                var sample = 1
-                val minDim = minOf(bounds.outWidth, bounds.outHeight)
-                while (minDim / (sample * 2) >= TARGET_PX) sample *= 2
-                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }?.asImageBitmap()
-            }.getOrNull()
-        }
-        synchronized(this) {
-            if (decoded != null) {
-                cache.put(uriString, decoded)
-            } else {
-                if (missing.size > 128) missing.clear()
-                missing.add(uriString)
+    suspend fun load(context: Context, model: DownloadRowUi): ImageBitmap? {
+        val key = model.publication
+        if (model.uri.isBlank()) return null
+        return locks[key.hashCode() and 31].withLock {
+            peek(key)?.let { return@withLock it }
+            if ((missing.get(key) ?: 0L) > android.os.SystemClock.elapsedRealtime()) return@withLock null
+            val decoded = withContext(decoders) {
+                runCatching {
+                    val uri = model.uri.toUri()
+                    val resolver = context.contentResolver
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    val sample = HotPathPolicy.sample(bounds.outWidth, bounds.outHeight)
+                    if (sample == 0) return@runCatching null
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample; inScaled = false }
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                        ?.takeIf { it.allocationByteCount <= HotPathPolicy.IMAGE_BYTES }
+                }.getOrNull()
             }
+            if (decoded == null) missing.put(key, android.os.SystemClock.elapsedRealtime() + 60_000L)
+            else cache.put(key, decoded)
+            decoded?.asImageBitmap()
         }
-        return decoded
     }
 }
 
@@ -324,16 +323,15 @@ private fun Modifier.fullBleedHorizontal(bleed: Dp): Modifier = this.layout { me
 
 /** One bounded display request per visible host. All library, verification and deletion I/O stays off main. */
 internal class DownloadsComposeScreen(private val host: ThemedActivity, private val actions: SavedFileActions, state: Bundle?) {
-    private val prefs = Profiles.global(host).getSharedPreferences("download-discovery", 0)
-    private var query by mutableStateOf(DownloadQuery(
-        prefs.getString("query", ""), prefs.getString("owner", ""),
-        prefs.getInt("kind", 0), prefs.getInt("sort", 0)
-    ))
+    private val prefs by lazy { Profiles.global(host).getSharedPreferences("download-discovery", 0) }
+    private var query by mutableStateOf(DownloadQuery.all())
+    private var loaded = false
     private var filter by mutableIntStateOf((state?.getInt("filter") ?: 0).coerceIn(0, 3))
     private var searchOpen by mutableStateOf(query.text.isNotEmpty())
     private var anchor = state?.getString("downloadAnchor").orEmpty()
     private var viewed = ""
     private var page by mutableStateOf<DownloadDisplayCache.Page?>(null)
+    private var projection by mutableStateOf<Projection?>(null)
     private var notice by mutableStateOf("")
     private var infoNotice by mutableStateOf("")
     private var readFailed by mutableStateOf(false)
@@ -350,7 +348,14 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
     private val scope = DownloadDisplayCache.Scope()
     private var epoch = 0L
     private var watch: SavedDownloadMetadata.Watch? = null
-    private val delayedSearch = Runnable { refresh() }
+    private var draft: String? = null
+    private var selectionJson = "[]"
+    private val delayedSearch = Runnable { commitDraft() }
+    private fun commitDraft() {
+        val text = draft ?: return
+        draft = null
+        if (text != query.text) change(query.text(text))
+    }
     private val tick = Runnable {
         if (watch == null) return@Runnable
         refresh()
@@ -377,7 +382,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
     fun save(out: Bundle) {
         out.putInt("filter", filter)
         out.putString("downloadAnchor", anchor)
-        out.putString("downloadCollection", collection.snapshot().toString())
+        out.putString("downloadCollection", selectionJson)
         out.putBoolean("downloadCollecting", collecting)
     }
 
@@ -388,7 +393,20 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         watch = SavedDownloadMetadata.watch(host)
         DownloadLibraryChanges.revision.incrementAndGet()
         main.removeCallbacks(tick)
-        refresh()
+        if (loaded) refresh() else {
+            DownloadDisplayCache.worker.execute {
+                val saved = DownloadQuery(prefs.getString("query",""),prefs.getString("owner",""),
+                    prefs.getInt("kind",0),prefs.getInt("sort",0))
+                main.post {
+                    if (!loaded && watch != null) {
+                        query = saved
+                        searchOpen = searchOpen || saved.text.isNotEmpty()
+                        loaded = true
+                        refresh()
+                    }
+                }
+            }
+        }
     }
 
     fun pause() {
@@ -398,6 +416,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         watch?.close()
         refreshing = false
         watch = null
+        commitDraft()
         epoch++
         scope.invalidate()
     }
@@ -409,59 +428,70 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
     }
 
     fun refresh() {
-        if (watch == null || !reads.begin(epoch, DownloadLibraryChanges.revision.get())) return
+        if (watch == null || !loaded || !reads.begin(epoch, DownloadLibraryChanges.revision.get())) return
         val ticket = epoch
         fun complete() {
             reads.complete()
             if (watch != null && reads.replay(epoch)) refresh() else refreshing = false
         }
+        val sort = query.sort
         DownloadDisplayCache.request(host, filter, anchor, viewed, query, scope, { result ->
-            if (ticket == epoch && result.currentFormat()) {
-                page = result
-                anchor = result.window.rows.optJSONObject(0)?.let(DownloadListPolicy::key).orEmpty()
-                readFailed = false
-                var hasActive = false
-                for (i in 0 until result.window.rows.length()) {
-                    val row = result.window.rows.optJSONObject(i) ?: continue
-                    if (DownloadListPolicy.busy(row.optString("state"))) {
-                        hasActive = true
-                        break
+            if (ticket != epoch || !result.currentFormat()) {
+                complete()
+            } else {
+                DownloadDisplayCache.worker.execute {
+                    val mapped = runCatching { project(result, WorkspaceStrings(AppLanguage.english(host)), sort) }.getOrNull()
+                    main.post {
+                        if (ticket == epoch && watch != null) {
+                            readFailed = mapped == null
+                            if (mapped != null) {
+                                // Publish rows and commands together. Never clear list keys during progress ticks.
+                                projection = mapped
+                                page = result
+                                anchor = mapped.rows.keys.firstOrNull().orEmpty()
+                                main.removeCallbacks(tick)
+                                if (mapped.entries.any { it is DownloadListEntry.FileRow &&
+                                        DownloadListPolicy.busy(it.model.state) }) main.postDelayed(tick, 2000)
+                            }
+                        }
+                        complete()
                     }
                 }
-                main.removeCallbacks(tick)
-                if (hasActive && watch != null) main.postDelayed(tick, 2000)
             }
-            complete()
         }, {
             if (ticket == epoch) readFailed = true
             complete()
         })
     }
 
-    private fun navigate(target: String = "", debounce: Boolean = false) {
+    private fun navigate(target: String = "") {
         anchor = target
         viewed = ""
         epoch++
         scope.invalidate()
         navigation++
         page = null
+        projection = null
         main.removeCallbacks(delayedSearch)
-        if (debounce) main.postDelayed(delayedSearch, 200) else refresh()
+        refresh()
     }
 
-    private fun change(next: DownloadQuery, debounce: Boolean = false) {
+    private fun change(next: DownloadQuery) {
+        draft = null
         query = next
-        prefs.edit {
+        loaded = true
+        DownloadDisplayCache.worker.execute { prefs.edit {
             putString("query", next.text)
             putString("owner", next.owner)
             putInt("kind", next.kind)
             putInt("sort", next.sort)
-        }
-        navigate(debounce = debounce)
+        } }
+        navigate()
     }
 
     private fun syncSelection() {
         selected = collection.selected.keys.toSet()
+        selectionJson = collection.snapshot().toString()
     }
 
     private fun clearSelection() {
@@ -523,130 +553,162 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         }
     }
 
+    private class Projection(
+        val english: Boolean, val window: DownloadPageWindow, val files: List<JSONObject>, val entries: UiRows<DownloadListEntry>,
+        val rows: Map<String, JSONObject>, val scopes: UiRows<Pair<String,String>>
+    )
+
+    // Worker-confined page cache: unchanged saved rows survive unrelated progress invalidations.
+    private data class RowStamp(val day: Long, val zone: String, val english: Boolean,
+        val label: String, val row: String)
+    private val savedRows = object : LinkedHashMap<RowStamp, DownloadRowUi>(128, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<RowStamp, DownloadRowUi>?) = size > 120
+    }
+    private fun project(result: DownloadDisplayCache.Page, s: WorkspaceStrings, sort: Int): Projection {
+        val window = result.window
+        val files = (0 until window.rows.length()).mapNotNull { window.rows.optJSONObject(it) }
+            .distinctBy(DownloadListPolicy::key)
+        val now = System.currentTimeMillis()
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val startOfToday = cal.timeInMillis
+        val startOfWeek = startOfToday - 6L * 86_400_000L
+        val todayFmt = SimpleDateFormat("HH:mm", Locale.US)
+        val olderFmt = SimpleDateFormat("MM/dd HH:mm", Locale.US)
+        val map = LinkedHashMap<String, JSONObject>(files.size)
+        val models = files.map { row ->
+            val key = DownloadListPolicy.key(row)
+            map[key] = row
+            val state = row.optString("state")
+            val saved = state == "saved"
+            val stamp = if (saved) RowStamp(startOfToday, result.zone.id, s.english,
+                result.environmentLabels[key].orEmpty(), row.toString()) else null
+            if (stamp != null) savedRows[stamp]?.let { return@map it }
+            val kind = DownloadQuery.kind(row)
+            val rawName = DownloadMetadataValues.name(row)
+            val ext = formatExtensionOf(rawName)
+            val isApk = saved && (kind == 5 || ext == "APK" || ext == "APKS" || ext == "XAPK")
+            val timeMs = row.optLong("time").takeIf { it > 0L }
+                ?: row.optLong("updated").takeIf { it > 0L }
+                ?: row.optLong("savedAt").takeIf { it > 0L }
+                ?: row.optLong("created")
+            val isBusyState = DownloadListPolicy.busy(state)
+            val bucket = when {
+                !saved && isBusyState -> DownloadTimeBucket.ACTIVE
+                timeMs >= startOfToday -> DownloadTimeBucket.TODAY
+                timeMs >= startOfWeek -> DownloadTimeBucket.THIS_WEEK
+                else -> DownloadTimeBucket.EARLIER
+            }
+            val selectable = DownloadCollection.eligible(row)
+            val publication = DownloadCollection.key(row)
+            val time = when {
+                timeMs >= startOfToday -> todayFmt.format(Date(timeMs))
+                timeMs > 0L -> olderFmt.format(Date(timeMs))
+                else -> result.times[key].orEmpty().removePrefix("保存于 ").removePrefix("开始于 ")
+            }
+            val detail = if (saved) DownloadTasks.amount(DownloadMetadataValues.bytes(row)) else taskLabel(s, row)
+            val metadata = listOf(detail, result.environmentLabels[key].orEmpty(), time)
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            val paused = row.optBoolean("paused")
+            val busy = isBusyState && !paused
+            val updated = row.optLong("updated")
+            val stale = busy && updated > 0 && now - updated > 15000
+            val speed = row.optLong("speed")
+            val rate = if (state == "downloading" && busy && !stale && speed > 0) " · ${DownloadTasks.amount(speed)}/s" else ""
+            DownloadRowUi(
+                key = key,
+                name = rawName,
+                displayName = compactDisplayName(rawName),
+                uri = row.optString("uri"),
+                metadata = metadata,
+                state = state,
+                saved = saved,
+                kind = kind,
+                isApk = isApk,
+                bucket = bucket,
+                badge = resolveFormatBadge(rawName, kind, saved, isBusyState, s),
+                selectable = selectable,
+                picked = false,
+                publication = publication,
+                controllable = DownloadTaskControls.supported(row),
+                paused = paused,
+                total = row.optLong("total", -1),
+                received = row.optLong("received"),
+                busy = busy,
+                stale = stale,
+                progressText = if (saved) "" else DownloadTasks.progress(row) + rate,
+                reason = if (saved) "" else row.optString("reason"),
+            ).also { if (stamp != null) savedRows[stamp] = it }
+        }
+
+        fun appendGroup(out: MutableList<DownloadListEntry>, headerKey: String?, title: String?, rows: List<DownloadRowUi>) {
+            if (rows.isEmpty()) return
+            if (!headerKey.isNullOrBlank() && !title.isNullOrBlank()) {
+                out.add(DownloadListEntry.SectionHeader(headerKey, title))
+            }
+            val lastIdx = rows.lastIndex
+            rows.forEachIndexed { idx, model ->
+                val pos = when {
+                    lastIdx == 0 -> GroupPosition.SINGLE
+                    idx == 0 -> GroupPosition.FIRST
+                    idx == lastIdx -> GroupPosition.LAST
+                    else -> GroupPosition.MIDDLE
+                }
+                out.add(DownloadListEntry.FileRow(model, pos))
+            }
+        }
+
+        val entries = ArrayList<DownloadListEntry>(models.size + 4)
+        if (sort >= 2) {
+            appendGroup(entries, null, null, models)
+        } else {
+            val buckets = LinkedHashMap<DownloadTimeBucket, MutableList<DownloadRowUi>>()
+            for (row in models) {
+                buckets.getOrPut(row.bucket) { mutableListOf() }.add(row)
+            }
+            for ((bucket, rowsInBucket) in buckets) {
+                val title = when (bucket) {
+                    DownloadTimeBucket.ACTIVE -> s("正在下载", "Active")
+                    DownloadTimeBucket.TODAY -> s("今天", "Today")
+                    DownloadTimeBucket.THIS_WEEK -> s("本周", "This week")
+                    DownloadTimeBucket.EARLIER -> s("更早", "Earlier")
+                }
+                appendGroup(entries, "hdr:${bucket.name}", title, rowsInBucket)
+            }
+        }
+        return Projection(s.english,window, files, UiRows(entries), map, UiRows(result.scopes.map { it.key to it.value }))
+    }
+
     @Composable
     fun page(list: LazyListState): PocketPage {
         val s = workspaceStrings()
         val result = page
         val window = result?.window
         val activeCount = result?.activeCount ?: 0
-        val files = remember(window) {
-            if (window == null) emptyList() else (0 until window.rows.length())
-                .mapNotNull { window.rows.optJSONObject(it) }.distinctBy(DownloadListPolicy::key)
+        LaunchedEffect(s, result?.zone) {
+            if (result != null && projection?.english != s.english) refresh()
+            while (true) {
+                val nextDay = Calendar.getInstance().apply {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                }
+                delay((nextDay.timeInMillis - System.currentTimeMillis()).coerceAtLeast(1000L))
+                refresh()
+            }
         }
-        val (flatEntries, rowByKey) = remember(result, files, s, collecting, selected, query.sort) {
-            if (result == null) return@remember emptyList<DownloadListEntry>() to emptyMap<String, JSONObject>()
-            val now = System.currentTimeMillis()
-            val cal = Calendar.getInstance().apply {
-                timeInMillis = now
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            val startOfToday = cal.timeInMillis
-            val startOfWeek = startOfToday - 6L * 86_400_000L
-            val todayFmt = SimpleDateFormat("HH:mm", Locale.US)
-            val olderFmt = SimpleDateFormat("MM/dd HH:mm", Locale.US)
-            val map = HashMap<String, JSONObject>(files.size)
-            val models = files.map { row ->
-                val key = DownloadListPolicy.key(row)
-                map[key] = row
-                val state = row.optString("state")
-                val saved = state == "saved"
-                val kind = DownloadQuery.kind(row)
-                val rawName = DownloadMetadataValues.name(row)
-                val ext = formatExtensionOf(rawName)
-                val isApk = saved && (kind == 5 || ext == "APK" || ext == "APKS" || ext == "XAPK")
-                val timeMs = row.optLong("time").takeIf { it > 0L }
-                    ?: row.optLong("updated").takeIf { it > 0L }
-                    ?: row.optLong("savedAt").takeIf { it > 0L }
-                    ?: row.optLong("created")
-                val isBusyState = DownloadListPolicy.busy(state)
-                val bucket = when {
-                    !saved && isBusyState -> DownloadTimeBucket.ACTIVE
-                    timeMs >= startOfToday -> DownloadTimeBucket.TODAY
-                    timeMs >= startOfWeek -> DownloadTimeBucket.THIS_WEEK
-                    else -> DownloadTimeBucket.EARLIER
-                }
-                val selectable = collecting && DownloadCollection.eligible(row)
-                val picked = selected.contains(DownloadCollection.key(row))
-                val time = when {
-                    timeMs >= startOfToday -> todayFmt.format(Date(timeMs))
-                    timeMs > 0L -> olderFmt.format(Date(timeMs))
-                    else -> result.times[key].orEmpty().removePrefix("保存于 ").removePrefix("开始于 ")
-                }
-                val detail = if (saved) DownloadTasks.amount(DownloadMetadataValues.bytes(row)) else taskLabel(s, row)
-                val metadata = listOf(detail, result.environmentLabels[key].orEmpty(), time)
-                    .filter { it.isNotBlank() }.joinToString(" · ")
-                val paused = row.optBoolean("paused")
-                val busy = isBusyState && !paused
-                val updated = row.optLong("updated")
-                val stale = busy && updated > 0 && now - updated > 15000
-                val speed = row.optLong("speed")
-                val rate = if (state == "downloading" && busy && !stale && speed > 0) " · ${DownloadTasks.amount(speed)}/s" else ""
-                DownloadRowUi(
-                    key = key,
-                    name = rawName,
-                    displayName = compactDisplayName(rawName),
-                    uri = row.optString("uri"),
-                    metadata = metadata,
-                    state = state,
-                    saved = saved,
-                    kind = kind,
-                    isApk = isApk,
-                    bucket = bucket,
-                    badge = resolveFormatBadge(rawName, kind, saved, isBusyState, s),
-                    selectable = selectable,
-                    picked = picked,
-                    controllable = DownloadTaskControls.supported(row),
-                    paused = paused,
-                    total = row.optLong("total", -1),
-                    received = row.optLong("received"),
-                    busy = busy,
-                    stale = stale,
-                    progressText = if (saved) "" else DownloadTasks.progress(row) + rate,
-                    reason = if (saved) "" else row.optString("reason"),
-                )
-            }
-
-            fun appendGroup(out: MutableList<DownloadListEntry>, headerKey: String?, title: String?, rows: List<DownloadRowUi>) {
-                if (rows.isEmpty()) return
-                if (!headerKey.isNullOrBlank() && !title.isNullOrBlank()) {
-                    out.add(DownloadListEntry.SectionHeader(headerKey, title))
-                }
-                val lastIdx = rows.lastIndex
-                rows.forEachIndexed { idx, model ->
-                    val pos = when {
-                        lastIdx == 0 -> GroupPosition.SINGLE
-                        idx == 0 -> GroupPosition.FIRST
-                        idx == lastIdx -> GroupPosition.LAST
-                        else -> GroupPosition.MIDDLE
-                    }
-                    out.add(DownloadListEntry.FileRow(model, pos))
-                }
-            }
-
-            val entries = ArrayList<DownloadListEntry>(models.size + 4)
-            if (query.sort >= 2) {
-                appendGroup(entries, null, null, models)
-            } else {
-                val buckets = LinkedHashMap<DownloadTimeBucket, MutableList<DownloadRowUi>>()
-                for (row in models) {
-                    buckets.getOrPut(row.bucket) { mutableListOf() }.add(row)
-                }
-                for ((bucket, rowsInBucket) in buckets) {
-                    val title = when (bucket) {
-                        DownloadTimeBucket.ACTIVE -> s("正在下载", "Active")
-                        DownloadTimeBucket.TODAY -> s("今天", "Today")
-                        DownloadTimeBucket.THIS_WEEK -> s("本周", "This week")
-                        DownloadTimeBucket.EARLIER -> s("更早", "Earlier")
-                    }
-                    appendGroup(entries, "hdr:${bucket.name}", title, rowsInBucket)
-                }
-            }
-            entries to map
-        }
-
+        val visiblePage = projection?.takeIf { it.window === window }
+        val files = visiblePage?.files.orEmpty()
+        val flatEntries = visiblePage?.entries.orEmpty()
+        val rowByKey = visiblePage?.rows.orEmpty()
+        val lookup by rememberUpdatedState(rowByKey)
+        val current = remember { { model: DownloadRowUi -> lookup[model.key]?.takeIf { DownloadCollection.key(it) == model.publication } } }
         // Single screen-level hoisted overflow menu state (0 per-row menus while scrolling!)
         var activeMenuModel by remember { mutableStateOf<DownloadRowUi?>(null) }
         var lastMenuModel by remember { mutableStateOf<DownloadRowUi?>(null) }
@@ -707,11 +769,11 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
             // 2. Single-Row Edge-to-Edge Quick File-Type & Status Filter Chips
             item("filterStrip", contentType = "filterStrip") {
                 Box(Modifier.padding(top = 12.dp, bottom = 6.dp)) {
-                    QuickFilterStrip(s, result, activeCount, wide)
+                    QuickFilterStrip(s, visiblePage?.scopes, activeCount, wide)
                 }
             }
             if (collecting) item("selectionBar", contentType = "selectionBar") {
-                Box(Modifier.padding(bottom = 8.dp)) { SelectionBar(s, files) { review = true } }
+                Box(Modifier.padding(bottom = 8.dp)) { SelectionBar(s, { if (!actions.busy) { collection.addPage(files); syncSelection() } }) { review = true } }
             }
             if (infoNotice.isNotEmpty()) item("infoNotice", contentType = "infoNotice") {
                 Box(Modifier.padding(bottom = 10.dp)) {
@@ -794,9 +856,11 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                             is DownloadListEntry.FileRow -> {
                                 VirtualizedDownloadRow(
                                     s = s,
-                                    model = entry.model,
+                                    model = entry.model.copy(
+                                        selectable = collecting && entry.model.selectable,
+                                        picked = entry.model.publication in selected),
                                     position = entry.position,
-                                    rowByKey = rowByKey,
+                                    rowByKey = current,
                                     onOpenMenu = { model, bounds ->
                                         lastMenuModel = model
                                         menuAnchorBounds = bounds
@@ -823,9 +887,12 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         }
 
         // Single hoisted overflow menu (only expanded when user taps '···')
+        LaunchedEffect(activeMenuModel) {
+            if (activeMenuModel == null) { delay(350); lastMenuModel = null }
+        }
         val menuModel = activeMenuModel ?: lastMenuModel
         if (menuModel != null) {
-            val hasPcPeer = LumaLinkStore.hasTrustedPeers(host)
+            val hasPcPeer = activeMenuModel != null && LinkSnapshots.peers.observe(host).isNotEmpty()
             val itemCount = if (menuModel.saved) (if (hasPcPeer) 5 else 4) else if (menuModel.controllable) 3 else 1
             GlasmioMenu(
                 expanded = activeMenuModel != null,
@@ -838,7 +905,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                 expandFromAnchor = Alignment.End,
                 anchor = {},
             ) { backdrop, close ->
-                val targetRow = rowByKey[menuModel.key]
+                val targetRow = rowByKey[menuModel.key]?.takeIf { DownloadCollection.key(it) == menuModel.publication }
                 if (menuModel.saved) {
                     if (hasPcPeer) {
                         GlasmioMenuItem(s("发到电脑", "Send to PC"), {
@@ -909,7 +976,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         s: WorkspaceStrings,
         model: DownloadRowUi,
         position: GroupPosition,
-        rowByKey: Map<String, JSONObject>,
+        rowByKey: (DownloadRowUi) -> JSONObject?,
         onOpenMenu: (DownloadRowUi, Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
@@ -955,13 +1022,13 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         val coordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
         fun openOrInstall() {
-            val row = rowByKey[model.key] ?: return
+            val row = rowByKey(model) ?: return
             if (model.saved) useFile(row) { SavedFileActions.open(host, it) }
             else DesignDownloads.open(host, row, actions)
         }
 
         fun togglePause() {
-            val row = rowByKey[model.key] ?: return
+            val row = rowByKey(model) ?: return
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
             DownloadTaskControls.send(
                 host,
@@ -991,7 +1058,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                 Modifier
                     .fillMaxWidth()
                     .clickable {
-                        val row = rowByKey[model.key] ?: return@clickable
+                        val row = rowByKey(model) ?: return@clickable
                         when {
                             model.selectable -> toggle(row)
                             model.saved -> useFile(row) { SavedFileActions.open(host, it) }
@@ -1262,12 +1329,12 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         }
 
         val context = LocalContext.current
-        var thumb by remember(model.uri, spec.isImage, model.saved) {
-            mutableStateOf(if (spec.isImage && model.saved) DownloadThumbCache.peek(model.uri) else null)
+        var thumb by remember(model.publication, spec.isImage, model.saved) {
+            mutableStateOf(if (spec.isImage && model.saved) DownloadThumbCache.peek(model.publication) else null)
         }
-        if (spec.isImage && model.saved && thumb == null && !DownloadThumbCache.isKnownMissing(model.uri)) {
-            LaunchedEffect(model.uri) {
-                thumb = DownloadThumbCache.load(context.applicationContext, model.uri)
+        if (spec.isImage && model.saved && thumb == null) {
+            LaunchedEffect(model.publication) {
+                thumb = DownloadThumbCache.load(context.applicationContext, model)
             }
         }
 
@@ -1353,7 +1420,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
         fun close() {
             active = false
             focus.clearFocus()
-            if (text.text.isNotEmpty()) {
+            if (text.text.isNotEmpty() || draft != null || query.text.isNotEmpty()) {
                 text = TextFieldValue()
                 change(query.text(""))
             }
@@ -1376,7 +1443,9 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                         query = text,
                         onQueryChange = {
                             text = if (it.text.length <= 200) it else it.copy(text = it.text.take(200))
-                            if (text.text != query.text) change(query.text(text.text), debounce = true)
+                            draft = text.text
+                            main.removeCallbacks(delayedSearch)
+                            main.postDelayed(delayedSearch, 200)
                         },
                         active = active,
                         onActiveChange = { active = it },
@@ -1407,7 +1476,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
     @Composable
     private fun QuickFilterStrip(
         s: WorkspaceStrings,
-        result: DownloadDisplayCache.Page?,
+        scopes: UiRows<Pair<String,String>>?,
         activeCount: Int,
         wide: Boolean,
     ) {
@@ -1504,7 +1573,7 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
                 else DownloadQuery.KINDS.toList()
             val sorts = if (s.english) listOf("Active first", "Newest", "Oldest", "Largest", "Name")
                 else DownloadQuery.SORTS.toList()
-            val owners = result?.scopes.orEmpty().map { (key, name) ->
+            val owners = scopes.orEmpty().map { (key, name) ->
                 key to when (key) {
                     "" -> s(name, "All environments")
                     "historical" -> s(name, "Past environments")
@@ -1559,12 +1628,10 @@ internal class DownloadsComposeScreen(private val host: ThemedActivity, private 
     }
 
     @Composable
-    private fun SelectionBar(s: WorkspaceStrings, files: List<JSONObject>, review: () -> Unit) {
+    private fun SelectionBar(s: WorkspaceStrings, addPage: () -> Unit, review: () -> Unit) {
         ScrollingActions {
             SmallAction(s("选本页", "Select page")) {
-                for (row in files) {
-                    if (DownloadCollection.eligible(row) && !collection.contains(row)) toggle(row)
-                }
+                addPage()
             }
             if (selected.isNotEmpty()) {
                 SmallAction(s("已选 ", "Selected ") + selected.size, click = review)

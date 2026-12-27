@@ -43,13 +43,21 @@ internal object LinkStream {
     private val outgoing = mutableMapOf<String, Channel<JSONObject>>()
     @Volatile private var active = false
 
+    private val acknowledgements = MutableStateFlow(0L)
+    suspend fun awaitConnected(node: String) { acknowledgements.first { connected(node) } }
     @JvmStatic fun connected(node: String) = connected.containsKey(node)
     @JvmStatic fun quota(node: String) = quota[node]
 
-    @JvmStatic @Synchronized fun reconcile(context: Context, enabled: Boolean) {
-        active = enabled
+    private val intentVersion = java.util.concurrent.atomic.AtomicLong()
+    @JvmStatic fun reconcile(context: Context, enabled: Boolean, peers: List<LumaLinkStore.TrustedPeer>) {
+        val version = intentVersion.incrementAndGet()
         val app = context.applicationContext
-        val peers = if (enabled) LumaLinkStore.listTrustedPeers(app) else emptyList()
+        applyPeers(version, app, enabled, if (enabled) peers else emptyList())
+    }
+
+    @Synchronized private fun applyPeers(version: Long, app: Context, enabled: Boolean, peers: List<LumaLinkStore.TrustedPeer>) {
+        if (version != intentVersion.get()) return
+        active = enabled
         val ids = peers.map { it.nodeId }.toSet()
         clients.keys.filterNot(ids::contains).forEach { clients.remove(it)?.cancel() }
         servers.keys.filterNot(ids::contains).forEach { servers.remove(it)?.cancel() }
@@ -68,9 +76,8 @@ internal object LinkStream {
         clients.remove(node)?.cancelAndJoin()
         // Request path refresh before opening the replacement subscription and RPC.
         withTimeoutOrNull(5_000L) { LumaLinkNode.notifyNetworkChanged()?.join() }
-        synchronized(this) {
-            if (active) reconcile(app, true)
-        }
+        val version = intentVersion.get()
+        if (active) applyPeers(version, app, true, LumaLinkStore.listTrustedPeers(app))
     }
 
     @JvmStatic @Synchronized fun forget(node: String) {
@@ -172,6 +179,7 @@ internal object LinkStream {
                         if (!ack.optBoolean("ok") || ack.optInt("heartbeatSec") != 25 || ack.optLong("serverNowMs") <= 0) error("handshake")
                         currentCoroutineContext().ensureActive()
                         LinkOperations.acknowledge(connected, node, generation)
+                        acknowledgements.value = generations.incrementAndGet()
                         Log.i(TAG, "events client subscribed")
                         LumaLinkManager.notifyListeners()
                         attempt = 0

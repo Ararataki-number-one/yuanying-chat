@@ -77,9 +77,13 @@ final class PocketMemoryStore {
 
   // Serialize the read/diff/write cycle across all eight processes. SQLite itself owns WAL locking.
   private static int reconcile(Context app,boolean rebuild){
+    return reconcile(app,rebuild,null);
+  }
+  private static int reconcile(Context app,boolean rebuild,Search session){
     String db=path(app);
     try(RandomAccessFile guard=new RandomAccessFile(db+".sync","rw");FileLock lock=guard.getChannel().lock()){
-      Map<String,Entry> pending=sources(app);
+      Map<String,Entry> snapshot=sources(app);
+      Map<String,Entry> pending=new HashMap<>(snapshot);
       if(rebuild)PocketRustCore.clearFallbackMemory(db);
       JSONArray old=PocketRustCore.memorySearch(db,null,null,"",MAX_ROWS);
       if(old==null)return -1;
@@ -94,7 +98,9 @@ final class PocketMemoryStore {
       for(Entry item:pending.values()){
         if(!PocketRustCore.memoryUpsert(db,item.record.toString()))return -1;
       }
-      return count(app);
+      int total=count(app);
+      if(session!=null&&total>=0)session.current=snapshot;
+      return total;
     }catch(Exception unavailable){return -1;}
   }
 
@@ -181,9 +187,7 @@ final class PocketMemoryStore {
     Search(Context context){
       app=Profiles.global(context);
       IO.execute(()->{
-        if (reconcile(app,false) >= 0) {
-          try { current=sources(app); } catch(RuntimeException unavailable) { current=null; }
-        }
+        reconcile(app,false,this);
       });
     }
     void close(){generation++;}
@@ -192,8 +196,7 @@ final class PocketMemoryStore {
       IO.execute(()->{
         if(token!=generation)return;
         PocketRustCore.MemoryResult<JSONArray> result=PocketRustCore.searchResult(path(app),null,kind,query.trim(),60);
-        if (current == null && result.value != null && reconcile(app,false) >= 0) {
-          try { current=sources(app); } catch(RuntimeException unavailable) { current=null; }
+        if (current == null && result.value != null && reconcile(app,false,this) >= 0) {
           result=PocketRustCore.searchResult(path(app),null,kind,query.trim(),60);
         }
         PocketRustCore.MemoryError error = current == null && result.value != null

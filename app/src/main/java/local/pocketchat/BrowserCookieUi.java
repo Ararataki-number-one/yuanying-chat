@@ -208,10 +208,6 @@ final class BrowserCookieUi {
     }
     final int slot = Profiles.slot(a);
     final Context envCtx = Profiles.context(a, slot);
-    if (!EnvironmentBundleManager.hasStagedCookies(envCtx)) {
-      if (onReady != null) onReady.run();
-      return;
-    }
     final CefriumProfile profile = a.runtime.profile();
     final CefriumCookieManager cm;
     try {
@@ -256,6 +252,11 @@ final class BrowserCookieUi {
     a.fingerprintMain.postDelayed(timeoutGuard, STAGED_COOKIE_WAIT_TIMEOUT_MS);
 
     new Thread(() -> {
+      if (!EnvironmentBundleManager.hasStagedCookies(envCtx)) {
+        a.fingerprintMain.removeCallbacks(timeoutGuard);
+        releaseWaiters.run();
+        return;
+      }
       EnvironmentBundleManager.StagedBatch batch = EnvironmentBundleManager.peekStagedCookies(envCtx, expectedIdentity);
       final List<BrowserCookieCodec.Entry> entries = BrowserCookieCodec.mergeImport(batch.entries);
       if (entries.isEmpty()) {

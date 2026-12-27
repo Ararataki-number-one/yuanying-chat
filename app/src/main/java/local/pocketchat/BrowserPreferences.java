@@ -50,6 +50,10 @@ final class BrowserPreferences {
     }
     catch(RuntimeException ignored){return false;}
   }
+  static boolean saveAdBlock(Context context,boolean enabled,java.util.Set<String> hosts){
+    return preferences(context).edit().putBoolean(KEY_AD_BLOCK_ENABLED,enabled)
+        .putString(KEY_AD_BLOCK_WHITELIST,BrowserTrackerBlocker.serializeWhitelist(hosts)).commit();
+  }
   static boolean saveAdBlockEnabled(Context context,boolean enabled){
     try{return preferences(context).edit().putBoolean(KEY_AD_BLOCK_ENABLED,enabled).commit();}
     catch(RuntimeException unavailable){return false;}

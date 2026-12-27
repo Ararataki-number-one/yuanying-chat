@@ -20,6 +20,10 @@ public class MainActivity extends ThemedActivity {
   SavedFileActions nativeSavedFiles;
   Bundle downloadUiState;
   boolean active,destroyed;
+  private boolean deferredBrowser;
+  private long launchSequence;
+  private static final java.util.concurrent.ExecutorService LAUNCH =
+      java.util.concurrent.Executors.newSingleThreadExecutor(r->new Thread(r,"profile-launch"));
 
   @Override protected void attachBaseContext(Context base){
     super.attachBaseContext(new ProfileContext(base,Profiles.processSlot()));
@@ -28,6 +32,16 @@ public class MainActivity extends ThemedActivity {
   @Override protected void onCreate(Bundle state){
     super.onCreate(state);
     handleBack(this::navigateBack);
+    Intent requested=getIntent();
+    if(state==null && !BrowserSettingsUi.ownerOpening(this,requested)
+        && !BrowserPreferences.nativeOpening(requested) && !EnvironmentOverviewUi.requested(requested)){
+      deferredBrowser=true;
+      return;
+    }
+    initializeWorkspace(state);
+  }
+
+  private void initializeWorkspace(Bundle state){
     if(!ProfileCatalog.get(this).available(Profiles.slot(this))){
       startActivity(new Intent(this,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
       finish();return;
@@ -44,7 +58,13 @@ public class MainActivity extends ThemedActivity {
   }
 
   @Override protected void onNewIntent(Intent intent){
-    super.onNewIntent(intent);setIntent(intent);handleOpening(intent);
+    super.onNewIntent(intent);
+    launchSequence++;
+    setIntent(intent);
+    if(deferredBrowser){
+      deferredBrowser=false;
+      initializeWorkspace(null);
+    }else handleOpening(intent);
   }
 
   void handleOpening(Intent intent){
@@ -158,6 +178,23 @@ public class MainActivity extends ThemedActivity {
   @Override protected void onResume(){
     super.onResume();
     if(isFinishing())return;
+    if(deferredBrowser){
+      active=true;
+      long ticket=++launchSequence;
+      Intent requested=getIntent();
+      LAUNCH.execute(()->{
+        Intent next=BrowserActivity.prepareLaunch(this,BrowserPreferences.openingAddress(requested),requested,null);
+        handler.post(()->{
+          if(!active||destroyed||isFinishing()||ticket!=launchSequence||!deferredBrowser)return;
+          deferredBrowser=false;
+          if(next!=null){
+            try{startActivity(next);finish();return;}catch(RuntimeException unavailable){}
+          }
+          initializeWorkspace(null);
+        });
+      });
+      return;
+    }
     if(!ProfileCatalog.get(this).available(Profiles.slot(this))){finish();return;}
     active=true;
     if(environmentOverview!=null)environmentOverview.resume();

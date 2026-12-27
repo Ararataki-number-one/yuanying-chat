@@ -325,6 +325,7 @@ final class SyncedWorkbenchStore {
           local.webTools, incomingTools);
 
       saveStoredLocked(global, new Snapshot(merged.memos, merged.cloudBookmarks, merged.webTools));
+      LinkSnapshots.boardChanged();
       CloudSyncManager.changed(global);
       applyMergedMemosToInstalledWidget(global, merged.memos, false);
 

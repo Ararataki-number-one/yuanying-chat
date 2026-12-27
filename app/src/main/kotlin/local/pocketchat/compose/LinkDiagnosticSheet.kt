@@ -15,7 +15,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 internal object LinkDiagnosticSheet {
-    private data class Report(
+    @Immutable private data class Report(
         val path: String,
         val rtt: Long,
         val rpcMs: Long,
@@ -23,7 +23,7 @@ internal object LinkDiagnosticSheet {
         val eventsSupported: Boolean,
     )
 
-    private suspend fun diagnose(app: Context, peer: LumaLinkStore.TrustedPeer, reset: Boolean): Report =
+    private suspend fun diagnose(app: Context, peer: PeerUi, reset: Boolean): Report =
         withContext(Dispatchers.IO) {
             val node = peer.nodeId
             if (reset) LinkStream.reconnect(app, node)
@@ -42,7 +42,7 @@ internal object LinkDiagnosticSheet {
             val supported = info?.optJSONObject("capabilityMap")?.optBoolean("events_stream") == true ||
                 (caps != null && (0 until caps.length()).any { caps.optString(it) == "events_stream" })
             if (supported && !LinkStream.connected(node)) {
-                withTimeoutOrNull(5_000L) { while (!LinkStream.connected(node)) delay(100L) }
+                withTimeoutOrNull(5_000L) { LinkStream.awaitConnected(node) }
             }
             Report(if (info == null) "暂不可达" else path.pathLabel.ifBlank { "路径未知" },
                 if (info == null) -1 else path.rttMs, if (info == null) -1 else elapsed, LinkStream.connected(node), supported)
@@ -60,12 +60,21 @@ internal object LinkDiagnosticSheet {
     fun show(activity: Activity) {
         val app = activity.applicationContext
         PocketGlasmioDialogs.sheet(activity, "连接诊断", bottomFade = false) {
-            val peer = remember { LumaLinkManager.resolvePeerFor(app, "") }
+            val peer = LinkSnapshots.peers.observe(app).firstOrNull()
             var report by remember { mutableStateOf<Report?>(null) }
             var run by remember { mutableIntStateOf(0) }
             var reset by remember { mutableStateOf(false) }
             val busy = report == null
-            LaunchedEffect(run) {
+            var alive by remember { mutableStateOf("") }
+            LaunchedEffect(run, peer) {
+                report = null
+                alive = withContext(Dispatchers.IO) {
+                    when {
+                        LumaLinkKeepAliveService.paused(app) -> "系统省电暂停"
+                        LumaLinkKeepAliveService.enabled(app) -> "已暂停"
+                        else -> "未开启"
+                    }
+                }
                 if (peer != null) report = diagnose(app, peer, reset)
             }
             LinkSheetColumn {
@@ -92,9 +101,7 @@ internal object LinkDiagnosticSheet {
                             val live = LumaLinkKeepAliveService.isRunning()
                             Item("后台保活", when {
                                 live -> "运行中"
-                                LumaLinkKeepAliveService.paused(app) -> "系统省电暂停"
-                                LumaLinkKeepAliveService.enabled(app) -> "已暂停"
-                                else -> "未开启"
+                                else -> alive
                             }, live)
                             if (!up) LinkNote("请检查电脑是否在线、设备配对和网络设置。")
                             else if (reset) LinkNote(if (reportNow.events) "已重连并恢复订阅" else "已重连，实时流尚未就绪")

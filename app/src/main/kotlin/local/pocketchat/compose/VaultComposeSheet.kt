@@ -47,6 +47,7 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioContentUnavailableView
 import io.github.neoruaa.glasmio.ui.*
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import local.pocketchat.EnvironmentVaultCodec.Entry
 
@@ -133,8 +134,9 @@ internal object VaultComposeSheet {
     private val io = EnvironmentVaultUi.VAULT_IO.asCoroutineDispatcher()
 
     @JvmStatic fun show(a: Activity, slot: Int, host: String, browser: BrowserActivity?, target: EnvironmentVaultUi.AutofillTarget?) {
-        val name = Profiles.display(a, slot)
         PocketGlasmioDialogs.sheet(a, "密码本 / 2FA") { close ->
+            val name by produceState("", slot) { value = withContext(io) { Profiles.display(a, slot) } }
+            val copyScope = rememberCoroutineScope()
             SecureSheet(a)
             val colors = LocalGlassColors.current
             val dark = colors.isDark
@@ -327,8 +329,13 @@ internal object VaultComposeSheet {
                             }
                             if (hasOtp) {
                                 SecondaryActionPill("lock.shield", "复制验证码", Modifier.weight(1f)) {
-                                    runCatching { TotpGenerator.generate(e.totpSecret, System.currentTimeMillis()) }
-                                        .getOrNull()?.let { EnvironmentVaultUi.copyText(a, "2FA 验证码", it.code) }
+                                    copyScope.launch {
+                                        val stamp = System.currentTimeMillis()
+                                        val code = withContext(io) { runCatching { TotpGenerator.generate(e.totpSecret,stamp) }.getOrNull() }
+                                        if (code != null && !AppLockManager.shieldVisible() && !a.isDestroyed && !a.isFinishing &&
+                                            HotPathPolicy.window(stamp,code.periodSec) == HotPathPolicy.window(System.currentTimeMillis(),code.periodSec))
+                                            EnvironmentVaultUi.copyText(a, "2FA 验证码", code.code)
+                                    }
                                 }
                             } else if (hasUser) {
                                 SecondaryActionPill("person.fill", "复制账号", Modifier.weight(1f)) {
@@ -572,34 +579,36 @@ internal object VaultComposeSheet {
         val warm = AppAppearance.warm()
         val haptics = LocalHapticFeedback.current
         var epochSecond by remember(secret) { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
-        val progress = remember(secret) {
-            Animatable((1f - (System.currentTimeMillis() % 30_000L) / 30_000f).coerceIn(0f, 1f))
+        val period by produceState(-1, secret) {
+            value = withContext(io) { runCatching { TotpGenerator.parse(secret).period }.getOrDefault(0) }
         }
-        LaunchedEffect(secret) {
+        if (period < 0) return
+        if (period == 0) { NetworkNote(a.getString(R.string.vault_totp_invalid), true); return }
+        val periodMs = period * 1000L
+        val window = HotPathPolicy.window(epochSecond * 1000L, period)
+        val progress = remember(secret,period) { Animatable(0f) }
+        LaunchedEffect(secret,period) {
             while (true) {
                 val nowMs = System.currentTimeMillis()
                 epochSecond = nowMs / 1000L
-                val waitMs = (1000L - (nowMs % 1000L) + 15L).coerceIn(50L, 1050L)
-                delay(waitMs)
+                delay((1000L - (nowMs % 1000L) + 10L).coerceIn(50L, 1010L))
             }
         }
-        LaunchedEffect(secret) {
-            while (true) {
-                val nowMs = System.currentTimeMillis()
-                val remainingMs = (30_000L - (nowMs % 30_000L)).coerceAtLeast(50L)
-                progress.snapTo((remainingMs / 30_000f).coerceIn(0f, 1f))
-                progress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(durationMillis = remainingMs.toInt(), easing = LinearEasing),
-                )
+        LaunchedEffect(secret,period,window) {
+            val remainingMs = periodMs - Math.floorMod(System.currentTimeMillis(),periodMs)
+            progress.snapTo(remainingMs.toFloat() / periodMs)
+            progress.animateTo(0f, tween(durationMillis = remainingMs.toInt(), easing = LinearEasing))
+        }
+        val code = key(secret,period,window) {
+            val value by produceState<TotpGenerator.Result?>(null) {
+                val stamp = epochSecond * 1000L
+                value = withContext(io) { runCatching { TotpGenerator.generate(secret, stamp) }.getOrNull() }
             }
+            value
         }
-        val code = remember(secret, epochSecond) {
-            runCatching { TotpGenerator.generate(secret, epochSecond * 1000L) }.getOrNull()
-        }
-        if (code == null) NetworkNote(a.getString(R.string.vault_totp_invalid), true)
-        else {
-            val expiring = code.remainingSec <= 5
+        if (code != null) {
+            val remaining = HotPathPolicy.remaining(epochSecond * 1000L,period)
+            val expiring = remaining <= 5
             val controlBorder = pocketControlBorder(colors)
             val warnInk = if (dark) Color(0xFFFFB340) else if (warm) Color(0xFF8A4708) else Color(0xFF9A4D06)
             val progressColor = if (expiring) warnInk
@@ -621,9 +630,8 @@ internal object VaultComposeSheet {
                     .border(0.75.dp, controlBorder, shape)
                     .clickable(role = Role.Button) {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        runCatching { TotpGenerator.generate(secret, System.currentTimeMillis()) }.getOrNull()?.let {
-                            EnvironmentVaultUi.copyText(a, "2FA 验证码", it.code)
-                        }
+                        if (HotPathPolicy.window(System.currentTimeMillis(),period) == window && !AppLockManager.shieldVisible())
+                            EnvironmentVaultUi.copyText(a, "2FA 验证码", code.code)
                     }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -653,7 +661,7 @@ internal object VaultComposeSheet {
                         )
                     }
                     SemanticStatusPill(
-                        label = a.getString(R.string.vault_totp_seconds, code.remainingSec),
+                        label = a.getString(R.string.vault_totp_seconds, remaining),
                         tone = if (expiring) StatusTone.WARNING else StatusTone.POSITIVE,
                     )
                     Box(

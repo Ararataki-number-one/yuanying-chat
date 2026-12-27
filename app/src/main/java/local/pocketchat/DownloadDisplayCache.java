@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicLong;
 final class DownloadDisplayCache {
   static final ExecutorService worker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"download-display");t.setDaemon(true);return t;});
   static final Handler main=new Handler(Looper.getMainLooper());
+  private static Bundle updateCache;
+  private static long updateRevision=-1;
   static JSONArray cached;static Map<Integer,DownloadOwnerLabels.Owner> cachedOwners;static long cachedRevision=-1;static int cachedActiveCount=0;
   static final LinkedHashMap<String,Page> pages=new LinkedHashMap<String,Page>(4,.75f,true){protected boolean removeEldestEntry(Map.Entry<String,Page> entry){return size()>3;}};
   static final LinkedHashMap<String,DownloadPageWindow.Index> selections=new LinkedHashMap<String,DownloadPageWindow.Index>(4,.75f,true){protected boolean removeEldestEntry(Map.Entry<String,DownloadPageWindow.Index> entry){return size()>3;}};
@@ -75,7 +77,11 @@ final class DownloadDisplayCache {
         if(selected==null){selected=new DownloadPageWindow.Index(query.select(cached,filter,cachedOwners),0);scope.require(ticket);selections.put(selectionKey,selected);}
         prepared=new Page(selected,cachedOwners,anchor,viewed,cachedRevision,null,cachedActiveCount);pages.put(key,prepared);
       }
-      scope.require(ticket);Bundle update=AppUpdates.call(app,"status",null);Page page=new Page(prepared,update);
+      scope.require(ticket);
+      if(updateCache==null||updateRevision!=revision){
+        updateCache=AppUpdates.call(app,"status",null);updateRevision=revision;
+      }
+      Page page=new Page(prepared,updateCache);
       main.post(()->{try{scope.require(ticket);done.accept(page);}catch(CancellationException changed){failure.accept(changed);}});
     }catch(RuntimeException unavailable){main.post(()->failure.accept(unavailable));}});
   }

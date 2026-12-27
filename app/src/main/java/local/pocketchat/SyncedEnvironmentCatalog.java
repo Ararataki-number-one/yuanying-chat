@@ -178,6 +178,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   List<Record> list() {
     synchronized (lock) {
       List<Record> out = new ArrayList<>();
+      UiPerfStats.syncedQuery();
       try (Cursor c = getReadableDatabase().query(TABLE, null, null, null, null, null,
           "pinned DESC, favorite DESC, pc_running DESC, updated_at_ms DESC, name COLLATE NOCASE ASC")) {
         while (c.moveToNext()) out.add(fromCursor(c));
@@ -189,6 +190,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   Record find(String syncUuid) {
     if (syncUuid == null || syncUuid.trim().isEmpty()) return null;
     synchronized (lock) {
+      UiPerfStats.syncedQuery();
       try (Cursor c = getReadableDatabase().query(TABLE, null, "sync_uuid=?",
           new String[]{syncUuid.trim()}, null, null, null)) {
         return c.moveToFirst() ? fromCursor(c) : null;
@@ -200,6 +202,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
 
   int count() {
     synchronized (lock) {
+      UiPerfStats.syncedQuery();
       try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM " + TABLE, null)) {
         return c.moveToFirst() ? c.getInt(0) : 0;
       } catch (RuntimeException ignored) {
@@ -339,9 +342,11 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   private void replace(ContentValues values) {
     if (getWritableDatabase().insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE) < 0)
       throw new IllegalStateException("环境目录提交失败");
+    LinkSnapshots.envChanged();
   }
 
   private String payloadState(String uuid) {
+    UiPerfStats.syncedQuery();
     try (Cursor c = getReadableDatabase().query(TABLE, new String[]{"payload_state"}, "sync_uuid=?",
         new String[]{uuid}, null, null, null)) {
       return c.moveToFirst() ? c.getString(0) : "summary";
@@ -389,6 +394,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   List<JSONObject> loadAllPayloads() throws IOException {
     synchronized (lock) {
       List<SyncedPayloadSlots.PayloadRead> reads = new ArrayList<>();
+      UiPerfStats.syncedQuery();
       try (Cursor c = getReadableDatabase().query(TABLE, new String[]{"sync_uuid","payload_state"},
           null, null, null, null, "sync_uuid")) {
         while (c.moveToNext()) reads.add(readPayload(c.getString(0), c.getString(1)));
@@ -403,6 +409,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       ContentValues cv = new ContentValues();
       cv.put("prefer_pc_tunnel", prefer ? 1 : 0);
       getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
+      LinkSnapshots.envChanged();
       JSONObject payload = loadPayload(syncUuid);
       if (payload != null) {
         try {
@@ -418,6 +425,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
             secrets().put(slot, bytes);
             cv.put("payload_state", slot);
             getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
+      LinkSnapshots.envChanged();
           } finally { Arrays.fill(bytes, (byte) 0); }
         } catch (Exception ignored) {}
       }
@@ -430,6 +438,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       ContentValues cv = new ContentValues();
       cv.put("pinned", pinned ? 1 : 0);
       getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
+      LinkSnapshots.envChanged();
     }
   }
 
@@ -441,6 +450,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       cv.put("handed_off", handedOff ? 1 : 0);
       if (handedOff) cv.put("pc_running", 0);
       getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{syncUuid.trim()});
+      LinkSnapshots.envChanged();
     }
   }
 
@@ -467,6 +477,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       if (getWritableDatabase().update(TABLE, cv, "sync_uuid=?", new String[]{uuid}) != 1)
         throw new IOException("环境目录提交失败");
       CloudSyncManager.changed(appContext);
+      LinkSnapshots.envChanged();
       return committed;
     }
   }
@@ -477,6 +488,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
     String key = syncUuid.trim();
     synchronized (lock) {
       getWritableDatabase().delete(TABLE, "sync_uuid=?", new String[]{key});
+      LinkSnapshots.envChanged();
       SecretStore store = secrets();
       try { store.remove(secretSlotKey(key) + "-next"); } catch (Exception ignored) {}
       try { store.remove(secretSlotKey(key)); } catch (Exception ignored) {}

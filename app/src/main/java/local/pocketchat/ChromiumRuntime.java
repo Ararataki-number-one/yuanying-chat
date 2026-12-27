@@ -220,7 +220,13 @@ final class ChromiumRuntime implements AutoCloseable {
     }catch(Exception error){fail(ticket,error);}
   }
 
-  void apply(Route selected){main.post(()->{
+  void apply(Route selected){
+    if (android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) {
+      try{reader.execute(()->apply(selected));}catch(RejectedExecutionException ignored){}
+      return;
+    }
+    try { CefriumEngine.prepare(context); } catch(IOException error){fail(selected.ticket,error);return;}
+    main.post(()->{
     if(closed||OWNERS[slot]!=this||!policy.pending(selected.ticket))return;
     if(!selected.evidenceCurrent()){fail(selected.ticket,new IOException("线路已变化，正在重新连接…"));return;}
     applyCefriumProfile(selected);

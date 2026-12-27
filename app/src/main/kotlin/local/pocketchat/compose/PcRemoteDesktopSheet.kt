@@ -67,7 +67,7 @@ internal object PcRemoteDesktopSheet {
                 LumaLinkManager.addListener(listener)
                 onDispose { LumaLinkManager.removeListener(listener) }
             }
-            val peer = remember(tick) { LumaLinkStore.listTrustedPeers(a).firstOrNull() }
+            val peer = LinkSnapshots.peers.observe(a).firstOrNull()
             LinkSheetColumn {
                 if (peer == null) {
                     LinkPanel {
@@ -120,7 +120,7 @@ internal object PcRemoteDesktopSheet {
             }
         }
         fun summary(request: org.json.JSONObject) {
-            if (busy || LumaLinkManager.resolvePeerFor(a, "")?.nodeId != node) return
+            if (busy || LinkSnapshots.primaryId() != node) return
             busy = true
             confirm = false
             pendingGroup = null

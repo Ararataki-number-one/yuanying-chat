@@ -428,11 +428,15 @@ final class BrowserTabController {
   /** Schedules an initial fast capture + a settled SPA capture (for ChatGPT/Claude/Gemini/Antigravity hydration). */
   void schedulePageSettledCaptures(BrowserActivity.Tab tab){
     if(a.destroyed||tab==null||tab!=a.selected||!a.foreground)return;
+    if(tab.scheduledDocument==tab.generation&&java.util.Objects.equals(tab.scheduledUrl,tab.url)
+        &&tab.pendingThumbSettledCapture!=null)return;
     cancelScheduledThumbCaptures(tab);
+    tab.scheduledDocument=tab.generation;tab.scheduledUrl=tab.url;
+    final long document=tab.generation;
     final String expectedUrl=tab.url;
     Runnable fastTask=()->{
       tab.pendingThumbCapture=null;
-      if(!a.destroyed&&a.foreground&&a.selected==tab&&!tab.loading&&!tab.failed
+      if(!a.destroyed&&a.foreground&&a.selected==tab&&!tab.loading&&!tab.failed&&document==tab.generation
           &&TabThumbnailPolicy.acceptsCapturedUrl(tab.url,expectedUrl)
           &&(a.viewport==null||!a.viewport.imeAnimating)){
         captureTabThumbnail(tab,true,null);
@@ -440,7 +444,7 @@ final class BrowserTabController {
     };
     Runnable settledTask=()->{
       tab.pendingThumbSettledCapture=null;
-      if(!a.destroyed&&a.foreground&&a.selected==tab&&!tab.loading&&!tab.failed
+      if(!a.destroyed&&a.foreground&&a.selected==tab&&!tab.loading&&!tab.failed&&document==tab.generation
           &&TabThumbnailPolicy.acceptsCapturedUrl(tab.url,expectedUrl)
           &&(a.viewport==null||!a.viewport.imeAnimating)){
         captureTabThumbnail(tab,true,null);

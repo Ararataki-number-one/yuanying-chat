@@ -39,6 +39,7 @@ public class WindowHomeActivity extends ThemedActivity {
   final List<Integer> visibleIds=new ArrayList<>();
   final Handler handler=new Handler(Looper.getMainLooper());
   static final String SNAPSHOT_READ_PROBLEM="环境记录暂时无法读取，请稍后重试";
+  volatile boolean detailedCards;
   boolean workspaceVisible,snapshotReadIssue;
   EnvironmentHomeSnapshot snapshot;
   EnvironmentRefreshQueue<EnvironmentHomeSnapshot> snapshotQueue;
@@ -149,14 +150,22 @@ public class WindowHomeActivity extends ThemedActivity {
   boolean networkVisible(){return resumed&&screen.getTab()==AppHub.NETWORK;}
   void selectTab(int target){
     if(target==AppHub.CHAT){
-      int slot=lastWindow();
-      if(slot>=0)openWindow(slot,"chat");
-      else {selectTab(AppHub.ENVIRONMENTS);showProblem("请先创建或选择一个环境");}
+      long ticket=++actionGeneration;
+      snapshotWorker.execute(()->{
+        int slot=AppSettings.recentSlot(this);
+        JSONObject row=slot<0?null:ProfileCatalog.get(this).item(slot);
+        handler.post(()->{
+          if(!resumed||isDestroyed()||ticket!=actionGeneration||AppLockManager.shieldVisible())return;
+          if(row!=null)workbench.openBrowser(row);
+          else {selectTab(AppHub.ENVIRONMENTS);showProblem("请先创建或选择一个环境");}
+        });
+      });
       return;
     }
     int next=validTab(target);
     if(next==screen.getTab())return;
     if(screen.getTab()==AppHub.NETWORK&&networkUi!=null)networkUi.afterRead=null;
+    actionGeneration++;
     screen.select(next);
     updateVisibility();
   }
@@ -246,7 +255,6 @@ public class WindowHomeActivity extends ThemedActivity {
     renderCached();
   }
   Set<Integer> live(){return snapshot==null?Collections.emptySet():snapshot.running;}
-  int lastWindow(){return AppSettings.recentSlot(this);}
   static boolean matches(JSONObject row,String query,String group){
     if(group!=null&&!group.equals(row.optString("group")))return false;
     return EnvironmentWorkspacePolicy.matches(row,query);
@@ -286,6 +294,7 @@ public class WindowHomeActivity extends ThemedActivity {
     String fullKey=value.fingerprint+"|"+workbench.liveStateFingerprint(value,now);
     boolean unchanged=!hadIssue&&snapshot!=null&&fullKey.equals(lastRenderedSnapshotKey)&&minuteBucket==lastRecentMinuteBucket;
     snapshot=value;
+    detailedCards=value.detailed;
     DesignUi.Stars.setting(value.stars);
     if(unchanged)return;
     lastRenderedSnapshotKey=fullKey;
@@ -330,20 +339,39 @@ public class WindowHomeActivity extends ThemedActivity {
     }else if(row.optBoolean("resetting"))startReset(id,row.optInt("generation")-1,row.optString("environmentId"));
   }
   static void setText(TextView view,String text){if(!android.text.TextUtils.equals(view.getText(),text))view.setText(text);}
-  void openExpected(JSONObject expected,String action,boolean overview){
-    if("network".equals(action)||"networkPage".equals(action)||"proxy".equals(action)){
-      EnvironmentSpec.Identity id=selectionIdentity(expected);
-      if(id==null||!EnvironmentWorkspacePolicy.sameIdentity(expected,ProfileCatalog.get(this).item(id.slot))){
-        showProblem("环境已变化，请刷新后重新选择");return;
-      }
-      selectTab(AppHub.NETWORK);
-      NetworkWorkspaceUi ui=ensureNetworkUi();
-      ui.focus(id.slot);
-      if(!"networkPage".equals(action))ui.openEditor(id.slot,"proxy".equals(action),id);
-      return;
-    }
-    if(!EnvironmentSwitcherUi.open(this,expected,action,overview))showProblem("环境已变化，请刷新后重新选择");
+  private long actionGeneration;
+  void checkedAction(JSONObject expected,java.util.concurrent.Callable<Runnable> prepare){
+    EnvironmentSpec.Identity id=selectionIdentity(expected);
+    if(id==null)return;
+    long generation=++actionGeneration;
+    snapshotWorker.execute(()->{
+      Runnable result=null;
+      try{result=ProfileCatalog.get(this).withIdentity(id,prepare::call);}catch(Exception ignored){}
+      Runnable ready=result;
+      handler.post(()->{
+        if(generation!=actionGeneration||isDestroyed()||isFinishing()||!resumed||AppLockManager.shieldVisible())return;
+        if(ready==null){showProblem("环境已变化，请刷新后重新选择");return;}
+        ready.run();
+      });
+    });
   }
+
+  void openExpected(JSONObject expected,String action,boolean overview){
+    checkedAction(expected,()->{
+      if("network".equals(action)||"networkPage".equals(action)||"proxy".equals(action)){
+        EnvironmentSpec.Identity id=selectionIdentity(expected);
+        return ()->{
+          selectTab(AppHub.NETWORK);
+          NetworkWorkspaceUi ui=ensureNetworkUi();
+          ui.focus(id.slot);
+          if(!"networkPage".equals(action))ui.openEditor(id.slot,"proxy".equals(action),id);
+        };
+      }
+      Intent intent=EnvironmentSwitcherUi.prepare(this,expected,action,overview);
+      return intent==null?null:()->startActivity(intent);
+    });
+  }
+
   void setSelecting(boolean value){
     selecting=value;if(!value)selectedEnvironments.clear();renderCached();
   }
@@ -373,8 +401,10 @@ public class WindowHomeActivity extends ThemedActivity {
   void batchFavorite(boolean favorite){
     if(selectedIds.isEmpty())return;
     List<EnvironmentSpec.Identity> selection=new ArrayList<>(selectedEnvironments.values());
-    int changed=ProfileCatalog.get(this).favorites(selection,favorite);
-    finishSelectionUpdate(changed,selection.size());
+    snapshotWorker.execute(()->{
+      int changed=ProfileCatalog.get(this).favorites(selection,favorite);
+      handler.post(()->{if(!isDestroyed())finishSelectionUpdate(changed,selection.size());});
+    });
   }
   void finishSelectionUpdate(int changed,int expected){
     refresh();
@@ -382,18 +412,19 @@ public class WindowHomeActivity extends ThemedActivity {
   }
   void batchGroup(){EnvironmentDialogsUi.showBatchGroup(this);}
   void menu(JSONObject expected){
-    int id=expected.optInt("slot");
-    ProfileCatalog catalog=ProfileCatalog.get(this);
-    JSONObject row=catalog.item(id);
-    EnvironmentSpec.Identity shown=selectionIdentity(row);
-    if(shown==null||!EnvironmentWorkspacePolicy.sameIdentity(expected,row)){refresh();return;}
-    HomeManagementSheets.menu(this,row,shown,()->resetEnvironment(row),()->deleteEnvironment(row));
+    checkedAction(expected,()->{
+      JSONObject row=ProfileCatalog.get(this).item(expected.optInt("slot"));
+      EnvironmentSpec.Identity shown=selectionIdentity(row);
+      return shown==null?null:()->HomeManagementSheets.menu(this,row,shown,()->resetEnvironment(row),()->deleteEnvironment(row));
+    });
   }
   void saveMenuChoice(ProfileCatalog catalog,EnvironmentSpec.Identity shown,ProfileCatalog.IdentityAction<Boolean> change){
-    try{
-      if(catalog.withIdentity(shown,change)){refresh();return;}
-    }catch(Exception unavailable){}
-    showProblem("环境已变化或暂时无法保存，请重新选择");
+    snapshotWorker.execute(()->{
+      try{
+        if(catalog.withIdentity(shown,change)){handler.post(()->{if(!isDestroyed())refresh();});return;}
+      }catch(Exception unavailable){}
+      handler.post(()->{if(!isDestroyed())showProblem("环境已变化或暂时无法保存，请重新选择");});
+    });
   }
   void startReset(int id,int generation,String environmentId){startActivity(new Intent(this,EnvironmentResetActivity.class).putExtra("slot",id).putExtra("confirmedGeneration",generation).putExtra("confirmedEnvironmentId",environmentId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
   void resetEnvironment(JSONObject row){
@@ -448,20 +479,17 @@ public class WindowHomeActivity extends ThemedActivity {
     confirmMaintenance(dialog,shown,true);
   }
   void metadata(JSONObject row){EnvironmentDialogsUi.showMetadata(this,row);}
-  void openWindow(int id,String action){
-    if(id<0||id>=Profiles.MAX)return;
-    if(!ProfileCatalog.get(this).available(id))return;
-    ProfileCatalog.get(this).opened(id);
-    Intent opening="chat".equals(action)?EnvironmentOverviewUi.browserOpening(this,id):new Intent(this,Profiles.activity(id)).putExtra("openWindowAction",action).putExtra("returnToEnvironmentList","edit".equals(action))
-      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-    startActivity(opening);
-  }
   void createWindow(){
     if(preparing)return;
-    JSONArray rows=ProfileCatalog.get(this).list();
-    JSONObject next=firstEmptySlot(rows);
-    if(next==null){showProblem("已达到 8 个环境");return;}
-    new EnvironmentCreationWizard(this,next.optInt("slot"),next.optInt("generation",-1)).show();
+    long generation=++actionGeneration;
+    snapshotWorker.execute(()->{
+      JSONObject next=firstEmptySlot(ProfileCatalog.get(this).list());
+      handler.post(()->{
+        if(generation!=actionGeneration||isDestroyed()||!resumed||AppLockManager.shieldVisible())return;
+        if(next==null){showProblem("已达到 8 个环境");return;}
+        new EnvironmentCreationWizard(this,next.optInt("slot"),next.optInt("generation",-1)).show();
+      });
+    });
   }
   static JSONObject firstEmptySlot(JSONArray rows){
     for(int i=0;i<rows.length();i++){

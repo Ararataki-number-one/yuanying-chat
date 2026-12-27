@@ -47,6 +47,13 @@ public class ThemedActivity extends ComponentActivity {
   }
   @Override protected void onResume(){super.onResume();AppAppearance.refresh(this);AppLockManager.enforceOnResume(this);}
   @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data){if(AppLockManager.handleActivityResult(requestCode,resultCode))return;super.onActivityResult(requestCode,resultCode,data);}
+  @Override protected void onPause(){
+    AppLockManager.cancelCheck(this);
+    super.onPause();
+  }
+  @Override public boolean dispatchTouchEvent(android.view.MotionEvent event){
+    return AppLockManager.checking(this)||super.dispatchTouchEvent(event);
+  }
   @Override public void onConfigurationChanged(Configuration config){
     super.onConfigurationChanged(config);
     enforceOrientation(config);
@@ -63,6 +70,7 @@ public class ThemedActivity extends ComponentActivity {
   // receive every unhandled key (including IME and Cefrium hardware key events).
   @android.annotation.SuppressLint("RestrictedApi")
   @Override public boolean dispatchKeyEvent(KeyEvent event){
+    if(AppLockManager.checking(this))return true;
     if(event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()==0&&event.isCtrlPressed()
         &&event.getKeyCode()==KeyEvent.KEYCODE_K){
       if(AppLockManager.canPresentSheet(this))ActionSearchUi.show(this);

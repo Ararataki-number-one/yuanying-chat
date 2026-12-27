@@ -56,7 +56,8 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
 import io.github.neoruaa.glasmio.ui.*
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
+import androidx.compose.foundation.lazy.LazyColumn
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -74,6 +75,37 @@ private fun Modifier.extFullBleedHorizontal(bleed: Dp): Modifier = this.layout {
     }
 }
 
+@Immutable
+private data class ManifestUi(val id: String, val kind: String, val category: String, val entryUrl: String,
+    val name: String, val en: String, val description: String, val enDescription: String,
+    val iconSymbol: String, val accentHex: String, val defaultWidgetSize: String,
+    val sizeBytes: Long, val supportedSites: UiRows<String>) {
+    fun displayName(english: Boolean) = if (english) en else name
+    fun displayDescription(english: Boolean) = if (english) enDescription else description
+}
+private fun PluginManifest.ui() = ManifestUi(id,kind,category,entryUrl,displayName(false),displayName(true),
+    displayDescription(false),displayDescription(true),iconSymbol,accentHex,defaultWidgetSize,sizeBytes,UiRows(supportedSites))
+
+@Immutable
+private data class PluginCardUi(val manifest: ManifestUi, val zh: String, val en: String,
+    val size: String, val accent: String, val icon: String, val memo: UiRows<MemoItem>,
+    val minutes: Int, val body: String, val digest: String) {
+    fun displayTitle(english: Boolean) = if (english) en else zh
+    fun effectiveWidgetSize() = size
+    fun effectiveAccentHex() = accent
+    fun effectiveIconSymbol() = icon
+}
+private fun PluginStore.InstalledPlugin.card(): PluginCardUi {
+    val data = record.widgetDataJson
+    return PluginCardUi(manifest.ui(),displayTitle(false),displayTitle(true),effectiveWidgetSize(),
+        effectiveAccentHex(),effectiveIconSymbol(),
+        UiRows(if (manifest.kind == PluginManifest.KIND_WIDGET_MEMO) parseMemoItems(data) else emptyList()),
+        if (manifest.kind == PluginManifest.KIND_WIDGET_TIMER) parseTimerMinutes(data) else 25,
+        if (manifest.kind == PluginManifest.KIND_WIDGET_NOTE) parseNoteBody(this) else "",record.sha256)
+}
+private class Anchor(var coordinates: LayoutCoordinates? = null)
+
+@Immutable
 private data class MemoItem(
     val id: String,
     val text: String,
@@ -144,6 +176,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     private var refreshing by mutableStateOf(false)
 
     // Live in-canvas Focus Timer state (survives tab switches and scroll recycling)
+    private val deadlines = mutableMapOf<String,Long>()
     private val timerRunning = mutableStateMapOf<String, Boolean>()
     private val timerSeconds = mutableStateMapOf<String, Int>()
     private val timerMinutes = mutableStateMapOf<String, Int>()
@@ -162,11 +195,16 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     }
 
     fun refresh() {
-        manager.reloadLocal()
         clipboardSnippet = readClipboardText(host).trim()
         manager.refreshCatalog(false, -1, null)
         revision++
     }
+
+    private fun current(card: PluginCardUi) = manager.findInstalled(card.manifest.id)?.takeIf { it.record.sha256 == card.digest }
+    private fun launchPlugin(card: PluginCardUi, text: String = "") { current(card)?.let { launchPlugin(it, text) } }
+    private fun confirmUninstall(card: PluginCardUi, s: WorkspaceStrings) { current(card)?.let { confirmUninstall(it, s) } }
+    private fun showMemoEditorSheet(card: PluginCardUi) { current(card)?.let { showMemoEditorSheet(it) } }
+    private fun showWidgetCustomizeSheet(card: PluginCardUi) { current(card)?.let { showWidgetCustomizeSheet(it) } }
 
     private fun launchPlugin(plugin: PluginStore.InstalledPlugin, prefillText: String = "") {
         val m = plugin.manifest
@@ -492,13 +530,16 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             val scroll = rememberScrollState()
             val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-            val initial = remember(plugin.record.widgetDataJson) { parseMemoItems(plugin.record.widgetDataJson) }
+            val loaded by produceState<List<MemoItem>?>(null, plugin) {
+                value = withContext(Dispatchers.Default) { parseMemoItems(plugin.record.widgetDataJson) }
+            }
+            val initial = loaded ?: return@sheet
             var items by remember { mutableStateOf(initial) }
             val inputState = remember { TextFieldState() }
 
             fun persist(next: List<MemoItem>) {
                 items = next
-                manager.updateWidgetData(plugin.manifest.id, serializeMemoItems(next), null)
+                manager.updateWidget(plugin.manifest.id, { serializeMemoItems(next) }, null)
             }
 
             fun addNew() {
@@ -560,8 +601,12 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             }
                         }
 
-                        PocketSheetGroupedList {
-                            items.forEachIndexed { idx, item ->
+                        val keys = remember(items) {
+                            val occurrences = mutableMapOf<String,Int>()
+                            items.map { it.id + ":" + occurrences.merge(it.id,1,Int::plus) }
+                        }
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                            itemsIndexed(items, key = { i, _ -> keys[i] }, contentType = { _, _ -> "memo" }) { idx, item ->
                                 if (idx > 0) {
                                     Box(
                                         Modifier
@@ -636,7 +681,9 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             val sheetPadding = LocalGlasmioSheetContentPadding.current
             val scroll = rememberScrollState()
             val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            val bodyState = remember { TextFieldState(parseNoteBody(plugin)) }
+            val body by produceState<String?>(null, plugin) { value = withContext(Dispatchers.Default) { parseNoteBody(plugin) } }
+            val initial = body ?: return@sheet
+            val bodyState = remember { TextFieldState(initial) }
 
             Column(Modifier.fillMaxSize()) {
                 Column(
@@ -676,8 +723,8 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                         ),
                 ) {
                     NetworkSubmit(s("保存内容", "Save Note")) {
-                        val payload = JSONObject().put("text", bodyState.text.toString().trim()).toString()
-                        manager.updateWidgetData(plugin.manifest.id, payload) {
+                        val text = bodyState.text.toString().trim()
+                        manager.updateWidget(plugin.manifest.id, { JSONObject().put("text", text).toString() }) {
                             close()
                             revision++
                         }
@@ -873,10 +920,15 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         val warm = AppAppearance.warm()
         val haptics = LocalHapticFeedback.current
 
-        val installed = remember(revision) { manager.installed() }
+        val local = remember(revision) { manager.snapshot() }
+        val installed = local.installed
+        val cards by produceState(emptyMap<String,PluginCardUi>(), local) {
+            value = withContext(Dispatchers.Default) { installed.associate { it.manifest.id to it.card() } }
+        }
+        val indexById = remember(installed) { installed.mapIndexed { index, p -> p.manifest.id to index }.toMap() }
         val installedById = remember(installed) { installed.associateBy { it.manifest.id } }
         val bentoRows = remember(installed) { PluginStore.packBentoRows(installed) }
-        val header = remember(revision) { manager.workspaceHeader() }
+        val header = local.header
         val catalog = remember(revision) { manager.catalog() }
 
         // Keep live timer countdown ticking cleanly whenever any timer widget is running
@@ -886,9 +938,9 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                 delay(1000L)
                 val activeIds = timerRunning.filterValues { it }.keys.toList()
                 activeIds.forEach { tid ->
-                    val cur = timerSeconds[tid] ?: ((timerMinutes[tid] ?: 25) * 60)
-                    if (cur > 1) {
-                        timerSeconds[tid] = cur - 1
+                    val cur = ((deadlines.getOrDefault(tid,0L) - android.os.SystemClock.elapsedRealtime() + 999) / 1000).toInt()
+                    if (cur > 0) {
+                        timerSeconds[tid] = cur
                     } else {
                         timerSeconds[tid] = 0
                         timerRunning[tid] = false
@@ -1037,7 +1089,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                     // Flattened 2-column Bento rows rendered smoothly inside LazyColumn
                     items(bentoRows, key = { it.rowKey }, contentType = { if (it.isPair) "bentoPair" else "bentoFull" }) { row ->
                         if (row.isPair) {
-                            val leftIdx = installed.indexOfFirst { it.manifest.id == row.primary.manifest.id }
+                            val leftIdx = indexById.getValue(row.primary.manifest.id)
                             Row(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1046,8 +1098,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                 Box(Modifier.weight(1f)) {
                                     BentoWidgetHost(
                                         s = s,
-                                        plugin = row.primary,
-                                        installedById = installedById,
+                                        plugin = cards[row.primary.manifest.id] ?: return@items,
                                         editMode = editMode,
                                         canMovePrev = leftIdx > 0,
                                         canMoveNext = leftIdx in 0 until installed.lastIndex,
@@ -1060,12 +1111,11 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                 }
                                 if (row.secondary != null) {
                                     val rightPlugin = row.secondary
-                                    val rightIdx = installed.indexOfFirst { it.manifest.id == rightPlugin.manifest.id }
+                                    val rightIdx = indexById.getValue(rightPlugin.manifest.id)
                                     Box(Modifier.weight(1f)) {
                                         BentoWidgetHost(
                                             s = s,
-                                            plugin = rightPlugin,
-                                            installedById = installedById,
+                                            plugin = cards[rightPlugin.manifest.id] ?: return@items,
                                             editMode = editMode,
                                             canMovePrev = rightIdx > 0,
                                             canMoveNext = rightIdx in 0 until installed.lastIndex,
@@ -1087,11 +1137,10 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                 }
                             }
                         } else {
-                            val idx = installed.indexOfFirst { it.manifest.id == row.primary.manifest.id }
+                            val idx = indexById.getValue(row.primary.manifest.id)
                             BentoWidgetHost(
                                 s = s,
-                                plugin = row.primary,
-                                installedById = installedById,
+                                plugin = cards[row.primary.manifest.id] ?: return@items,
                                 editMode = editMode,
                                 canMovePrev = idx > 0,
                                 canMoveNext = idx in 0 until installed.lastIndex,
@@ -1216,8 +1265,8 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                     val inst = installedById[entry.id]
                     MarketplacePluginCard(
                         s = s,
-                        entry = entry,
-                        installed = inst,
+                        entry = entry.ui(),
+                        installed = inst != null,
                         installing = installingId == entry.id,
                         onCardClick = { showPluginDetails(entry, inst) },
                         onInstall = { installCatalogEntry(entry, s) },
@@ -1519,8 +1568,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun BentoWidgetHost(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
-        installedById: Map<String, PluginStore.InstalledPlugin>,
+        plugin: PluginCardUi,
         editMode: Boolean,
         canMovePrev: Boolean,
         canMoveNext: Boolean,
@@ -1543,7 +1591,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
         val haptics = LocalHapticFeedback.current
         val baseAccent = parseAccentColor(plugin.effectiveAccentHex(), colors.accent)
         val accentInk = accentInkForSurface(baseAccent, dark)
-        val coordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+        val coordsHolder = remember { Anchor() }
         val isSquare = size == PluginManifest.SIZE_1X1
         val isBanner = size == PluginManifest.SIZE_2X1
 
@@ -1655,7 +1703,6 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             s = s,
                             plugin = plugin,
                             size = size,
-                            installedById = installedById,
                             baseAccent = baseAccent,
                             accentInk = accentInk,
                             editMode = editMode,
@@ -1721,14 +1768,14 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
 
     @Composable
     private fun WidgetTopBar(
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         title: String,
         subtitle: String?,
         baseAccent: Color,
         accentInk: Color,
         compact: Boolean,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
         trailing: (@Composable () -> Unit)? = null,
     ) {
@@ -1784,10 +1831,10 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                         Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .onGloballyPositioned { coordsHolder[0] = it }
+                            .onGloballyPositioned { coordsHolder.coordinates = it }
                             .clickable(role = Role.Button) {
                                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                onOpenMenu(coordsHolder[0]?.takeIf { it.isAttached }?.boundsInWindow())
+                                onOpenMenu(coordsHolder.coordinates?.takeIf { it.isAttached }?.boundsInWindow())
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1801,12 +1848,12 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun CloudDriveWidgetBody(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         size: String,
         baseAccent: Color,
         accentInk: Color,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
@@ -1920,12 +1967,12 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun VideoDownloaderWidgetBody(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         size: String,
         baseAccent: Color,
         accentInk: Color,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
@@ -2040,12 +2087,12 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun QuotaWidgetBody(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         size: String,
         baseAccent: Color,
         accentInk: Color,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
@@ -2057,7 +2104,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             LumaLinkManager.addListener(l)
             onDispose { LumaLinkManager.removeListener(l) }
         }
-        val peer = remember(linkRev) { LumaLinkStore.listTrustedPeers(host).firstOrNull() }
+        val peer = LinkSnapshots.peers.observe(host).firstOrNull()
         val node = peer?.nodeId.orEmpty()
         LaunchedEffect(node) { if (node.isNotEmpty()) LinkStream.refreshQuota(host.applicationContext, node) }
         val quota = remember(linkRev, node) { LinkStream.quota(node) }
@@ -2094,12 +2141,12 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun PcRemoteDesktopWidgetBody(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         size: String,
         baseAccent: Color,
         accentInk: Color,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
@@ -2111,7 +2158,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             LumaLinkManager.addListener(l)
             onDispose { LumaLinkManager.removeListener(l) }
         }
-        val peer = remember(linkRev) { LumaLinkStore.listTrustedPeers(host).firstOrNull() }
+        val peer = LinkSnapshots.peers.observe(host).firstOrNull()
         LaunchedEffect(peer?.nodeId) {
             if (peer != null) LumaLinkManager.fetchPcControlStatus(host) { _, _, _ -> }
         }
@@ -2144,12 +2191,12 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun PcRemoteTransferWidgetBody(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         size: String,
         baseAccent: Color,
         accentInk: Color,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
@@ -2161,7 +2208,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             LumaLinkManager.addListener(l)
             onDispose { LumaLinkManager.removeListener(l) }
         }
-        val peer = remember(linkRev) { LumaLinkStore.listTrustedPeers(host).firstOrNull() }
+        val peer = LinkSnapshots.peers.observe(host).firstOrNull()
         val tasks = remember(linkRev) { SyncedWorkbenchStore.cachedRemoteTasks() }
         val syncSummary = remember(linkRev) { SyncedWorkbenchStore.lastSyncSummary() }
         val peerLabel = peer?.name ?: s("未配对电脑", "No PC Paired")
@@ -2245,13 +2292,13 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             PocketLinkPrimaryButton(
                                 label = s("远程代下", "Remote DL"),
                                 icon = "arrow.up.circle.fill",
-                                onClick = { PcRemoteTransferSheet.show(host, plugin, initialTab = 0) },
+                                onClick = { current(plugin)?.let { PcRemoteTransferSheet.show(host, it, initialTab = 0) } },
                                 modifier = Modifier.weight(1f),
                                 compact = true,
                             )
                             PocketLinkSecondaryButton(
                                 label = s("同步工作台", "Sync Bento"),
-                                onClick = { PcRemoteTransferSheet.show(host, plugin, initialTab = 1) },
+                                onClick = { current(plugin)?.let { PcRemoteTransferSheet.show(host, it, initialTab = 1) } },
                                 modifier = Modifier.weight(1f),
                                 compact = true,
                             )
@@ -2265,18 +2312,18 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun MemoWidgetBody(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         size: String,
         baseAccent: Color,
         accentInk: Color,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
         val dark = colors.isDark
         val haptics = LocalHapticFeedback.current
-        val items = remember(plugin.record.widgetDataJson) { parseMemoItems(plugin.record.widgetDataJson) }
+        val items = plugin.memo
         val openCount = remember(items) { items.count { !it.done } }
         val doneCount = items.size - openCount
         val title = plugin.displayTitle(s.english)
@@ -2285,7 +2332,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             if (editMode) return
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
             val next = items.map { if (it.id == itemId) it.copy(done = !it.done) else it }
-            manager.updateWidgetData(plugin.manifest.id, serializeMemoItems(next), null)
+            manager.updateWidget(plugin.manifest.id, { serializeMemoItems(next) }, null)
         }
 
         when (size) {
@@ -2394,10 +2441,10 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                                     Modifier
                                         .size(28.dp)
                                         .clip(CircleShape)
-                                        .onGloballyPositioned { coordsHolder[0] = it }
+                                        .onGloballyPositioned { coordsHolder.coordinates = it }
                                         .clickable(role = Role.Button) {
                                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                            onOpenMenu(coordsHolder[0]?.takeIf { it.isAttached }?.boundsInWindow())
+                                            onOpenMenu(coordsHolder.coordinates?.takeIf { it.isAttached }?.boundsInWindow())
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -2456,19 +2503,19 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun TimerWidgetBody(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         size: String,
         baseAccent: Color,
         accentInk: Color,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
         val dark = colors.isDark
         val haptics = LocalHapticFeedback.current
         val id = plugin.manifest.id
-        val savedMin = remember(plugin.record.widgetDataJson) { parseTimerMinutes(plugin.record.widgetDataJson) }
+        val savedMin = plugin.minutes
         val chosenMin = timerMinutes[id] ?: savedMin
         val remaining = timerSeconds[id] ?: (chosenMin * 60)
         val running = timerRunning[id] == true
@@ -2480,6 +2527,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             if (editMode) return
             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
             if (remaining <= 0) timerSeconds[id] = chosenMin * 60
+            if (!running) deadlines[id] = android.os.SystemClock.elapsedRealtime() + (timerSeconds[id] ?: remaining) * 1000L
             timerRunning[id] = !running
         }
 
@@ -2490,7 +2538,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
             timerMinutes[id] = minutes
             timerSeconds[id] = minutes * 60
             if (minutes != savedMin) {
-                manager.updateWidgetData(id, JSONObject().put("minutes", minutes).toString(), null)
+                manager.updateWidget(id, { JSONObject().put("minutes", minutes).toString() }, null)
             }
         }
 
@@ -2703,27 +2751,26 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun ClipboardWidgetBody(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         size: String,
-        installedById: Map<String, PluginStore.InstalledPlugin>,
         baseAccent: Color,
         accentInk: Color,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
         val dark = colors.isDark
         val title = plugin.displayTitle(s.english)
         val clip = clipboardSnippet
-        val hasPcPeer = remember(revision) { LumaLinkStore.hasTrustedPeers(host) }
+        val hasPcPeer = LinkSnapshots.peers.observe(host).isNotEmpty()
         val pcClipInbox = remember(revision) { SyncedWorkbenchStore.latestClipboardInbox() }
         val effectiveClip = clip.ifBlank { pcClipInbox?.content.orEmpty() }
         val cloudTarget = if (effectiveClip.isNotBlank() && CloudDriveResolver.looksLikeCloudShare(effectiveClip)) {
-            installedById[PluginManifest.ID_CLOUD_DRIVE]
+            manager.findInstalled(PluginManifest.ID_CLOUD_DRIVE)
         } else null
         val mediaTarget = if (effectiveClip.isNotBlank() && MediaLinkResolver.looksLikeMediaShare(effectiveClip)) {
-            installedById[PluginManifest.ID_VIDEO_MEDIA]
+            manager.findInstalled(PluginManifest.ID_VIDEO_MEDIA)
         } else null
         val preview = when {
             clip.isNotBlank() -> clip
@@ -2872,19 +2919,19 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun CustomCardWidgetBody(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         size: String,
         baseAccent: Color,
         accentInk: Color,
         editMode: Boolean,
-        coordsHolder: Array<LayoutCoordinates?>,
+        coordsHolder: Anchor,
         onOpenMenu: (Rect?) -> Unit,
     ) {
         val colors = LocalGlassColors.current
         val dark = colors.isDark
         val title = plugin.displayTitle(s.english)
         val isNote = plugin.manifest.kind == PluginManifest.KIND_WIDGET_NOTE
-        val body = if (isNote) parseNoteBody(plugin).ifBlank { s("轻点编辑个人灵感卡片", "Tap to edit note") }
+        val body = if (isNote) plugin.body.ifBlank { s("轻点编辑个人灵感卡片", "Tap to edit note") }
         else plugin.manifest.displayDescription(s.english).ifBlank { plugin.manifest.entryUrl }
 
         when (size) {
@@ -2952,7 +2999,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun BentoDividerWidget(
         s: WorkspaceStrings,
-        plugin: PluginStore.InstalledPlugin,
+        plugin: PluginCardUi,
         editMode: Boolean,
         canMovePrev: Boolean,
         canMoveNext: Boolean,
@@ -3236,8 +3283,8 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
     @Composable
     private fun MarketplacePluginCard(
         s: WorkspaceStrings,
-        entry: PluginManifest,
-        installed: PluginStore.InstalledPlugin?,
+        entry: ManifestUi,
+        installed: Boolean,
         installing: Boolean,
         onCardClick: () -> Unit,
         onInstall: () -> Unit,
@@ -3326,7 +3373,7 @@ internal class ExtensionsComposeScreen(private val host: ThemedActivity) {
                             Text(s("校验中", "Adding"), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.secondaryContent)
                         }
                     }
-                    installed != null -> {
+                    installed -> {
                         Row(
                             Modifier
                                 .height(34.dp)

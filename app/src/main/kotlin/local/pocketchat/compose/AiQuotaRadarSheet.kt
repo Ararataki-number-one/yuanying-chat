@@ -37,7 +37,7 @@ internal object AiQuotaRadarSheet {
                 LumaLinkManager.addListener(listener)
                 onDispose { LumaLinkManager.removeListener(listener) }
             }
-            val node = remember(rev) { LumaLinkStore.listTrustedPeers(a).firstOrNull()?.nodeId.orEmpty() }
+            val node = LinkSnapshots.peers.observe(a).firstOrNull()?.nodeId.orEmpty()
             LinkSheetColumn {
                 if (node.isEmpty()) LinkPanel {
                     LinkNote("先在设备互联中配对电脑，再到 LumaBrowse 添加账号。")

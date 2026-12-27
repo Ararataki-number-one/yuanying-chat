@@ -27,6 +27,11 @@ final class AppLockManager {
   private static volatile boolean processUnlockedOnce;
   private static volatile boolean authInFlight;
   private static volatile boolean lastKnownLockEnabled;
+  private static final java.util.concurrent.ExecutorService CHECKS =
+      java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r,"privacy-settings"));
+  private static final java.util.Map<Activity,Object> pending = new java.util.WeakHashMap<>();
+  static boolean checking(Activity a) { return pending.containsKey(a); }
+  static void cancelCheck(Activity a) { pending.remove(a); }
   private static WeakReference<Dialog> activeShieldRef = new WeakReference<>(null);
   private static WeakReference<Activity> activeShieldActivityRef = new WeakReference<>(null);
   private static Runnable pendingLegacySuccess, pendingLegacyCancel;
@@ -34,7 +39,7 @@ final class AppLockManager {
   /** A newly shown Dialog would otherwise sit above the resume-time app lock. */
   static boolean shieldVisible() {
     Dialog shield = activeShieldRef.get();
-    return shield != null && shield.isShowing();
+    return !pending.isEmpty() || shield != null && shield.isShowing();
   }
 
   static boolean canPresentSheet(ThemedActivity owner) {
@@ -94,16 +99,19 @@ final class AppLockManager {
 
   static void applyPrivacyWindowFlag(Activity a) {
     if (a == null || a.getWindow() == null) return;
-    applyPrivacyWindowFlag(a, a instanceof EnvironmentConfigBackupActivity || isPrivacyBlurEnabled(a));
+    // Default to secure until the fresh resume snapshot is available.
+    applyPrivacyWindowFlag(a, true);
   }
 
   static void markBackgrounded(Context c) {
     if (c == null) return;
-    try {
-      if (isLockEnabled(c)) {
-        AppSettings.put(c, KEY_BG_WALL_MS, String.valueOf(System.currentTimeMillis()));
-      }
-    } catch (RuntimeException ignored) {}
+    long stoppedAt=System.currentTimeMillis();
+    Context app=c.getApplicationContext();
+    CHECKS.execute(()->{
+      try {
+        if (isLockEnabled(app)) AppSettings.put(app, KEY_BG_WALL_MS, String.valueOf(stoppedAt));
+      } catch (RuntimeException ignored) {}
+    });
   }
 
   private static long readLong(java.util.Map<String, String> settings, String key) {
@@ -121,18 +129,42 @@ final class AppLockManager {
 
   static void enforceOnResume(Activity a) {
     if (a == null || a.isFinishing() || a.isDestroyed()) return;
-    java.util.Map<String, String> settings = null;
-    boolean privacyBlur = false;
-    boolean enabled;
-    try {
-      settings = AppSettings.all(a);
-      privacyBlur = AppSettings.bool(settings, KEY_PRIVACY_BLUR, false);
-      enabled = AppSettings.bool(settings, KEY_ENABLED, false);
-      lastKnownLockEnabled = enabled;
-    } catch (RuntimeException ignored) {
-      // Fail-closed: if lock was known enabled and storage throws transiently, keep locked.
-      enabled = lastKnownLockEnabled;
-    }
+    // Do not let an async read create an interval in which the Activity can draw
+    // or accept input without a lock decision. Never reuse a cached unlock verdict.
+    Object ticket=new Object();
+    pending.put(a,ticket);
+    applyPrivacyWindowFlag(a,true);
+    android.view.View decor=a.getWindow().getDecorView();
+    decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener(){
+      @Override public boolean onPreDraw(){
+        if(pending.get(a)==ticket)return false;
+        if(decor.getViewTreeObserver().isAlive())decor.getViewTreeObserver().removeOnPreDrawListener(this);
+        return true;
+      }
+    });
+    CHECKS.execute(()->{
+      java.util.Map<String,String> loaded;
+      try { loaded=AppSettings.all(a.getApplicationContext()); }
+      catch(RuntimeException failed){ loaded=null; }
+      final java.util.Map<String,String> settings=loaded;
+      a.runOnUiThread(()->{
+        if(pending.get(a)!=ticket)return;
+        try {
+          if(a.isFinishing()||a.isDestroyed())return;
+          if(settings==null){a.finish();return;}
+          enforceSnapshot(a,settings);
+        } finally {
+          pending.remove(a);
+          decor.invalidate();
+        }
+      });
+    });
+  }
+
+  private static void enforceSnapshot(Activity a,java.util.Map<String,String> settings) {
+    boolean privacyBlur=AppSettings.bool(settings, KEY_PRIVACY_BLUR, false);
+    boolean enabled=AppSettings.bool(settings, KEY_ENABLED, false);
+    lastKnownLockEnabled=enabled;
     applyPrivacyWindowFlag(a, privacyBlur);
     if (!enabled) {
       dismissShield();

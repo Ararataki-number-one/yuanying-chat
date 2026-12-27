@@ -242,8 +242,10 @@ final class PluginStore {
   }
 
   synchronized InstalledPlugin install(byte[] rawBytes, String expectedSha256, String source) throws IOException {
-    String verifiedSha = PluginManifest.verifyIntegrity(rawBytes, expectedSha256);
     PluginManifest manifest = PluginManifest.parsePackage(rawBytes);
+    String verifiedSha = manifest.sha256;
+    if (expectedSha256 != null && !expectedSha256.trim().isEmpty()
+        && !verifiedSha.equalsIgnoreCase(expectedSha256.trim())) throw new IOException("插件包校验失败");
     ensureRootDir();
 
     RegistrySnapshot snap = readRegistryLocked();
@@ -309,27 +311,44 @@ final class PluginStore {
     return "";
   }
 
-  synchronized List<InstalledPlugin> listInstalled() {
-    List<Record> records = readRegistryLocked().records;
-    if (records.isEmpty()) return Collections.emptyList();
-    List<InstalledPlugin> result = new ArrayList<>(records.size());
-    for (Record rec : records) {
-      try {
-        File pkg = resolve(rec);
-        if (!pkg.isFile()) continue;
-        byte[] bytes = readAllBytes(pkg, PluginManifest.MAX_PACKAGE_BYTES);
-        if (!rec.sha256.isEmpty()) {
-          String actual = Sha256.hash(bytes);
-          if (!rec.sha256.equals(actual)) continue;
-        }
-        PluginManifest manifest = PluginManifest.parsePackage(bytes);
-        result.add(new InstalledPlugin(manifest, rec));
-      } catch (IOException ignored) {
-        // Skip corrupted package safely rather than crashing the workspace.
-      }
+  static final class LocalSnapshot {
+    final List<InstalledPlugin> installed;
+    final WorkspaceHeader header;
+    LocalSnapshot(List<InstalledPlugin> installed, WorkspaceHeader header) {
+      this.installed = List.copyOf(installed);
+      this.header = header;
     }
-    return result;
   }
+
+  private static final class Parsed {
+    final byte[] bytes;
+    final PluginManifest manifest;
+    Parsed(byte[] bytes, PluginManifest manifest) { this.bytes = bytes; this.manifest = manifest; }
+  }
+  private final Map<String,Parsed> parsed = new HashMap<>();
+  private int hashCount;
+  synchronized int packageHashCount() { return hashCount; }
+
+  synchronized LocalSnapshot snapshot(boolean full) {
+    if (full) parsed.clear();
+    RegistrySnapshot snap = readRegistryLocked();
+    List<InstalledPlugin> items = new ArrayList<>();
+    java.util.Set<String> live = new java.util.HashSet<>();
+    for (Record r : snap.records) {
+      live.add(r.sha256);
+      items.add(new InstalledPlugin(parsed.get(r.sha256).manifest, r));
+    }
+    parsed.keySet().retainAll(live);
+    return new LocalSnapshot(items, snap.header);
+  }
+
+  synchronized List<InstalledPlugin> checkedInstalled() throws IOException {
+    LocalSnapshot snapshot = snapshot(false);
+    if (state == RegistryState.CORRUPT) throw new IOException("模块注册表无法读取");
+    return snapshot.installed;
+  }
+
+  synchronized List<InstalledPlugin> listInstalled() { return snapshot(false).installed; }
 
   synchronized InstalledPlugin getInstalled(String id) {
     if (!PluginManifest.validId(id)) return null;
@@ -512,8 +531,17 @@ final class PluginStore {
         Record rec = Record.fromJson(arr.getJSONObject(i));
         if (rec == null || !ids.add(rec.id)) throw new IOException();
         byte[] bytes = readAllBytes(resolve(rec), PluginManifest.MAX_PACKAGE_BYTES);
-        if (!Sha256.hash(bytes).equals(rec.sha256) || !rec.id.equals(PluginManifest.parsePackage(bytes).id))
-          throw new IOException("Invalid package");
+        // Never trust timestamps or a registry digest alone. Only byte-identical
+        // files may reuse a verified parse between metadata-only commits.
+        Parsed cached = parsed.get(rec.sha256);
+        if (cached == null || !java.util.Arrays.equals(bytes, cached.bytes)) {
+          hashCount++;
+          PluginManifest manifest = PluginManifest.parsePackage(bytes);
+          if (!manifest.sha256.equals(rec.sha256)) throw new IOException("Invalid package");
+          cached = new Parsed(bytes, manifest);
+          parsed.put(rec.sha256, cached);
+        }
+        if (!rec.id.equals(cached.manifest.id)) throw new IOException("Invalid package");
         records.add(rec);
       }
       records.sort(Comparator.comparingInt(r -> r.orderIndex));

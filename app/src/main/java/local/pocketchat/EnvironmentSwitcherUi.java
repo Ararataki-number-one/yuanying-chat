@@ -20,11 +20,18 @@ final class EnvironmentSwitcherUi {
   }
 
   // The environment-workspace host suite exercises opening legacy API 26 catalogs.
-  @SuppressWarnings("ObsoleteSdkInt")
   static boolean open(Activity activity,JSONObject expected,String action,boolean overview){
-    if(activity.isFinishing()||activity.isDestroyed()||!EnvironmentWorkspacePolicy.eligible(expected))return false;
-    int slot=expected.optInt("slot",-1);if(slot<0||slot>=Profiles.MAX||slot>0&&Build.VERSION.SDK_INT<28)return false;
-    ProfileCatalog catalog=ProfileCatalog.get(activity);if(!EnvironmentWorkspacePolicy.sameIdentity(expected,catalog.item(slot)))return false;
+    Intent target=prepare(activity,expected,action,overview);
+    if(target==null)return false;
+    activity.startActivity(target);
+    return true;
+  }
+
+  @SuppressWarnings("ObsoleteSdkInt")
+  static Intent prepare(Activity activity,JSONObject expected,String action,boolean overview){
+    if(activity.isFinishing()||activity.isDestroyed()||!EnvironmentWorkspacePolicy.eligible(expected))return null;
+    int slot=expected.optInt("slot",-1);if(slot<0||slot>=Profiles.MAX||slot>0&&Build.VERSION.SDK_INT<28)return null;
+    ProfileCatalog catalog=ProfileCatalog.get(activity);if(!EnvironmentWorkspacePolicy.sameIdentity(expected,catalog.item(slot)))return null;
     // A toolbar/tab jump only focuses the window. Explicit row actions open the route editor.
     boolean networkPage="networkPage".equals(action);
     // The receiving profile process reads its own engine binding.
@@ -32,7 +39,7 @@ final class EnvironmentSwitcherUi {
       .putExtra("openNetworkEditor","network".equals(action))
       .putExtra("returnToEnvironmentList","edit".equals(action)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
     // The catalog row may have changed while preparing the overview intent.
-    if(!EnvironmentWorkspacePolicy.sameIdentity(expected,catalog.item(slot)))return false;
-    catalog.opened(slot);activity.startActivity(target);return true;
+    if(!EnvironmentWorkspacePolicy.sameIdentity(expected,catalog.item(slot)))return null;
+    catalog.opened(slot);return target;
   }
 }

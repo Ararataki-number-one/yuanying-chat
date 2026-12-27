@@ -118,9 +118,16 @@ final class LumaLinkStore {
     AppSettings.put(Profiles.global(context), PREF_DEVICE_NAME, clean);
   }
 
+  private static final java.util.Set<String> removing = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  static void revokePending(String node) { removing.add(node); LinkSnapshots.peerChanged(); }
+  static void revokeFinished(String node) { removing.remove(node); LinkSnapshots.peerChanged(); }
+
   static List<TrustedPeer> listTrustedPeers(Context context) {
     synchronized (LOCK) {
-      return new ArrayList<>(loadPeerMapLocked(Profiles.global(context)).values());
+      List<TrustedPeer> current = new ArrayList<>(loadPeerMapLocked(Profiles.global(context)).values());
+      current.removeIf(peer -> removing.contains(peer.nodeId));
+      return current;
     }
   }
 
@@ -131,7 +138,8 @@ final class LumaLinkStore {
   static TrustedPeer findPeer(Context context, String nodeId) {
     if (nodeId == null) return null;
     synchronized (LOCK) {
-      return loadPeerMapLocked(Profiles.global(context)).get(nodeId.trim().toLowerCase(Locale.ROOT));
+      String key = nodeId.trim().toLowerCase(Locale.ROOT);
+      return removing.contains(key) ? null : loadPeerMapLocked(Profiles.global(context)).get(key);
     }
   }
 
@@ -148,6 +156,7 @@ final class LumaLinkStore {
       Map<String, TrustedPeer> map = loadPeerMapLocked(global);
       map.put(peer.nodeId, peer);
       savePeerMapLocked(global, map);
+      LinkSnapshots.peerChanged();
     }
   }
 
@@ -159,6 +168,7 @@ final class LumaLinkStore {
       if (map.remove(nodeId.trim().toLowerCase(Locale.ROOT)) == null) return false;
       try {
         savePeerMapLocked(global, map);
+        LinkSnapshots.peerChanged();
         return true;
       } catch (IOException ignored) {
         return false;

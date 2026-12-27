@@ -11,7 +11,11 @@ public final class LumaLinkKeepAliveService extends Service {
   private static final int ID = 4815;
   private static final String CHANNEL = "lumalink-events";
   private static final String STOP = "local.pocketchat.STOP_LINK";
-  private static boolean foreground;
+  private static volatile boolean foreground;
+  private static final Handler UI = new Handler(Looper.getMainLooper());
+  private static final java.util.concurrent.ExecutorService IO = java.util.concurrent.Executors.newSingleThreadExecutor();
+  private static final java.util.concurrent.atomic.AtomicLong requests = new java.util.concurrent.atomic.AtomicLong();
+  private static volatile String primary = "";
   private static volatile boolean running;
 
   static boolean isRunning() { return running; }
@@ -49,16 +53,25 @@ public final class LumaLinkKeepAliveService extends Service {
     foreground = visible;
     Context app = context.getApplicationContext();
     reconcile(app);
-    if (visible) {
-      if (enabled(app) && !running && LumaLinkStore.hasTrustedPeers(app)) start(app);
-      CloudSyncManager.retryDirty(app);
-    }
+    if (visible) IO.execute(() -> CloudSyncManager.retryDirty(app));
   }
 
-  static void reconcile(Context app) {
-    LinkStream.reconcile(app, foreground || running);
-    if (running && !LumaLinkStore.hasTrustedPeers(app))
-      app.stopService(new Intent(app, LumaLinkKeepAliveService.class));
+  static void reconcile(Context context) {
+    Context app = context.getApplicationContext();
+    long request = requests.incrementAndGet();
+    IO.execute(() -> {
+      if (request != requests.get()) return;
+      var peers = LumaLinkStore.listTrustedPeers(app);
+      boolean wanted = enabled(app);
+      if (request != requests.get()) return;
+      primary = peers.isEmpty() ? "" : peers.get(0).nodeId;
+      LinkStream.reconcile(app, foreground || running, peers);
+      UI.post(() -> {
+        if (request != requests.get()) return;
+        if (running && (peers.isEmpty() || !wanted)) app.stopService(new Intent(app, LumaLinkKeepAliveService.class));
+        else if (foreground && !running && wanted && !peers.isEmpty()) start(app);
+      });
+    });
   }
 
   private static boolean start(Context app) {
@@ -73,7 +86,7 @@ public final class LumaLinkKeepAliveService extends Service {
   }
 
   static boolean setEnabled(Activity a, boolean value) {
-    if (value && !LumaLinkStore.hasTrustedPeers(a)) return false;
+    if (value && LinkSnapshots.primaryId().isEmpty()) return false;
     save(a, value ? KeepAlivePolicy.State.ENABLED : KeepAlivePolicy.State.OFF);
     if (value) {
       if (!start(a)) return false;
@@ -96,8 +109,7 @@ public final class LumaLinkKeepAliveService extends Service {
   }
 
   private void publishNotification() {
-    LumaLinkStore.TrustedPeer peer = LumaLinkManager.resolvePeerFor(this, "");
-    String title = peer != null && LinkStream.connected(peer.nodeId)
+    String title = !primary.isEmpty() && LinkStream.connected(primary)
         ? "已连接电脑 LumaBrowse · 实时待命" : "LumaBrowse · 正在等待电脑连接";
     if (title.equals(lastStatus)) return;
     NotificationManager manager = getSystemService(NotificationManager.class);
@@ -128,10 +140,6 @@ public final class LumaLinkKeepAliveService extends Service {
       finishService();
       return START_NOT_STICKY;
     }
-    if (!enabled(this) || !LumaLinkStore.hasTrustedPeers(this)) {
-      finishService();
-      return START_NOT_STICKY;
-    }
     if (running) return START_NOT_STICKY;
     running = true;
     refresh.run();
@@ -151,7 +159,7 @@ public final class LumaLinkKeepAliveService extends Service {
     catch (RuntimeException ignored) { /* Already demoted by the system. */ }
     finally { stopSelf(); }
     LumaLinkManager.notifyListeners();
-    if (!foreground) LinkStream.reconcile(this, false);
+    reconcile(this);
   }
   @Override public void onTimeout(int startId, int fgsType) {
     KeepAlivePolicy.onTimeout(state -> save(this, state), this::finishService);
@@ -160,7 +168,7 @@ public final class LumaLinkKeepAliveService extends Service {
     main.removeCallbacks(refresh);
     LumaLinkManager.removeListener(listener);
     running = false;
-    if (!foreground) LinkStream.reconcile(this, false);
+    reconcile(this);
     LumaLinkManager.notifyListeners();
     super.onDestroy();
   }

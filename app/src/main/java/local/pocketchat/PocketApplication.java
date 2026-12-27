@@ -6,7 +6,7 @@ import android.content.Context;
 public class PocketApplication extends Application {
   final Context[] profiles=new Context[Profiles.MAX];
   @Override protected void attachBaseContext(Context base){super.attachBaseContext(base);}
-  @Override public void onCreate(){super.onCreate();AppAppearance.install(this);AppVisibility.install(this);}
+  @Override public void onCreate(){super.onCreate();UiPerfStats.enableDebugTrace(this);AppAppearance.install(this);AppVisibility.install(this);}
   synchronized Context profile(int id){if(profiles[id]==null)profiles[id]=new ProfileContext(this,id);return profiles[id];}
   // Android and AndroidX initializers require an Application here. Browser callers
   // retain the isolated ProfileContext supplied by each activity/service.

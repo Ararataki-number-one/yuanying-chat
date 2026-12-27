@@ -34,6 +34,8 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
 import io.github.neoruaa.glasmio.ui.*
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Plugin #7: PC Remote Transfer & Cross-Device Workbench Sync sheet.
@@ -86,7 +88,7 @@ internal object PcRemoteTransferSheet {
                 onDispose { LumaLinkManager.removeListener(listener) }
             }
 
-            val peers = remember(linkRev) { LumaLinkStore.listTrustedPeers(a) }
+            val peers = LinkSnapshots.peers.observe(a)
             val primaryPeer = peers.firstOrNull()
             val telemetry = remember(linkRev, primaryPeer?.nodeId) {
                 if (primaryPeer != null) LumaLinkNode.telemetry(primaryPeer.nodeId)
@@ -120,9 +122,14 @@ internal object PcRemoteTransferSheet {
             var syncingWorkbench by remember { mutableStateOf(false) }
             var workbenchNotice by remember { mutableStateOf("") }
             var workbenchError by remember { mutableStateOf("") }
-            val memos = remember(linkRev) { SyncedWorkbenchStore.listActiveMemos(a) }
-            val cloudBookmarks = remember(linkRev) { SyncedWorkbenchStore.listActiveCloudBookmarks(a) }
-            val webTools = remember(linkRev) { SyncedWorkbenchStore.listActiveWebTools(a) }
+            val boardEpoch by LinkSnapshots.boardRevision.collectAsState()
+            val board by produceState<SyncedWorkbenchStore.Snapshot?>(null, boardEpoch) {
+                value = withContext(Dispatchers.IO) { SyncedWorkbenchStore.loadLocalSnapshot(a) }
+            }
+            val memos = remember(board) { board?.memos.orEmpty().filterNot { it.deleted } }
+            val cloudBookmarks = remember(board) { board?.cloudBookmarks.orEmpty().filterNot { it.deleted } }
+            val webTools = remember(board) { board?.webTools.orEmpty().filterNot { it.deleted } }
+            val environments = LinkSnapshots.environments.observe(a)
 
             fun refreshQueue() {
                 if (primaryPeer == null || loadingQueue) return
@@ -167,7 +174,7 @@ internal object PcRemoteTransferSheet {
                 queueError = ""
                 queueNotice = ""
                 val envName = if (task.syncUuid.isNotBlank()) {
-                    SyncedEnvironmentCatalog.get(a).find(task.syncUuid)?.name.orEmpty()
+                    environments.firstOrNull { it.syncUuid == task.syncUuid }?.name.orEmpty()
                 } else ""
                 val sourceLabel = if (envName.isNotBlank()) "来自电脑 · $envName" else "来自电脑 · 工作台"
                 val fileName = task.fileName.ifBlank { task.title.ifBlank { "pc_download.bin" } }

@@ -132,6 +132,7 @@ final class SyncedVaultStore {
       try (SensitiveBytes next = new SensitiveBytes(toJsonArray(entries).toString().getBytes(StandardCharsets.UTF_8))) {
         store.put(SLOT_KEY, next.bytes);
       }
+      LinkSnapshots.vaultChanged();
       CloudSyncManager.changed(global);
     } catch (Exception e) {
       throw new IOException("无法保存同步账号库", e);

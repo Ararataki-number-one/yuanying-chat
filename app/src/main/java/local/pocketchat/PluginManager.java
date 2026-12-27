@@ -40,8 +40,16 @@ final class PluginManager {
   }
 
   private final Context app;
-  private final PluginStore store;
-  private final File catalogCacheFile;
+  private volatile PluginStore storage;
+  private synchronized PluginStore store() {
+    HotPathPolicy.requireWorker(Looper.getMainLooper().getThread());
+    if (storage == null) storage = new PluginStore(new File(app.getFilesDir(), "plugins"));
+    return storage;
+  }
+  private File catalogFile() { return new File(app.getFilesDir(), "plugins/catalog-cache.json"); }
+  private final java.util.concurrent.atomic.AtomicBoolean loading = new java.util.concurrent.atomic.AtomicBoolean();
+  private final java.util.ArrayList<Runnable> completions = new java.util.ArrayList<>();
+  private boolean fetching;
   private final Handler main = new Handler(Looper.getMainLooper());
   private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
     Thread t = new Thread(r, "pocketchat-plugins");
@@ -55,19 +63,15 @@ final class PluginManager {
   });
   private final Set<Listener> listeners = new CopyOnWriteArraySet<>();
 
-  private volatile List<PluginStore.InstalledPlugin> cachedInstalled = Collections.emptyList();
-  private volatile PluginStore.WorkspaceHeader cachedHeader = new PluginStore.WorkspaceHeader("", "");
-  private volatile PluginManifest.Catalog cachedCatalog;
+  private volatile PluginStore.LocalSnapshot local = new PluginStore.LocalSnapshot(
+      List.of(), new PluginStore.WorkspaceHeader("", ""));
+  private volatile PluginManifest.Catalog cachedCatalog =
+      new PluginManifest.Catalog(PluginManifest.SCHEMA_VERSION, "", List.of());
   private volatile boolean remoteCatalogRefreshed;
 
   private PluginManager(Context globalContext) {
     this.app = globalContext;
-    File root = new File(globalContext.getFilesDir(), "plugins");
-    this.store = new PluginStore(root);
-    this.catalogCacheFile = new File(root, "catalog-cache.json");
-    this.cachedInstalled = store.listInstalled();
-    this.cachedHeader = store.getWorkspaceHeader();
-    this.cachedCatalog = readOfflineCatalog();
+    reloadLocal();
   }
 
   void addListener(Listener listener) {
@@ -79,13 +83,17 @@ final class PluginManager {
   }
 
   private void workbenchChanged() {
+    LinkSnapshots.boardChanged();
     CloudSyncManager.changed(app);
     LinkStream.emit("workbench", "workbench_updated", "");
   }
 
   private void notifyChanged() {
-    cachedInstalled = store.listInstalled();
-    cachedHeader = store.getWorkspaceHeader();
+    local = store().snapshot(false);
+    publish();
+  }
+
+  private void publish() {
     main.post(() -> {
       for (Listener l : listeners) {
         try {
@@ -96,37 +104,46 @@ final class PluginManager {
   }
 
   List<PluginStore.InstalledPlugin> installed() {
-    return cachedInstalled;
+    return local.installed;
   }
 
   PluginStore.WorkspaceHeader workspaceHeader() {
-    return cachedHeader;
+    return local.header;
   }
 
   PluginStore.InstalledPlugin findInstalled(String id) {
-    for (PluginStore.InstalledPlugin item : cachedInstalled) {
+    for (PluginStore.InstalledPlugin item : local.installed) {
       if (item.manifest.id.equals(id)) return item;
     }
     return null;
   }
 
-  PluginManifest.Catalog catalog() {
-    PluginManifest.Catalog cat = cachedCatalog;
-    if (cat == null) {
-      cat = readOfflineCatalog();
-      cachedCatalog = cat;
-    }
-    return cat;
-  }
+  PluginManifest.Catalog catalog() { return cachedCatalog; }
+  PluginStore.LocalSnapshot snapshot() { return local; }
 
   void reloadLocal() {
-    io.execute(this::notifyChanged);
+    if (!loading.compareAndSet(false,true)) return;
+    io.execute(() -> {
+      try {
+        local = store().snapshot(true);
+        if (!remoteCatalogRefreshed) {
+          PluginManifest.Catalog offline = readOfflineCatalog();
+          synchronized (completions) { if (!remoteCatalogRefreshed) cachedCatalog = offline; }
+        }
+        publish();
+      } finally { loading.set(false); }
+    });
   }
 
   void refreshCatalog(boolean force, int routeSlot, Runnable onComplete) {
-    if (!force && remoteCatalogRefreshed) {
-      if (onComplete != null) main.post(onComplete);
-      return;
+    synchronized (completions) {
+      if (!force && remoteCatalogRefreshed) {
+        if (onComplete != null) main.post(onComplete);
+        return;
+      }
+      if (onComplete != null) completions.add(onComplete);
+      if (fetching) return;
+      fetching = true;
     }
     catalogIo.execute(() -> {
       try {
@@ -142,20 +159,27 @@ final class PluginManager {
           String json = resp.text();
           PluginManifest.Catalog parsed = PluginManifest.parseCatalog(json);
           if (!parsed.plugins.isEmpty()) {
-            cachedCatalog = PluginManifest.mergeCatalogs(readBundledMirrorCatalog(), parsed);
-            remoteCatalogRefreshed = true;
+            PluginManifest.Catalog merged = PluginManifest.mergeCatalogs(readBundledMirrorCatalog(), parsed);
+            synchronized (completions) {
+              cachedCatalog = merged;
+              remoteCatalogRefreshed = true;
+            }
             try {
-              File parent = catalogCacheFile.getParentFile();
+              File parent = catalogFile().getParentFile();
               if (parent != null && !parent.exists()) parent.mkdirs();
-              J.write(catalogCacheFile, json);
+              J.write(catalogFile(), json);
             } catch (IOException ignored) {}
-            notifyChanged();
+            publish();
           }
         }
       } catch (IOException ignored) {
         // Offline or restricted network: keep clean read-only mirror catalog without failing UI.
       } finally {
-        if (onComplete != null) main.post(onComplete);
+        synchronized (completions) {
+          fetching = false;
+          for (Runnable waiter : completions) main.post(waiter);
+          completions.clear();
+        }
       }
     });
   }
@@ -188,7 +212,7 @@ final class PluginManager {
         if (pkgBytes == null || pkgBytes.length == 0) {
           throw new IOException("无法下载模块包，请检查网络连接后重试");
         }
-        PluginStore.InstalledPlugin installed = store.install(pkgBytes, entry.sha256, source);
+        PluginStore.InstalledPlugin installed = store().install(pkgBytes, entry.sha256, source);
         notifyChanged();
         workbenchChanged();
         main.post(() -> callback.onSuccess(installed));
@@ -216,7 +240,7 @@ final class PluginManager {
         if (resp.body.length > PluginManifest.MAX_PACKAGE_BYTES) {
           throw new IOException("模块清单超出 256 KB 轻量化上限");
         }
-        PluginStore.InstalledPlugin installed = store.install(resp.body, "", PluginStore.SOURCE_URL);
+        PluginStore.InstalledPlugin installed = store().install(resp.body, "", PluginStore.SOURCE_URL);
         notifyChanged();
         workbenchChanged();
         main.post(() -> callback.onSuccess(installed));
@@ -234,7 +258,7 @@ final class PluginManager {
           throw new IOException("请粘贴 .pcplugin JSON 内容");
         }
         byte[] bytes = rawJson.trim().getBytes(StandardCharsets.UTF_8);
-        PluginStore.InstalledPlugin installed = store.install(bytes, "", PluginStore.SOURCE_JSON);
+        PluginStore.InstalledPlugin installed = store().install(bytes, "", PluginStore.SOURCE_JSON);
         notifyChanged();
         workbenchChanged();
         main.post(() -> callback.onSuccess(installed));
@@ -259,7 +283,7 @@ final class PluginManager {
         String id = PluginManifest.generateCustomId(name, System.currentTimeMillis());
         String json = PluginManifest.buildCustomWebToolJson(
             id, name, url, iconSymbol, accentHex, defaultSlot, description, widgetSize);
-        PluginStore.InstalledPlugin installed = store.install(
+        PluginStore.InstalledPlugin installed = store().install(
             json.getBytes(StandardCharsets.UTF_8), "", PluginStore.SOURCE_TOOL);
         notifyChanged();
         workbenchChanged();
@@ -283,7 +307,7 @@ final class PluginManager {
         String id = PluginManifest.generateCustomId(name, System.currentTimeMillis());
         String json = PluginManifest.buildCustomNoteCardJson(
             id, name, noteBody, iconSymbol, accentHex, widgetSize);
-        PluginStore.InstalledPlugin installed = store.install(
+        PluginStore.InstalledPlugin installed = store().install(
             json.getBytes(StandardCharsets.UTF_8), "", PluginStore.SOURCE_NOTE);
         notifyChanged();
         workbenchChanged();
@@ -298,7 +322,7 @@ final class PluginManager {
   void setWorkspaceHeader(String title, String subtitle, Runnable onDone) {
     io.execute(() -> {
       try {
-        store.setWorkspaceHeader(title, subtitle);
+        store().setWorkspaceHeader(title, subtitle);
         notifyChanged();
       } catch (IOException ignored) {}
       if (onDone != null) main.post(onDone);
@@ -314,7 +338,7 @@ final class PluginManager {
       Runnable onDone) {
     io.execute(() -> {
       try {
-        store.updateAppearance(id, customTitle, widgetSize, customAccentHex, customIconSymbol);
+        store().updateAppearance(id, customTitle, widgetSize, customAccentHex, customIconSymbol);
         workbenchChanged();
         notifyChanged();
       } catch (IOException ignored) {}
@@ -323,22 +347,24 @@ final class PluginManager {
   }
 
   List<PluginStore.InstalledPlugin> installedForSync() throws IOException {
-    if (store.registryState() == PluginStore.RegistryState.CORRUPT)
-      throw new IOException("模块注册表无法读取");
-    return store.listInstalled();
+    return store().checkedInstalled();
   }
 
   // Called on the sync worker. The restore cursor may advance only after this write.
   void updateSyncedMemo(String data) throws IOException {
-    if (!store.updateWidgetData(PluginManifest.ID_WIDGET_MEMO, data))
+    if (!store().updateWidgetData(PluginManifest.ID_WIDGET_MEMO, data))
       throw new IOException("便签组件已变更");
     notifyChanged();
   }
 
   void updateWidgetData(String id, String widgetDataJson, Runnable onDone) {
+    updateWidget(id, () -> widgetDataJson, onDone);
+  }
+
+  void updateWidget(String id, java.util.function.Supplier<String> encode, Runnable onDone) {
     io.execute(() -> {
       try {
-        store.updateWidgetData(id, widgetDataJson);
+        store().updateWidgetData(id, encode.get());
         workbenchChanged();
         notifyChanged();
       } catch (IOException ignored) {}
@@ -349,7 +375,7 @@ final class PluginManager {
   void setEnabled(String id, boolean enabled, Runnable onDone) {
     io.execute(() -> {
       try {
-        store.setEnabled(id, enabled);
+        store().setEnabled(id, enabled);
         notifyChanged();
       } catch (IOException ignored) {}
       if (onDone != null) main.post(onDone);
@@ -359,7 +385,7 @@ final class PluginManager {
   void move(String id, int delta, Runnable onDone) {
     io.execute(() -> {
       try {
-        store.move(id, delta);
+        store().move(id, delta);
         notifyChanged();
       } catch (IOException ignored) {}
       if (onDone != null) main.post(onDone);
@@ -369,7 +395,7 @@ final class PluginManager {
   void uninstall(String id, Runnable onDone) {
     io.execute(() -> {
       try {
-        store.uninstall(id);
+        store().uninstall(id);
         workbenchChanged();
         notifyChanged();
       } catch (IOException ignored) {}
@@ -389,8 +415,8 @@ final class PluginManager {
 
   private PluginManifest.Catalog readOfflineCatalog() {
     PluginManifest.Catalog mirrorCat = readBundledMirrorCatalog();
-    if (catalogCacheFile.isFile()) {
-      try (InputStream in = new java.io.FileInputStream(catalogCacheFile)) {
+    if (catalogFile().isFile()) {
+      try (InputStream in = new java.io.FileInputStream(catalogFile())) {
         PluginManifest.Catalog cached = PluginManifest.parseCatalog(J.text(in, PluginManifest.MAX_CATALOG_BYTES));
         return PluginManifest.mergeCatalogs(mirrorCat, cached);
       } catch (IOException ignored) {}
