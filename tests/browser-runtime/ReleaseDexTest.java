@@ -102,21 +102,42 @@ public final class ReleaseDexTest {
     require(missing.isEmpty(), "missing JNI methods " + missing);
   }
 
-  private void scan(Set<String> classes) {
+  private static Set<String> manifestEntries() throws Exception {
+    var path = Path.of(System.getProperty("pocketchat.repo.root", "."), "app/src/main/AndroidManifest.xml");
+    var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+    var xml = factory.newDocumentBuilder().parse(path.toFile());
+    Set<String> owners = new HashSet<>();
+    for (var tag : Set.of("application", "activity", "service", "provider", "receiver")) {
+      var nodes = xml.getElementsByTagName(tag);
+      for (int i = 0; i < nodes.getLength(); i++) {
+        String name = ((org.w3c.dom.Element) nodes.item(i)).getAttribute("android:name");
+        if (name.startsWith(".")) name = "local.pocketchat" + name;
+        if (name.startsWith("local.pocketchat.")) owners.add("L" + name.replace('.', '/') + ";");
+      }
+    }
+    for (int i = 0; i < 8; i++)
+      require(owners.contains("Llocal/pocketchat/BrowserActivity" + (i == 0 ? "" : "$Profile" + i) + ";"),
+          "missing browser slot " + i);
+    return owners;
+  }
+
+  private void scan(Set<String> classes, Set<String> manifest) {
     int count = dex.getInt(0x60);
     int start = dex.getInt(0x64);
     for (int i = 0; i < count; i++) {
       int definition = start + 32 * i;
       int owner = dex.getInt(definition);
       String name = type(owner);
-      if (!BRIDGE.equals(name) && !GLASS.equals(name) && !YAML.equals(name)) continue;
+      if (!BRIDGE.equals(name) && !GLASS.equals(name) && !YAML.equals(name) && !manifest.contains(name)) continue;
       require(classes.add(name), "duplicate DEX definition " + name);
-      if (!YAML.equals(name)) verifyBridge(owner, dex.getInt(definition + 24), BRIDGE.equals(name));
+      if (GLASS.equals(name) || BRIDGE.equals(name)) verifyBridge(owner, dex.getInt(definition + 24), BRIDGE.equals(name));
     }
   }
 
   public static void main(String[] apks) throws Exception {
     require(apks.length == 2 && EXPECTED.size() == 23, "expected two release APKs and 23 JNI methods");
+    Set<String> manifest = manifestEntries();
     for (String apk : apks) {
       Set<String> classes = new HashSet<>();
       try (ZipFile zip = new ZipFile(apk)) {
@@ -125,10 +146,14 @@ public final class ReleaseDexTest {
           ZipEntry entry = entries.nextElement();
           if (!entry.getName().matches("classes[0-9]*\\.dex")) continue;
           try (InputStream input = zip.getInputStream(entry)) {
-            new ReleaseDexTest(input.readAllBytes()).scan(classes);
+            new ReleaseDexTest(input.readAllBytes()).scan(classes, manifest);
           }
         }
       }
+      Set<String> missing = new HashSet<>(manifest);
+      missing.removeAll(classes);
+      require(missing.isEmpty(), "missing Manifest definitions " + missing);
+      System.out.println("  [OK] " + manifest.size() + " Manifest definitions including all 8 browser slots");
       require(classes.contains(GLASS), "missing LiquidMenuNativeField definition");
       require(classes.contains(YAML), "missing SnakeYAML TypeDescription definition");
       require(classes.contains(BRIDGE), "missing PocketRustCore definition");

@@ -1,23 +1,15 @@
 package local.pocketchat;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.URLDecoder;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
 import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
@@ -90,65 +82,42 @@ final class LumaLinkProtocol {
   static final String METHOD_APOLLO_INFO = "companion.apollo_info";
 
   static JSONObject buildPcControlParams(String action, long profileId, String syncUuid, String proxy, String layout) {
-    return J.obj("action", action, "profileId", profileId, "syncUuid", syncUuid == null ? "" : syncUuid,
-        "proxy", proxy == null ? "" : proxy, "layout", layout == null || layout.isEmpty() ? "grid" : layout);
+    return LinkControlCodec.buildPcControlParams(action, profileId, syncUuid, proxy, layout);
   }
 
-  static JSONObject buildApolloInfoParams() { return new JSONObject(); }
+  static JSONObject buildApolloInfoParams() {
+    return LinkControlCodec.buildApolloInfoParams();
+  }
 
   // Iroh path snapshots expose a socket address. Classify literal addresses only, never resolve a name.
   static String directPath(String remote) {
-    if (remote == null || remote.isEmpty()) return "直连";
-    String address = remote.trim().toLowerCase(Locale.ROOT);
-    if (address.startsWith("[")) {
-      if (address.startsWith("[fc") || address.startsWith("[fd") || address.startsWith("[fe80:")
-          || address.startsWith("[::1]")) return "LAN 局域网直连";
-      return "WAN 打洞直连";
-    }
-    String[] parts = address.split(":",2)[0].split("\\.");
-    if (parts.length != 4) return "直连";
-    try {
-      int a = Integer.parseInt(parts[0]), b = Integer.parseInt(parts[1]);
-      if (a == 10 || a == 127 || a == 192 && b == 168 || a == 172 && b >= 16 && b <= 31 || a == 169 && b == 254)
-        return "LAN 局域网直连";
-      return "WAN 打洞直连";
-    } catch (NumberFormatException invalid) { return "直连"; }
+    return LinkControlCodec.directPath(remote);
   }
 
   static boolean isChannelProbe(JSONObject frame) {
-    return frame.length() == 1 && "probe".equals(frame.optString("type"));
+    return LinkControlCodec.isChannelProbe(frame);
   }
 
   static JSONObject channelProbe(String alpn) {
-    if (!ALPN_PROXY.equals(alpn) && !ALPN_BLOB.equals(alpn) && !ALPN_EVENTS.equals(alpn))
-      throw new IllegalArgumentException("Invalid probe");
-    return J.obj("ok",true,"type","probe","alpn",alpn);
+    return LinkControlCodec.channelProbe(alpn);
   }
 
   static boolean matchesPcEnvironment(String name, String group, String query) {
-    String value = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-    return value.isEmpty() || name != null && name.toLowerCase(Locale.ROOT).contains(value)
-        || group != null && group.toLowerCase(Locale.ROOT).contains(value);
+    return LinkControlCodec.matchesPcEnvironment(name, group, query);
   }
 
   static JSONObject healthCheck(String uuid, int limit) {
-    return J.obj("action", "health_check", "syncUuid", uuid == null ? "" : uuid,
-        "limit", Math.min(10, Math.max(1, limit)));
+    return LinkControlCodec.healthCheck(uuid, limit);
   }
 
   // A dropped reply does not mean the command failed. Replaying a capped group
   // open could start the next six windows even though the user only tapped once.
   static boolean mayRetryCachedRpc(String method, JSONObject params) {
-    if (METHOD_SWITCH.equals(method)) return false;
-    if (!METHOD_PC_CONTROL.equals(method)) return true;
-    String action = params.optString("action");
-    return !"open_url".equals(action) && !"batch_group".equals(action);
+    return LinkControlCodec.mayRetryCachedRpc(method, params);
   }
 
   static JSONObject batchGroup(String group, String operation) {
-    if (group == null || group.trim().isEmpty() || (!"open".equals(operation) && !"close".equals(operation)))
-      throw new IllegalArgumentException("Invalid group action");
-    return J.obj("action", "batch_group", "group", group, "operation", operation);
+    return LinkControlCodec.batchGroup(group, operation);
   }
 
   static final class Health {
@@ -280,23 +249,11 @@ final class LumaLinkProtocol {
   }
 
   private static List<String> appNames(JSONArray rows) {
-    List<String> names = new ArrayList<>();
-    for (int i = 0; rows != null && i < rows.length(); i++) {
-      if (rows.isNull(i)) continue;
-      JSONObject app = rows.optJSONObject(i);
-      String name = app == null ? rows.optString(i, "").trim() : app.optString("name", "").trim();
-      if (!name.isEmpty()) names.add(name);
-    }
-    return java.util.Collections.unmodifiableList(names);
+    return LinkControlCodec.appNames(rows);
   }
 
   private static List<String> stringList(JSONArray rows) {
-    List<String> values = new ArrayList<>();
-    for (int i = 0; rows != null && i < rows.length(); i++) {
-      String value = rows.optString(i, "").trim();
-      if (!value.isEmpty()) values.add(value);
-    }
-    return java.util.Collections.unmodifiableList(values);
+    return LinkControlCodec.stringList(rows);
   }
 
   static final String CAP_BENTO_SYNC = "bento_sync";
@@ -309,66 +266,27 @@ final class LumaLinkProtocol {
   // ---- Framing: [u32 BE length][UTF-8 JSON], 1 <= len <= 8 MiB ----
 
   static byte[] encodeFrame(byte[] payload) throws IOException {
-    if (payload == null || payload.length == 0) throw new IOException("Refusing to encode empty RPC frame");
-    if (payload.length > MAX_RPC_FRAME_BYTES) {
-      throw new IOException("RPC frame exceeds 8 MiB limit: " + payload.length);
-    }
-    byte[] out = new byte[4 + payload.length];
-    int len = payload.length;
-    out[0] = (byte) (len >>> 24);
-    out[1] = (byte) (len >>> 16);
-    out[2] = (byte) (len >>> 8);
-    out[3] = (byte) len;
-    System.arraycopy(payload, 0, out, 4, len);
-    return out;
+    return LinkFrameCodec.encodeFrame(payload);
   }
 
   static byte[] encodeJsonFrame(JSONObject obj) throws IOException {
-    if (obj == null) throw new IOException("JSON frame object is null");
-    return encodeFrame(obj.toString().getBytes(StandardCharsets.UTF_8));
+    return LinkFrameCodec.encodeJsonFrame(obj);
   }
 
   static int decodeFrameLengthHeader(byte[] header4) throws IOException {
-    if (header4 == null || header4.length != 4) throw new IOException("Invalid frame length header");
-    long len = ((long) (header4[0] & 0xFF) << 24)
-        | ((long) (header4[1] & 0xFF) << 16)
-        | ((long) (header4[2] & 0xFF) << 8)
-        | ((long) (header4[3] & 0xFF));
-    if (len <= 0 || len > MAX_RPC_FRAME_BYTES) {
-      throw new IOException("Incoming RPC frame length out of bounds: " + len);
-    }
-    return (int) len;
+    return LinkFrameCodec.decodeFrameLengthHeader(header4);
   }
 
   static void writeFrame(OutputStream out, byte[] payload) throws IOException {
-    out.write(encodeFrame(payload));
-    out.flush();
+    LinkFrameCodec.writeFrame(out, payload);
   }
 
   static byte[] readFrame(InputStream in) throws IOException {
-    byte[] hdr = readExact(in, 4);
-    int len = decodeFrameLengthHeader(hdr);
-    return readExact(in, len);
+    return LinkFrameCodec.readFrame(in);
   }
 
   static JSONObject readJsonFrame(InputStream in) throws IOException {
-    byte[] raw = readFrame(in);
-    try {
-      return new JSONObject(new String(raw, StandardCharsets.UTF_8));
-    } catch (JSONException e) {
-      throw new IOException("Invalid JSON in RPC frame", e);
-    }
-  }
-
-  private static byte[] readExact(InputStream in, int length) throws IOException {
-    byte[] buf = new byte[length];
-    int off = 0;
-    while (off < length) {
-      int n = in.read(buf, off, length - off);
-      if (n < 0) throw new IOException("Unexpected EOF while reading frame");
-      off += n;
-    }
-    return buf;
+    return LinkFrameCodec.readJsonFrame(in);
   }
 
   // ---- Pairing QR URI: lumapocket://pair/v2?... ----
@@ -396,329 +314,92 @@ final class LumaLinkProtocol {
   }
 
   static boolean looksLikePairingUri(String raw) {
-    if (raw == null) return false;
-    String lower = raw.trim().toLowerCase(Locale.ROOT);
-    return lower.startsWith("lumapocket://pair/v2?") || lower.startsWith("lumapocket://pair/v2");
+    return LinkPairingCodec.looksLikePairingUri(raw);
   }
 
   static String buildPairingUri(String nodeId, String code, String relayUrl, List<String> addrs,
       String deviceName, long expiresAtSec) {
-    StringBuilder sb = new StringBuilder("lumapocket://pair/v2?");
-    appendQuery(sb, "node", nodeId == null ? "" : nodeId.trim(), true);
-    appendQuery(sb, "code", code == null ? "" : code.trim(), false);
-    appendQuery(sb, "relay", relayUrl == null ? "" : relayUrl.trim(), false);
-    String addrsCsv = addrs == null ? "" : String.join(",", addrs);
-    appendQuery(sb, "addrs", addrsCsv, false);
-    appendQuery(sb, "name", deviceName == null ? "PocketChat" : deviceName.trim(), false);
-    appendQuery(sb, "exp", Long.toString(expiresAtSec), false);
-    return sb.toString();
+    return LinkPairingCodec.buildPairingUri(nodeId, code, relayUrl, addrs, deviceName, expiresAtSec);
   }
 
   static PairingUri parsePairingUri(String raw) throws IOException {
-    if (raw == null) throw new IOException("配对链接为空");
-    String s = raw.trim();
-    if (s.length() > 4096) throw new IOException("配对链接过长");
-    int q = s.indexOf('?');
-    if (q < 0) throw new IOException("配对链接缺少参数");
-    String prefix = s.substring(0, q).toLowerCase(Locale.ROOT);
-    if (!"lumapocket://pair/v2".equals(prefix)) {
-      throw new IOException("不是有效的 lumapocket://pair/v2 配对链接");
-    }
-    String query = s.substring(q + 1);
-    String node = "";
-    String code = "";
-    String relay = "";
-    String addrsRaw = "";
-    String name = "LumaBrowse";
-    long exp = -1L;
-
-    for (String pair : query.split("&")) {
-      if (pair.isEmpty()) continue;
-      int eq = pair.indexOf('=');
-      String k = urlDecode(eq >= 0 ? pair.substring(0, eq) : pair);
-      String v = eq >= 0 ? urlDecode(pair.substring(eq + 1)) : "";
-      switch (k) {
-        case "node": node = v.trim(); break;
-        case "code": code = v.trim(); break;
-        case "relay": relay = v.trim(); break;
-        case "addrs": addrsRaw = v.trim(); break;
-        case "name": if (!v.trim().isEmpty()) name = v.trim(); break;
-        case "exp":
-          try { exp = Long.parseLong(v.trim()); } catch (NumberFormatException bad) {
-            throw new IOException("配对链接过期时间无效");
-          }
-          break;
-        default: break;
-      }
-    }
-    if (!isValidEndpointId(node)) throw new IOException("配对链接中的节点公钥格式无效");
-    if (!isValidPairingCode(code)) throw new IOException("配对码格式无效（需 32 位字母数字）");
-    if (exp <= 0) throw new IOException("配对链接缺少有效期");
-    if (!relay.isEmpty() && !relay.startsWith("https://") && !relay.startsWith("http://")) {
-      throw new IOException("中继地址格式无效");
-    }
-
-    List<String> addrs = new ArrayList<>();
-    if (!addrsRaw.isEmpty()) {
-      for (String part : addrsRaw.split(",")) {
-        String trimmed = part.trim();
-        if (isValidSocketAddr(trimmed)) addrs.add(trimmed);
-      }
-    }
-    return new PairingUri(node.toLowerCase(Locale.ROOT), code, relay, addrs, name, exp);
+    return LinkPairingCodec.parsePairingUri(raw);
   }
 
   static boolean isValidEndpointId(String nodeId) {
-    if (nodeId == null) return false;
-    String s = nodeId.trim();
-    // Iroh 1.7 EndpointId displays as 64 lowercase hex characters (32-byte Ed25519 public key).
-    if (s.length() != 64) return false;
-    for (int i = 0; i < s.length(); i++) {
-      char c = s.charAt(i);
-      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
-    }
-    return true;
+    return LinkPairingCodec.isValidEndpointId(nodeId);
   }
 
   static boolean isValidPairingCode(String code) {
-    if (code == null || code.length() != PAIRING_CODE_LEN) return false;
-    for (int i = 0; i < code.length(); i++) {
-      char c = code.charAt(i);
-      boolean ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-      if (!ok) return false;
-    }
-    return true;
+    return LinkPairingCodec.isValidPairingCode(code);
   }
 
   static boolean isValidSocketAddr(String addr) {
-    if (addr == null || addr.isEmpty() || addr.length() > 128) return false;
-    int colon = addr.lastIndexOf(':');
-    if (colon <= 0 || colon >= addr.length() - 1) return false;
-    String host = addr.substring(0, colon);
-    String portStr = addr.substring(colon + 1);
-    try {
-      int port = Integer.parseInt(portStr);
-      if (port < 1 || port > 65535) return false;
-    } catch (NumberFormatException bad) {
-      return false;
-    }
-    if (host.startsWith("[") && host.endsWith("]")) {
-      return host.length() > 3 && host.indexOf(':') > 0;
-    }
-    return host.indexOf(' ') < 0 && host.indexOf('/') < 0;
+    return LinkPairingCodec.isValidSocketAddr(addr);
   }
 
   // ---- Wire JSON builders & parsers ----
 
   static boolean isRoutableSocketAddr(String addr) {
-    if (!isValidSocketAddr(addr)) return false;
-    return !addr.startsWith("0.0.0.0:") && !addr.startsWith("[::]:");
+    return LinkPairingCodec.isRoutableSocketAddr(addr);
   }
 
   static JSONObject buildPairRequest(String code, String deviceName) {
-    return buildPairRequest(code, deviceName, "", List.of());
+    return LinkPairingCodec.buildPairRequest(code, deviceName);
   }
 
   static JSONObject buildPairRequest(String code, String deviceName, String relayUrl, List<String> addrs) {
-    JSONArray addrArr = new JSONArray();
-    if (addrs != null) {
-      java.util.LinkedHashSet<String> dedup = new java.util.LinkedHashSet<>();
-      for (String raw : addrs) {
-        if (raw == null) continue;
-        String trimmed = raw.trim();
-        if (isRoutableSocketAddr(trimmed) && dedup.add(trimmed)) {
-          addrArr.put(trimmed);
-        }
-      }
-    }
-    JSONObject obj = J.obj(
-        "code", code,
-        "name", deviceName == null ? "PocketChat Android" : deviceName,
-        "platform", PLATFORM_ANDROID,
-        "addrs", addrArr);
-    String cleanRelay = relayUrl == null ? "" : relayUrl.trim();
-    if (!cleanRelay.isEmpty()) {
-      try { obj.put("relayUrl", cleanRelay); } catch (JSONException ignored) {}
-    }
-    return obj;
+    return LinkPairingCodec.buildPairRequest(code, deviceName, relayUrl, addrs);
   }
 
   /** Extracts {@code env.pull} / {@code env.handoff_acquire} payload from either wrapped {@code {payload: {...}}} or top-level {@code {syncUuid: ...}}. */
   static JSONObject extractEnvPayload(JSONObject resultObj) {
-    if (resultObj == null) return null;
-    JSONObject payload = resultObj.optJSONObject("payload");
-    if (payload == null && resultObj.has("syncUuid")) payload = resultObj;
-    return payload;
+    return LinkRpcCodec.extractEnvPayload(resultObj);
   }
 
   /** Extracts {@code vault.sync} array preferring canonical {@code items} key with {@code entries} fallback. */
   static JSONArray extractVaultItems(JSONObject obj) {
-    if (obj == null) return null;
-    JSONArray items = obj.optJSONArray("items");
-    return items != null ? items : obj.optJSONArray("entries");
+    return LinkRpcCodec.extractVaultItems(obj);
   }
 
   static JSONObject buildRpcRequest(String id, String method, JSONObject params) {
-    return J.obj("id", id == null ? "req-1" : id, "method", method,
-        "params", params == null ? new JSONObject() : params);
+    return LinkRpcCodec.buildRpcRequest(id, method, params);
   }
 
   static JSONObject buildRpcOk(String id, Object result) {
-    return J.obj("id", id == null ? "" : id, "ok", true, "result", result == null ? new JSONObject() : result);
+    return LinkRpcCodec.buildRpcOk(id, result);
   }
 
   static JSONObject buildRpcErr(String id, String code, String message) {
-    return J.obj("id", id == null ? "" : id, "ok", false,
-        "error", J.obj("code", code == null ? "error" : code, "message", message == null ? "" : message));
+    return LinkRpcCodec.buildRpcErr(id, code, message);
   }
 
   static JSONObject buildDeviceInfoResult(String nodeId, String deviceName, String appVersion) {
-    JSONArray caps = new JSONArray();
-    caps.put(CAP_SYNCED_BROWSER);
-    caps.put(CAP_PROXY_TUNNEL);
-    caps.put(CAP_VAULT_SYNC);
-    caps.put(CAP_REMOTE_DOWNLOAD);
-    caps.put(CAP_FILE_TRANSFER);
-    caps.put(CAP_BENTO_SYNC);
-    caps.put("pc_control");
-    caps.put("apollo_companion");
-    caps.put("cloud_sync_age");
-    caps.put("events_stream");
-    caps.put("ai_quota_radar");
-    caps.put("ai_quota_v2");
-    caps.put("pc_health");
-    caps.put("batch_group");
-    caps.put("link_diagnostics");
-    Map<String, Boolean> flags = new LinkedHashMap<>();
-    for (int i = 0; i < caps.length(); i++) flags.put(caps.optString(i), true);
-    return J.obj(
-        "nodeId", nodeId == null ? "" : nodeId,
-        "deviceName", deviceName == null ? "PocketChat Android" : deviceName,
-        "platform", PLATFORM_ANDROID,
-        "appName", APP_NAME,
-        "appVersion", appVersion == null ? "4.9.0" : appVersion,
-        "protocolVersion", PROTOCOL_VERSION,
-        "capabilities", caps,
-        "capabilityMap", new JSONObject(flags));
+    return LinkRpcCodec.buildDeviceInfoResult(nodeId, deviceName, appVersion);
   }
 
   static JSONObject buildProxyOpenRequest(String syncUuid, String host, int port) {
-    return J.obj("syncUuid", syncUuid == null ? "" : syncUuid,
-        "host", host == null ? "" : host,
-        "port", port);
+    return LinkRpcCodec.buildProxyOpenRequest(syncUuid, host, port);
   }
 
   // ---- Cookie Normalization (SYNC_PROTOCOL_V2 §4.2) ----
 
   static JSONArray normalizeSyncCookies(JSONArray rawCookies) {
-    if (rawCookies == null || rawCookies.length() == 0) return new JSONArray();
-    Map<String, JSONObject> dedup = new LinkedHashMap<>();
-    for (int i = 0; i < rawCookies.length(); i++) {
-      JSONObject src = rawCookies.optJSONObject(i);
-      if (src == null) continue;
-      String name = src.optString("name", "").trim();
-      String value = src.optString("value", "");
-      String domainRaw = src.optString("domain", "").trim();
-      if (name.isEmpty() || domainRaw.isEmpty()) continue;
-
-      boolean hostOnly = src.optBoolean("hostOnly", !domainRaw.startsWith("."));
-      String cleanDomain = domainRaw.startsWith(".") ? domainRaw.substring(1) : domainRaw;
-      cleanDomain = cleanDomain.toLowerCase(Locale.ROOT);
-      if (cleanDomain.isEmpty()) continue;
-      String normalizedDomain = hostOnly ? cleanDomain : ("." + cleanDomain);
-
-      String path = src.optString("path", "/").trim();
-      if (path.isEmpty() || !path.startsWith("/")) path = "/";
-
-      String sameSite = normalizeSyncSameSite(src.optString("sameSite", "unspecified"));
-      boolean secure = src.optBoolean("secure", false) || "none".equals(sameSite);
-      boolean httpOnly = src.optBoolean("httpOnly", false);
-
-      double expires = src.has("expires") && !src.isNull("expires")
-          ? src.optDouble("expires", -1d)
-          : src.optDouble("expirationDate", -1d);
-      boolean hasExpires = Double.isFinite(expires) && expires > 0d;
-
-      JSONObject out = new JSONObject();
-      try {
-        out.put("name", name);
-        out.put("value", value);
-        out.put("domain", normalizedDomain);
-        out.put("hostOnly", hostOnly);
-        out.put("path", path);
-        if (hasExpires) out.put("expires", expires);
-        out.put("httpOnly", httpOnly);
-        out.put("secure", secure);
-        out.put("sameSite", sameSite);
-      } catch (JSONException ignored) {
-        continue;
-      }
-
-      String key = name + "\0" + cleanDomain + "\0" + (hostOnly ? "1" : "0") + "\0" + path;
-      dedup.remove(key);
-      dedup.put(key, out);
-    }
-
-    List<JSONObject> list = new ArrayList<>(dedup.values());
-    int start = Math.max(0, list.size() - MAX_COOKIES_PER_ENV);
-    JSONArray result = new JSONArray();
-    for (int i = start; i < list.size(); i++) {
-      result.put(list.get(i));
-    }
-    return result;
+    return LinkCookieCodec.normalizeSyncCookies(rawCookies);
   }
 
   static String normalizeSyncSameSite(String raw) {
-    if (raw == null) return "unspecified";
-    String s = raw.trim().toLowerCase(Locale.ROOT);
-    if ("none".equals(s) || "no_restriction".equals(s)) return "none";
-    if ("strict".equals(s)) return "strict";
-    if ("lax".equals(s)) return "lax";
-    return "unspecified";
+    return LinkCookieCodec.normalizeSyncSameSite(raw);
   }
 
   /** Converts Sync v2 normalized cookies to PocketChat's {@link BrowserCookieCodec.Entry} list. */
   static List<BrowserCookieCodec.Entry> syncCookiesToEntries(JSONArray syncCookies) {
-    JSONArray normalized = normalizeSyncCookies(syncCookies);
-    List<BrowserCookieCodec.Entry> out = new ArrayList<>(normalized.length());
-    for (int i = 0; i < normalized.length(); i++) {
-      JSONObject o = normalized.optJSONObject(i);
-      if (o == null) continue;
-      out.add(new BrowserCookieCodec.Entry(
-          o.optString("name", ""),
-          o.optString("value", ""),
-          o.optString("domain", ""),
-          o.optString("path", "/"),
-          o.optBoolean("secure", false),
-          o.optBoolean("httpOnly", false),
-          o.optBoolean("hostOnly", false),
-          o.optString("sameSite", "unspecified"),
-          o.optDouble("expires", -1d)));
-    }
-    return out;
+    return LinkCookieCodec.syncCookiesToEntries(syncCookies);
   }
 
   /** Converts PocketChat's {@link BrowserCookieCodec.Entry} list to Sync v2 normalized cookies. */
   static JSONArray entriesToSyncCookies(List<BrowserCookieCodec.Entry> entries) {
-    if (entries == null || entries.isEmpty()) return new JSONArray();
-    JSONArray raw = new JSONArray();
-    for (BrowserCookieCodec.Entry e : entries) {
-      if (e == null) continue;
-      JSONObject o = J.obj(
-          "name", e.name,
-          "value", e.value,
-          "domain", e.hostOnly ? e.cleanDomain() : ("." + e.cleanDomain()),
-          "hostOnly", e.hostOnly,
-          "path", e.path,
-          "httpOnly", e.httpOnly,
-          "secure", e.secure,
-          "sameSite", normalizeSyncSameSite(e.sameSite));
-      if (!e.isSession()) {
-        try { o.put("expires", e.expiresSec); } catch (JSONException ignored) {}
-      }
-      raw.put(o);
-    }
-    return normalizeSyncCookies(raw);
+    return LinkCookieCodec.entriesToSyncCookies(entries);
   }
 
   // ---- Vault & 2FA Normalization + Conflict-Copy & Tombstone Merge ----
@@ -764,18 +445,7 @@ final class LumaLinkProtocol {
     }
 
     static SyncVaultEntry fromJson(JSONObject obj) {
-      if (obj == null) return null;
-      return new SyncVaultEntry(
-          obj.optString("id", ""),
-          obj.optString("title", ""),
-          obj.optString("url", ""),
-          obj.optString("domain", ""),
-          obj.optString("username", ""),
-          obj.optString("password", ""),
-          obj.optString("totpSecret", ""),
-          obj.optString("note", ""),
-          obj.optLong("updatedAtMs", 0L),
-          obj.optBoolean("deleted", false));
+      return LinkVaultCodec.parseSyncVaultEntry(obj);
     }
 
     boolean sameSecretContent(SyncVaultEntry other) {
@@ -792,15 +462,7 @@ final class LumaLinkProtocol {
 
   /** Extracts raw Base32 secret from either an {@code otpauth://totp/...} URI or a raw Base32 string. */
   static String normalizeTotpSecret(String raw) {
-    if (raw == null) return "";
-    String trimmed = raw.trim();
-    if (trimmed.isEmpty()) return "";
-    try {
-      TotpGenerator.Spec spec = TotpGenerator.parse(trimmed);
-      return spec.rawSecret;
-    } catch (IllegalArgumentException fallback) {
-      return TotpGenerator.normalizeBase32(trimmed);
-    }
+    return LinkVaultCodec.normalizeTotpSecret(raw);
   }
 
   static final class VaultMergeResult {
@@ -827,64 +489,7 @@ final class LumaLinkProtocol {
    * {@code （冲突副本）} entry with a deterministic conflict ID.
    */
   static VaultMergeResult mergeVaultEntries(List<SyncVaultEntry> local, List<SyncVaultEntry> incoming) {
-    Map<String, SyncVaultEntry> out = new LinkedHashMap<>();
-    if (local != null) {
-      for (SyncVaultEntry e : local) {
-        if (e != null) out.put(e.id, e);
-      }
-    }
-    int added = 0, updated = 0, conflicts = 0, deleted = 0;
-    if (incoming != null) {
-      for (SyncVaultEntry inc : incoming) {
-        if (inc == null) continue;
-        SyncVaultEntry cur = out.get(inc.id);
-        if (cur == null) {
-          out.put(inc.id, inc);
-          if (inc.deleted) deleted++; else added++;
-          continue;
-        }
-        if (cur.deleted && inc.deleted) {
-          if (inc.updatedAtMs > cur.updatedAtMs) out.put(inc.id, inc);
-          continue;
-        }
-        if (inc.deleted && !cur.deleted) {
-          if (inc.updatedAtMs >= cur.updatedAtMs) {
-            out.put(inc.id, inc);
-            deleted++;
-          }
-          continue;
-        }
-        if (cur.deleted && !inc.deleted) {
-          // Tombstone prevents resurrection unless incoming is strictly newer.
-          if (inc.updatedAtMs > cur.updatedAtMs) {
-            out.put(inc.id, inc);
-            updated++;
-          }
-          continue;
-        }
-        // Both active
-        if (cur.sameSecretContent(inc)) {
-          if (inc.updatedAtMs > cur.updatedAtMs) out.put(inc.id, inc);
-          continue;
-        }
-        SyncVaultEntry winner = inc.updatedAtMs >= cur.updatedAtMs ? inc : cur;
-        SyncVaultEntry loser = inc.updatedAtMs >= cur.updatedAtMs ? cur : inc;
-        out.put(inc.id, winner);
-        if (winner == inc) updated++;
-
-        String conflictId = loser.id + "-conflict-" + loser.updatedAtMs;
-        if (!out.containsKey(conflictId)) {
-          String baseTitle = loser.title.endsWith(CONFLICT_SUFFIX)
-              ? loser.title
-              : ((loser.title.isEmpty() ? loser.domain : loser.title) + CONFLICT_SUFFIX);
-          out.put(conflictId, new SyncVaultEntry(
-              conflictId, baseTitle, loser.url, loser.domain, loser.username,
-              loser.password, loser.totpSecret, loser.note, loser.updatedAtMs, false));
-          conflicts++;
-        }
-      }
-    }
-    return new VaultMergeResult(new ArrayList<>(out.values()), added, updated, conflicts, deleted);
+    return LinkVaultCodec.mergeVaultEntries(local, incoming);
   }
 
   // ---- SyncedEnvPayload & .lpenv (gzip + age v1) Codec ----
@@ -894,48 +499,7 @@ final class LumaLinkProtocol {
    * and {@code fingerprints.mobile} 100% verbatim (zero field stripping or mutation).
    */
   static JSONObject normalizeSyncedEnvPayload(JSONObject raw) throws IOException {
-    if (raw == null) throw new IOException("SyncedEnvPayload is null");
-    String syncUuid = raw.optString("syncUuid", "").trim();
-    if (syncUuid.isEmpty()) throw new IOException("SyncedEnvPayload missing syncUuid");
-    JSONObject copy;
-    try {
-      copy = new JSONObject(raw.toString());
-      copy.put("schema", SCHEMA_ENV_V2);
-      copy.put("syncUuid", syncUuid);
-      copy.put("revision", Math.max(0L, raw.optLong("revision", 0L)));
-      copy.put("updatedAtMs", Math.max(0L, raw.optLong("updatedAtMs", System.currentTimeMillis())));
-      if (!copy.has("identity") || copy.optJSONObject("identity") == null) {
-        copy.put("identity", J.obj("name", "未命名环境"));
-      }
-      if (!copy.has("fingerprints") || copy.optJSONObject("fingerprints") == null) {
-        copy.put("fingerprints", new JSONObject());
-      }
-      if (copy.has("cookies")) {
-        copy.put("cookies", normalizeSyncCookies(copy.optJSONArray("cookies")));
-      } else {
-        copy.put("cookies", new JSONArray());
-      }
-      if (copy.has("vault") && copy.optJSONArray("vault") != null) {
-        JSONArray inVault = copy.optJSONArray("vault");
-        JSONArray normVault = new JSONArray();
-        for (int i = 0; i < inVault.length(); i++) {
-          SyncVaultEntry e = SyncVaultEntry.fromJson(inVault.optJSONObject(i));
-          if (e != null) normVault.put(e.toJson());
-        }
-        copy.put("vault", normVault);
-      } else {
-        copy.put("vault", new JSONArray());
-      }
-      if (!copy.has("bookmarks") || copy.optJSONArray("bookmarks") == null) {
-        copy.put("bookmarks", new JSONArray());
-      }
-      if (!copy.has("tabs") || copy.optJSONObject("tabs") == null) {
-        copy.put("tabs", J.obj("activeIndex", 0, "urls", new JSONArray()));
-      }
-    } catch (JSONException e) {
-      throw new IOException("Malformed SyncedEnvPayload JSON", e);
-    }
-    return copy;
+    return LinkEnvironmentCodec.normalizeSyncedEnvPayload(raw);
   }
 
   /**
@@ -944,25 +508,7 @@ final class LumaLinkProtocol {
    */
   static JSONObject preserveDesktopFingerprint(JSONObject existingPayload, JSONObject updatedPayload)
       throws IOException {
-    JSONObject normalized = normalizeSyncedEnvPayload(updatedPayload);
-    if (existingPayload == null) return normalized;
-    JSONObject existingFp = existingPayload.optJSONObject("fingerprints");
-    if (existingFp != null && existingFp.has("desktop") && !existingFp.isNull("desktop")) {
-      try {
-        JSONObject fp = normalized.optJSONObject("fingerprints");
-        if (fp == null) {
-          fp = new JSONObject();
-          normalized.put("fingerprints", fp);
-        }
-        Object desktopRaw = existingFp.get("desktop");
-        fp.put("desktop", desktopRaw instanceof JSONObject
-            ? new JSONObject(desktopRaw.toString())
-            : desktopRaw);
-      } catch (JSONException e) {
-        throw new IOException("Failed to preserve desktop fingerprint", e);
-      }
-    }
-    return normalized;
+    return LinkEnvironmentCodec.preserveDesktopFingerprint(existingPayload, updatedPayload);
   }
 
   static final class LpenvBundle {
@@ -990,89 +536,27 @@ final class LumaLinkProtocol {
 
   /** Encodes an {@code LpenvBundle} as gzipped {@code lumapocket.bundle.v2} JSON encrypted with age v1 scrypt. */
   static byte[] encryptLpenvWithPassphrase(List<JSONObject> environments, char[] passphrase) throws IOException {
-    return encryptLpenvWithPassphrase(environments, passphrase, AgeV1Codec.DEFAULT_SCRYPT_WORK_FACTOR);
+    return LinkBundleCodec.encryptLpenvWithPassphrase(environments, passphrase);
   }
 
   static byte[] encryptLpenvWithPassphrase(List<JSONObject> environments, char[] passphrase, int workFactor)
       throws IOException {
-    byte[] gz = serializeAndGzipLpenv(environments);
-    try {
-      return AgeV1Codec.encryptWithPassphrase(gz, passphrase, workFactor);
-    } finally {
-      Arrays.fill(gz, (byte) 0);
-    }
+    return LinkBundleCodec.encryptLpenvWithPassphrase(environments, passphrase, workFactor);
   }
 
   /** Encodes an {@code LpenvBundle} encrypted for one or more {@code age1...} X25519 recipients. */
   static byte[] encryptLpenvWithX25519(List<JSONObject> environments, List<String> recipients) throws IOException {
-    byte[] gz = serializeAndGzipLpenv(environments);
-    try {
-      return AgeV1Codec.encryptWithX25519Recipients(gz, recipients);
-    } finally {
-      Arrays.fill(gz, (byte) 0);
-    }
+    return LinkBundleCodec.encryptLpenvWithX25519(environments, recipients);
   }
 
   /** Decrypts a passphrase-encrypted {@code .lpenv} file and validates {@code lumapocket.bundle.v2}. */
   static LpenvBundle decryptLpenvWithPassphrase(byte[] ciphertext, char[] passphrase) throws IOException {
-    byte[] gz = AgeV1Codec.decryptWithPassphrase(ciphertext, passphrase);
-    try {
-      return gunzipAndParseLpenv(gz);
-    } finally {
-      Arrays.fill(gz, (byte) 0);
-    }
+    return LinkBundleCodec.decryptLpenvWithPassphrase(ciphertext, passphrase);
   }
 
   /** Decrypts an X25519-encrypted {@code .lpenv} file using an {@code AGE-SECRET-KEY-1...} identity. */
   static LpenvBundle decryptLpenvWithX25519(byte[] ciphertext, String identity) throws IOException {
-    byte[] gz = AgeV1Codec.decryptWithX25519Identity(ciphertext, identity);
-    try {
-      return gunzipAndParseLpenv(gz);
-    } finally {
-      Arrays.fill(gz, (byte) 0);
-    }
-  }
-
-  private static byte[] serializeAndGzipLpenv(List<JSONObject> environments) throws IOException {
-    if (environments == null || environments.isEmpty()) {
-      throw new IOException("Cannot export empty .lpenv bundle");
-    }
-    JSONArray arr = new JSONArray();
-    for (JSONObject env : environments) {
-      arr.put(normalizeSyncedEnvPayload(env));
-    }
-    JSONObject root = J.obj(
-        "schema", SCHEMA_BUNDLE_V2,
-        "exportedAtMs", System.currentTimeMillis(),
-        "environments", arr);
-    return BundleLimits.compress(root.toString());
-  }
-
-  private static LpenvBundle gunzipAndParseLpenv(byte[] maybeGzip) throws IOException {
-    BundleLimits.Layer.GZIP.check(maybeGzip.length);
-    byte[] jsonBytes = maybeGzip.length >= 2 && maybeGzip[0] == (byte) 0x1f && maybeGzip[1] == (byte) 0x8b
-        ? BundleLimits.expand(maybeGzip) : maybeGzip;
-    try {
-      JSONObject root = new JSONObject(new String(jsonBytes, StandardCharsets.UTF_8));
-      String schema = root.optString("schema", "");
-      if (!SCHEMA_BUNDLE_V2.equals(schema)) {
-        throw new IOException("Unsupported .lpenv schema: " + schema);
-      }
-      long exportedAtMs = root.optLong("exportedAtMs", 0L);
-      JSONArray arr = root.optJSONArray("environments");
-      if (arr == null || arr.length() == 0) {
-        throw new IOException(".lpenv bundle contains no environments");
-      }
-      List<JSONObject> envs = new ArrayList<>(arr.length());
-      for (int i = 0; i < arr.length(); i++) {
-        envs.add(normalizeSyncedEnvPayload(arr.optJSONObject(i)));
-      }
-      return new LpenvBundle(exportedAtMs, envs);
-    } catch (JSONException e) {
-      throw new IOException("Malformed JSON inside .lpenv bundle", e);
-    } finally {
-      Arrays.fill(jsonBytes, (byte) 0);
-    }
+    return LinkBundleCodec.decryptLpenvWithX25519(ciphertext, identity);
   }
 
   /** Builds a {@code SyncedEnvPayload} snapshot from a local PocketChat environment slot (for offline .lpenv export). */
@@ -1080,99 +564,25 @@ final class LumaLinkProtocol {
       boolean favorite, String homeUrl, List<BrowserCookieCodec.Entry> cookies,
       List<SyncVaultEntry> vaultEntries, JSONArray bookmarks, JSONObject mobileFingerprint,
       String proxyUrl, List<String> openUrls) throws IOException {
-    JSONObject identity = J.obj(
-        "name", (name == null || name.isBlank()) ? "PocketChat 环境" : name.trim(),
-        "group", group == null ? "" : group.trim(),
-        "note", note == null ? "" : note.trim(),
-        "tags", new JSONArray(),
-        "color", 1,
-        "favorite", favorite,
-        "homeUrl", (homeUrl == null || homeUrl.isBlank()) ? BrowserAddressPolicy.home() : homeUrl.trim(),
-        "startupPages", new JSONArray(),
-        "restoreTabs", true,
-        "pageZoomPercent", 100);
-
-    JSONObject fingerprints = new JSONObject();
-    try {
-      fingerprints.put("sharedPolicy", J.obj(
-          "timezoneMode", "auto",
-          "languageMode", "auto",
-          "geolocationMode", "prompt",
-          "webrtcPolicy", "disabled",
-          "doNotTrack", "default",
-          "protections", J.obj("canvas", true, "webgl", true, "audio", true, "clientRects", true)));
-      if (mobileFingerprint != null) fingerprints.put("mobile", mobileFingerprint);
-    } catch (JSONException ignored) {}
-
-    JSONArray vaultArr = new JSONArray();
-    if (vaultEntries != null) {
-      for (SyncVaultEntry e : vaultEntries) if (e != null) vaultArr.put(e.toJson());
-    }
-
-    JSONObject network = J.obj("preferPcTunnel", true, "fallbackMode", "standard");
-    if (proxyUrl != null && !proxyUrl.trim().isEmpty()) {
-      try {
-        java.net.URI u = new java.net.URI(proxyUrl.trim());
-        String scheme = u.getScheme() == null ? "http" : u.getScheme().toLowerCase(Locale.ROOT);
-        if ("socks".equals(scheme)) scheme = "socks5";
-        if (u.getHost() != null && u.getPort() > 0) {
-          network.put("standard", J.obj("scheme", scheme, "host", u.getHost(), "port", u.getPort()));
-        }
-      } catch (Exception ignored) {}
-    }
-
-    JSONArray urlArr = new JSONArray();
-    if (openUrls != null) {
-      for (String u : openUrls) if (u != null && !u.trim().isEmpty()) urlArr.put(u.trim());
-    }
-
-    JSONObject payload = J.obj(
-        "schema", SCHEMA_ENV_V2,
-        "syncUuid", syncUuid,
-        "revision", 1L,
-        "updatedAtMs", System.currentTimeMillis(),
-        "identity", identity,
-        "fingerprints", fingerprints,
-        "cookies", entriesToSyncCookies(cookies),
-        "vault", vaultArr,
-        "bookmarks", bookmarks == null ? new JSONArray() : bookmarks,
-        "network", network,
-        "tabs", J.obj("activeIndex", 0, "urls", urlArr));
-    return normalizeSyncedEnvPayload(payload);
+    return LinkEnvironmentCodec.buildLocalSlotPayload(syncUuid, name, group, note, favorite, homeUrl, cookies, vaultEntries, bookmarks, mobileFingerprint, proxyUrl, openUrls);
   }
 
   // ---- Phase 2: /lumapocket/blob/1 & 6 Workbench RPC Contracts ----
 
   static boolean isValidSha256Hex(String hash) {
-    if (hash == null) return false;
-    String s = hash.trim();
-    if (s.length() != 64) return false;
-    for (int i = 0; i < s.length(); i++) {
-      char c = s.charAt(i);
-      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
-    }
-    return true;
+    return LinkBlobCodec.isValidSha256Hex(hash);
   }
 
   static JSONObject buildBlobRequest(String ticketId, long offset) {
-    return J.obj("ticketId", ticketId == null ? "" : ticketId.trim(), "offset", Math.max(0L, offset));
+    return LinkBlobCodec.buildBlobRequest(ticketId, offset);
   }
 
   static JSONObject buildBlobOkHeader(String fileName, long sizeBytes, String sha256, long offset, String mime) {
-    return J.obj(
-        "ok", true,
-        "fileName", fileName == null ? "file.bin" : fileName,
-        "sizeBytes", Math.max(0L, sizeBytes),
-        "sha256", sha256 == null ? "" : sha256.trim().toLowerCase(Locale.ROOT),
-        "offset", Math.max(0L, offset),
-        "mime", (mime == null || mime.trim().isEmpty()) ? "application/octet-stream" : mime.trim());
+    return LinkBlobCodec.buildBlobOkHeader(fileName, sizeBytes, sha256, offset, mime);
   }
 
   static JSONObject buildBlobErrHeader(String code, String message) {
-    return J.obj(
-        "ok", false,
-        "code", code == null ? "blob_error" : code,
-        "message", message == null ? "" : message);
+    return LinkBlobCodec.buildBlobErrHeader(code, message);
   }
 
   static final class BlobHeader {
@@ -1198,43 +608,17 @@ final class LumaLinkProtocol {
     }
 
     static BlobHeader fromJson(JSONObject obj) throws IOException {
-      if (obj == null) throw new IOException("Empty blob response header");
-      boolean ok = obj.optBoolean("ok", false);
-      if (!ok) {
-        return new BlobHeader(false, "", 0L, "", 0L, "",
-            obj.optString("code", "blob_error"),
-            obj.optString("message", "文件传输失败"));
-      }
-      long size = obj.optLong("sizeBytes", -1L);
-      long off = obj.optLong("offset", -1L);
-      String sha = obj.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
-      String name = obj.optString("fileName", "").trim();
-      if (size < 0 || off < 0 || off > size) {
-        throw new IOException("Invalid blob size/offset in header: offset=" + off + ", size=" + size);
-      }
-      if (!sha.isEmpty() && !isValidSha256Hex(sha)) {
-        throw new IOException("Invalid sha256 in blob header");
-      }
-      return new BlobHeader(true, name.isEmpty() ? "file.bin" : name, size, sha, off,
-          obj.optString("mime", "application/octet-stream"), "", "");
+      return LinkBlobCodec.parseBlobHeader(obj);
     }
   }
 
   static JSONObject buildDownloadSubmitParams(String kind, String rawText, String syncUuid,
       String quality, boolean autoPullBack) {
-    String normKind = "cloud".equalsIgnoreCase(kind == null ? "" : kind.trim()) ? "cloud" : "video";
-    return J.obj(
-        "kind", normKind,
-        "rawText", rawText == null ? "" : rawText.trim(),
-        "syncUuid", syncUuid == null ? "" : syncUuid.trim(),
-        "quality", quality == null ? "" : quality.trim(),
-        "autoPullBack", autoPullBack);
+    return LinkTransferCodec.buildDownloadSubmitParams(kind, rawText, syncUuid, quality, autoPullBack);
   }
 
   static JSONObject buildDownloadStatusParams(String taskId, int limit) {
-    return J.obj(
-        "taskId", taskId == null ? "" : taskId.trim(),
-        "limit", Math.max(1, Math.min(100, limit)));
+    return LinkTransferCodec.buildDownloadStatusParams(taskId, limit);
   }
 
   static final class RemoteDownloadTask {
@@ -1303,35 +687,12 @@ final class LumaLinkProtocol {
     }
 
     static RemoteDownloadTask fromJson(JSONObject o) {
-      if (o == null) return null;
-      return new RemoteDownloadTask(
-          o.optString("taskId", ""),
-          o.optString("source", "video"),
-          o.optString("title", ""),
-          o.optString("status", "queued"),
-          o.optDouble("percent", 0.0),
-          o.optLong("downloadedBytes", 0L),
-          o.optLong("totalBytes", 0L),
-          o.optString("speedText", ""),
-          o.optString("etaText", ""),
-          o.optString("fileName", ""),
-          o.optString("error", ""),
-          o.optString("blobTicketId", ""),
-          o.optString("sha256", ""),
-          o.optString("syncUuid", ""));
+      return LinkTransferCodec.parseRemoteDownloadTask(o);
     }
   }
 
   static List<RemoteDownloadTask> parseRemoteDownloadTasks(JSONObject resultObj) {
-    List<RemoteDownloadTask> out = new ArrayList<>();
-    if (resultObj == null) return out;
-    JSONArray arr = resultObj.optJSONArray("tasks");
-    if (arr == null) return out;
-    for (int i = 0; i < arr.length(); i++) {
-      RemoteDownloadTask t = RemoteDownloadTask.fromJson(arr.optJSONObject(i));
-      if (t != null && !t.taskId.isEmpty()) out.add(t);
-    }
-    return out;
+    return LinkTransferCodec.parseRemoteDownloadTasks(resultObj);
   }
 
   static final class FileOffer {
@@ -1363,20 +724,7 @@ final class LumaLinkProtocol {
     }
 
     static FileOffer fromJson(JSONObject o) throws IOException {
-      if (o == null) throw new IOException("file.offer payload is empty");
-      String tid = o.optString("ticketId", "").trim();
-      String name = o.optString("fileName", "").trim();
-      long size = o.optLong("sizeBytes", -1L);
-      String sha = o.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
-      if (tid.isEmpty() || name.isEmpty() || size < 0) {
-        throw new IOException("file.offer missing required fields");
-      }
-      if (!sha.isEmpty() && !isValidSha256Hex(sha)) {
-        throw new IOException("file.offer invalid sha256");
-      }
-      return new FileOffer(tid, name, size, sha,
-          o.optString("mime", "application/octet-stream"),
-          o.optString("targetScope", SCOPE_WORKBENCH));
+      return LinkTransferCodec.parseFileOffer(o);
     }
   }
 
@@ -1398,10 +746,7 @@ final class LumaLinkProtocol {
     }
 
     static SyncMemoItem fromJson(JSONObject o) {
-      if (o == null) return null;
-      String txt = o.optString("text", "").trim();
-      if (txt.isEmpty()) return null;
-      return new SyncMemoItem(o.optString("id", ""), txt, o.optBoolean("done", false));
+      return LinkWorkbenchCodec.parseSyncMemoItem(o);
     }
   }
 
@@ -1435,19 +780,7 @@ final class LumaLinkProtocol {
     }
 
     static SyncMemo fromJson(JSONObject o) {
-      if (o == null) return null;
-      String id = o.optString("id", "").trim();
-      if (id.isEmpty()) return null;
-      JSONArray arr = o.optJSONArray("items");
-      List<SyncMemoItem> list = new ArrayList<>();
-      if (arr != null) {
-        for (int i = 0; i < arr.length(); i++) {
-          SyncMemoItem it = SyncMemoItem.fromJson(arr.optJSONObject(i));
-          if (it != null) list.add(it);
-        }
-      }
-      return new SyncMemo(id, o.optString("title", ""), o.optString("content", ""), list,
-          o.optLong("updatedAtMs", 0L), o.optBoolean("deleted", false));
+      return LinkWorkbenchCodec.parseSyncMemo(o);
     }
   }
 
@@ -1498,19 +831,7 @@ final class LumaLinkProtocol {
     }
 
     static SyncCloudBookmark fromJson(JSONObject o) {
-      if (o == null) return null;
-      String id = o.optString("id", "").trim();
-      if (id.isEmpty()) return null;
-      return new SyncCloudBookmark(
-          id,
-          o.optString("title", ""),
-          o.optString("providerId", ""),
-          o.optString("providerName", ""),
-          o.optString("cleanUrl", ""),
-          o.optString("extractCode", ""),
-          o.optString("note", ""),
-          o.optLong("updatedAtMs", 0L),
-          o.optBoolean("deleted", false));
+      return LinkWorkbenchCodec.parseSyncCloudBookmark(o);
     }
   }
 
@@ -1559,18 +880,7 @@ final class LumaLinkProtocol {
     }
 
     static SyncWebTool fromJson(JSONObject o) {
-      if (o == null) return null;
-      String id = o.optString("id", "").trim();
-      if (id.isEmpty()) return null;
-      return new SyncWebTool(
-          id,
-          o.optString("title", ""),
-          o.optString("url", ""),
-          o.optString("description", ""),
-          o.optString("accentHex", "#0062CC"),
-          o.optString("icon", "globe"),
-          o.optLong("updatedAtMs", 0L),
-          o.optBoolean("deleted", false));
+      return LinkWorkbenchCodec.parseSyncWebTool(o);
     }
   }
 
@@ -1613,43 +923,19 @@ final class LumaLinkProtocol {
 
   static JSONObject buildWorkbenchSyncParams(List<SyncMemo> memos,
       List<SyncCloudBookmark> cloudBookmarks, List<SyncWebTool> webTools) {
-    JSONArray mArr = new JSONArray();
-    if (memos != null) for (SyncMemo m : memos) if (m != null) mArr.put(m.toJson());
-    JSONArray bArr = new JSONArray();
-    if (cloudBookmarks != null) for (SyncCloudBookmark b : cloudBookmarks) if (b != null) bArr.put(b.toJson());
-    JSONArray tArr = new JSONArray();
-    if (webTools != null) for (SyncWebTool t : webTools) if (t != null) tArr.put(t.toJson());
-    return J.obj("memos", mArr, "cloudBookmarks", bArr, "webTools", tArr);
+    return LinkWorkbenchCodec.buildWorkbenchSyncParams(memos, cloudBookmarks, webTools);
   }
 
   static List<SyncMemo> parseSyncMemos(JSONArray arr) {
-    List<SyncMemo> out = new ArrayList<>();
-    if (arr == null) return out;
-    for (int i = 0; i < arr.length(); i++) {
-      SyncMemo m = SyncMemo.fromJson(arr.optJSONObject(i));
-      if (m != null) out.add(m);
-    }
-    return out;
+    return LinkWorkbenchCodec.parseSyncMemos(arr);
   }
 
   static List<SyncCloudBookmark> parseSyncCloudBookmarks(JSONArray arr) {
-    List<SyncCloudBookmark> out = new ArrayList<>();
-    if (arr == null) return out;
-    for (int i = 0; i < arr.length(); i++) {
-      SyncCloudBookmark b = SyncCloudBookmark.fromJson(arr.optJSONObject(i));
-      if (b != null) out.add(b);
-    }
-    return out;
+    return LinkWorkbenchCodec.parseSyncCloudBookmarks(arr);
   }
 
   static List<SyncWebTool> parseSyncWebTools(JSONArray arr) {
-    List<SyncWebTool> out = new ArrayList<>();
-    if (arr == null) return out;
-    for (int i = 0; i < arr.length(); i++) {
-      SyncWebTool t = SyncWebTool.fromJson(arr.optJSONObject(i));
-      if (t != null) out.add(t);
-    }
-    return out;
+    return LinkWorkbenchCodec.parseSyncWebTools(arr);
   }
 
   /**
@@ -1660,187 +946,18 @@ final class LumaLinkProtocol {
       List<SyncMemo> localMemos, List<SyncMemo> incomingMemos,
       List<SyncCloudBookmark> localBookmarks, List<SyncCloudBookmark> incomingBookmarks,
       List<SyncWebTool> localTools, List<SyncWebTool> incomingTools) {
-
-    // 1. Merge Memos (union checklist items by id, preserve conflicting body text)
-    Map<String, SyncMemo> memoMap = new LinkedHashMap<>();
-    if (localMemos != null) for (SyncMemo m : localMemos) if (m != null) memoMap.put(m.id, m);
-    int memosMerged = 0;
-    if (incomingMemos != null) {
-      for (SyncMemo inc : incomingMemos) {
-        if (inc == null) continue;
-        SyncMemo cur = memoMap.get(inc.id);
-        if (cur == null) {
-          memoMap.put(inc.id, inc);
-          memosMerged++;
-          continue;
-        }
-        if (cur.deleted && inc.deleted) {
-          if (inc.updatedAtMs > cur.updatedAtMs) memoMap.put(inc.id, inc);
-          continue;
-        }
-        if (inc.deleted && !cur.deleted) {
-          if (inc.updatedAtMs >= cur.updatedAtMs) {
-            memoMap.put(inc.id, inc);
-            memosMerged++;
-          }
-          continue;
-        }
-        if (cur.deleted && !inc.deleted) {
-          if (inc.updatedAtMs > cur.updatedAtMs) {
-            memoMap.put(inc.id, inc);
-            memosMerged++;
-          }
-          continue;
-        }
-        // Both active: merge checklist items (union by id, newer timestamp wins per-id) and preserve differing text.
-        SyncMemo winner = inc.updatedAtMs >= cur.updatedAtMs ? inc : cur;
-        SyncMemo loser = inc.updatedAtMs >= cur.updatedAtMs ? cur : inc;
-        Map<String, SyncMemoItem> itemUnion = new LinkedHashMap<>();
-        for (SyncMemoItem it : winner.items) itemUnion.put(it.id, it);
-        boolean unionAdded = false;
-        for (SyncMemoItem it : loser.items) {
-          if (!itemUnion.containsKey(it.id)) {
-            itemUnion.put(it.id, it);
-            unionAdded = true;
-          }
-        }
-        String mergedContent = winner.content;
-        String loserTrim = loser.content.trim();
-        String winnerTrim = winner.content.trim();
-        if (!loserTrim.isEmpty() && !winnerTrim.equals(loserTrim) && !winnerTrim.contains(loserTrim)) {
-          mergedContent = winnerTrim.isEmpty() ? loserTrim : (winnerTrim + "\n---\n" + loserTrim);
-          unionAdded = true;
-        }
-        if (!winnerTrim.isEmpty() && loserTrim.contains(winnerTrim + "\n---\n")) mergedContent = loser.content;
-        long ts = Math.max(winner.updatedAtMs, loser.updatedAtMs);
-        SyncMemo combined = new SyncMemo(winner.id,
-            winner.title.isEmpty() ? loser.title : winner.title,
-            mergedContent, new ArrayList<>(itemUnion.values()), ts, false);
-        memoMap.put(combined.id, combined);
-        if (winner == inc || unionAdded) memosMerged++;
-      }
-    }
-
-    // 2. Merge Cloud Bookmarks (tombstone-safe + conflict copy on differing active URL/extractCode)
-    Map<String, SyncCloudBookmark> bmMap = new LinkedHashMap<>();
-    if (localBookmarks != null) for (SyncCloudBookmark b : localBookmarks) if (b != null) bmMap.put(b.id, b);
-    int bookmarksMerged = 0;
-    if (incomingBookmarks != null) {
-      for (SyncCloudBookmark inc : incomingBookmarks) {
-        if (inc == null) continue;
-        SyncCloudBookmark cur = bmMap.get(inc.id);
-        if (cur == null) {
-          bmMap.put(inc.id, inc);
-          bookmarksMerged++;
-          continue;
-        }
-        if (cur.deleted && inc.deleted) {
-          if (inc.updatedAtMs > cur.updatedAtMs) bmMap.put(inc.id, inc);
-          continue;
-        }
-        if (inc.deleted && !cur.deleted) {
-          if (inc.updatedAtMs >= cur.updatedAtMs) {
-            bmMap.put(inc.id, inc);
-            bookmarksMerged++;
-          }
-          continue;
-        }
-        if (cur.deleted && !inc.deleted) {
-          if (inc.updatedAtMs > cur.updatedAtMs) {
-            bmMap.put(inc.id, inc);
-            bookmarksMerged++;
-          }
-          continue;
-        }
-        if (cur.sameContent(inc)) {
-          if (inc.updatedAtMs > cur.updatedAtMs) bmMap.put(inc.id, inc);
-          continue;
-        }
-        SyncCloudBookmark winner = inc.updatedAtMs >= cur.updatedAtMs ? inc : cur;
-        SyncCloudBookmark loser = inc.updatedAtMs >= cur.updatedAtMs ? cur : inc;
-        bmMap.put(winner.id, winner);
-        String conflictId = loser.id + "-conflict-" + loser.updatedAtMs;
-        if (!bmMap.containsKey(conflictId)) {
-          String baseTitle = loser.title.endsWith(CONFLICT_SUFFIX)
-              ? loser.title
-              : ((loser.title.isEmpty() ? loser.providerName : loser.title) + CONFLICT_SUFFIX);
-          bmMap.put(conflictId, new SyncCloudBookmark(
-              conflictId, baseTitle, loser.providerId, loser.providerName,
-              loser.cleanUrl, loser.extractCode, loser.note, loser.updatedAtMs, false));
-        }
-        bookmarksMerged++;
-      }
-    }
-
-    // 3. Merge Web Tools (tombstone-safe + conflict copy on differing URL)
-    Map<String, SyncWebTool> toolMap = new LinkedHashMap<>();
-    if (localTools != null) for (SyncWebTool t : localTools) if (t != null) toolMap.put(t.id, t);
-    int toolsMerged = 0;
-    if (incomingTools != null) {
-      for (SyncWebTool inc : incomingTools) {
-        if (inc == null) continue;
-        SyncWebTool cur = toolMap.get(inc.id);
-        if (cur == null) {
-          toolMap.put(inc.id, inc);
-          toolsMerged++;
-          continue;
-        }
-        if (cur.deleted && inc.deleted) {
-          if (inc.updatedAtMs > cur.updatedAtMs) toolMap.put(inc.id, inc);
-          continue;
-        }
-        if (inc.deleted && !cur.deleted) {
-          if (inc.updatedAtMs >= cur.updatedAtMs) {
-            toolMap.put(inc.id, inc);
-            toolsMerged++;
-          }
-          continue;
-        }
-        if (cur.deleted && !inc.deleted) {
-          if (inc.updatedAtMs > cur.updatedAtMs) {
-            toolMap.put(inc.id, inc);
-            toolsMerged++;
-          }
-          continue;
-        }
-        if (cur.sameContent(inc)) {
-          if (inc.updatedAtMs > cur.updatedAtMs) toolMap.put(inc.id, inc);
-          continue;
-        }
-        SyncWebTool winner = inc.updatedAtMs >= cur.updatedAtMs ? inc : cur;
-        SyncWebTool loser = inc.updatedAtMs >= cur.updatedAtMs ? cur : inc;
-        toolMap.put(winner.id, winner);
-        String conflictId = loser.id + "-conflict-" + loser.updatedAtMs;
-        if (!toolMap.containsKey(conflictId)) {
-          String baseTitle = loser.title.endsWith(CONFLICT_SUFFIX)
-              ? loser.title
-              : ((loser.title.isEmpty() ? loser.url : loser.title) + CONFLICT_SUFFIX);
-          toolMap.put(conflictId, new SyncWebTool(
-              conflictId, baseTitle, loser.url, loser.description,
-              loser.accentHex, loser.icon, loser.updatedAtMs, false));
-        }
-        toolsMerged++;
-      }
-    }
-
-    return new WorkbenchMergeResult(
-        new ArrayList<>(memoMap.values()),
-        new ArrayList<>(bmMap.values()),
-        new ArrayList<>(toolMap.values()),
-        memosMerged, bookmarksMerged, toolsMerged);
+    return LinkWorkbenchMerge.mergeWorkbench(localMemos, incomingMemos, localBookmarks, incomingBookmarks, localTools, incomingTools);
   }
 
   // ---- inbox.send (Strict Scoped Anti-Collision Isolation) & tabs.list ----
 
   static boolean isScopedEnvInbox(String scope) {
-    if (scope == null) return false;
-    String s = scope.trim();
-    return !s.isEmpty() && !SCOPE_CLIPBOARD.equalsIgnoreCase(s);
+    return LinkInboxCodec.isScopedEnvInbox(scope);
   }
 
   /** Hard security invariant: scoped environment inbox deliveries NEVER write to system global clipboard. */
   static boolean allowsSystemClipboardWrite(String scope) {
-    return !isScopedEnvInbox(scope) && SCOPE_CLIPBOARD.equalsIgnoreCase(scope == null ? "" : scope.trim());
+    return LinkInboxCodec.allowsSystemClipboardWrite(scope);
   }
 
   static final class InboxItem {
@@ -1877,17 +994,7 @@ final class LumaLinkProtocol {
     }
 
     static InboxItem fromJson(JSONObject o) throws IOException {
-      if (o == null) throw new IOException("inbox.send payload is empty");
-      String content = o.optString("content", "").trim();
-      if (content.isEmpty()) throw new IOException("inbox.send content is empty");
-      if (content.length() > 64 * 1024) throw new IOException("inbox.send content exceeds 64 KiB limit");
-      return new InboxItem(
-          o.optString("id", ""),
-          o.optString("scope", SCOPE_CLIPBOARD),
-          o.optString("kind", "text"),
-          content,
-          o.optString("title", ""),
-          o.optLong("createdAtMs", System.currentTimeMillis()));
+      return LinkInboxCodec.parseInboxItem(o);
     }
   }
 
@@ -1916,33 +1023,8 @@ final class LumaLinkProtocol {
     }
 
     static SyncedTabItem fromJson(JSONObject o) {
-      if (o == null) return null;
-      String uuid = o.optString("syncUuid", "").trim();
-      String url = o.optString("url", "").trim();
-      if (uuid.isEmpty() || url.isEmpty()) return null;
-      return new SyncedTabItem(
-          uuid,
-          o.optString("envName", ""),
-          o.optString("title", ""),
-          url,
-          o.optBoolean("active", false));
+      return LinkTabCodec.parseSyncedTabItem(o);
     }
   }
 
-  private static void appendQuery(StringBuilder sb, String key, String value, boolean first) {
-    if (!first) sb.append('&');
-    try {
-      sb.append(URLEncoder.encode(key, "UTF-8")).append('=').append(URLEncoder.encode(value, "UTF-8"));
-    } catch (Exception impossible) {
-      throw new IllegalStateException(impossible);
-    }
-  }
-
-  private static String urlDecode(String s) {
-    try {
-      return URLDecoder.decode(s, StandardCharsets.UTF_8.name());
-    } catch (Exception ignored) {
-      return s;
-    }
-  }
 }

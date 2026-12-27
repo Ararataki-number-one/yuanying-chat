@@ -51,6 +51,22 @@ on:
       - 'app/src/main/java/local/pocketchat/CloudSyncClient.java'
       - 'app/src/main/java/local/pocketchat/AgeV1Codec.java'
       - 'app/src/main/java/local/pocketchat/LumaLinkProtocol.java'
+      - 'app/src/main/java/local/pocketchat/LinkBlobCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkBundleCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkControlCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkCookieCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkEnvironmentCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkEventCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkFrameCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkInboxCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkPairingCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkQuotaCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkRpcCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkTabCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkTransferCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkVaultCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkWorkbenchCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkWorkbenchMerge.java'
       - 'app/src/main/java/local/pocketchat/BlobTicketRegistry.java'
       - 'app/src/main/java/local/pocketchat/SyncedPayloadSlots.java'
       - 'app/src/main/java/local/pocketchat/RestorePlan.java'
@@ -69,6 +85,15 @@ on:
       - 'tests/browser-runtime/Phase5LinkTest.java'
       - 'tests/browser-runtime/Wave2IntegrityTest.java'
       - 'tests/browser-runtime/Wave3HotPathTest.java'
+      - 'tests/browser-runtime/Wave4ContractTest.java'
+      - 'tools/contracts/**'
+      - 'tools/verify-wave4-contracts.py'
+      - 'app/src/main/AndroidManifest.xml'
+      - 'app/src/main/jniLibs/**'
+      - 'app/src/main/java/local/pocketchat/Browser*.java'
+      - 'app/src/main/java/local/pocketchat/Profile*.java'
+      - 'app/src/main/java/local/pocketchat/NetworkTransportService.java'
+      - 'app/src/main/kotlin/local/pocketchat/compose/**'
       - 'tests/browser-runtime/Wave2CloudTest.java'
       - 'tests/browser-runtime/Phase4EventsAndAiQuotaTest.java'
       - 'tests/browser-runtime/Phase2SyncProtocolTest.java'
@@ -123,6 +148,22 @@ on:
       - 'app/src/main/java/local/pocketchat/CloudSyncClient.java'
       - 'app/src/main/java/local/pocketchat/AgeV1Codec.java'
       - 'app/src/main/java/local/pocketchat/LumaLinkProtocol.java'
+      - 'app/src/main/java/local/pocketchat/LinkBlobCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkBundleCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkControlCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkCookieCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkEnvironmentCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkEventCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkFrameCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkInboxCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkPairingCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkQuotaCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkRpcCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkTabCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkTransferCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkVaultCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkWorkbenchCodec.java'
+      - 'app/src/main/java/local/pocketchat/LinkWorkbenchMerge.java'
       - 'app/src/main/java/local/pocketchat/BlobTicketRegistry.java'
       - 'app/src/main/java/local/pocketchat/SyncedPayloadSlots.java'
       - 'app/src/main/java/local/pocketchat/RestorePlan.java'
@@ -141,6 +182,15 @@ on:
       - 'tests/browser-runtime/Phase5LinkTest.java'
       - 'tests/browser-runtime/Wave2IntegrityTest.java'
       - 'tests/browser-runtime/Wave3HotPathTest.java'
+      - 'tests/browser-runtime/Wave4ContractTest.java'
+      - 'tools/contracts/**'
+      - 'tools/verify-wave4-contracts.py'
+      - 'app/src/main/AndroidManifest.xml'
+      - 'app/src/main/jniLibs/**'
+      - 'app/src/main/java/local/pocketchat/Browser*.java'
+      - 'app/src/main/java/local/pocketchat/Profile*.java'
+      - 'app/src/main/java/local/pocketchat/NetworkTransportService.java'
+      - 'app/src/main/kotlin/local/pocketchat/compose/**'
       - 'tests/browser-runtime/Wave2CloudTest.java'
       - 'tests/browser-runtime/Phase4EventsAndAiQuotaTest.java'
       - 'tests/browser-runtime/Phase2SyncProtocolTest.java'
@@ -155,6 +205,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 tools/verify-wave4-contracts.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -217,6 +268,22 @@ jobs:
             app/src/main/java/local/pocketchat/CloudSyncClient.java \
             app/src/main/java/local/pocketchat/AgeV1Codec.java \
             app/src/main/java/local/pocketchat/LumaLinkProtocol.java \
+            app/src/main/java/local/pocketchat/LinkBlobCodec.java \
+            app/src/main/java/local/pocketchat/LinkBundleCodec.java \
+            app/src/main/java/local/pocketchat/LinkControlCodec.java \
+            app/src/main/java/local/pocketchat/LinkCookieCodec.java \
+            app/src/main/java/local/pocketchat/LinkEnvironmentCodec.java \
+            app/src/main/java/local/pocketchat/LinkEventCodec.java \
+            app/src/main/java/local/pocketchat/LinkFrameCodec.java \
+            app/src/main/java/local/pocketchat/LinkInboxCodec.java \
+            app/src/main/java/local/pocketchat/LinkPairingCodec.java \
+            app/src/main/java/local/pocketchat/LinkQuotaCodec.java \
+            app/src/main/java/local/pocketchat/LinkRpcCodec.java \
+            app/src/main/java/local/pocketchat/LinkTabCodec.java \
+            app/src/main/java/local/pocketchat/LinkTransferCodec.java \
+            app/src/main/java/local/pocketchat/LinkVaultCodec.java \
+            app/src/main/java/local/pocketchat/LinkWorkbenchCodec.java \
+            app/src/main/java/local/pocketchat/LinkWorkbenchMerge.java \
             app/src/main/java/local/pocketchat/BlobTicketRegistry.java \
             app/src/main/java/local/pocketchat/SyncedPayloadSlots.java \
             app/src/main/java/local/pocketchat/RestorePlan.java \
@@ -235,11 +302,12 @@ jobs:
             tests/browser-runtime/Phase5LinkTest.java \
             tests/browser-runtime/Wave2IntegrityTest.java \
             tests/browser-runtime/Wave3HotPathTest.java \
+            tests/browser-runtime/Wave4ContractTest.java \
             tests/browser-runtime/Wave2CloudTest.java \
             tests/browser-runtime/Phase4EventsAndAiQuotaTest.java \
             tests/browser-runtime/Phase2SyncProtocolTest.java \
             tests/browser-runtime/Phase3SyncCloudTest.java
-          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest Phase4EventsAndAiQuotaTest Phase5LinkTest Wave2IntegrityTest Wave3HotPathTest Wave2CloudTest AppearanceColorsTest AppearancePaletteTest; do
+          for test in AppUpdateTransferTest AppUpdateParallelTest AppUpdateZipReuseTest PocketCoreFeaturesTest PluginSystemTest AgeV1CodecTest LumaLinkProtocolTest Phase2SyncProtocolTest Phase3SyncCloudTest Phase4EventsAndAiQuotaTest Phase5LinkTest Wave2IntegrityTest Wave3HotPathTest Wave4ContractTest Wave2CloudTest AppearanceColorsTest AppearancePaletteTest; do
             java -Dpocketchat.repo.root=. -cp "$OUT:$OUT/android-json.jar" "local.pocketchat.$test"
           done
           java -Dpocketchat.rust.lib="$OUT/missing.so" -cp "$OUT:$OUT/android-json.jar" local.pocketchat.PocketRustCoreJniTest fallback

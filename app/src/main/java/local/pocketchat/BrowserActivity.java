@@ -22,19 +22,17 @@ public class BrowserActivity extends ThemedActivity {
   final ArrayList<Tab> tabs=new ArrayList<>();
   LinearLayout root,findBar,topBar,noticePill;FrameLayout content;LinearLayout startStage;TextView startStageReason;EditText findText;TextView environmentName,notice,findCount,gestureHud;ProgressBar noticeSpinner;View networkLine;Button address,home,windows,tools,menu;
   final BrowserChromeCompose chrome=new BrowserChromeCompose(this);
+  private final BrowserChromeCoordinator toolbar = new BrowserChromeCoordinator(this);
+  private final BrowserFeedbackController feedback = new BrowserFeedbackController(this);
+  private final BrowserMenuController menus = new BrowserMenuController(this);
   BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
   BrowserInspector inspector;
   BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand,networkDivider;boolean keyboardVisible,fullscreenMode,routeReady;
   String orientationMode=BrowserOrientationPolicy.MODE_AUTO;
   boolean pullToRefreshEnabled=true;
   boolean autoHideTopBarEnabled=true;
-  private boolean topBarAutoHidden;
-  private int expandedTopBarHeightPx;
-  private Runnable hideGestureHudTask;
-  private Runnable hideNoticeTask;
-  private android.animation.ObjectAnimator progressAnimator;
   LinearLayout congestionBar;TextView congestionText;Button congestionSwitchBtn;
-  private Runnable zoomDialog;BrowserViewportController viewport;
+  BrowserViewportController viewport;
   String lastFindQuery="";boolean findAutoFocused;
   ProgressBar progress;ChromiumRuntime runtime;BrowserFiles files;BrowserLibrary library;BrowserPermissions permissions;
   final Handler fingerprintMain=new Handler(Looper.getMainLooper());
@@ -49,13 +47,8 @@ public class BrowserActivity extends ThemedActivity {
   private volatile String heartbeatMode = "线路待核实";
   private volatile boolean closingBrowser;
   private boolean routeSuspendedShowing;
-  private Boolean lastSyncedDarkMode;
-  private int lastChromeCanvas;
   private Runnable untrackSession;
-  private String cachedEnvironmentName="";
-  private String lastAddressTooltip="",lastWindowsTooltip="";
   int lastProgressValue=-1;
-  private int lastAddressScheme=-1;
   final Runnable networkTick=new Runnable(){public void run(){
     if(!foreground||destroyed)return;
     long delay=3000L;
@@ -192,7 +185,7 @@ public class BrowserActivity extends ThemedActivity {
           openedEnvironment=identity;
           if(!acceptsOpening(opening)){finish();return;}
           library=store;adBlockEnabled=block;adBlockWhitelist=allow;orientationMode=orientation;
-          pullToRefreshEnabled=pull;autoHideTopBarEnabled=hide;homeUrl=homePage;cachedEnvironmentName=label;
+          pullToRefreshEnabled=pull;autoHideTopBarEnabled=hide;homeUrl=homePage;toolbar.setEnvironmentName(label);
           completeOpening(pendingState,saved);
           pendingState=null;
           resumeVerified();
@@ -217,21 +210,7 @@ public class BrowserActivity extends ThemedActivity {
     runtime=new ChromiumRuntime(this,this::routeChanged);
     runtime.identity=openedEnvironment;
     files=new BrowserFiles(this,this::message,runtime);
-    files.setDownloadLifecycle(new BrowserFiles.DownloadLifecycle(){
-      @Override public void onDownloadStarted(CefriumBrowser source){
-        Tab tab=findTab(source);
-        if(tab!=null&&tab.openerTab!=null&&!tab.committedPage){
-          tab.closeAfterDownload=true;
-          if(selected==tab&&tabs.contains(tab.openerTab))select(tab.openerTab);
-        }
-      }
-      @Override public void onDownloadFinished(CefriumBrowser source){
-        Tab tab=findTab(source);
-        if(tab!=null&&(tab.closeAfterDownload||tab.openerTab!=null&&!tab.committedPage)){
-          closeTab(tab);
-        }
-      }
-    });
+    files.setDownloadLifecycle(new BrowserDownloadBridge(this));
     permissions=new BrowserPermissions(this,this::web,this::message);
     loadFingerprintState();
     String initial=intentAddress(getIntent());
@@ -333,178 +312,7 @@ public class BrowserActivity extends ThemedActivity {
 
   int dp(int value){return ReferenceUi.dp(this,value);}
 
-  void buildUi(){
-    root=DesignUi.column(this);root.setBackgroundColor(ReferenceUi.canvasBg());root.setClipChildren(false);root.setClipToPadding(false);
-    address=DesignUi.button(this,"网址或搜索",false,this::openAddressDialog);
-    address.setAllCaps(false);
-    BrowserToolbarUi.address(address);
-    address.setPadding(dp(12),dp(8),dp(14),dp(8));
-    GlassMotion.press(address,false);
-    LinearLayout topHeader=DesignUi.column(this);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
-    int initBarH=dp(42+Math.round(Math.max(0f,getResources().getConfiguration().fontScale-1f)*28f));
-    expandedTopBarHeightPx=initBarH;
-    topBar=DesignUi.row(this);topBar.setGravity(Gravity.CENTER_VERTICAL);topBar.setMinimumHeight(initBarH);topBar.setClipChildren(false);topBar.setClipToPadding(false);
-    environmentName=ReferenceUi.text(this,cachedEnvironmentName,14,DesignUi.GLASS_INK,true);ReferenceUi.readable(environmentName);ReferenceUi.single(environmentName);
-    environmentName.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    environmentName.setMinWidth(dp(84));environmentName.setMaxWidth(dp(164));environmentName.setMinHeight(dp(36));environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);environmentName.setPadding(dp(12),dp(5),dp(13),dp(5));
-    syncEnvironmentIcon();
-    environmentName.setBackground(DesignUi.glass(this,18));GlassMotion.press(environmentName,false);
-    environmentTouch=new BrowserToolbarUi.EnvironmentButton(this,environmentName,this::openEnvironmentsHome,()->EnvironmentSwitcherUi.show(this));
-    environmentTouch.setContentDescription("当前环境："+environmentName.getText()+"，点按回到环境页，长按切换环境");
-    environmentTouch.setTooltipText(environmentName.getText()+" · 点按回环境页 · 长按切换");
-    networkUi=new ChromiumNetworkUi(this);networkLine=networkUi.row;
-    topBar.addView(chrome.header(),new LinearLayout.LayoutParams(-1,-1));
-    topHeader.addView(topBar,new LinearLayout.LayoutParams(-1,initBarH));
-    networkDivider=new View(this);networkDivider.setBackgroundColor(ReferenceUi.dividerColor());networkDivider.setAlpha(0.55f);networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    topHeader.addView(networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(this,0.5f)))));
-    identityHeader=topHeader;networkBand=null;root.addView(topHeader,new LinearLayout.LayoutParams(-1,-2));
-    congestionBar=DesignUi.row(this);
-    congestionBar.setGravity(Gravity.CENTER_VERTICAL);
-    congestionBar.setPadding(dp(12),dp(6),dp(8),dp(6));
-    congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
-    congestionText=ReferenceUi.crisp(ReferenceUi.workspaceText(this,"",12,ReferenceUi.amberInk(),false));
-    congestionText.setMaxLines(2);
-    congestionText.setEllipsize(TextUtils.TruncateAt.END);
-    congestionBar.addView(congestionText,new LinearLayout.LayoutParams(0,-2,1));
-    congestionSwitchBtn=new Button(this);
-    congestionSwitchBtn.setAllCaps(false);
-    congestionSwitchBtn.setText("一键切换");
-    congestionSwitchBtn.setTextSize(12);
-    congestionSwitchBtn.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    congestionSwitchBtn.setTextColor(android.graphics.Color.WHITE);
-    congestionSwitchBtn.setMinHeight(dp(32));
-    congestionSwitchBtn.setMinimumHeight(dp(32));
-    congestionSwitchBtn.setPadding(dp(12),dp(4),dp(12),dp(4));
-    congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.activeChipSolid(),16,android.graphics.Color.TRANSPARENT));
-    ReferenceUi.attachPressScale(congestionSwitchBtn,0.95f);
-    LinearLayout.LayoutParams swLp=new LinearLayout.LayoutParams(-2,-2);swLp.setMarginStart(dp(8));
-    congestionBar.addView(congestionSwitchBtn,swLp);
-    Button dismissCongestion=ReferenceUi.iconButton(this,"close","暂不提示",()->{if(networkUi!=null)networkUi.snoozeCongestion();});
-    congestionBar.addView(dismissCongestion,new LinearLayout.LayoutParams(dp(36),dp(36)));
-    congestionBar.setVisibility(View.GONE);
-    root.addView(congestionBar,new LinearLayout.LayoutParams(-1,-2));
-    findBar=DesignUi.row(this);findBar.setGravity(Gravity.CENTER_VERTICAL);findBar.setPadding(dp(10),dp(6),dp(6),dp(6));findBar.setBackgroundColor(ReferenceUi.frostBg());findText=new EditText(this);findText.setSingleLine(true);findText.setTextSize(14.5f);findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));findText.setIncludeFontPadding(true);findText.setFallbackLineSpacing(true);findText.setMinimumHeight(dp(42));findText.setPadding(dp(12),dp(8),dp(12),dp(8));findText.setHint("在网页中查找");findText.setContentDescription("页内查找文字");findText.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-    findText.setOnEditorActionListener((view,action,event)->{if(action==EditorInfo.IME_ACTION_SEARCH||action==EditorInfo.IME_ACTION_DONE||event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){String q=findText.getText().toString();if(web()!=null&&!web().isClosed()&&!q.isEmpty()){findAutoFocused=true;web().find(q,true,false,true);}return true;}return false;});
-    findCount=ReferenceUi.text(this,"",12,ReferenceUi.secondaryInk(),false);
-    findBar.addView(chrome.find(),new LinearLayout.LayoutParams(-1,-2));
-    findBar.setVisibility(View.GONE);root.addView(findBar);
-    findText.addTextChangedListener(new TextWatcher(){
-      public void beforeTextChanged(CharSequence s,int a,int c,int n){}
-      public void onTextChanged(CharSequence s,int a,int b,int c){
-        CefriumBrowser bView=web();if(bView==null||bView.isClosed())return;
-        String q=s==null?"":s.toString();
-        lastFindQuery=q;findAutoFocused=false;
-        if(q.isEmpty()){findCount.setText("");bView.stopFinding(true);}
-        else bView.find(q,true,false,false);
-      }
-      public void afterTextChanged(Editable e){}
-    });
-    FrameLayout stage=new FrameLayout(this);
-    content=new FrameLayout(this);
-    content.setFocusable(true);
-    content.setFocusableInTouchMode(true);
-    content.requestFocus();
-    stage.addView(content,new FrameLayout.LayoutParams(-1,-1));
-    startStage=buildStartStage();
-    stage.addView(startStage,new FrameLayout.LayoutParams(-1,-1));
-    progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);ReferenceUi.styleProgressBar(progress,ReferenceUi.brandAccent());progress.setVisibility(View.GONE);
-    progress.setProgressTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
-    stage.addView(progress,new FrameLayout.LayoutParams(-1,dp(2),Gravity.TOP));
-    noticePill=DesignUi.row(this);
-    noticePill.setGravity(Gravity.CENTER_VERTICAL);
-    noticePill.setPadding(dp(14),dp(8),dp(14),dp(8));
-    noticePill.setBackground(adaptivePillSurface(999));
-    noticePill.setElevation(dp(4));
-    noticePill.setVisibility(View.GONE);
-    ReferenceUi.attachPressScale(noticePill,0.975f);
-    noticeSpinner=new ProgressBar(this,null,android.R.attr.progressBarStyleSmall);
-    noticeSpinner.setIndeterminate(true);
-    noticeSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
-    noticeSpinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    noticeSpinner.setVisibility(View.GONE);
-    LinearLayout.LayoutParams spLp=new LinearLayout.LayoutParams(dp(18),dp(18));
-    spLp.setMarginEnd(dp(8));
-    noticePill.addView(noticeSpinner,spLp);
-    notice=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在校验独立 Chromium 环境…",12,ReferenceUi.inkPrimary(),true));
-    notice.setTypeface(ReferenceUi.TYPE_MEDIUM);
-    notice.setMaxLines(2);notice.setEllipsize(TextUtils.TruncateAt.END);
-    notice.setMaxWidth(dp(310));
-    notice.setGravity(Gravity.CENTER_VERTICAL);
-    notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    noticePill.addView(notice,new LinearLayout.LayoutParams(-2,-2));
-    noticePill.setOnClickListener(v->{
-      ReferenceUi.hapticTick(v);
-      String cur=notice.getText()==null?"":notice.getText().toString();
-      if(isTransientNotice(cur)){message("");return;}
-      if(routeSuspendedShowing&&runtime!=null){runtime.refresh(true);return;}
-      if(selected!=null&&selected.rendererUnresponsive&&fp!=null&&fp.readyForSurface()&&runtime!=null&&runtime.allowed()){
-        selected.rendererUnresponsive=false;selected.failed=false;selected.crashRecoveryCount=0;
-        message("");retire(selected);selected.savedNavigation=null;showSelected();updateChrome();return;
-      }
-      if(selected!=null&&selected.failed&&fp!=null&&fp.readyForSurface()&&runtime!=null&&runtime.allowed()){
-        selected.failed=false;selected.crashRecoveryCount=0;message("");reloadOrStop();return;
-      }
-      if(selected!=null)selected.fingerprintError="";loadFingerprintState();if(runtime!=null)runtime.refresh(true);
-    });
-    FrameLayout.LayoutParams noticeLp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-    noticeLp.topMargin=dp(10);noticeLp.leftMargin=dp(14);noticeLp.rightMargin=dp(14);
-    stage.addView(noticePill,noticeLp);
-    gestureHud=ReferenceUi.crisp(ReferenceUi.workspaceText(this,"",13,ReferenceUi.inkPrimary(),true));
-    gestureHud.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    gestureHud.setSingleLine(true);gestureHud.setEllipsize(TextUtils.TruncateAt.END);
-    gestureHud.setMaxWidth(dp(280));
-    gestureHud.setPadding(dp(14),dp(8),dp(14),dp(8));
-    gestureHud.setBackground(adaptivePillSurface(999));
-    gestureHud.setElevation(dp(6));
-    gestureHud.setClickable(false);gestureHud.setFocusable(false);
-    gestureHud.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    gestureHud.setVisibility(View.GONE);
-    FrameLayout.LayoutParams hudLp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-    hudLp.bottomMargin=dp(14);
-    stage.addView(gestureHud,hudLp);
-    LinearLayout workspace=DesignUi.row(this);
-    workspace.addView(stage,new LinearLayout.LayoutParams(0,-1,1));
-    root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
-    inspector=new BrowserInspector(this,workspace);
-    content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->viewport.onContentLayoutChanged(r-l,b-t));
-    home=BrowserToolbarUi.action(this,"home","打开当前环境主页，长按切换反重力、ChatGPT、Claude、Gemini 或自定义主页",()->go(BrowserPreferences.home(this)));
-    home.setLongClickable(true);
-    home.setOnLongClickListener(v->{ReferenceUi.hapticClick(v);BrowserSheetsUi.showHomeQuickSheet(this);return true;});
-    home.setTooltipText("主页 · 长按快速切换网站");
-    windows=BrowserToolbarUi.tabCountAction(this,"网页窗口",this::showTabs);
-    tools=BrowserToolbarUi.action(this,"grid","网页工具",this::toolsSheet);
-    menu=BrowserToolbarUi.action(this,"more","浏览器菜单",this::menu);
-    browserBar=new BrowserToolbarUi.NavigationBar(this);
-    root.addView(browserBar,new LinearLayout.LayoutParams(-1,-2));
-    applyResponsiveChrome();
-    setContentView(root);ReferenceUi.insets(this,root,viewport::onKeyboardVisibilityChanged,new ReferenceUi.ImeAnimationListener(){
-      @Override public void onImeAnimationStart(){viewport.onImeAnimationStart();}
-      @Override public void onImeAnimationEnd(boolean visible){viewport.onImeAnimationEnd(visible);}
-    });
-  }
-
-  private LinearLayout buildStartStage(){
-    LinearLayout wrap=DesignUi.column(this);
-    wrap.setGravity(Gravity.CENTER);
-    wrap.setBackgroundColor(ReferenceUi.canvasBg());
-    wrap.setPadding(dp(24),dp(24),dp(24),dp(24));
-
-    LinearLayout banner=DesignUi.row(this);
-    banner.setGravity(Gravity.CENTER_VERTICAL);
-    banner.setBackground(new ReferenceSurfaces.CardSurfaceDrawable(this,16f));
-    banner.setPadding(dp(16),dp(12),dp(18),dp(12));
-    ImageView bDot=new ImageView(this);
-    bDot.setImageDrawable(new ReferenceSurfaces.HaloDotDrawable(this,ReferenceUi.amberAccent()));
-    bDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams biLp=new LinearLayout.LayoutParams(dp(10),dp(10));biLp.setMarginEnd(dp(10));
-    banner.addView(bDot,biLp);
-    startStageReason=ReferenceUi.prose(ReferenceUi.workspaceText(this,"正在准备独立 Chromium 线路…",13,ReferenceUi.inkPrimary(),false));
-    startStageReason.setTypeface(ReferenceUi.TYPE_MEDIUM);
-    banner.addView(startStageReason,new LinearLayout.LayoutParams(-2,-2));
-
-    wrap.addView(banner,new LinearLayout.LayoutParams(-2,-2));
-    return wrap;
-  }
+  void buildUi(){ toolbar.buildUi(); }
 
   void onHomePreferenceChanged(){
     if(destroyed||isFinishing())return;
@@ -515,150 +323,21 @@ public class BrowserActivity extends ThemedActivity {
     }
   }
 
-  private void syncStartStage(boolean ready,String reason){
-    routeReady=ready;
-    if(startStage==null)return;
-    if(ready){
-      if(startStage.getVisibility()==View.VISIBLE){
-        startStage.animate().cancel();
-        if(ReferenceUi.animationsEnabled()){
-          startStage.animate().alpha(0f).scaleX(0.98f).scaleY(0.98f).setDuration(180).setInterpolator(ReferenceUi.SPRING_OUT).withEndAction(()->{
-            if(routeReady&&startStage!=null){
-              startStage.setVisibility(View.GONE);
-              startStage.setAlpha(1f);startStage.setScaleX(1f);startStage.setScaleY(1f);
-            }
-          }).start();
-        }else{
-          startStage.setVisibility(View.GONE);
-        }
-      }
-      return;
-    }
-    startStage.animate().cancel();
-    startStage.setScaleX(1f);startStage.setScaleY(1f);
-    if(startStageReason!=null){
-      String text=reason==null||reason.trim().isEmpty()?"正在准备独立 Chromium 线路…":reason.trim();
-      startStageReason.setText(text);
-      startStageReason.setTextColor(ReferenceUi.inkPrimary());
-    }
-    if(startStage.getVisibility()!=View.VISIBLE){
-      startStage.setVisibility(View.VISIBLE);
-      if(ReferenceUi.animationsEnabled()){
-        startStage.setAlpha(0f);startStage.setTranslationY(dp(10));startStage.setScaleX(0.985f);startStage.setScaleY(0.985f);
-        startStage.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(235).setInterpolator(ReferenceUi.SPRING_OUT).start();
-      }else{
-        startStage.setAlpha(1f);startStage.setTranslationY(0f);
-      }
-    }else if(startStage.getAlpha()<0.99f){
-      startStage.animate().alpha(1f).setDuration(150).setInterpolator(ReferenceUi.SPRING_OUT).start();
-    }
-  }
-
   void syncDesktopViewport(Tab tab,CefriumBrowser view){viewport.syncDesktopViewport(tab,view);}
   void syncDesktopViewport(Tab tab,CefriumBrowser view,boolean documentCommitted){viewport.syncDesktopViewport(tab,view,documentCommitted);}
   void syncGoogleAuthCompat(Tab tab,CefriumBrowser view,String url){if(surfaceBinder!=null)surfaceBinder.syncGoogleAuthCompat(tab,view,url);}
-
-  private int themeAccentColor(){
-    return AppAppearance.warm()?0xff8c4918:(AppAppearance.dark()?0xff0a84ff:0xff007aff);
-  }
-
-  private ReferenceUi.AdaptiveSurface adaptivePillSurface(int radiusDp){
-    int lightBg=AppAppearance.warm()?0xf4fbf8f2:0xf2ffffff;
-    int lightStroke=AppAppearance.warm()?0x2a6a482d:0x1a0f172a;
-    return new ReferenceUi.AdaptiveSurface(this,radiusDp,lightBg,0xf2171a21,lightStroke,0x24ffffff,Math.max(1,dp(1)));
-  }
 
   void syncAutoHideTopBar(){
     autoHideTopBarEnabled=BrowserPreferences.autoHideTopBar(this);
     if(!autoHideTopBarEnabled)setTopBarAutoHidden(false);
   }
 
-  boolean isTopBarAutoHidden(){return topBarAutoHidden;}
+  boolean isRouteSuspendedShowing(){return routeSuspendedShowing;}
+  boolean isTopBarAutoHidden(){return toolbar.isTopBarAutoHidden();}
 
-  void setTopBarAutoHidden(boolean hidden){
-    if(destroyed||identityHeader==null)return;
-    boolean target=hidden&&autoHideTopBarEnabled&&!fullscreenMode
-        &&(findBar==null||findBar.getVisibility()!=View.VISIBLE);
-    if(topBarAutoHidden==target)return;
-    topBarAutoHidden=target;
-    chrome.setTopBarHidden(target);
-    if(topBar!=null)topBar.animate().cancel();
-    if(networkDivider!=null)networkDivider.animate().cancel();
-    if(fullscreenMode){
-      identityHeader.setVisibility(View.GONE);
-      return;
-    }
-    if(target){
-      if(ReferenceUi.animationsEnabled()&&identityHeader.getVisibility()==View.VISIBLE){
-        if(topBar!=null){
-          topBar.animate().alpha(0f).translationY(-dp(12)).setDuration(145)
-              .setInterpolator(ReferenceUi.SPRING_OUT)
-              .withEndAction(()->{
-                if(!destroyed&&topBarAutoHidden&&identityHeader!=null){
-                  identityHeader.setVisibility(View.GONE);
-                  if(topBar!=null){topBar.setAlpha(1f);topBar.setTranslationY(0f);}
-                  if(networkDivider!=null)networkDivider.setAlpha(0.55f);
-                }
-              }).start();
-        }else{
-          identityHeader.setVisibility(View.GONE);
-        }
-        if(networkDivider!=null){
-          networkDivider.animate().alpha(0f).setDuration(120).start();
-        }
-      }else{
-        identityHeader.setVisibility(View.GONE);
-        if(topBar!=null){topBar.setAlpha(1f);topBar.setTranslationY(0f);}
-        if(networkDivider!=null)networkDivider.setAlpha(0.55f);
-      }
-    }else{
-      boolean wasGone=identityHeader.getVisibility()!=View.VISIBLE;
-      identityHeader.setVisibility(View.VISIBLE);
-      if(ReferenceUi.animationsEnabled()){
-        if(topBar!=null){
-          if(wasGone){topBar.setAlpha(0f);topBar.setTranslationY(-dp(12));}
-          topBar.animate().alpha(1f).translationY(0f).setDuration(190)
-              .setInterpolator(ReferenceUi.SPRING_OUT).start();
-        }
-        if(networkDivider!=null){
-          if(wasGone)networkDivider.setAlpha(0f);
-          networkDivider.animate().alpha(0.55f).setDuration(170).start();
-        }
-      }else{
-        if(topBar!=null){topBar.setAlpha(1f);topBar.setTranslationY(0f);}
-        if(networkDivider!=null)networkDivider.setAlpha(0.55f);
-      }
-    }
-  }
+  void setTopBarAutoHidden(boolean hidden){ toolbar.setTopBarAutoHidden(hidden); }
 
-  void updateBrowserBar(){
-    if(inspector!=null)inspector.layout();
-    if(fullscreenMode){
-      if(topBar!=null)topBar.animate().cancel();
-      if(networkDivider!=null)networkDivider.animate().cancel();
-      if(identityHeader!=null)identityHeader.setVisibility(View.GONE);
-      if(networkBand!=null)networkBand.setVisibility(View.GONE);
-      if(browserBar!=null)browserBar.setVisibility(View.GONE);
-      if(noticePill!=null)noticePill.setVisibility(View.GONE);
-      if(startStage!=null)startStage.setVisibility(View.GONE);
-      if(congestionBar!=null)congestionBar.setVisibility(View.GONE);
-      if(findBar!=null)findBar.setVisibility(View.GONE);
-      if(progress!=null)progress.setVisibility(View.GONE);
-      return;
-    }
-    if(identityHeader!=null)identityHeader.setVisibility(topBarAutoHidden?View.GONE:View.VISIBLE);
-    if(networkBand!=null)networkBand.setVisibility(View.VISIBLE);
-    if(noticePill!=null&&notice!=null&&notice.getText().length()>0&&noticePill.getVisibility()!=View.VISIBLE)ReferenceUi.animateSlideVisibility(noticePill,true,-8f);
-    if(networkUi!=null)networkUi.renderCongestionBar();
-    if(progress!=null){
-      if(selected!=null&&selected.loading){
-        if(progress.getVisibility()!=View.VISIBLE)setLoadingProgress(Math.max(12,lastProgressValue>0&&lastProgressValue<100?lastProgressValue:15));
-      }else if(progress.getVisibility()==View.VISIBLE){
-        lastProgressValue=100;setLoadingProgress(100);
-      }
-    }
-    if(browserBar!=null){int visible=keyboardVisible?View.GONE:View.VISIBLE;if(browserBar.getVisibility()!=visible)browserBar.setVisibility(visible);}
-  }
+  void updateBrowserBar(){ toolbar.updateBrowserBar(); }
 
   void applyDesktopPresentation(CefriumBrowser view,boolean desktop,boolean resetZoom,boolean forceReapply){
     applyDesktopPresentation(null,view,desktop,resetZoom,forceReapply,null);
@@ -676,7 +355,7 @@ public class BrowserActivity extends ThemedActivity {
 
   void setPageZoom(float next){viewport.setPageZoom(next);}
 
-  private Tab findTab(CefriumBrowser source){return tabController==null?null:tabController.findTab(source);}
+  Tab findTab(CefriumBrowser source){return tabController==null?null:tabController.findTab(source);}
 
   void showEnvironments(){
     if(destroyed||isFinishing())return;
@@ -687,86 +366,11 @@ public class BrowserActivity extends ThemedActivity {
   String activeUserAgent(){return selected!=null&&selected.fingerprint!=null?selected.fingerprint.userAgent:"";}
   static String safeUrl(CefriumBrowser browser){try{return browser==null||browser.isClosed()?null:browser.getUrl();}catch(RuntimeException ignored){return null;}}
   static String safeTitle(CefriumBrowser browser){try{return browser==null||browser.isClosed()?null:browser.getTitle();}catch(RuntimeException ignored){return null;}}
-  void syncDarkMode(){
-    if(destroyed)return;
-    boolean dark=AppAppearance.webDark();
-    boolean changed=lastSyncedDarkMode==null||lastSyncedDarkMode!=dark;
-    boolean canvasChanged=lastChromeCanvas!=ReferenceUi.canvasBg();
-    if(changed||canvasChanged){
-      lastChromeCanvas=ReferenceUi.canvasBg();
-      lastSyncedDarkMode=dark;
-      if(root!=null)root.setBackgroundColor(ReferenceUi.canvasBg());
-      if(networkDivider!=null)networkDivider.setBackgroundColor(ReferenceUi.dividerColor());
-      syncEnvironmentIcon();
-      if(address!=null){BrowserToolbarUi.address(address);address.setPadding(dp(12),dp(8),dp(14),dp(8));GlassMotion.reset(address);}
-      lastAddressScheme=-1;
-      showCurrentAddress(true);
-      chrome.syncAppearance();
-      if(windows!=null)windows.invalidate();
-      if(inspector!=null)inspector.refresh();
-      if(networkUi!=null)networkUi.update();
-      if(congestionBar!=null)congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
-      if(congestionText!=null)congestionText.setTextColor(ReferenceUi.amberInk());
-      if(congestionSwitchBtn!=null)congestionSwitchBtn.setBackground(ReferenceUi.surface(this,ReferenceUi.activeChipSolid(),16,android.graphics.Color.TRANSPARENT));
-      if(findBar!=null)findBar.setBackgroundColor(ReferenceUi.frostBg());
-      if(findText!=null){findText.setTextColor(ReferenceUi.inkPrimary());findText.setHintTextColor(ReferenceUi.secondaryInk());findText.setBackground(new ReferenceUi.FieldWell(this));}
-      if(findCount!=null)findCount.setTextColor(ReferenceUi.secondaryInk());
-      if(progress!=null)progress.setProgressTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
-      if(noticeSpinner!=null)noticeSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
-      if(notice!=null)notice.setTextColor(ReferenceUi.inkPrimary());
-      if(noticePill!=null)noticePill.setBackground(adaptivePillSurface(999));
-      if(startStageReason!=null)startStageReason.setTextColor(ReferenceUi.inkPrimary());
-      if(startStage!=null){startStage.setBackgroundColor(ReferenceUi.canvasBg());startStage.invalidate();}
-      if(gestureHud!=null){
-        gestureHud.setTextColor(ReferenceUi.inkPrimary());
-        gestureHud.setBackground(adaptivePillSurface(999));
-      }
-    }
-    for(Tab tab:new ArrayList<>(tabs)){
-      CefriumBrowser view=tab.web;
-      boolean modeChanged=tab.lastSyncedDarkMode==null||tab.lastSyncedDarkMode!=dark;
-      if(view!=null&&!view.isClosed()&&(modeChanged||canvasChanged)){
-        try{
-          // Both light palettes use the same page color scheme. Only the backing color changes.
-          if(modeChanged){view.setDarkMode(dark);tab.lastSyncedDarkMode=dark;}
-          view.setBackgroundColor(ReferenceUi.canvasBg());
-        }catch(RuntimeException ignored){}
-      }
-    }
-  }
+  void syncDarkMode(){ toolbar.syncDarkMode(); }
+
   boolean live(Tab tab,CefriumBrowser source){return !destroyed&&tabs.contains(tab)&&tab.web==source&&source!=null&&!source.isClosed();}
-  private static boolean isTransientNotice(String text){
-    if(text==null||text.isEmpty())return false;
-    return text.startsWith("已")||text.startsWith("当前网页自测已完成")
-        ||text.startsWith("当前已是系统默认浏览器")||text.startsWith("拦截配置未发生变化");
-  }
-  void message(String text){
-    if(destroyed||notice==null||noticePill==null)return;
-    if(hideNoticeTask!=null){fingerprintMain.removeCallbacks(hideNoticeTask);hideNoticeTask=null;}
-    String next=text==null?"":text;
-    if(fullscreenMode||next.isEmpty()){
-      notice.setText("");
-      if(noticeSpinner!=null)noticeSpinner.setVisibility(View.GONE);
-      ReferenceUi.animateSlideVisibility(noticePill,false,-8f);
-      return;
-    }
-    boolean same=next.contentEquals(notice.getText())&&noticePill.getVisibility()==View.VISIBLE;
-    notice.setText(next);
-    if(noticeSpinner!=null)noticeSpinner.setVisibility(next.startsWith("正在")?View.VISIBLE:View.GONE);
-    if(!same)ReferenceUi.animateSlideVisibility(noticePill,true,-8f);
-    if(isTransientNotice(next)){
-      final String token=next;
-      hideNoticeTask=()->{
-        hideNoticeTask=null;
-        if(!destroyed&&notice!=null&&noticePill!=null&&token.contentEquals(notice.getText())){
-          notice.setText("");
-          if(noticeSpinner!=null)noticeSpinner.setVisibility(View.GONE);
-          ReferenceUi.animateSlideVisibility(noticePill,false,-8f);
-        }
-      };
-      fingerprintMain.postDelayed(hideNoticeTask,3400L);
-    }
-  }
+  void message(String text){ feedback.message(text); }
+
   boolean fingerprintTraffic(Tab tab,CefriumBrowser view){return fp!=null&&fp.traffic(tab,view);}
   boolean fingerprintTrafficIo(Tab tab,CefriumBrowser view){return fp!=null&&fp.trafficIo(tab,view);}
   void loadFingerprintState(){if(fp!=null)fp.loadState();}
@@ -860,7 +464,7 @@ public class BrowserActivity extends ThemedActivity {
       String banner=(reason!=null&&!reason.trim().isEmpty())?reason.trim()+"（已保留当前页，点此重试）":"线路重连中，已暂停联网并保留当前页";
       message(banner);
     }else{
-      syncStartStage(ready,reason);
+      toolbar.syncStartStage(ready,reason);
       if(ready){
         boolean recovered=routeSuspendedShowing;
         routeSuspendedShowing=false;
@@ -909,35 +513,7 @@ public class BrowserActivity extends ThemedActivity {
 
   void showGestureHud(String text){showGestureHud(text,0);}
 
-  void showGestureHud(String text,int direction){
-    if(destroyed||gestureHud==null||text==null||text.isEmpty())return;
-    if(hideGestureHudTask!=null)fingerprintMain.removeCallbacks(hideGestureHudTask);
-    gestureHud.animate().cancel();
-    gestureHud.setText(text);
-    gestureHud.setVisibility(View.VISIBLE);
-    if(ReferenceUi.animationsEnabled()){
-      float dx=direction==0?0f:(direction<0?-dp(10):dp(10));
-      gestureHud.setAlpha(0f);
-      gestureHud.setTranslationX(dx);
-      gestureHud.setTranslationY(dp(8));
-      gestureHud.setScaleX(0.92f);gestureHud.setScaleY(0.92f);
-      gestureHud.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(215).setInterpolator(ReferenceUi.SPRING_BOUNCE).start();
-    }else{
-      gestureHud.setAlpha(1f);gestureHud.setTranslationX(0f);gestureHud.setTranslationY(0f);gestureHud.setScaleX(1f);gestureHud.setScaleY(1f);
-    }
-    hideGestureHudTask=()->{
-      hideGestureHudTask=null;
-      if(destroyed||gestureHud==null)return;
-      if(ReferenceUi.animationsEnabled()){
-        gestureHud.animate().alpha(0f).translationY(dp(5)).scaleX(0.96f).scaleY(0.96f).setDuration(185).setInterpolator(ReferenceUi.SPRING_OUT).withEndAction(()->{
-          if(!destroyed&&gestureHud!=null&&hideGestureHudTask==null)gestureHud.setVisibility(View.GONE);
-        }).start();
-      }else{
-        gestureHud.setVisibility(View.GONE);
-      }
-    };
-    fingerprintMain.postDelayed(hideGestureHudTask,1100L);
-  }
+  void showGestureHud(String text,int direction){ feedback.showGestureHud(text,direction); }
 
   @Override protected boolean supportsAdaptiveOrientation(){return true;}
 
@@ -966,27 +542,7 @@ public class BrowserActivity extends ThemedActivity {
     return super.dispatchTouchEvent(event);
   }
 
-  void applyResponsiveChrome(){
-    android.content.res.Configuration cfg=getResources().getConfiguration();
-    int wDp=cfg.screenWidthDp,hDp=cfg.screenHeightDp;
-    if(wDp<=0||hDp<=0){
-      float d=getResources().getDisplayMetrics().density;
-      if(d<=0f)d=1f;
-      wDp=Math.round(getResources().getDisplayMetrics().widthPixels/d);
-      hDp=Math.round(getResources().getDisplayMetrics().heightPixels/d);
-    }
-    int fontExtra=Math.round(Math.max(0f,cfg.fontScale-1f)*28f);
-    int barH=dp(Math.max(36,BrowserOrientationPolicy.topBarHeightDp(wDp,hDp)-4)+fontExtra);
-    expandedTopBarHeightPx=barH;
-    if(topBar!=null){
-      topBar.setMinimumHeight(barH);
-      ViewGroup.LayoutParams lp=topBar.getLayoutParams();
-      if(lp!=null&&lp.height!=barH){lp.height=barH;topBar.setLayoutParams(lp);}
-    }
-    if(environmentName!=null){
-      environmentName.setMaxWidth(dp(BrowserOrientationPolicy.envPillMaxWidthDp(wDp)));
-    }
-  }
+  void applyResponsiveChrome(){ toolbar.applyResponsiveChrome(); }
 
   @Override public void onConfigurationChanged(android.content.res.Configuration newConfig){
     super.onConfigurationChanged(newConfig);
@@ -1092,156 +648,19 @@ public class BrowserActivity extends ThemedActivity {
     }
   }
 
-  void setLoadingProgress(int target){
-    if(destroyed||progress==null)return;
-    int clamped=Math.max(0,Math.min(100,target));
-    if(fullscreenMode){
-      if(progressAnimator!=null){progressAnimator.cancel();progressAnimator=null;}
-      progress.animate().cancel();
-      progress.setVisibility(View.GONE);
-      return;
-    }
-    if(clamped<100){
-      progress.animate().cancel();
-      progress.setAlpha(1f);
-      if(progress.getVisibility()!=View.VISIBLE){
-        progress.setProgress(Math.min(clamped,12));
-        progress.setVisibility(View.VISIBLE);
-      }
-      int cur=progress.getProgress();
-      if(ReferenceUi.animationsEnabled()&&clamped>cur){
-        if(progressAnimator!=null)progressAnimator.cancel();
-        progressAnimator=android.animation.ObjectAnimator.ofInt(progress,"progress",cur,clamped);
-        progressAnimator.setDuration(150);
-        progressAnimator.setInterpolator(ReferenceUi.DAMPED);
-        progressAnimator.start();
-      }else{
-        if(progressAnimator!=null){progressAnimator.cancel();progressAnimator=null;}
-        progress.setProgress(clamped);
-      }
-    }else{
-      if(progressAnimator!=null){progressAnimator.cancel();progressAnimator=null;}
-      if(progress.getVisibility()==View.VISIBLE&&ReferenceUi.animationsEnabled()){
-        int cur=progress.getProgress();
-        Runnable fadeOut=()->{
-          if(destroyed||progress==null||lastProgressValue<100)return;
-          progress.animate().cancel();
-          progress.animate().alpha(0f).setDuration(190).setInterpolator(ReferenceUi.SPRING_OUT).withEndAction(()->{
-            if(!destroyed&&progress!=null&&lastProgressValue>=100){
-              progress.setVisibility(View.GONE);
-              progress.setAlpha(1f);
-              progress.setProgress(0);
-            }
-          }).start();
-        };
-        if(cur<98){
-          progressAnimator=android.animation.ObjectAnimator.ofInt(progress,"progress",cur,100);
-          progressAnimator.setDuration(135);
-          progressAnimator.setInterpolator(ReferenceUi.SPRING_OUT);
-          progressAnimator.addListener(new android.animation.AnimatorListenerAdapter(){
-            @Override public void onAnimationEnd(android.animation.Animator animation){
-              if(progressAnimator==animation)progressAnimator=null;
-              fadeOut.run();
-            }
-          });
-          progressAnimator.start();
-        }else{
-          progress.setProgress(100);
-          fadeOut.run();
-        }
-      }else{
-        progress.setVisibility(View.GONE);
-        progress.setAlpha(1f);
-        progress.setProgress(0);
-      }
-    }
-  }
-
-  private void syncEnvironmentIcon(){
-    if(environmentName==null)return;
-    int slot=Profiles.slot(this);
-    Ui.Icon environmentIcon=new Ui.Icon(EnvironmentPresentation.glyph(slot),EnvironmentWorkspaceStyle.emblemColor(slot));
-    environmentIcon.setBounds(0,0,dp(16),dp(16));
-    environmentName.setCompoundDrawables(environmentIcon,null,null,null);
-    environmentName.setCompoundDrawablePadding(dp(7));
-  }
-
-  private void showCurrentAddress(){showCurrentAddress(false);}
-
-  private void showCurrentAddress(boolean forceRestyle){
-    if(selected==null||address==null)return;
-    String url=selected.url==null?"":selected.url;
-    boolean isHttps=url.startsWith("https://");
-    boolean isHttp=url.startsWith("http://");
-    String display=isHttps?url.substring(8):url;
-    if(display.isEmpty())display="网址或搜索";
-    int scheme=display.equals("网址或搜索")?0:isHttps?2:isHttp?1:0;
-    if(scheme!=lastAddressScheme){
-      lastAddressScheme=scheme;
-      String glyph=scheme==2?"lock":scheme==1?"globe":"search";
-      int iconInk=scheme==2?ReferenceUi.greenInk():ReferenceUi.secondaryInk();
-      Ui.Icon lead=new Ui.Icon(glyph,iconInk);
-      int sz=dp(14);
-      lead.setBounds(0,0,sz,sz);
-      address.setCompoundDrawables(lead,null,null,null);
-      address.setCompoundDrawablePadding(dp(6));
-    }
-    if(BrowserStabilityPolicy.shouldRestyleAddressBar(!display.contentEquals(address.getText()),forceRestyle)){
-      int slash=display.indexOf('/');
-      if(slash>0&&slash<display.length()&&!display.equals("网址或搜索")&&!isHttp){
-        android.text.SpannableString styled=new android.text.SpannableString(display);
-        styled.setSpan(new android.text.style.ForegroundColorSpan(DesignUi.GLASS_MUTED),slash,display.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        address.setText(styled);
-      }else{
-        address.setText(display);
-      }
-    }
-    address.setContentDescription("当前网址 "+url+"，点击输入网址或搜索");
-  }
+  void setLoadingProgress(int target){ feedback.setLoadingProgress(target); }
 
   void refreshEnvironmentLabel(){
     STORAGE.execute(()->{
       String label=Profiles.display(this,Profiles.slot(this));
       fingerprintMain.post(()->{
         if(destroyed||isFinishing())return;
-        cachedEnvironmentName=label;
-        applyEnvironmentLabel();
+        toolbar.setEnvironmentName(label);
+        toolbar.applyEnvironmentLabel();
       });
     });
   }
-  private void applyEnvironmentLabel(){
-    if(environmentName!=null&&!cachedEnvironmentName.contentEquals(environmentName.getText()))environmentName.setText(cachedEnvironmentName);
-    syncEnvironmentIcon();
-    if(environmentTouch!=null){
-      environmentTouch.setContentDescription("当前环境："+cachedEnvironmentName+"，点按回到环境页，长按切换环境");
-      environmentTouch.setTooltipText(cachedEnvironmentName+" · 点按回环境页 · 长按切换");
-    }
-  }
-
-  void updateChrome(){
-    if(selected==null)return;
-    if(inspector!=null)inspector.refresh();
-    showCurrentAddress();
-    if(cachedEnvironmentName.isEmpty())refreshEnvironmentLabel();
-    String addrTip=selected.url==null?"":selected.url;
-    if(!addrTip.equals(lastAddressTooltip)){lastAddressTooltip=addrTip;address.setTooltipText(addrTip);}
-    String winTip="网页窗口 · "+tabs.size()+" 个标签页";
-    if(!winTip.equals(lastWindowsTooltip)){lastWindowsTooltip=winTip;windows.setTooltipText(winTip);}
-    BrowserToolbarUi.setTabCount(windows,tabs.size(),true);
-    if(fullscreenMode){
-      setLoadingProgress(100);
-    }else if(selected.loading){
-      if(progress.getVisibility()!=View.VISIBLE)setLoadingProgress(Math.max(12,lastProgressValue>0&&lastProgressValue<100?lastProgressValue:15));
-    }else if(progress.getVisibility()==View.VISIBLE){
-      lastProgressValue=100;
-      setLoadingProgress(100);
-    }
-    CefriumBrowser current=web();
-    boolean back=current!=null&&!current.isClosed()&&(selected.canGoBack||current.canGoBack());
-    boolean fwd=current!=null&&!current.isClosed()&&(selected.canGoForward||current.canGoForward());
-    chrome.sync();
-    if(toolsPanel!=null)toolsPanel.navigationState(back,fwd,selected.loading);
-  }
+  void updateChrome(){ toolbar.updateChrome(); }
 
   void retire(Tab tab){if(tabController!=null)tabController.retire(tab);}
   void closeTab(Tab tab){if(tabController!=null)tabController.closeTab(tab);}
@@ -1283,22 +702,8 @@ public class BrowserActivity extends ThemedActivity {
 
   void exportPagePdf(){if(actionsUi!=null)actionsUi.exportPagePdf();}
 
-  void showZoomSheet(){
-    final Runnable[] created={null};
-    created[0]=BrowserSheetsUi.showZoomSheet(this,zoomDialog,()->{if(zoomDialog==created[0])zoomDialog=null;});
-    zoomDialog=created[0];
-  }
-
-  String currentAdBlockMenuLabel(){
-    if(!adBlockEnabled)return "广告与追踪拦截 · 已关闭";
-    String host=selected==null?"":BrowserTrackerBlocker.normalizeSiteHost(selected.url);
-    if(!host.isEmpty()&&BrowserTrackerBlocker.isWhitelisted(host,adBlockWhitelist)){
-      return "广告与追踪拦截 · 此站已放行";
-    }
-    int blocked=selected==null?0:selected.blockedCount.get();
-    return blocked>0?"广告与追踪拦截 · 已拦截 "+blocked+" 项":"广告与追踪拦截 · 已开启";
-  }
-
+  void showZoomSheet(){ menus.showZoomSheet(); }
+  String currentAdBlockMenuLabel(){return menus.currentAdBlockMenuLabel();}
   void showAdBlockSheet(){BrowserSheetsUi.showAdBlockSheet(this);}
   void showCookieSheet(){BrowserCookieUi.show(this);}
   void showVaultSheet(){EnvironmentVaultUi.showForBrowser(this);}
@@ -1387,7 +792,7 @@ public class BrowserActivity extends ThemedActivity {
   void exitFullscreenMode(){
     if(!fullscreenMode)return;
     fullscreenMode=false;
-    topBarAutoHidden=false;
+    toolbar.resetAutoHide();
     chrome.setTopBarHidden(false);
     if(topBar!=null){topBar.animate().cancel();topBar.setAlpha(1f);topBar.setTranslationY(0f);}
     if(networkDivider!=null){networkDivider.animate().cancel();networkDivider.setAlpha(0.55f);}
@@ -1525,7 +930,7 @@ public class BrowserActivity extends ThemedActivity {
     if(runtime==null){finish();return;}
     if(fullscreenMode){exitFullscreenMode();return;}
     if(actionsUi!=null&&actionsUi.isAddressDialogShowing()){dismissAddressDialog();return;}
-    if(zoomDialog!=null){zoomDialog.run();return;}
+    if(menus.dismissZoom())return;
     if(findBar!=null&&findBar.getVisibility()==View.VISIBLE){closeFind();return;}
     if(inspector!=null&&inspector.visible()){inspector.setOpen(false);return;}
     if(web()!=null&&!web().isClosed()&&web().canGoBack()){history(-1);return;}
@@ -1548,7 +953,7 @@ public class BrowserActivity extends ThemedActivity {
   @Override protected void onDestroy(){
     clearHeartbeat();destroyed=true;
     if(tabController!=null)tabController.cancelBackgroundTrim();
-    if(progressAnimator!=null){progressAnimator.cancel();progressAnimator=null;}
+    feedback.cancelProgress();
     if(topBar!=null)topBar.animate().cancel();
     if(networkDivider!=null)networkDivider.animate().cancel();
     if(progress!=null)progress.animate().cancel();
@@ -1558,7 +963,7 @@ public class BrowserActivity extends ThemedActivity {
     if(startStage!=null)startStage.animate().cancel();
     if(untrackSession!=null){untrackSession.run();untrackSession=null;}
     dismissAddressDialog();
-    if(zoomDialog!=null){try{zoomDialog.run();}catch(RuntimeException ignored){}zoomDialog=null;}
+    menus.destroy();
     if(toolsPanel!=null){try{toolsPanel.panel.dismiss();}catch(RuntimeException ignored){}toolsPanel=null;}
     if(networkUi!=null)networkUi.close();
     exitFullscreenMode();

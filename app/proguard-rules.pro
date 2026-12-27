@@ -16,6 +16,10 @@
 # Direct JNI uses the class and method names exported by libpocket_core.
 -keep class local.pocketchat.PocketRustCore { native <methods>; }
 
+# Native instance entry points. Preserve the owner and all five descriptors
+# independently of the AAR consumer rules (verified in ReleaseDexTest).
+-keep class io.github.neoruaa.glasmio.glass.LiquidMenuNativeField { native <methods>; }
+
 # Keep local.pocketchat component subclasses instantiated by Android framework / process isolation.
 -keep public class local.pocketchat.PocketApplication { *; }
 -keep public class local.pocketchat.** extends android.app.Activity { *; }

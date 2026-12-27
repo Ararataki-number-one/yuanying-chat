@@ -89,6 +89,22 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\CloudSyncClient.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\AgeV1Codec.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LumaLinkProtocol.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkBlobCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkBundleCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkControlCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkCookieCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkEnvironmentCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkEventCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkFrameCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkInboxCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkPairingCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkQuotaCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkRpcCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkTabCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkTransferCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkVaultCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkWorkbenchCodec.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\LinkWorkbenchMerge.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\BundleLimits.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\SensitiveBytes.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\CookieCapture.java" `
@@ -114,6 +130,7 @@ try {
         "$RepoRoot\tests\browser-runtime\Phase2SyncProtocolTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave2IntegrityTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave3HotPathTest.java" `
+        "$RepoRoot\tests\browser-runtime\Wave4ContractTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave2CloudTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase3SyncCloudTest.java"
     if ($LASTEXITCODE -ne 0) { throw "javac 失败 ($LASTEXITCODE)" }
@@ -134,6 +151,7 @@ try {
         'local.pocketchat.Phase3SyncCloudTest',
         'local.pocketchat.Wave2IntegrityTest',
         'local.pocketchat.Wave3HotPathTest',
+        'local.pocketchat.Wave4ContractTest',
         'local.pocketchat.Wave2CloudTest',
         'local.pocketchat.AppearanceColorsTest',
         'local.pocketchat.AppearancePaletteTest'
@@ -209,8 +227,14 @@ foreach ($apk in $apks) {
     Write-Host "  [OK] zipalign -c -P 16 4 $(Split-Path -Leaf $apk)"
 }
 # Read actual class_data_item and encoded_method definitions in every DEX on both ABIs.
-& $JavaExe "$RepoRoot\tests\browser-runtime\ReleaseDexTest.java" $unsignedApk $x86Apk
-if ($LASTEXITCODE) { throw 'Release DEX contract failed for TypeDescription or 23 PocketRustCore JNI methods' }
+& $JavaExe "-Dpocketchat.repo.root=$RepoRoot" "$RepoRoot\tests\browser-runtime\ReleaseDexTest.java" $unsignedApk $x86Apk
+if ($LASTEXITCODE) { throw 'Release DEX contract failed for Manifest, TypeDescription, PocketRustCore or Glasmio' }
+$python = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python311\python.exe'
+if (!(Test-Path -LiteralPath $python)) { $python = (Get-Command python.exe -ErrorAction Stop).Source }
+& $python "$RepoRoot\tools\verify-glasmio-icons.py"
+if ($LASTEXITCODE) { throw 'Glasmio icon inventory failed' }
+& $python "$RepoRoot\tools\verify-wave4-contracts.py" @apks
+if ($LASTEXITCODE) { throw 'Source, privacy or APK size contract failed' }
 $fi = Get-Item $unsignedApk
 Write-Host ("  APK 体积: {0:N0} bytes ({1:N2} MB)" -f $fi.Length, ($fi.Length / 1MB))
 $z = [System.IO.Compression.ZipFile]::OpenRead($unsignedApk)

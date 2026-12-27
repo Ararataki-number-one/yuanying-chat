@@ -34,8 +34,8 @@ android {
         applicationId 'local.pocketchat'
         minSdk 31
         targetSdk 35
-        versionCode 189
-        versionName '4.9.3'
+        versionCode 190
+        versionName '4.9.4'
         manifestPlaceholders = [
             releaseChannel: providers.gradleProperty('releaseChannel').orElse('stable').get(),
             candidateNumber: providers.gradleProperty('candidateNumber').orElse('0').get()
@@ -110,6 +110,16 @@ android {
     tasks.named('preBuild').configure { dependsOn stageCefriumPayload }
 }
 
+def nativeDigest = { File binary ->
+    def md = java.security.MessageDigest.getInstance('SHA-256')
+    binary.withInputStream { input ->
+        byte[] buffer = new byte[65536]
+        int n
+        while ((n = input.read(buffer)) > 0) md.update(buffer, 0, n)
+    }
+    md.digest().encodeHex().toString()
+}
+
 tasks.register('verifyRustCoreBinaries') {
     group = 'verification'
     description = 'Checks the two bundled direct JNI libraries against rust-core-checksums.json.'
@@ -123,7 +133,7 @@ tasks.register('verifyRustCoreBinaries') {
         binaries.each { abi, spec ->
             def binary = new File(jni, "$abi/libpocket_core.so")
             if (spec.file != "$abi/libpocket_core.so" || !binary.isFile() || binary.length() != spec.bytes ||
-                java.security.MessageDigest.getInstance('SHA-256').digest(binary.bytes).encodeHex().toString() != spec.sha256) {
+                nativeDigest(binary) != spec.sha256) {
                 throw new GradleException("Missing or invalid $abi libpocket_core.so")
             }
             logger.lifecycle("  [OK] Rust $abi: $spec.bytes bytes, sha256=$spec.sha256")
@@ -153,13 +163,7 @@ tasks.register('verifyMihomoBinaries') {
             if (bin.length() != (spec.bytes as long)) {
                 throw new GradleException("${abi} libmihomo.so size mismatch: expected ${spec.bytes}, got ${bin.length()}")
             }
-            def md = java.security.MessageDigest.getInstance('SHA-256')
-            bin.withInputStream { ins ->
-                byte[] buf = new byte[65536]
-                int n
-                while ((n = ins.read(buf)) > 0) md.update(buf, 0, n)
-            }
-            def actual = md.digest().collect { String.format('%02x', it) }.join('')
+            def actual = nativeDigest(bin)
             if (actual != (spec.sha256 as String)) {
                 throw new GradleException("${abi} libmihomo.so SHA-256 mismatch: expected ${spec.sha256}, got ${actual}")
             }
