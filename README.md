@@ -1,23 +1,19 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.9.0（186）
+## 最新正式版 4.9.1（187）
 
-配对 LumaBrowse 3.6.0 后，进入「环境 → 电脑互通」，输入环境名或分组名即可筛选。8 个本机环境保持独立。
+使用电脑代理浏览网页时，即使请求已经发完，手机也会继续接收电脑返回的内容。断网后实时订阅会暂停，网络恢复时自动重连。大文件传输与电脑控制请求分开调度。
 
-在「电脑桌面远控 → 极速遥控」中，点「代理体检」可查看最多 10 个同步环境的出口地区和延迟。「分组管控」每次最多启动 6 个窗口，关闭分组前请先保存工作。遇到连接问题时，打开「设备互联 → 连接诊断」查看实际路径、往返延迟和事件流状态，必要时重置连接池并重连。
+Android 15 达到后台同步时限后，可在「设备互联」重新打开「后台常驻保活」。两个架构的 Rust 内核均已移除本机编译路径。
 
-按需安装「AI 额度与切号」后，可查看今日请求数、自动切号次数和 Token 用量，以及每个账号的模型前缀和平均延迟。手动解除本地冷却后，服务商的限流仍然有效。电脑端可选加密备份 AI 账号池，手机同步时保留密文。上传前请先拉取合并。
+沿用原正式版签名。大多数 Android 手机请选择 ARM64，x86_64 设备请手动下载对应版本。应用内更新通道继续提供 ARM64 安装包。
 
-本版使用隔离的 Android 15 模拟器进行界面和互联测试，未使用实体手机。
-
-沿用原正式版签名，可直接覆盖安装，原有环境、网页登录会话、网络配置、网页缩放与下载记录均会保留。
-
-- [下载 4.9.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.0-chromium/PocketChat-4.9.0-chromium-arm64.apk)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.0-chromium)
-- [4.9.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.0-chromium)
+- [下载 4.9.1 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/PocketChat-4.9.1-chromium-arm64.apk)
+- [下载 4.9.1 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/PocketChat-4.9.1-chromium-x86_64.apk)
+- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.1-chromium/SHA256SUMS.txt)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.1-chromium)
+- [4.9.1 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.1-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
-
-安装包沿用原正式版签名。开发和构建请使用上方的源码标签。
 
 ---
 
@@ -138,6 +134,7 @@ powershell -ExecutionPolicy Bypass -File tools/publish-chromium-release.ps1 -Pus
 
 | 版本 | VersionCode | 核心变化 | 发布说明 |
 | --- | --- | --- | --- |
+| **4.9.1** | 187 | 改善弱网下的代理响应，断网暂停订阅，网络恢复自动重连，支持手动恢复后台保活，移除内核本机编译路径 | [RELEASE-v4.9.1.md](docs/RELEASE-v4.9.1.md) |
 | **4.9.0** | 186 | 按名称或分组搜索电脑环境、代理体检与分组管控、连接诊断与重连、AI 账号用量与冷却管理 | [RELEASE-v4.9.0.md](docs/RELEASE-v4.9.0.md) |
 | **4.8.0** | 185 | AI 额度与切号、实时事件、自动拉回、可选后台保活和加密同步、电脑互通多标签与同源填表 | [RELEASE-v4.8.0.md](docs/RELEASE-v4.8.0.md) |
 | **4.7.0** | 184 | 电脑窗口遥控、Artemis 或 Moonlight 启动入口及 WebDAV、S3、R2 加密云快照 | [RELEASE-v4.7.0.md](docs/RELEASE-v4.7.0.md) |
