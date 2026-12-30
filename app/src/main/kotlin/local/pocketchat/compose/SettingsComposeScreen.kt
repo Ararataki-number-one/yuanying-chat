@@ -34,6 +34,7 @@ private data class SettingsUiSnapshot(
     val updateSummary: String = "",
     val memoryStatus: String = "",
     val deviceLinkSummary: String = "",
+    val rollCallSummary: String = "",
 )
 
 /** Both the standalone activity and an environment owner display the same settings workspace. */
@@ -74,6 +75,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
             val updateSummary = AppUpdateManager.settingsSummary(host)
             val linkPeers = LumaLinkStore.listTrustedPeers(host)
             val linkSummary = if (linkPeers.isEmpty()) "" else linkPeers.first().name + " · " + SyncedEnvironmentCatalog.get(host).count() + " 环境"
+            val rollCallSummary = RollCallManager.settingsSummary(host)
             host.runOnUiThread {
                 if (ticket != refreshTicket.get() || host.isDestroyed) return@runOnUiThread
                 identityRef = identity
@@ -90,6 +92,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     updateSummary = updateSummary,
                     memoryStatus = snapshot.memoryStatus,
                     deviceLinkSummary = linkSummary,
+                    rollCallSummary = rollCallSummary,
                 )
                 if (!loaded || next != snapshot) {
                     loaded = true
@@ -283,6 +286,12 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     },
                     first = true,
                 ) { DeviceLinkComposeSheets.showDeviceLinkSheet(host) }
+                Entry(
+                    "checklist", s("晚点名自动签到", "Evening Roll-Call"),
+                    ui.rollCallSummary.ifBlank {
+                        s("校内外随时随地 · 支持短信验证与地图选点", "On/off-campus check-in · SMS 2FA & map picker")
+                    },
+                ) { RollCallComposeSheet.show(host) }
                 Entry(
                     "externaldrive.badge.icloud", s("环境备份与跨端迁移", "Backup and transfer"),
                     s("跨端 age 加密包 · PCENV 互传与本地备份", "Cross-device age bundle · PCENV & local backup"),
