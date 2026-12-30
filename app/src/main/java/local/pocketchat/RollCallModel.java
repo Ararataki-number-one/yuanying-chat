@@ -7,8 +7,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Shared data models, JSON serialization (wire-compatible with Desktop Rust {@code RollCallConfig}),
- * 4-rule address normalization, and secret scrubbing for evening roll-call check-in.
+ * Standalone Mobile data models, JSON serialization, 4-rule address normalization,
+ * and secret scrubbing for evening roll-call check-in.
  */
 final class RollCallModel {
   private RollCallModel() {}
@@ -17,9 +17,6 @@ final class RollCallModel {
   static final String DEFAULT_SSO_URL = "https://sso.fzu.edu.cn/login";
   static final String DEFAULT_SERVICE_URL =
       "https://yzsxg.fzu.edu.cn/livecloud/project/fzu/attn/oauth2/callback.action";
-  static final String RPC_METHOD_STATUS = "rollcall.get_status";
-  static final String RPC_METHOD_SYNC = "rollcall.sync_config";
-  static final String RPC_METHOD_TRIGGER = "rollcall.trigger";
   static final double DEFAULT_JITTER_RADIUS_M = 200.0;
   static final String CAMPUS_PREFIX = "旗山校区";
   private static final String NEAR_SEP = "靠近";

@@ -16,8 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
 /**
- * Main coordinator for Mobile evening roll-call check-in (standalone on 4G/5G anywhere +
- * encrypted Iroh P2P sync &amp; remote trigger with paired Desktop {@code lulu浏览器}).
+ * Standalone coordinator for Mobile evening roll-call check-in (works independently anywhere
+ * on 4G/5G/Wi-Fi with zero PC dependency).
  */
 final class RollCallManager {
   private RollCallManager() {}
@@ -344,81 +344,6 @@ final class RollCallManager {
         });
   }
 
-  /** Pulls full encrypted roll-call config from paired Desktop {@code lulu浏览器} over Iroh P2P. */
-  static void pullConfigFromPcAsync(Context context, Callback<Snapshot> callback) {
-    Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(
-        () -> {
-          try {
-            LumaLinkStore.TrustedPeer peer = firstPeer(app);
-            JSONObject resp =
-                LumaLinkNode.rpcCallBlocking(
-                    app, peer, RollCallModel.RPC_METHOD_SYNC, J.obj("direction", "pull"));
-            if (!resp.optBoolean("ok", false)) {
-              JSONObject err = resp.optJSONObject("error");
-              throw new IOException(err != null ? err.optString("message", "电脑端未支持同步") : "电脑端返回错误");
-            }
-            JSONObject result = resp.optJSONObject("result");
-            JSONObject cfgObj = result == null ? null : result.optJSONObject("config");
-            if (cfgObj == null) throw new IOException("电脑端未返回配置数据");
-            RollCallModel.Config incoming = RollCallModel.Config.fromJson(cfgObj);
-            RollCallStore.saveConfig(app, incoming);
-            RollCallScheduler.reschedule(app);
-            Snapshot snap = snapshotBlocking(app);
-            notifyListeners();
-            deliver(callback, true, snap, "已从电脑「" + peer.name + "」加密同步晚点名配置与 Token");
-          } catch (Exception e) {
-            deliver(callback, false, null, e.getMessage() == null ? "从电脑同步失败" : e.getMessage());
-          }
-        });
-  }
-
-  /** Pushes Mobile's current roll-call config (incl. SMS-verified token) to paired Desktop over Iroh P2P. */
-  static void pushConfigToPcAsync(Context context, Callback<String> callback) {
-    Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(
-        () -> {
-          try {
-            LumaLinkStore.TrustedPeer peer = firstPeer(app);
-            RollCallModel.Config cfg = RollCallStore.loadConfig(app);
-            JSONObject params = J.obj("direction", "push", "config", cfg.toJson());
-            JSONObject resp =
-                LumaLinkNode.rpcCallBlocking(app, peer, RollCallModel.RPC_METHOD_SYNC, params);
-            if (!resp.optBoolean("ok", false)) {
-              JSONObject err = resp.optJSONObject("error");
-              throw new IOException(err != null ? err.optString("message", "推送配置失败") : "推送配置失败");
-            }
-            deliver(callback, true, "", "已加密同步到电脑「" + peer.name + "」");
-          } catch (Exception e) {
-            deliver(callback, false, "", e.getMessage() == null ? "推送到电脑失败" : e.getMessage());
-          }
-        });
-  }
-
-  /** Remotely triggers Desktop {@code lulu浏览器} to run a probe or check-in over Iroh P2P. */
-  static void triggerOnPcAsync(Context context, boolean checkin, Callback<String> callback) {
-    Context app = Profiles.global(context).getApplicationContext();
-    WORKER.execute(
-        () -> {
-          try {
-            LumaLinkStore.TrustedPeer peer = firstPeer(app);
-            JSONObject params = J.obj("action", checkin ? "checkin" : "probe", "force", false);
-            JSONObject resp =
-                LumaLinkNode.rpcCallBlocking(app, peer, RollCallModel.RPC_METHOD_TRIGGER, params);
-            if (!resp.optBoolean("ok", false)) {
-              JSONObject err = resp.optJSONObject("error");
-              throw new IOException(err != null ? err.optString("message", "远程触发失败") : "远程触发失败");
-            }
-            JSONObject result = resp.optJSONObject("result");
-            boolean ok = result != null && result.optBoolean("ok", false);
-            String msg = result != null ? result.optString("message", ok ? "电脑端执行完成" : "电脑端执行失败") : "已完成";
-            deliver(callback, ok, msg, "电脑端「" + peer.name + "」：" + msg);
-          } catch (Exception e) {
-            deliver(callback, false, "", e.getMessage() == null ? "远程触发电脑失败" : e.getMessage());
-          }
-        });
-  }
-
   static RollCallModel.RunRecord executeFlowBlocking(
       Context app, String modeIn, boolean dryRun, boolean force, String baseUrlOverride) {
     long started = System.currentTimeMillis();
@@ -621,12 +546,6 @@ final class RollCallManager {
       }
     }
     throw new IOException("未配置可用 Cookie 或学号密码");
-  }
-
-  private static LumaLinkStore.TrustedPeer firstPeer(Context app) throws IOException {
-    List<LumaLinkStore.TrustedPeer> peers = LumaLinkStore.listTrustedPeers(app);
-    if (peers.isEmpty()) throw new IOException("尚未配对电脑「lulu浏览器」，请先在「设备互联」扫码配对");
-    return peers.get(0);
   }
 
   private static RollCallModel.Config withAuth(

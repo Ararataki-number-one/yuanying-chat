@@ -176,15 +176,6 @@ internal object DeviceLinkComposeSheets {
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        PocketLinkSecondaryButton(
-                            label = t("晚点名自动签到（校内外通用）", "Evening Roll-Call Check-in"),
-                            icon = "checklist",
-                            onClick = {
-                                close()
-                                RollCallComposeSheet.show(activity)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                     }
                 }
 

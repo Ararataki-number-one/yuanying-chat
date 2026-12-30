@@ -21,8 +21,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Native Mobile Evening Roll-Call Check-In sheet (works anywhere on 4G/5G/Wi-Fi even when PC is off,
- * plus encrypted Iroh P2P sync and remote triggering with Desktop {@code lulu浏览器}).
+ * Standalone Mobile Evening Roll-Call Check-In sheet (works independently anywhere on 4G/5G/Wi-Fi
+ * with zero dependency on any PC).
  */
 internal object RollCallComposeSheet {
     @JvmStatic
@@ -105,8 +105,6 @@ internal object RollCallComposeSheet {
         onFeedback: (Boolean, String) -> Unit,
     ) {
         val colors = LocalGlassColors.current
-        val peers = LinkSnapshots.peers.observe(a)
-        val hasPeer = peers.isNotEmpty()
 
         LinkPanel {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -133,7 +131,7 @@ internal object RollCallComposeSheet {
                 title = { Text("本机后台每日自动签到", style = PocketType.rowTitle) },
                 checked = snap.config.autoEnabled,
                 showTopSeparator = true,
-                description = "无需电脑开机，按北京时间定时唤醒手机自动完成晚点名并推送通知。",
+                description = "手机端独立运行，按北京时间定时唤醒本机自动完成晚点名并推送通知。",
                 onCheckedChange = { enabled ->
                     if (enabled && Build.VERSION.SDK_INT >= 33 &&
                         a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -170,46 +168,6 @@ internal object RollCallComposeSheet {
                         onFeedback(ok, msg)
                     }
                 }, Modifier.weight(1f), enabled = !busy && !snap.running)
-            }
-        }
-
-        LinkPanel {
-            Text(
-                "电脑端 lulu浏览器 加密联动",
-                style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.content,
-            )
-            LinkNote(
-                if (hasPeer) "已配对「${peers.first().name}」：可互相同步凭据/坐标，或远程让校内电脑直接打卡。"
-                else "在「设备互联」配对电脑后，可一键同步账号、Token 与坐标（不配对也可手机独立使用）。"
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PocketLinkSecondaryButton("从电脑拉取配置", {
-                    if (busy) return@PocketLinkSecondaryButton
-                    setBusy(true)
-                    RollCallManager.pullConfigFromPcAsync(a) { ok, _, msg ->
-                        setBusy(false)
-                        onFeedback(ok, msg)
-                    }
-                }, Modifier.weight(1f), enabled = !busy && hasPeer)
-                PocketLinkSecondaryButton("推送配置到电脑", {
-                    if (busy) return@PocketLinkSecondaryButton
-                    setBusy(true)
-                    RollCallManager.pushConfigToPcAsync(a) { ok, _, msg ->
-                        setBusy(false)
-                        onFeedback(ok, msg)
-                    }
-                }, Modifier.weight(1f), enabled = !busy && hasPeer)
-            }
-            if (hasPeer) {
-                PocketLinkSecondaryButton("远程触发电脑执行签到", {
-                    if (busy) return@PocketLinkSecondaryButton
-                    setBusy(true)
-                    RollCallManager.triggerOnPcAsync(a, true) { ok, _, msg ->
-                        setBusy(false)
-                        onFeedback(ok, msg)
-                    }
-                }, Modifier.fillMaxWidth(), enabled = !busy)
             }
         }
 
