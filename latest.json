@@ -1,33 +1,19 @@
 {
-  "schema": 1,
-  "package": "local.pocketchat",
-  "version": "4.9.6",
-  "versionCode": 192,
-  "abi": "arm64-v8a",
-  "minSdk": 31,
-  "bytes": 243535013,
-  "sha256": "9ba87b44f25aac6432bc7c27edfccbb1eb2bb4d2c5aaa72c15f94c8e447ccf84",
-  "signerSha256": "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.6-chromium/PocketChat-4.9.6-chromium-arm64.apk",
-  "notes": "# PocketChat Android 4.9.6 · 192 · True Golden\n\n本版完成 Wave 6 独立盲审提出的 30 项整改，涵盖 9 项 P1、16 项 P2 和 5 项 P3，并为 SQLite 连接归还增加事务状态检查。八个本机浏览器槽位和原有插件保持兼容。\n\n## 云备份与待办\n\n- 已有云端清单必须提供强 ETag。远端版本前移或服务端返回 412 时，手机暂停自动覆盖。请先拉取合并，再上传。若云服务不提供强 ETag，需要先解决服务端条件写入支持问题。\n- 上传前按恢复规则校验内容。当前快照无法通过结构校验时，可恢复上一份有效备份。\n- 新待办使用 UUID，旧数据中的重复 ID 会自动迁移。按条目合并本地和远端编辑，恢复中断后继续完成组件写入，避免已删除的待办重新出现。\n\n## 浏览器接力、文件与设备授权\n\n- 同一环境从镜像切换到正式接力时重新建立会话，旧会话不能覆盖新载荷。切换前采集实时 Cookie，注入被拒绝、发生异常或超时时会停止打开网页并提示。\n- 自动和手动拉回同一文件时共用互斥控制，保存前再次核对原始字节数与 SHA-256。发送文件时固定收件电脑，排队期间解除配对会取消发送。\n- 解绑时撤销旧授权、连接和传输票据。删除记录失败时设备保持禁用并重试。独立 HTTPS 代理在发送 CONNECT 和认证信息前完成 TLS 与主机名校验，指定代理启动失败时阻止直连。\n\n## 共享内核与性能\n\npocket-core 复核数据库文件身份，为连接排队设置统一截止时间，归还前主动回滚未结束的事务，无法恢复的连接会被丢弃。订阅工作线程启动失败后可重新初始化。\n\n本轮 Windows 主机 Release JNI 磁盘基准中，重建 2,416 条索引用时 **1,194.38 ms**，1,000 次热查询用时 221.69 ms，单次查询 p95 为 **0.288 ms**。对照 [4.9.2 优化前的历史基准](https://github.com/Ararataki-number-one/yuanying-chat/blob/v4.9.6-chromium/tests/performance/Wave3.md) 42,909.99 ms，重建速度约为 **35.9 倍**。这项比较跨越多个版本和测试轮次，实际手机性能因设备和数据而异。\n\n## Android 15 验证范围\n\nx86_64 模拟器上的 Debug 仪器测试及槽位回归覆盖 11 项场景，包括加密工作台中断重放、删除待办后重读、排队发送期间撤权、配对存储恢复、RPC 队列满载、同 UUID 接力、拒绝旧会话写入、Cefrium Cookie A→B→A→B、下载页暂停恢复、宿主重建期间扫码结果交付，以及八个本机槽位逐一启动、恢复和关闭。八槽位通过 8/8。\n\n回环测试还验证了 TLS 握手顺序和失败阻断。测试未覆盖真实公网双端长期互联、生产代理长期运行、实体手机断电或多日驻留。[逐项整改与测试记录](https://github.com/Ararataki-number-one/yuanying-chat/blob/v4.9.6-chromium/tests/performance/Wave6-BlindAudit.md)\n\n## 安装与校验\n\n大多数 Android 手机请选择 ARM64。应用内更新继续提供 ARM64 安装包，x86_64 设备可手动下载对应版本。两份安装包均沿用原正式版签名，校验值见 SHA256SUMS.txt 和各架构清单。\n",
-  "notesRole": "user",
-  "sourceCommit": "953c76fb39a5f96d8f32d35d0a483de72752df49",
-  "channel": "stable",
-  "candidateNumber": 0,
-  "releaseTag": "v4.9.6-chromium",
-  "publishedAt": "2026-12-27T14:48:47Z",
-  "artifacts": [
-    {
-      "abi": "arm64-v8a",
-      "bytes": 243535013,
-      "sha256": "9ba87b44f25aac6432bc7c27edfccbb1eb2bb4d2c5aaa72c15f94c8e447ccf84",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.6-chromium/PocketChat-4.9.6-chromium-arm64.apk"
-    },
-    {
-      "abi": "x86_64",
-      "bytes": 255683728,
-      "sha256": "b8d9f814d1631289c359f15c470a2dc2f27844a69d96cd6f118ed8cf629e031d",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.6-chromium/PocketChat-4.9.6-chromium-x86_64.apk"
-    }
-  ]
+    "schema":  1,
+    "package":  "local.pocketchat",
+    "version":  "4.9.7",
+    "versionCode":  193,
+    "abi":  "arm64-v8a",
+    "minSdk":  31,
+    "bytes":  243637413,
+    "sha256":  "ea7fe98b918d266521cd9fdd0431330dfc36a4696ca18bbcc5aaa6c02f7b4af8",
+    "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
+    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.7-chromium/PocketChat-4.9.7-chromium-arm64.apk",
+    "notes":  "# PocketChat 4.9.7-chromium (versionCode 193)\n\n## 核心新增：晚点名自动签到（手机完全独立运行 · 校内 / 校外随时随地）\n\n- **手机端原生独立晚点名引擎（零外部依赖、零 `.so`/Manifest 改动、不依赖电脑）**：新增 `RollCallCrypto` / `RollCallModel` / `RollCallClient` / `RollCallAuth`（协议参考 MIT 开源项目 `Mahiroa/fzu-auto-checkin`），支持 AES-128-CBC 参数加密、双重百分号编码、SSO 密码加密与 `Csrf-Key` / `Csrf-Value` 短信接口鉴权。\n- **校外任意网络可用（4G / 5G / Wi-Fi）**：统一身份认证登录遇校外 IP 自动进入 6 位短信二次验证（发送验证码 + 冷却倒计时 + 校验换票），同时支持浏览器 Cookie（4 种格式）换票与手动粘贴晚点名 Token。\n- **内置免 Key 高德 GCJ-02 交互地图选点**：新增 `RollCallMapHelper` 与 `RollCallMapPickerSheet`，支持高德街道/卫星瓦片（自动降级 OSM 并换算 GCJ-02）、拖动缩放单击落点、校区快捷定位与 4 规则幂等地点文案规范化。\n- **后台无人值守自动定时签到**：新增 `RollCallStore`（Android Keystore `SecretStore` 加密落盘，绝不明文存密码/Token）与 `RollCallScheduler`（按北京时间 UTC+8 复用系统持久化 `JobScheduler` / `AppUpdateJob` 调度，支持开机/重启自动恢复、时间窗、多档时刻、随机抖动、假期跳过区间、本机系统通知及 Server酱 / PushPlus / Bark / 企业微信推送）；入口位于「设置 → 晚点名自动签到」，启动主线程零新增加密/磁盘 I/O。\n",
+    "notesRole":  "user",
+    "sourceCommit":  "8aca146217d674f4ae3ab8badf5a83abde67069f",
+    "channel":  "stable",
+    "candidateNumber":  0,
+    "releaseTag":  "v4.9.7-chromium",
+    "publishedAt":  "2026-12-30T13:35:53Z"
 }
