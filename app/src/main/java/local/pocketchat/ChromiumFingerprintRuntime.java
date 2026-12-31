@@ -46,15 +46,10 @@ final class ChromiumFingerprintRuntime {
     String version=CefriumEngine.chromiumVersion();
     String ua=dp.buildUserAgent(version);
     String script=protectionScript?script(asset,spec,seed,webglProfile,effectiveTz,effectiveLocale,cdpAcceptLanguage(acceptLang),cores,effectiveMemory,dp,version,ua,geoPt):null;
-    String major=version.split("\\.")[0];
     CefriumBrowser.ScriptHandler handler=null;
     USED.put(browser,Boolean.TRUE);
     try{
-      CefriumUserAgentMetadata meta=new CefriumUserAgentMetadata.Builder()
-          .addBrand("Chromium",major)
-          .addBrand("Not;A=Brand","24")
-          .addBrand("Google Chrome",major)
-          .setFullVersion(version)
+      CefriumUserAgentMetadata meta=nativeMetadata(version)
           .setPlatform(dp.platform)
           .setPlatformVersion(dp.platformVersion)
           .setArchitecture(dp.architecture)
@@ -64,7 +59,7 @@ final class ChromiumFingerprintRuntime {
           .addFormFactor(dp.desktop?"Desktop":"Mobile")
           .build();
       browser.setUserAgentOverride(ua,meta);
-      JSONObject metaJson=metadataJson(major,version,dp.platform,dp.platformVersion,dp.architecture,dp.model,!dp.desktop,64);
+      JSONObject metaJson=metadataJson(version,dp.platform,dp.platformVersion,dp.architecture,dp.model,!dp.desktop,64);
       // This is the full Chromium browser. Web content runs inside the isolated Cefrium profile.
       //noinspection SetJavaScriptEnabled
       browser.setJavaScriptEnabled(true);
@@ -166,18 +161,10 @@ final class ChromiumFingerprintRuntime {
     }catch(RuntimeException ignored){}
     try{
       String version=CefriumEngine.chromiumVersion();
-      String major=version.split("\\.")[0];
-      JSONArray brands=new JSONArray()
-          .put(J.obj("brand","Chromium","version",major))
-          .put(J.obj("brand","Not;A=Brand","version","24"))
-          .put(J.obj("brand","Google Chrome","version",major));
-      JSONArray fullBrands=new JSONArray()
-          .put(J.obj("brand","Chromium","version",version))
-          .put(J.obj("brand","Not;A=Brand","version","24.0.0.0"))
-          .put(J.obj("brand","Google Chrome","version",version));
+      Brand[] list=greaseBrandList(version);
       JSONObject meta=J.obj(
-          "brands",brands,
-          "fullVersionList",fullBrands,
+          "brands",brandJson(list,false),
+          "fullVersionList",brandJson(list,true),
           "fullVersion",version,
           "platform",dp.platform,
           "platformVersion",dp.platformVersion,
@@ -226,16 +213,11 @@ final class ChromiumFingerprintRuntime {
   static void applyGoogleAuthIdentity(CefriumBrowser browser,ChromiumFingerprintSpec spec,String exitCountryCode,String appLanguageTag){
     if(browser==null||browser.isClosed())return;
     String version=CefriumEngine.chromiumVersion();
-    String major=version.split("\\.")[0];
     String ua=GoogleAuthCompatPolicy.nativeAndroidChromeUserAgent(version);
     String effectiveLocaleList=spec==null?"":FingerprintEnvironmentPolicy.resolveEffectiveLocale(spec.localeMode,exitCountryCode,appLanguageTag);
     String acceptLang=effectiveLocaleList.isEmpty()?"":FingerprintEnvironmentPolicy.acceptLanguagesForLocale(effectiveLocaleList);
     try{
-      CefriumUserAgentMetadata meta=new CefriumUserAgentMetadata.Builder()
-          .addBrand("Chromium",major)
-          .addBrand("Not;A=Brand","24")
-          .addBrand("Google Chrome",major)
-          .setFullVersion(version)
+      CefriumUserAgentMetadata meta=nativeMetadata(version)
           .setPlatform("Android")
           .setPlatformVersion("15.0.0")
           .setArchitecture("arm")
@@ -248,17 +230,10 @@ final class ChromiumFingerprintRuntime {
     }catch(RuntimeException ignored){}
     try{browser.setCookieFilterEnabled(false);}catch(RuntimeException ignored){}
     try{
-      JSONArray brands=new JSONArray()
-          .put(J.obj("brand","Chromium","version",major))
-          .put(J.obj("brand","Not;A=Brand","version","24"))
-          .put(J.obj("brand","Google Chrome","version",major));
-      JSONArray fullBrands=new JSONArray()
-          .put(J.obj("brand","Chromium","version",version))
-          .put(J.obj("brand","Not;A=Brand","version","24.0.0.0"))
-          .put(J.obj("brand","Google Chrome","version",version));
+      Brand[] list=greaseBrandList(version);
       JSONObject meta=J.obj(
-          "brands",brands,
-          "fullVersionList",fullBrands,
+          "brands",brandJson(list,false),
+          "fullVersionList",brandJson(list,true),
           "fullVersion",version,
           "platform","Android",
           "platformVersion","15.0.0",
@@ -291,14 +266,9 @@ final class ChromiumFingerprintRuntime {
     if(browser==null||browser.isClosed()||spec==null||seed==null)return;
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
     String version=CefriumEngine.chromiumVersion();
-    String major=version.split("\\.")[0];
     String ua=dp.buildUserAgent(version);
     try{
-      CefriumUserAgentMetadata meta=new CefriumUserAgentMetadata.Builder()
-          .addBrand("Chromium",major)
-          .addBrand("Not;A=Brand","24")
-          .addBrand("Google Chrome",major)
-          .setFullVersion(version)
+      CefriumUserAgentMetadata meta=nativeMetadata(version)
           .setPlatform(dp.platform)
           .setPlatformVersion(dp.platformVersion)
           .setArchitecture(dp.architecture)
@@ -497,6 +467,7 @@ final class ChromiumFingerprintRuntime {
     }
     int[] resolvedScreen=FingerprintEnvironmentPolicy.resolveScreenSize(
         spec.resolutionMode,dp==null?1920:dp.screenWidth,dp==null?1080:dp.screenHeight);
+    Brand[] list=greaseBrandList(chromiumVersion);
     JSONObject cfg=J.obj(
         "schema",1,
         "seed",seed,
@@ -519,6 +490,8 @@ final class ChromiumFingerprintRuntime {
         "bitness",dp==null?"64":dp.bitness,
         "deviceModel",dp==null?"":dp.model,
         "chromiumVersion",chromiumVersion==null?"":chromiumVersion,
+        "uaBrands",brandJson(list,false),
+        "uaFullVersionList",brandJson(list,true),
         "userAgent",userAgent==null?"":userAgent,
         "audio",spec.audio,
         "webrtc",spec.webrtc,
@@ -539,11 +512,54 @@ final class ChromiumFingerprintRuntime {
     return asset.replace(TOKEN,cfg.toString());
   }
 
-  private static JSONObject metadataJson(String major,String fullVersion,String platform,String platformVersion,String arch,String model,boolean mobile,int bitness){
+  private static final String[] GREASE_CHARS={" ","(",":","-",".","/",")",";","=","?","_"};
+  private static final String[] GREASE_VERSIONS={"8","99","24"};
+  private static final int[][] PERMUTATIONS={{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+
+  record Brand(String brand,String majorVersion,String fullVersion) {}
+
+  /** Official Chromium GetUserAgentBrandList eleven-character GREASE table and ShuffleBrandList destination order. */
+  static Brand[] greaseBrandList(String fullVersion){
+    String full=fullVersion==null?"":fullVersion.trim();
+    int major;
+    try{
+      int dot=full.indexOf('.');
+      String first=dot<0?full:full.substring(0,dot);
+      if(!first.matches("[0-9]+"))throw new NumberFormatException();
+      major=Integer.parseInt(first);
+      if(dot<0)full=major+".0.0.0";
+    }catch(NumberFormatException invalid){
+      major=158;
+      full="158.0.0.0";
+    }
+    int i=major%GREASE_CHARS.length;
+    String name="Not"+GREASE_CHARS[i]+"A"+GREASE_CHARS[(i+1)%GREASE_CHARS.length]+"Brand";
+    String version=GREASE_VERSIONS[major%GREASE_VERSIONS.length];
+    int[] order=PERMUTATIONS[major%PERMUTATIONS.length];
+    Brand[] out=new Brand[3];
+    out[order[0]]=new Brand(name,version,version+".0.0.0");
+    out[order[1]]=new Brand("Chromium",String.valueOf(major),full);
+    out[order[2]]=new Brand("Google Chrome",String.valueOf(major),full);
+    return out;
+  }
+
+  private static CefriumUserAgentMetadata.Builder nativeMetadata(String version){
+    CefriumUserAgentMetadata.Builder builder=new CefriumUserAgentMetadata.Builder();
+    for(Brand b:greaseBrandList(version))builder.addBrand(b.brand(),b.majorVersion());
+    return builder.setFullVersion(version);
+  }
+
+  private static JSONArray brandJson(Brand[] list,boolean full){
+    JSONArray out=new JSONArray();
+    for(Brand b:list)out.put(J.obj("brand",b.brand(),"version",full?b.fullVersion():b.majorVersion()));
+    return out;
+  }
+
+  private static JSONObject metadataJson(String fullVersion,String platform,String platformVersion,String arch,String model,boolean mobile,int bitness){
     JSONArray brands=new JSONArray();
-    brands.put(J.obj("brand","Chromium","majorVersion",major,"fullVersion",fullVersion));
-    brands.put(J.obj("brand","Not;A=Brand","majorVersion","24","fullVersion","24.0.0.0"));
-    brands.put(J.obj("brand","Google Chrome","majorVersion",major,"fullVersion",fullVersion));
+    for(Brand b:greaseBrandList(fullVersion)){
+      brands.put(J.obj("brand",b.brand(),"majorVersion",b.majorVersion(),"fullVersion",b.fullVersion()));
+    }
     return J.obj("brands",brands,"fullVersion",fullVersion,"platform",platform,"platformVersion",platformVersion,"architecture",arch,"model",model,"mobile",mobile,"bitness",bitness,"wow64",false);
   }
 

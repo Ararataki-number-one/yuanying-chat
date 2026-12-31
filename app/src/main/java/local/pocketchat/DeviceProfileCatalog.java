@@ -85,19 +85,27 @@ final class DeviceProfileCatalog {
       if (r.contains("apple m3")) return "metal-3";
       if (r.contains("apple m2") || r.contains("apple m1")) return "metal-3";
       if (r.contains("rtx 40")) return "ada-lovelace";
-      if (r.contains("navi3") || r.contains("radeon")) return "rdna-3";
-      if (r.contains("iris") || r.contains("uhd 770")) return "gen-12lp";
+      if (r.contains("0x0000164e") || r.contains("navi2")) return "rdna-2";
+      if (r.contains("navi3")) return "rdna-3";
+      if (r.contains("iris") || r.contains("uhd graphics 770")) return "gen-12lp";
       if (r.contains("adreno")) return "adreno-7xx";
       if (r.contains("mali")) return "valhall";
-      return desktop ? "gen-12lp" : "adreno-7xx";
+      return "";
     }
 
     String webgpuDescription() {
       if (webglRenderer == null || webglRenderer.isEmpty()) return "";
       int open = webglRenderer.indexOf(',');
       int close = webglRenderer.lastIndexOf(',');
-      if (open > 0 && close > open) return webglRenderer.substring(open + 1, close).trim();
-      return webglRenderer;
+      if (open < 0 || close <= open) return webglRenderer;
+      String gpu = webglRenderer.substring(open + 1, close).trim();
+      // ANGLE's driver, bus and shader details are not part of the adapter name.
+      if (gpu.startsWith("ANGLE Metal Renderer: ")) gpu = gpu.substring("ANGLE Metal Renderer: ".length());
+      for (String suffix : new String[]{" (0x", "/PCIe/", " (radeonsi,"}) {
+        int index = gpu.indexOf(suffix);
+        if (index > 0) return gpu.substring(0, index);
+      }
+      return gpu;
     }
   }
 

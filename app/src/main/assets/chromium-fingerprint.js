@@ -5,7 +5,9 @@
   if (g[marker]) return;
   const apply = Reflect.apply, define = Object.defineProperty, descriptor = Object.getOwnPropertyDescriptor;
   const statuses = {}, installed = {};
-  const origin = String(g.location && g.location.origin || 'null');
+  // about:blank and srcdoc inherit their creator's origin even though their URL has no origin.
+  const origin = String(g.location && g.location.protocol === 'about:' && g.origin
+      || g.location && g.location.origin || 'null');
   // Preserve 100% untampered native Chromium prototypes across Google Sign-In / BotGuard attestation
   // origins AND their nested about:blank / srcdoc iframes so Google OAuth never triggers "insecure browser".
   function isGoogleAuthHostname(h) {
@@ -63,6 +65,7 @@
   let cachedUaChHigh = null;
   let cachedWebGpuInfo = null, cachedWebGpuChecked = false;
   let cachedBatteryClean = false, cachedBatteryChecked = false;
+  let workerTimezoneOk = null, workerGreaseOk = null, workerProbePending = false;
   let cachedWorkerChecked = false, cachedWorkerOk = false, cachedWorkerStatus = '', cachedWorkerSample = '';
 
   // Native Function.prototype.toString stealth masking using non-constructible ES6 concise methods (no .prototype, passes V8 & CreepJS/BrowserScan checks).
@@ -561,195 +564,147 @@
     } catch (_) { statuses.webgl = 'failed'; }
   } else statuses.webgl = 'not-requested';
 
-  // Audio fingerprint protection: AudioBuffer.copyFromChannel + getChannelData + AnalyserNode.getFloatFrequencyData.
-  const Audio = g.AudioBuffer, nativeCopy = Audio && Audio.prototype.copyFromChannel, nativeChannelData = Audio && Audio.prototype.getChannelData;
-  const audioLength = Audio && descriptor(Audio.prototype, 'length');
+  // All accessible frames share the same salt and backing-store bookkeeping.
+  const perturbedBuffers = new WeakMap();
   const typedName = descriptor(Object.getPrototypeOf(Float32Array.prototype), Symbol.toStringTag);
-  if (policy.audio) {
-    try {
-      if (!nativeCopy || !nativeChannelData) statuses.audio = 'unsupported';
-      else {
-        const perturbedBuffers = new WeakSet();
-        function audioDelta(total, sampleRate, selected) {
-          const h = hash(salt + ':audio:' + total + ':' + sampleRate + ':' + selected);
-          return {sample: total > 0 ? h % total : -1, delta: (h & 1) ? 0.0000001 : -0.0000001};
+  function audioDelta(total, sampleRate, selected) {
+    const h = hash(salt + ':audio:' + total + ':' + sampleRate + ':' + selected);
+    return {sample: total > 0 ? h % total : -1, delta: (h & 1) ? 0.0000001 : -0.0000001};
+  }
+  function installAudio(win) {
+    if (!policy.audio) return null;
+    const Audio = win.AudioBuffer, proto = Audio && Audio.prototype;
+    const nativeCopy = proto && proto.copyFromChannel, nativeChannelData = proto && proto.getChannelData;
+    const audioLength = proto && descriptor(proto, 'length');
+    const lengthOf = buffer => audioLength && audioLength.get ? apply(audioLength.get, buffer, []) : buffer.length;
+    const guards = [];
+    function guard(target, name, fn) {
+      if (!replace(target, name, fn)) throw new TypeError(name);
+      guards.push([target, name, target[name]]);
+    }
+    if (nativeCopy && nativeChannelData) {
+      guard(proto, 'copyFromChannel', function (destination, channel, start) {
+        if (arguments.length < 2 || !typedName || apply(typedName.get, destination, []) !== 'Float32Array') {
+          return apply(nativeCopy, this, arguments);
         }
-        function guardedChannelData(channel) {
-          const data = apply(nativeChannelData, this, arguments);
-          if (data instanceof Float32Array && !perturbedBuffers.has(data)) {
-            perturbedBuffers.add(data);
-            const total = audioLength && audioLength.get ? apply(audioLength.get, this, []) : this.length;
-            const info = audioDelta(total, this.sampleRate, (+channel) | 0);
-            if (info.sample >= 0 && info.sample < data.length && Number.isFinite(data[info.sample])) {
-              data[info.sample] += info.delta;
-            }
+        const total = lengthOf(this), selected = (+channel) | 0, offset = start === undefined ? 0 : (+start) >>> 0;
+        const result = apply(nativeCopy, this, [destination, selected, offset]);
+        const {sample, delta} = audioDelta(total, this.sampleRate, selected);
+        const index = sample - offset;
+        if (index >= 0 && index < destination.length && Number.isFinite(destination[index])) {
+          // A caller may have overwritten the writable channel since getChannelData.
+          const data = apply(nativeChannelData, this, [selected]);
+          if (perturbedBuffers.get(data) !== destination[index]) destination[index] += delta;
+        }
+        return result;
+      });
+      guard(proto, 'getChannelData', function (channel) {
+        if (!arguments.length) return apply(nativeChannelData, this, arguments);
+        const selected = (+channel) | 0;
+        const data = apply(nativeChannelData, this, [selected]);
+        if (!perturbedBuffers.has(data)) {
+          const {sample, delta} = audioDelta(lengthOf(this), this.sampleRate, selected);
+          if (sample >= 0 && Number.isFinite(data[sample])) {
+            data[sample] += delta;
+            perturbedBuffers.set(data, data[sample]);
           }
-          return data;
         }
-        function copiedAudio(destination, channel, start) {
-          const total = audioLength && audioLength.get ? apply(audioLength.get, this, []) : this.length;
-          if (arguments.length < 2 || !typedName || apply(typedName.get, destination, []) !== 'Float32Array') return apply(nativeCopy, this, arguments);
-          const selected = (+channel) | 0, offset = start === undefined ? 0 : (+start) >>> 0;
-          const result = apply(nativeCopy, this, [destination, selected, offset]);
-          // If getChannelData already perturbed the underlying backing buffer, do not double-shift.
-          let already = false;
-          try { already = perturbedBuffers.has(apply(nativeChannelData, this, [selected])); } catch (_) {}
-          if (!already) {
-            const length = Math.min(destination.length, Math.max(0, total - offset));
-            const info = audioDelta(total, this.sampleRate, selected);
-            if (info.sample >= offset && info.sample < offset + length && Number.isFinite(destination[info.sample - offset])) {
-              destination[info.sample - offset] += info.delta;
-            }
+        return data;
+      });
+    }
+    const analyser = win.AnalyserNode && win.AnalyserNode.prototype;
+    if (analyser) {
+      for (const [name, tag, delta] of [
+        ['getFloatFrequencyData', 'ff', 0.00001], ['getFloatTimeDomainData', 'ft', 0.000001],
+        ['getByteFrequencyData', 'bf', 0], ['getByteTimeDomainData', 'bt', 0]
+      ]) {
+        const original = analyser[name];
+        if (typeof original !== 'function') continue;
+        guard(analyser, name, function (array) {
+          const result = apply(original, this, arguments);
+          if (array && array.length && apply(typedName.get, array, []) === (delta ? 'Float32Array' : 'Uint8Array')) {
+            const h = hash(salt + ':analyser:' + tag + ':' + array.length), i = h % array.length;
+            if (delta && Number.isFinite(array[i])) array[i] += (h & 1) ? delta : -delta;
+            else if (!delta && array[i] > 0) array[i] ^= 1;
           }
           return result;
-        }
-        let ok = replace(Audio.prototype, 'copyFromChannel', copiedAudio)
-            && replace(Audio.prototype, 'getChannelData', guardedChannelData);
-        const Analyser = g.AnalyserNode;
-        if (ok && Analyser) {
-          if (typeof Analyser.prototype.getFloatFrequencyData === 'function') {
-            const origFreq = Analyser.prototype.getFloatFrequencyData;
-            function guardedFreq(array) {
-              const res = apply(origFreq, this, arguments);
-              if (array instanceof Float32Array && array.length > 0) {
-                const h = hash(salt + ':analyser:ff:' + array.length);
-                const idx = h % array.length;
-                if (Number.isFinite(array[idx])) array[idx] += (h & 1) ? 0.00001 : -0.00001;
-              }
-              return res;
-            }
-            replace(Analyser.prototype, 'getFloatFrequencyData', guardedFreq);
-          }
-          if (typeof Analyser.prototype.getFloatTimeDomainData === 'function') {
-            const origTime = Analyser.prototype.getFloatTimeDomainData;
-            function guardedTime(array) {
-              const res = apply(origTime, this, arguments);
-              if (array instanceof Float32Array && array.length > 0) {
-                const h = hash(salt + ':analyser:ft:' + array.length);
-                const idx = h % array.length;
-                if (Number.isFinite(array[idx])) array[idx] += (h & 1) ? 0.000001 : -0.000001;
-              }
-              return res;
-            }
-            replace(Analyser.prototype, 'getFloatTimeDomainData', guardedTime);
-          }
-          if (typeof Analyser.prototype.getByteFrequencyData === 'function') {
-            const origBFreq = Analyser.prototype.getByteFrequencyData;
-            function guardedBFreq(array) {
-              const res = apply(origBFreq, this, arguments);
-              if (array instanceof Uint8Array && array.length > 0) {
-                const h = hash(salt + ':analyser:bf:' + array.length);
-                const idx = h % array.length;
-                if (array[idx] > 0) array[idx] ^= 1;
-              }
-              return res;
-            }
-            replace(Analyser.prototype, 'getByteFrequencyData', guardedBFreq);
-          }
-          if (typeof Analyser.prototype.getByteTimeDomainData === 'function') {
-            const origBTime = Analyser.prototype.getByteTimeDomainData;
-            function guardedBTime(array) {
-              const res = apply(origBTime, this, arguments);
-              if (array instanceof Uint8Array && array.length > 0) {
-                const h = hash(salt + ':analyser:bt:' + array.length);
-                const idx = h % array.length;
-                if (array[idx] > 0) array[idx] ^= 1;
-              }
-              return res;
-            }
-            replace(Analyser.prototype, 'getByteTimeDomainData', guardedBTime);
-          }
-        }
-        installed.audio = {
-          copiedAudio: Audio.prototype.copyFromChannel,
-          guardedChannelData: Audio.prototype.getChannelData
-        };
-        statuses.audio = ok ? 'installed' : 'failed';
+        });
       }
-    } catch (_) { statuses.audio = 'failed'; }
-  } else statuses.audio = 'not-requested';
+    }
+    if (!nativeCopy || !nativeChannelData) return null;
+    return {Audio, nativeCopy, nativeChannelData, intact: () => guards.every(([target, key, fn]) => target[key] === fn)};
+  }
+  try {
+    installed.audio = installAudio(g);
+    statuses.audio = !policy.audio ? 'not-requested' : installed.audio ? 'installed' : 'unsupported';
+  } catch (_) { statuses.audio = 'failed'; }
 
-  // ClientRects deterministic subpixel noise across Element & Range (defeats DOMRect & font-layout fingerprinting).
-  if (policy.clientRects) {
-    try {
-      const rectNoiseX = (((hash(salt + ':rect:x') % 7) - 3) || 1) * 0.00001;
-      const rectNoiseY = (((hash(salt + ':rect:y') % 7) - 3) || -1) * 0.00001;
-      const DOMRectCtor = g.DOMRect;
-      function shiftRect(r) {
-        if (!r || typeof r.x !== 'number') return r;
-        // Preserve collapsed/hidden 0x0 rects so React/Radix/FloatingUI visibility checks stay exact.
-        if (r.width === 0 && r.height === 0) return r;
-        if (typeof DOMRectCtor === 'function') {
-          try { return new DOMRectCtor(r.x + rectNoiseX, r.y + rectNoiseY, r.width + rectNoiseX, r.height + rectNoiseY); } catch (_) {}
-        }
-        return r;
+  const rectNoiseX = policy.clientRects && (((hash(salt + ':rect:x') % 7) - 3) || 1) * 0.00001;
+  const rectNoiseY = policy.clientRects && (((hash(salt + ':rect:y') % 7) - 3) || -1) * 0.00001;
+  function installClientRects(win) {
+    if (!policy.clientRects || !win.Element || !win.DOMRect) return null;
+    const DOMRectCtor = win.DOMRect;
+    function shiftRect(r) {
+      if (!r || typeof r.x !== 'number') return r;
+      // Preserve collapsed/hidden 0x0 rects so React/Radix/FloatingUI visibility checks stay exact.
+      if (r.width === 0 && r.height === 0) return r;
+      if (typeof DOMRectCtor === 'function') {
+        try { return new DOMRectCtor(r.x + rectNoiseX, r.y + rectNoiseY, r.width + rectNoiseX, r.height + rectNoiseY); } catch (_) {}
       }
-      const shiftedLists = new WeakMap();
-      const sharedRectItem = maskNative(function item(idx) {
-        const arr = shiftedLists.get(this);
-        return arr ? (arr[idx >>> 0] || null) : null;
-      }, 'item', 1);
-      const sharedRectIter = function () {
-        const arr = shiftedLists.get(this);
-        return (arr || [])[Symbol.iterator]();
-      };
-      const rectListHandler = {
-        get(target, prop, receiver) {
-          const shifted = shiftedLists.get(receiver);
-          if (shifted) {
-            if (prop === 'length') return shifted.length;
-            if (prop === 'item') return sharedRectItem;
-            if (prop === Symbol.iterator) return sharedRectIter;
-            if (typeof prop === 'string' && prop.length > 0 && prop.charCodeAt(0) >= 48 && prop.charCodeAt(0) <= 57 && /^\d+$/.test(prop)) {
-              return shifted[Number(prop)];
-            }
+      return r;
+    }
+    const shiftedLists = new WeakMap();
+    const sharedRectItem = maskNative(function item(idx) {
+      const arr = shiftedLists.get(this);
+      return arr ? (arr[idx >>> 0] || null) : null;
+    }, 'item', 1);
+    const sharedRectIter = function () {
+      const arr = shiftedLists.get(this);
+      return (arr || [])[Symbol.iterator]();
+    };
+    const rectListHandler = {
+      get(target, prop, receiver) {
+        const shifted = shiftedLists.get(receiver);
+        if (shifted) {
+          if (prop === 'length') return shifted.length;
+          if (prop === 'item') return sharedRectItem;
+          if (prop === Symbol.iterator) return sharedRectIter;
+          if (typeof prop === 'string' && prop.length > 0 && prop.charCodeAt(0) >= 48 && prop.charCodeAt(0) <= 57 && /^\d+$/.test(prop)) {
+            return shifted[Number(prop)];
           }
-          const v = Reflect.get(target, prop, target);
-          return typeof v === 'function' ? v.bind(target) : v;
         }
-      };
-      function shiftRectList(list) {
-        if (!list || typeof list.length !== 'number' || list.length === 0) return list;
-        const shifted = new Array(list.length);
-        for (let i = 0; i < list.length; i++) shifted[i] = shiftRect(list[i]);
-        try {
-          const proxy = new Proxy(list, rectListHandler);
-          shiftedLists.set(proxy, shifted);
-          return proxy;
-        } catch (_) { return list; }
+        const v = Reflect.get(target, prop, target);
+        return typeof v === 'function' ? v.bind(target) : v;
       }
-      const Elem = g.Element, RangeCtor = g.Range;
-      if (Elem && typeof Elem.prototype.getBoundingClientRect === 'function') {
-        const origRect = Elem.prototype.getBoundingClientRect;
-        function guardedBoundingRect() {
-          return shiftRect(apply(origRect, this, arguments));
+    };
+    function shiftRectList(list) {
+      if (!list || typeof list.length !== 'number' || list.length === 0) return list;
+      const shifted = new Array(list.length);
+      for (let i = 0; i < list.length; i++) shifted[i] = shiftRect(list[i]);
+      try {
+        const proxy = new Proxy(list, rectListHandler);
+        shiftedLists.set(proxy, shifted);
+        return proxy;
+      } catch (_) { return list; }
+    }
+    const guards = [];
+    for (const ctor of [win.Element, win.Range]) {
+      if (!ctor) continue;
+      const proto = ctor.prototype;
+      for (const [name, shift] of [['getBoundingClientRect', shiftRect], ['getClientRects', shiftRectList]]) {
+        const original = proto[name];
+        if (typeof original !== 'function') continue;
+        if (replace(proto, name, function () { return shift(apply(original, this, arguments)); })) {
+          guards.push([proto, name, proto[name]]);
         }
-        const ok = replace(Elem.prototype, 'getBoundingClientRect', guardedBoundingRect);
-        if (ok && typeof Elem.prototype.getClientRects === 'function') {
-          const origRects = Elem.prototype.getClientRects;
-          function guardedClientRects() { return shiftRectList(apply(origRects, this, arguments)); }
-          replace(Elem.prototype, 'getClientRects', guardedClientRects);
-        }
-        let rangeOk = false;
-        if (ok && RangeCtor && RangeCtor.prototype) {
-          let r1 = false, r2 = false;
-          if (typeof RangeCtor.prototype.getBoundingClientRect === 'function') {
-            const origRangeRect = RangeCtor.prototype.getBoundingClientRect;
-            function guardedRangeBoundingRect() { return shiftRect(apply(origRangeRect, this, arguments)); }
-            r1 = replace(RangeCtor.prototype, 'getBoundingClientRect', guardedRangeBoundingRect);
-          }
-          if (typeof RangeCtor.prototype.getClientRects === 'function') {
-            const origRangeRects = RangeCtor.prototype.getClientRects;
-            function guardedRangeClientRects() { return shiftRectList(apply(origRangeRects, this, arguments)); }
-            r2 = replace(RangeCtor.prototype, 'getClientRects', guardedRangeClientRects);
-          }
-          rangeOk = r1 && r2;
-        }
-        installed.clientRects = {guardedBoundingRect: Elem.prototype.getBoundingClientRect, rangeOk};
-        statuses.clientRects = ok ? 'installed' : 'failed';
-      } else statuses.clientRects = 'unsupported';
-    } catch (_) { statuses.clientRects = 'failed'; }
-  } else statuses.clientRects = 'not-requested';
+      }
+    }
+    return {rangeOk: guards.length === 4, intact: () => guards.length >= 2 && guards.every(([proto, key, fn]) => proto[key] === fn)};
+  }
+  try {
+    installed.clientRects = installClientRects(g);
+    statuses.clientRects = !policy.clientRects ? 'not-requested' : installed.clientRects ? 'installed' : 'unsupported';
+  } catch (_) { statuses.clientRects = 'failed'; }
 
   // Helper to cleanly override prototype getters with non-constructible native-code toString stealth.
   function overrideGetter(proto, prop, getterImpl) {
@@ -1040,13 +995,158 @@
     } catch (_) {}
   }
 
-  // WebGPU (navigator.gpu) coherent GPUAdapter.info spoofing so real Android Adreno/Mali/SwiftShader adapter is never leaked.
-  if (webglMode !== 'off' && g.GPU && g.GPU.prototype && typeof g.GPU.prototype.requestAdapter === 'function') {
+  // Keep these installers self-contained. The Blob worker preamble serializes the same functions.
+  function installUaData(win, cfg, getter, method) {
+    // Older saved configurations have no brand lists. Use the same destination order as Java.
+    if (!Array.isArray(cfg.uaBrands) || !Array.isArray(cfg.uaFullVersionList)) {
+      const full = String(cfg.chromiumVersion || '').trim(), first = full.split('.')[0];
+      const valid = /^\d+$/.test(first) && Number(first) <= 2147483647;
+      const major = valid ? Number(first) : 158;
+      const version = valid && full.includes('.') ? full : major + '.0.0.0';
+      const chars = ' (:-./);=?_', v = ['8', '99', '24'][major % 3];
+      const grease = 'Not' + chars[major % chars.length] + 'A' + chars[(major + 1) % chars.length] + 'Brand';
+      const order = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]][major % 6];
+      const list = (greased, real) => {
+        const out = [];
+        out[order[0]] = {brand: grease, version: greased};
+        out[order[1]] = {brand: 'Chromium', version: real};
+        out[order[2]] = {brand: 'Google Chrome', version: real};
+        return out;
+      };
+      cfg.uaBrands = list(v, String(major));
+      cfg.uaFullVersionList = list(v + '.0.0.0', version);
+    }
     try {
-      const origRequestAdapter = g.GPU.prototype.requestAdapter;
-      const gpuVendor = webglMode === 'realistic' ? String(policy.webgpuVendor || 'intel') : '';
-      const gpuArch = webglMode === 'realistic' ? String(policy.webgpuArchitecture || 'gen-12lp') : '';
-      const gpuDesc = webglMode === 'realistic' ? String(policy.webgpuDescription || policy.webglRenderer || '') : '';
+      const proto = win.NavigatorUAData && win.NavigatorUAData.prototype;
+      if (!proto || !cfg.osPlatform) return;
+      const copy = list => win.Array.from(list, b => Object.assign(new win.Object(), {brand: b.brand, version: b.version}));
+      const brands = copy(cfg.uaBrands);
+      brands.forEach(b => Object.freeze(b));
+      Object.freeze(brands);
+      const mobile = !cfg.desktop, platform = cfg.osPlatform;
+      const chromium = cfg.uaFullVersionList.find(b => b.brand === 'Chromium');
+      const low = () => Object.assign(new win.Object(), {brands, mobile, platform});
+      getter(proto, 'platform', () => platform);
+      getter(proto, 'mobile', () => mobile);
+      getter(proto, 'brands', () => brands);
+      if (typeof proto.toJSON === 'function') method(proto, 'toJSON', low);
+      const high = proto.getHighEntropyValues;
+      if (typeof high === 'function') method(proto, 'getHighEntropyValues', function () {
+        // Preserve native argument validation, promise rejection and Permissions Policy filtering.
+        return Reflect.apply(high, this, arguments).then(out => {
+          Object.assign(out, low());
+          if ('architecture' in out) out.architecture = cfg.architecture || (mobile ? 'arm' : 'x86');
+          if ('bitness' in out) out.bitness = cfg.bitness || '64';
+          if ('model' in out) out.model = cfg.deviceModel || '';
+          if ('platformVersion' in out) out.platformVersion = cfg.osPlatformVersion || '';
+          if ('uaFullVersion' in out) out.uaFullVersion = chromium?.version || cfg.chromiumVersion || '';
+          if ('fullVersionList' in out) out.fullVersionList = copy(cfg.uaFullVersionList);
+          if ('wow64' in out) out.wow64 = false;
+          if ('formFactors' in out) out.formFactors = win.Array.of(mobile ? 'Mobile' : 'Desktop');
+          return out;
+        });
+      });
+    } catch (_) {}
+  }
+
+  function installIntl(win, cfg, method, mask) {
+    const locale = cfg.locale, zone = cfg.timezone;
+    if (!locale && !zone) return;
+    const intl = win.Intl, DateCtor = win.Date, Format = intl && intl.DateTimeFormat;
+    if (!Format || !DateCtor) return;
+    function defaults(args, date) {
+      if (locale && (args[0] === undefined || (Array.isArray(args[0]) && !args[0].length))) args[0] = locale;
+      if (zone && date && args[1] !== null) {
+        const opts = args[1];
+        if (opts === undefined) args[1] = {timeZone: zone};
+        else {
+          // Let Intl read each option once in its usual order, with the original getter receiver.
+          const source = Object(opts);
+          args[1] = new Proxy({}, {get(_, key) {
+            const value = source[key];
+            return key === 'timeZone' && value === undefined ? zone : value;
+          }});
+        }
+      }
+      return args;
+    }
+    for (const name of ['DateTimeFormat', 'NumberFormat', 'Collator', 'RelativeTimeFormat',
+        'PluralRules', 'ListFormat', 'Segmenter', 'DisplayNames']) {
+      const ctor = intl[name], date = name === 'DateTimeFormat';
+      if (typeof ctor !== 'function' || (!date && !locale)) continue;
+      try {
+        const wrapped = new Proxy(ctor, {
+          apply(target, receiver, args) {
+            return Reflect.apply(target, receiver, defaults(args, date));
+          },
+          construct(target, args, newTarget) {
+            return Reflect.construct(target, defaults(args, date), newTarget);
+          }
+        });
+        mask(wrapped, name, ctor.length);
+        intl[name] = wrapped;
+        ctor.prototype.constructor = wrapped;
+      } catch (_) {}
+    }
+
+    const proto = DateCtor.prototype;
+    for (const key of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']) {
+      const original = proto[key];
+      try {
+        method(proto, key, function (...args) {
+          return Reflect.apply(original, this, defaults(args, true));
+        });
+      } catch (_) {}
+    }
+    if (!zone) return;
+
+    // CDP normally handles local time. Build a formatter lazily only for realms with a different zone.
+    let formatter, nativeZone, lastTime, lastParts;
+    const getTime = proto.getTime;
+    function parts(date) {
+      const time = Reflect.apply(getTime, date, []);
+      if (!Number.isFinite(time)) return null;
+      if (nativeZone === undefined) nativeZone = new Format().resolvedOptions().timeZone;
+      if (nativeZone === zone) return null;
+      if (time === lastTime) return lastParts;
+      if (!formatter) formatter = new Format('en-US-u-ca-gregory-nu-latn', {
+        timeZone: zone, hourCycle: 'h23', weekday: 'short', year: 'numeric', era: 'short',
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+        timeZoneName: 'long'
+      });
+      const p = {};
+      for (const {type, value} of formatter.formatToParts(time)) p[type] = value;
+      const year = p.era === 'BC' ? 1 - Number(p.year) : Number(p.year);
+      const wall = new DateCtor(0);
+      wall.setUTCFullYear(year, Number(p.month) - 1, Number(p.day));
+      wall.setUTCHours(Number(p.hour), Number(p.minute), Number(p.second));
+      const offset = Math.trunc((Math.floor(time / 1000) * 1000 - wall.getTime()) / 60000);
+      const pad = n => String(n).padStart(2, '0');
+      const gmt = (offset > 0 ? '-' : '+') + pad(Math.floor(Math.abs(offset) / 60)) + pad(Math.abs(offset) % 60);
+      const month = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(p.month) - 1];
+      const day = p.weekday + ' ' + month + ' ' + p.day + ' ' + (year < 0 ? '-' : '') + String(Math.abs(year)).padStart(4, '0');
+      const clock = p.hour + ':' + p.minute + ':' + p.second + ' GMT' + gmt + ' (' + p.timeZoneName + ')';
+      lastTime = time;
+      return lastParts = {getTimezoneOffset: offset, toDateString: day, toTimeString: clock, toString: day + ' ' + clock};
+    }
+    for (const key of ['getTimezoneOffset', 'toString', 'toDateString', 'toTimeString']) {
+      const original = proto[key];
+      try {
+        method(proto, key, function () {
+          const local = parts(this);
+          return local ? local[key] : Reflect.apply(original, this, arguments);
+        });
+      } catch (_) {}
+    }
+  }
+
+  function installWebGpu(win, cfg, mode, method, mask) {
+    if (mode === 'off' || !win.GPU || typeof win.GPU.prototype.requestAdapter !== 'function') return;
+    try {
+      const origRequestAdapter = win.GPU.prototype.requestAdapter;
+      const gpuVendor = mode === 'realistic' ? String(cfg.webgpuVendor || 'intel') : '';
+      const gpuArch = mode === 'realistic' ? String(cfg.webgpuArchitecture || '') : '';
+      const gpuDesc = mode === 'realistic' ? String(cfg.webgpuDescription || cfg.webglRenderer || '') : '';
       const fakeInfo = Object.freeze({
         vendor: gpuVendor,
         architecture: gpuArch,
@@ -1062,7 +1162,7 @@
               if (prop === 'info') return fakeInfo;
               if (prop === 'isFallbackAdapter') return false;
               if (prop === 'requestAdapterInfo') {
-                return maskNative(function requestAdapterInfo() { return Promise.resolve(fakeInfo); }, 'requestAdapterInfo', 0);
+                return mask(function requestAdapterInfo() { return win.Promise.resolve(fakeInfo); }, 'requestAdapterInfo', 0);
               }
               const val = Reflect.get(target, prop, target);
               return typeof val === 'function' ? val.bind(target) : val;
@@ -1071,11 +1171,15 @@
         } catch (_) { return adapter; }
       }
       function guardedRequestAdapter() {
-        return apply(origRequestAdapter, this, arguments).then(adapter => wrapAdapter(adapter));
+        return Reflect.apply(origRequestAdapter, this, arguments).then(adapter => wrapAdapter(adapter));
       }
-      replace(g.GPU.prototype, 'requestAdapter', guardedRequestAdapter);
+      method(win.GPU.prototype, 'requestAdapter', guardedRequestAdapter);
     } catch (_) {}
   }
+
+  installUaData(g, policy, overrideGetter, replace);
+  installIntl(g, policy, replace, maskNative);
+  installWebGpu(g, policy, webglMode, replace, maskNative);
 
   // Defer WebGPU / Battery probing until manual self-test (startLiveProbes) to keep page loads zero-overhead.
   function runDeferredHardwareProbes() {
@@ -1084,7 +1188,7 @@
       const uad = g.navigator && g.navigator.userAgentData;
       if (!cachedUaChHigh && uad && typeof uad.getHighEntropyValues === 'function') {
         asyncStarted = true;
-        uad.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness', 'uaFullVersion'])
+        uad.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness', 'uaFullVersion', 'fullVersionList'])
           .then(vals => { if (vals && typeof vals === 'object') cachedUaChHigh = vals; })
           .catch(() => {});
       }
@@ -1123,12 +1227,11 @@
   const webrtcMode = policy.webrtcMode || (policy.webrtc ? 'block' : 'proxy');
 
   // Blank / srcdoc / same-origin iframe Realm escape guard: patches child window on first contentWindow/contentDocument access.
-  const subRealmsPatched = new WeakSet();
+  const subRealmGuards = new WeakMap();
   function patchSubRealm(win) {
     if (!win || win === g || typeof win !== 'object') return;
     try {
-      if (subRealmsPatched.has(win) || win[marker]) return;
-      subRealmsPatched.add(win);
+      if (win[marker]) return;
       define(win, marker, {value: true, configurable: false, enumerable: false});
     } catch (_) { return; }
 
@@ -1150,6 +1253,15 @@
           define(win.Function.prototype, 'toString', Object.assign({}, cDesc, {value: cStealthToString}));
         }
       }
+
+      // WindowProxy survives navigation. Track the actual global's prototypes, not the proxy.
+      const guards = {};
+      if (win.document) subRealmGuards.set(win.document, guards);
+      try { guards.audio = installAudio(win); } catch (_) {}
+      try { guards.rects = installClientRects(win); } catch (_) {}
+      installUaData(win, policy, overrideGetter, replace);
+      installIntl(win, policy, replace, maskNative);
+      installWebGpu(win, policy, webglMode, replace, maskNative);
 
       // Navigator overrides in child realm
       const cNavProto = win.Navigator && win.Navigator.prototype;
@@ -1414,6 +1526,9 @@
       userAgent: String(policy.userAgent || ''),
       hardwareConcurrency: typeof policy.hardwareConcurrency === 'number' ? policy.hardwareConcurrency : 0,
       deviceMemory: typeof policy.deviceMemory === 'number' ? policy.deviceMemory : 0,
+      timezone: String(policy.timezone || ''),
+      uaBrands: policy.uaBrands,
+      uaFullVersionList: policy.uaFullVersionList,
       locale: String(policy.locale || ''),
       languages: Array.isArray(policy.languages) ? policy.languages : [],
       canvas: !!policy.canvas,
@@ -1425,7 +1540,7 @@
       webgpuDescription: String(policy.webgpuDescription || ''),
       webrtcMode: webrtcMode
     };
-    function workerBootstrap(cfg) {
+    function workerBootstrap(cfg, installUaData, installIntl, installWebGpu) {
       'use strict';
       const w = globalThis;
       const m = Symbol.for('local.pocketchat.workerFingerprint.v1');
@@ -1507,44 +1622,10 @@
           const frozenLangs = Object.freeze(cfg.languages.slice());
           og(navProto, 'languages', function getLanguages() { return frozenLangs; });
         }
-        try {
-          const uadProto = w.NavigatorUAData && w.NavigatorUAData.prototype;
-          if (uadProto && cfg.osPlatform) {
-            const major = (cfg.chromiumVersion || '158').split('.')[0];
-            const brands = Object.freeze([
-              Object.freeze({brand: 'Chromium', version: major}),
-              Object.freeze({brand: 'Not;A=Brand', version: '24'}),
-              Object.freeze({brand: 'Google Chrome', version: major})
-            ]);
-            const fullBrands = Object.freeze([
-              Object.freeze({brand: 'Chromium', version: cfg.chromiumVersion || (major + '.0.0.0')}),
-              Object.freeze({brand: 'Not;A=Brand', version: '24.0.0.0'}),
-              Object.freeze({brand: 'Google Chrome', version: cfg.chromiumVersion || (major + '.0.0.0')})
-            ]);
-            og(uadProto, 'platform', function getPlatform() { return cfg.osPlatform; });
-            og(uadProto, 'mobile', function getMobile() { return !cfg.desktop; });
-            og(uadProto, 'brands', function getBrands() { return brands; });
-            if (typeof uadProto.getHighEntropyValues === 'function') {
-              rep(uadProto, 'getHighEntropyValues', function getHighEntropyValues(hints) {
-                const out = {brands: brands, mobile: !cfg.desktop, platform: cfg.osPlatform};
-                const list = Array.isArray(hints) ? hints : [];
-                for (let i = 0; i < list.length; i++) {
-                  const k = String(list[i]);
-                  if (k === 'architecture') out.architecture = cfg.architecture || (cfg.desktop ? 'x86' : 'arm');
-                  else if (k === 'bitness') out.bitness = cfg.bitness || '64';
-                  else if (k === 'model') out.model = cfg.deviceModel || '';
-                  else if (k === 'platformVersion') out.platformVersion = cfg.osPlatformVersion || '';
-                  else if (k === 'uaFullVersion') out.uaFullVersion = cfg.chromiumVersion || '';
-                  else if (k === 'fullVersionList') out.fullVersionList = fullBrands;
-                  else if (k === 'wow64') out.wow64 = false;
-                  else if (k === 'formFactors') out.formFactors = [cfg.desktop ? 'Desktop' : 'Mobile'];
-                }
-                return Promise.resolve(out);
-              });
-            }
-          }
-        } catch (_) {}
       }
+      installUaData(w, cfg, og, rep);
+      installIntl(w, cfg, rep, mn);
+      installWebGpu(w, cfg, cfg.webglMode, rep, mn);
       if (cfg.desktop && w.NetworkInformation && w.NetworkInformation.prototype) {
         og(w.NetworkInformation.prototype, 'effectiveType', function getEffectiveType() { return '4g'; });
         og(w.NetworkInformation.prototype, 'rtt', function getRtt() { return 50; });
@@ -1643,34 +1724,6 @@
             });
           }
         }
-        if (w.GPU && w.GPU.prototype && typeof w.GPU.prototype.requestAdapter === 'function') {
-          try {
-            const oReq = w.GPU.prototype.requestAdapter;
-            const fInfo = Object.freeze({
-              vendor: realistic ? (cfg.webgpuVendor || 'intel') : '',
-              architecture: realistic ? (cfg.webgpuArchitecture || 'gen-12lp') : '',
-              device: '',
-              description: realistic ? (cfg.webgpuDescription || cfg.webglRenderer || '') : '',
-              isFallbackAdapter: false
-            });
-            rep(w.GPU.prototype, 'requestAdapter', function requestAdapter() {
-              return app(oReq, this, arguments).then(ad => {
-                if (!ad || typeof ad !== 'object') return ad;
-                try {
-                  return new Proxy(ad, {
-                    get(t, prop) {
-                      if (prop === 'info') return fInfo;
-                      if (prop === 'isFallbackAdapter') return false;
-                      if (prop === 'requestAdapterInfo') return mn(function requestAdapterInfo() { return Promise.resolve(fInfo); }, 'requestAdapterInfo', 0);
-                      const v = Reflect.get(t, prop, t);
-                      return typeof v === 'function' ? v.bind(t) : v;
-                    }
-                  });
-                } catch (_) { return ad; }
-              });
-            });
-          } catch (_) {}
-        }
       }
       if (cfg.webrtcMode === 'block') {
         for (const n of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
@@ -1683,7 +1736,9 @@
       }
       try { def(w, m, {value: true, configurable: false, enumerable: false}); } catch (_) {}
     }
-    cachedWorkerPreamble = '(' + origFnToString.call(workerBootstrap) + ')(' + JSON.stringify(workerCfg) + ');';
+    const installers = [installUaData, installIntl, installWebGpu].map(fn => origFnToString.call(fn));
+    cachedWorkerPreamble = '(' + origFnToString.call(workerBootstrap) + ')('
+        + JSON.stringify(workerCfg) + ',' + installers.join(',') + ');';
     return cachedWorkerPreamble;
   }
 
@@ -1746,9 +1801,51 @@
 
   const workerProxyInstalled = workerMode === 'allow' ? installWorkerProxy(g) : false;
 
+  function sameBrands(actual, expected) {
+    return Array.isArray(actual) && Array.isArray(expected) && actual.length === expected.length
+        && actual.every((b, i) => b.brand === expected[i].brand && b.version === expected[i].version);
+  }
+
+  function offsetMatchesString(date) {
+    try {
+      const match = /\bGMT([+-])(\d\d)(\d\d)\b/.exec(date.toString());
+      return !!match && date.getTimezoneOffset() === (match[1] === '-' ? 1 : -1) * (+match[2] * 60 + +match[3]);
+    } catch (_) { return false; }
+  }
+
+  async function workerProbe(offsetMatchesString) {
+    try {
+      let glRenderer = '', glChecked = false;
+      try {
+        if (typeof OffscreenCanvas === 'function') {
+          const canvas = new OffscreenCanvas(1, 1);
+          const gl = canvas.getContext('webgl') || canvas.getContext('webgl2');
+          if (gl) {
+            glChecked = true;
+            glRenderer = String(gl.getParameter(37446) || '');
+            gl.getExtension('WEBGL_lose_context')?.loseContext();
+          }
+        }
+      } catch (_) {}
+      const getter = Object.getOwnPropertyDescriptor(WorkerNavigator.prototype, 'platform')?.get;
+      const uad = navigator.userAgentData;
+      const high = uad && await uad.getHighEntropyValues(['fullVersionList']);
+      const date = new Date(), options = Intl.DateTimeFormat().resolvedOptions();
+      self.postMessage({
+        platform: String(navigator.platform || ''), cores: navigator.hardwareConcurrency || 0,
+        mem: navigator.deviceMemory || 0, lang: String(navigator.language || ''),
+        webdriver: !!navigator.webdriver, glChecked, glRenderer,
+        toStringOk: !!getter && Function.prototype.toString.call(getter).includes('[native code]'),
+        timezone: options.timeZone, intlLocale: options.locale, instant: date.getTime(),
+        offset: date.getTimezoneOffset(), offsetOk: offsetMatchesString(date),
+        brands: uad?.brands, fullVersionList: high?.fullVersionList
+      });
+    } catch (e) { self.postMessage({err: String(e && e.message || e)}); }
+  }
+
   // On-demand Worker parity probe (invoked ONLY from startLiveProbes during manual self-test, never at document-start).
   function runDeferredWorkerProbe() {
-    if (cachedWorkerChecked) return false;
+    if (cachedWorkerChecked || workerProbePending) return false;
     if (workerMode === 'restrict') {
       cachedWorkerChecked = true;
       cachedWorkerOk = true;
@@ -1759,17 +1856,19 @@
     if (!(workerProxyInstalled && typeof g.Worker === 'function' && NativeBlob && typeof NativeCreateObjectURL === 'function')) {
       return false;
     }
+    let probeUrl, probeW;
+    function releaseProbe() {
+      workerProbePending = false;
+      try { if (probeW) probeW.terminate(); } catch (_) {}
+      if (probeUrl && typeof NativeRevokeObjectURL === 'function') {
+        try { apply(NativeRevokeObjectURL, NativeURL, [probeUrl]); } catch (_) {}
+      }
+    }
     try {
-      const probeSrc = 'try{'
-        + 'var glR="",glOk=false;'
-        + 'try{if(typeof OffscreenCanvas==="function"){var oc=new OffscreenCanvas(1,1);var gl=oc.getContext("webgl")||oc.getContext("webgl2");'
-        + 'if(gl){glOk=true;glR=String(gl.getParameter(37446)||"");var l=gl.getExtension("WEBGL_lose_context");if(l)l.loseContext();}}}catch(_){}'
-        + 'var ts="";try{var d=Object.getOwnPropertyDescriptor(WorkerNavigator.prototype,"platform");ts=d&&d.get?Function.prototype.toString.call(d.get):"";}catch(_){}'
-        + 'self.postMessage({platform:String(navigator.platform||""),cores:navigator.hardwareConcurrency||0,mem:navigator.deviceMemory||0,'
-        + 'lang:String(navigator.language||""),webdriver:!!navigator.webdriver,glChecked:glOk,glRenderer:glR,toStringOk:ts.indexOf("[native code]")>=0});'
-        + '}catch(e){self.postMessage({err:String(e&&e.message||e)});}';
-      const probeUrl = apply(NativeCreateObjectURL, NativeURL, [new NativeBlob([probeSrc], {type: 'application/javascript'})]);
-      const probeW = new g.Worker(probeUrl);
+      const probeSrc = '(' + origFnToString.call(workerProbe) + ')(' + origFnToString.call(offsetMatchesString) + ');';
+      probeUrl = apply(NativeCreateObjectURL, NativeURL, [new NativeBlob([probeSrc], {type: 'application/javascript'})]);
+      probeW = new g.Worker(probeUrl);
+      workerProbePending = true;
       let settled = false;
       const finishProbe = (ok, status, sample) => {
         if (settled) return;
@@ -1778,14 +1877,12 @@
         cachedWorkerOk = ok;
         cachedWorkerStatus = status;
         cachedWorkerSample = sample;
-        try { probeW.terminate(); } catch (_) {}
-        if (typeof NativeRevokeObjectURL === 'function') {
-          try { apply(NativeRevokeObjectURL, NativeURL, [probeUrl]); } catch (_) {}
-        }
+        g.clearTimeout(probeTimer);
+        releaseProbe();
       };
       const probeTimer = g.setTimeout(() => finishProbe(false, 'timeout', 'Worker 探测超时，未完成主线程一致性核验'), 1100);
       probeW.onmessage = ev => {
-        g.clearTimeout(probeTimer);
+        if (settled) return;
         const d = ev && ev.data;
         if (!d || typeof d !== 'object' || d.err) {
           finishProbe(false, 'probe-error', 'Worker 探针执行异常，未完成一致性核验');
@@ -1797,18 +1894,25 @@
         const wdMatch = !d.webdriver;
         const glMatch = !d.glChecked || webglMode !== 'realistic' || !policy.webglRenderer || d.glRenderer === policy.webglRenderer;
         const tsMatch = !!d.toStringOk;
-        const allOk = platMatch && coresMatch && langMatch && wdMatch && glMatch && tsMatch;
+        const local = Intl.DateTimeFormat().resolvedOptions(), date = new Date(d.instant);
+        workerTimezoneOk = d.timezone === local.timeZone && d.offset === date.getTimezoneOffset()
+            && d.offsetOk && offsetMatchesString(date);
+        const uad = g.navigator && g.navigator.userAgentData;
+        workerGreaseOk = !uad && !d.brands ? null : !!uad && sameBrands(d.brands, uad.brands)
+            && sameBrands(d.brands, policy.uaBrands) && sameBrands(d.fullVersionList, policy.uaFullVersionList);
+        const allOk = platMatch && coresMatch && langMatch && wdMatch && glMatch && tsMatch
+            && workerTimezoneOk && workerGreaseOk !== false && d.intlLocale === local.locale;
         const sample = (d.platform || '?') + ' · ' + (d.cores || 0) + '核 · ' + (d.lang || '?')
           + (d.glChecked ? (glMatch ? ' · WebGL ✓' : ' · WebGL(!)') : '')
+          + (workerTimezoneOk ? ' · TZ ✓' : ' · TZ(!)')
+          + (workerGreaseOk === null ? '' : workerGreaseOk ? ' · UA-CH ✓' : ' · UA-CH(!)')
           + (tsMatch ? ' · native ✓' : ' · toString(!)');
         finishProbe(allOk, allOk ? 'aligned' : 'mismatch', sample);
       };
-      probeW.onerror = () => {
-        g.clearTimeout(probeTimer);
-        finishProbe(false, 'csp-blocked', '页面 CSP 或沙箱阻止 Blob Worker，未完成核验');
-      };
+      probeW.onerror = () => finishProbe(false, 'csp-blocked', '页面 CSP 或沙箱阻止 Blob Worker，未完成核验');
       return true;
     } catch (err) {
+      releaseProbe();
       const msg = String(err && (err.name || err.message || err) || '');
       const isCsp = /SecurityError|Content Security Policy|CSP/i.test(msg);
       cachedWorkerChecked = true;
@@ -2020,6 +2124,36 @@
     return startedAsync ? 'async' : 'sync';
   }
 
+  // If document-start ran in the child first, only that realm holds its installed method
+  // references. Check its outputs directly without recursively calling its full observation.
+  function frameAudioMatches(win) {
+    try {
+      const buffer = new win.AudioBuffer({length: 64, numberOfChannels: 1, sampleRate: 48000});
+      const copy = new win.Float32Array(64);
+      buffer.copyFromChannel(copy, 0);
+      const {sample, delta} = audioDelta(64, 48000, 0);
+      return copy[sample] === Math.fround(delta) && !different(copy, buffer.getChannelData(0));
+    } catch (_) { return false; }
+  }
+
+  function frameRectsMatch(win) {
+    let box;
+    try {
+      const doc = win.document;
+      box = doc.createElement('div');
+      box.style.cssText = 'position:fixed;left:0;top:0;width:20px;height:10px;';
+      doc.body.appendChild(box);
+      const range = doc.createRange();
+      range.selectNode(box);
+      return [box, range].every(target => {
+        const rect = target.getBoundingClientRect(), first = target.getClientRects()[0];
+        return first && first.x === rect.x && first.y === rect.y
+            && rect.width === 20 + rectNoiseX && rect.height === 10 + rectNoiseY;
+      });
+    } catch (_) { return false; }
+    finally { if (box && box.parentNode) box.parentNode.removeChild(box); }
+  }
+
   function observation() {
     const fields = {};
     for (const field of ['canvas', 'webgl', 'audio', 'webrtc', 'stealth', 'offscreenCanvas', 'clientRects']) {
@@ -2089,14 +2223,14 @@
     }
     if (statuses.audio === 'installed' && installed.audio) {
       try {
+        const {Audio, nativeCopy, nativeChannelData} = installed.audio;
         const buffer = new Audio({length: 64, numberOfChannels: 1, sampleRate: 48000});
         const raw = apply(nativeChannelData, buffer, [0]); raw.fill(0.125);
         const baseline = new Float32Array(64), observedCopy = new Float32Array(64);
         apply(nativeCopy, buffer, [baseline, 0]);
         buffer.copyFromChannel(observedCopy, 0);
         const observedLive = buffer.getChannelData(0);
-        if (Audio.prototype.copyFromChannel === installed.audio.copiedAudio
-            && Audio.prototype.getChannelData === installed.audio.guardedChannelData
+        if (installed.audio.intact()
             && different(baseline, observedCopy)
             && different(baseline, observedLive)) {
           fields.audio.state = 'page-observed';
@@ -2105,7 +2239,7 @@
     }
     if (statuses.clientRects === 'installed' && installed.clientRects) {
       try {
-        if (g.Element.prototype.getBoundingClientRect === installed.clientRects.guardedBoundingRect) {
+        if (installed.clientRects.intact()) {
           fields.clientRects.state = 'page-observed';
         }
       } catch (_) {}
@@ -2197,6 +2331,7 @@
     const measureTextOk = !!(installed.measureText && g.TextMetrics && g.TextMetrics.prototype
         && descriptor(g.TextMetrics.prototype, 'width')?.get === installed.measureText);
     // Live blank-iframe Realm escape self-test (verifies contentWindow cannot leak real Android touch/screen/GPU).
+    let iframeUaChOk = null, iframeAudioOk = null, iframeClientRectsOk = null;
     let iframeGuardChecked = false, iframeGuardOk = false, iframeSample = '';
     if (iframeHookInstalled && g.document && typeof g.document.createElement === 'function') {
       let probeFrame = null;
@@ -2231,7 +2366,21 @@
             const screenMatch = !policy.desktop || (cSw >= 1024 && cSw > cSh);
             const fineMatch = !policy.desktop || cFine;
             const platMatch = !policy.jsPlatform || cPlat === policy.jsPlatform;
-            iframeGuardOk = touchMatch && screenMatch && fineMatch && platMatch && cGlOk;
+            const uad = cw.navigator && cw.navigator.userAgentData;
+            if (uaChAvailable || uad) {
+              iframeUaChOk = !!uad && uaChAvailable && sameBrands(uad.brands, policy.uaBrands)
+                  && sameBrands(uad.toJSON().brands, g.navigator.userAgentData.brands)
+                  && uad.platform === uaChPlatform && uad.mobile === uaChMobile;
+            }
+            const guards = subRealmGuards.get(cw.document);
+            if (policy.audio && (g.AudioBuffer || cw.AudioBuffer)) {
+              iframeAudioOk = guards ? !!guards.audio && guards.audio.intact() : frameAudioMatches(cw);
+            }
+            if (policy.clientRects && (g.Element || cw.Element)) {
+              iframeClientRectsOk = guards ? !!guards.rects && guards.rects.intact() && guards.rects.rangeOk : frameRectsMatch(cw);
+            }
+            iframeGuardOk = touchMatch && screenMatch && fineMatch && platMatch && cGlOk
+                && iframeUaChOk !== false && iframeAudioOk !== false && iframeClientRectsOk !== false;
             iframeSample = (cPlat ? (cPlat + ' · ') : '') + 'touch=' + cTouch + ' · ' + cSw + '×' + cSh
                 + (policy.desktop ? (cFine ? ' · fine' : ' · coarse(!)') : '') + (cGlOk ? ' · WebGL ✓' : ' · WebGL(!)');
           }
@@ -2254,6 +2403,8 @@
       uaChMobile: uaChMobile,
       timezone: observedTz,
       tzOffsetMinutes: tzOffsetMinutes,
+      dateOffsetOk: offsetMatchesString(new Date()),
+      uaChFullVersionListOk: cachedUaChHigh ? sameBrands(cachedUaChHigh.fullVersionList, policy.uaFullVersionList) : null,
       intlLocale: observedIntlLocale,
       intlCalendar: observedIntlCalendar,
       locale: observedLocale,
@@ -2282,9 +2433,11 @@
       batteryChecked: cachedBatteryChecked,
       rangeClientRectsOk: rangeClientRectsOk,
       measureTextOk: measureTextOk,
+      iframeUaChOk, iframeAudioOk, iframeClientRectsOk,
       iframeGuardChecked: iframeGuardChecked,
       iframeGuardOk: iframeGuardOk,
       iframeSample: iframeSample,
+      workerTimezoneOk, workerGreaseOk,
       workerGuardChecked: cachedWorkerChecked,
       workerGuardOk: cachedWorkerOk,
       workerGuardStatus: cachedWorkerStatus,
