@@ -1,16 +1,16 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.9.9（195）
+## 最新正式版 5.0.0（196）
 
-本次 Stage 2 极致轻量化版本在不削减任何功能与图标的前提下，将正式安装包体积直降约 82.2 MiB（-35.4%，ARM64 从 232.4 MiB 降至 150.5 MiB）：包含 SF Symbols 图标库按需传递闭包裁剪（71.2 → 1.44 MiB，0 缺失）、剔除误打包的桌面端 iroh 动态库（-11.04 MiB）以及 Rust 核心库 libpocket_core.so 深度瘦身（ARM64 -38.3%，保持 191/31/23 ABI 与 SQLite 性能零回退）。
+指纹防关联 2.0 升级：官方 Chromium 11 字符动态 GREASE 全链路贯通、空白 iframe 与 Worker 跨 Realm 泄漏封堵、pocket-core Chrome 158 升级及 R8 深度审计。
 
 沿用原正式版签名，可直接覆盖安装，原有八个本机浏览器槽位、网页会话、网络配置与下载记录均保持保留。大多数 Android 手机请选择 ARM64，x86_64 设备请手动下载对应版本。应用内更新通道继续提供 ARM64 安装包。
 
-- [下载 4.9.9 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/PocketChat-4.9.9-chromium-arm64.apk)
-- [下载 4.9.9 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/PocketChat-4.9.9-chromium-x86_64.apk)
-- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/SHA256SUMS.txt)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.9-chromium)
-- [4.9.9 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.9-chromium)
+- [下载 5.0.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.0-chromium/PocketChat-5.0.0-chromium-arm64.apk)
+- [下载 5.0.0 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.0-chromium/PocketChat-5.0.0-chromium-x86_64.apk)
+- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.0-chromium/SHA256SUMS.txt)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v5.0.0-chromium)
+- [5.0.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v5.0.0-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 ---
