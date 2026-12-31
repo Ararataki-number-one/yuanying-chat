@@ -1,19 +1,33 @@
 {
-    "schema":  1,
-    "package":  "local.pocketchat",
-    "version":  "4.9.9",
-    "versionCode":  195,
-    "abi":  "arm64-v8a",
-    "minSdk":  31,
-    "bytes":  157827830,
-    "sha256":  "88e0098485b488a903d9a0201d2305cfb22d781f0bba29709537c7a3a9251ec6",
-    "signerSha256":  "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-    "downloadUrl":  "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/PocketChat-4.9.9-chromium-arm64.apk",
-    "notes":  "# PocketChat 4.9.9-chromium (versionCode 195)\n\n本次更新专注极致轻量化，在不削减任何功能、图标与运行时能力的前提下，将安装包体积直降约 82.2 MiB（-35.4%）。\n\n- **SF Symbols 图标库按需无损裁剪**：基于静态源码、9 个内置插件、动态图标清单及 Glasmio 运行时字节码常量池，自动计算含 RTL 与系统变体的完整传递闭包，将 73 分片（71.18 MiB）无损精简为单分片 1.44 MiB（220 个规范图标、0 缺失、零精度重编码）。\n- **剔除误打入安卓包的桌面端动态库**：通过 Gradle 资源排除规则移除 `win32`/`darwin`/`linux` 桌面端 `iroh_ffi` 库与冗余调试资源，减少约 11.04 MiB 安装包占用并彻底清零第三方桌面构建路径。\n- **Rust 核心库 `libpocket_core.so` 深度瘦身**：在保留 `panic = \"unwind\"` 异常边界、191/191 冻结导出、31/31 UniFFI 校验和、23/23 Direct JNI、16 KiB ELF 对齐与 `rusqlite` `opt-level = 3` 性能的前提下，启用 `opt-level = \"s\"` + Fat LTO + `strip = \"symbols\"`，ARM64 体积下降 38.3%（11.43 → 7.06 MiB），x86_64 下降 33.7%（11.18 → 7.42 MiB）。\n- 全部核心功能（包括手机独立晚点名、跨端互联、AI 额度、加密云同步与 8 槽多环境浏览器）与 Release Lint（0 错误、0 警告）均完整通过验收。\n",
-    "notesRole":  "user",
-    "sourceCommit":  "958d293399f59cdb9ad0b68f34a7271564505fee",
-    "channel":  "stable",
-    "candidateNumber":  0,
-    "releaseTag":  "v4.9.9-chromium",
-    "publishedAt":  "2026-12-31T08:44:38Z"
+  "schema": 1,
+  "package": "local.pocketchat",
+  "version": "4.9.9",
+  "versionCode": 195,
+  "abi": "arm64-v8a",
+  "minSdk": 31,
+  "bytes": 157827830,
+  "sha256": "88e0098485b488a903d9a0201d2305cfb22d781f0bba29709537c7a3a9251ec6",
+  "signerSha256": "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
+  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/PocketChat-4.9.9-chromium-arm64.apk",
+  "notes": "# PocketChat 4.9.9-chromium (versionCode 195)\n\n本次更新专注极致轻量化，在不削减任何功能、图标与运行时能力的前提下，将安装包体积直降约 82.2 MiB（-35.4%）。\n\n- **SF Symbols 图标库按需无损裁剪**：基于静态源码、9 个内置插件、动态图标清单及 Glasmio 运行时字节码常量池，自动计算含 RTL 与系统变体的完整传递闭包，将 73 分片（71.18 MiB）无损精简为单分片 1.44 MiB（220 个规范图标、0 缺失、零精度重编码）。\n- **剔除误打入安卓包的桌面端动态库**：通过 Gradle 资源排除规则移除 `win32`/`darwin`/`linux` 桌面端 `iroh_ffi` 库与冗余调试资源，减少约 11.04 MiB 安装包占用并彻底清零第三方桌面构建路径。\n- **Rust 核心库 `libpocket_core.so` 深度瘦身**：在保留 `panic = \"unwind\"` 异常边界、191/191 冻结导出、31/31 UniFFI 校验和、23/23 Direct JNI、16 KiB ELF 对齐与 `rusqlite` `opt-level = 3` 性能的前提下，启用 `opt-level = \"s\"` + Fat LTO + `strip = \"symbols\"`，ARM64 体积下降 38.3%（11.43 → 7.06 MiB），x86_64 下降 33.7%（11.18 → 7.42 MiB）。\n- 全部核心功能（包括手机独立晚点名、跨端互联、AI 额度、加密云同步与 8 槽多环境浏览器）与 Release Lint（0 错误、0 警告）均完整通过验收。\n",
+  "notesRole": "user",
+  "sourceCommit": "958d293399f59cdb9ad0b68f34a7271564505fee",
+  "channel": "stable",
+  "candidateNumber": 0,
+  "releaseTag": "v4.9.9-chromium",
+  "publishedAt": "2026-12-31T08:44:38Z",
+  "artifacts": [
+    {
+      "abi": "arm64-v8a",
+      "bytes": 157827830,
+      "sha256": "88e0098485b488a903d9a0201d2305cfb22d781f0bba29709537c7a3a9251ec6",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/PocketChat-4.9.9-chromium-arm64.apk"
+    },
+    {
+      "abi": "x86_64",
+      "bytes": 170091233,
+      "sha256": "f1f3d78449d32a2c221bbfeb8b807bfce23b4bf70649df27b6856698823b27dc",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/PocketChat-4.9.9-chromium-x86_64.apk"
+    }
+  ]
 }
