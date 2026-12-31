@@ -1,194 +1,98 @@
 #!/usr/bin/env python3
-"""Check Compose SF Symbols against actual Glasmio SFCompose payloads, offline."""
-import argparse
-import gzip
-import hashlib
-import io
-import json
-import os
-import re
-import zipfile
-import xml.etree.ElementTree as ET
+"""Offline four-way APK gate. Rebuild from pinned inputs before comparing."""
 from pathlib import Path
+import runpy
+import re
+import struct
+import subprocess
+import zipfile
 
-ROOT = Path(__file__).resolve().parents[1]
-ASSETS = 'assets/glasmio/sfcompose/'
-# Checked against SfSymbol.<clinit> in the 0.1.7 icons AAR. An unreviewed enum fails closed.
-ENUM = {
-    'Safari': 'safari', 'SafariFilled': 'safari.fill', 'Sparkles': 'sparkles',
-    'SquareStack': 'square.stack', 'SquareStackFilled': 'square.stack.fill', 'Layers': 'square.3.layers.3d',
-    'RadioWaves': 'dot.radiowaves.left.and.right', 'Download': 'arrow.down.circle',
-    'DownloadFilled': 'arrow.down.circle.fill', 'Search': 'magnifyingglass',
-    'Gearshape': 'gearshape', 'Settings': 'gear',
-}
-# Single-word string choices passed through local functions (the rest contain a dot).
-CHOICES = {'bookmark', 'clock', 'externaldrive', 'safari', 'globe', 'sparkles', 'checkmark', 'document', 'circle',
-           'link', 'folder', 'qrcode', 'trash', 'plus', 'network', 'ellipsis', 'command', 'xmark', 'desktopcomputer', 'touchid',
-           'house', 'magnifyingglass', 'shield', 'gearshape', 'translate', 'key', 'star', 'checklist', 'cpu', 'shuffle', 'eye'}
-
-
-def required():
-    files = sorted((ROOT / 'app/src/main/kotlin').rglob('*.kt'))
-    kotlin = '\n'.join(p.read_text(encoding='utf-8') for p in files)
-    java = sorted((ROOT / 'app/src/main/java').rglob('*.java'))
-    src = kotlin + '\n' + '\n'.join(p.read_text(encoding='utf-8') for p in java)
-    literals = set(re.findall(r'"([a-z0-9]+(?:\.[a-z0-9]+)*)"', kotlin))
-    # Include variable-based icon branches. The two exceptions are stable menu IDs.
-    names = {s for s in literals if '.' in s or s in CHOICES} - {'network.add', 'network.more'}
-    # Android package identifiers in <queries> are also dotted strings. Explicit icon calls
-    # below still take precedence, and bundled plugin glyphs must resolve independently.
-    manifest = ET.parse(ROOT / 'app/src/main/AndroidManifest.xml')
-    names.difference_update(node.get('{http://schemas.android.com/apk/res/android}name')
-                            for node in manifest.findall('./queries/package'))
-    for plugin in (ROOT / 'app/src/main/assets/plugins-mirror').glob('*.pcplugin'):
-        names.add(json.loads(plugin.read_text(encoding='utf-8'))['iconSymbol'])
-    names.update(re.findall(r'(?:SfIcon\(|systemName\s*=\s*|headerIcon\(|SettingIcon\(|Tool\(|ExtensionSlot\(|Entry\()\s*"([^"]+)"', src))
-    names.update(ENUM[key] for key in re.findall(r'\bSfSymbol\.(\w+)', src))
-    if not files or not names:
-        raise ValueError('No Compose icon usages found')
-    return names
+shared = runpy.run_path(str(Path(__file__).with_name('prune-glasmio-icons.py')))
+check, ROOT, PREFIX = (shared[k] for k in ('check', 'ROOT', 'PREFIX'))
+EXPECTED = {f'app-{abi}-{mode}.apk': abi for abi in ('arm64-v8a', 'x86_64')
+            for mode in ('debug', 'release-unsigned')}
+BAD = re.compile(r'^(?:(?:win32|darwin|linux|freebsd|openbsd|sunos|aix)-[^/]+/|google/protobuf/|DebugProbesKt\.bin$)')
+MARKERS = [x.encode(enc) for enc in ('utf-8', 'utf-16le', 'utf-16be')
+           for x in ('C:' + chr(92) + 'Users' + chr(92), 'C:' + '/Users/',
+                     'roxy-rust-' + 'github', 'runner' + 'admin', '/' + 'Users/')]
 
 
-def class_strings(data):
-    """Resolve CONSTANT_String entries, including the SfSymbolCatalog initializer."""
-    if data[:4] != b'\xca\xfe\xba\xbe':
-        raise ValueError("Not a class file")
-    utf, strings = {}, []
-    i, pos = 1, 10
-    while i < int.from_bytes(data[8:10], 'big'):
-        tag = data[pos]
-        pos += 1
-        if tag == 1:
-            size = int.from_bytes(data[pos:pos + 2], 'big')
-            pos += 2
-            utf[i] = data[pos:pos + size].decode('utf8', 'replace')
-            pos += size
-        else:
-            if tag == 8:
-                strings.append(int.from_bytes(data[pos:pos + 2], 'big'))
-            if tag in (5, 6):
-                i += 1
-            pos += {3: 4, 4: 4, 5: 8, 6: 8, 7: 2, 8: 2, 9: 4, 10: 4, 11: 4,
-                    12: 4, 15: 3, 16: 2, 17: 4, 18: 4, 19: 2, 20: 2}[tag]
-        i += 1
-    return {utf[n] for n in strings}
+def privacy(stream, name):
+    tail = b''
+    while chunk := stream.read(1024 * 1024):
+        data = tail + chunk
+        check(not any(x in data for x in MARKERS), f'privacy marker in {name}')
+        tail = data[-128:]
 
 
-def libraries(home):
-    base = home / 'caches/modules-2/files-2.1/io.github.neoruaa.glasmio'
-    aars = {}
-    for module in ('ui', 'scaffold', 'preference', 'glass', 'core', 'icons'):
-        hits = list(base.glob(f'glasmio-{module}/0.1.7/*/glasmio-{module}-0.1.7.aar'))
-        if len(hits) != 1:
-            raise ValueError(f'Expected one cached {module} 0.1.7 AAR in {base}')
-        aars[module] = hits[0]
-    return aars
+def elf(stream, name, abi):
+    head = stream.read(64)
+    check(head[:6] == b'\x7fELF\x02\x01' and struct.unpack_from('<HH', head, 16) ==
+          (3, 183 if abi == 'arm64-v8a' else 62), 'bad ELF ' + name)
+    off = struct.unpack_from('<Q', head, 32)[0]
+    size, count = struct.unpack_from('<HH', head, 54)
+    check(size == 56 and 0 < count < 4096, name)
+    stream.seek(off)
+    loads = 0
+    for _ in range(count):
+        kind, flags, offset, va, _, _, _, align = struct.unpack('<II6Q', stream.read(size))
+        if kind == 1:
+            loads += 1
+            check(align >= 16384 and align & (align-1) == 0 and (offset-va) % align == 0
+                  and flags & 3 != 3, 'bad LOAD ' + name)
+            if name.endswith('/libpocket_core.so'):
+                check(align == 16384, name)
+    check(loads == 4 if name.endswith('/libpocket_core.so') else loads > 0, name)
 
 
-def catalog(archive):
-    lines = gzip.decompress(archive.read(ASSETS + 'names.sfc')).decode().splitlines()
-    return {line.split('\t')[0]: line.split('\t')[-1] for line in lines}
+def audit(z, abi, release):
+    names = {i.filename for i in z.infolist() if not i.is_dir()}
+    check(not any(BAD.match(n) for n in names), 'desktop resources remain')
+    check(any(n.startswith('assets/licenses/') for n in names), 'licenses missing')
+    check(z.getinfo('assets/Mihomo-GPL-3.0.txt').file_size > 0, 'missing GPL')
+    libs = {n for n in names if n.startswith('lib/') and n.endswith('.so')}
+    prefix = 'lib/' + abi + '/'
+    check(all(n.startswith(prefix) for n in libs), 'mixed ABI')
+    for lib in ('iroh_ffi', 'jnidispatch', 'pocket_core', 'mihomo', 'cef'):
+        check(prefix + 'lib' + lib + '.so' in libs, 'missing ' + lib)
+    for n in sorted(libs):
+        with z.open(n) as stream:
+            elf(stream, n, abi)
+        if n.endswith(('/libpocket_core.so', '/libmihomo.so')):
+            check(z.read(n) == (ROOT / 'app/src/main/jniLibs' / abi / Path(n).name).read_bytes(), n)
+    if release:
+        for suffix, magic in (('prof', b'pro\0'), ('profm', b'prm\0')):
+            data = z.read('assets/dexopt/baseline.' + suffix)
+            check(len(data) > 8 and data.startswith(magic), suffix)
+    for n in sorted(names):
+        with z.open(n) as stream:
+            privacy(stream, n)
 
 
-def references(aars, aliases):
-    internal = set()
-    for module, path in aars.items():
-        with zipfile.ZipFile(path) as archive, zipfile.ZipFile(io.BytesIO(archive.read('classes.jar'))) as jar:
-            hits = set()
-            for entry in jar.namelist():
-                if entry.endswith('.class'):
-                    hits.update(class_strings(jar.read(entry)) & aliases.keys())
-            internal.update(hits)
-            print(f'{module}: {len(hits)} catalog-matching string constants')
-    return internal
-
-
-def verify(archive, app, internal, aliases):
-    # Verify all dynamic names, not just literals found in either codebase.
-    names = set(aliases.values())
-    missing = (app | internal) - aliases.keys()
-    if missing:
-        raise ValueError(f'Unknown symbol names: {sorted(missing)}')
-    header, *records = gzip.decompress(archive.read(ASSETS + 'index.sfc')).decode().splitlines()
-    if header != 'GSFC1':
-        raise ValueError('Unexpected SFCompose format')
-    chunks = {}
-    for record in records:
-        file, chunk, offset, size = record.split('\t')
-        chunks.setdefault(chunk, []).append((file, int(offset), int(size)))
-    verified, internal_chunks = set(), set()
-    canonical = {aliases[x] for x in internal}
-    variants, requested = {}, set()
-    catalog_index = set()
-    for chunk, slices in chunks.items():
-        data = archive.read(ASSETS + chunk + '.sfc')
-        end = 0
-        for file, start, size in sorted(slices, key=lambda x: x[1]):
-            if start != end or size <= 0 or start + size > len(data):
-                raise ValueError(f'Invalid slice: {file}')
-            end = start + size
-            payload = data[start:end]
-            if file.endswith('.png'):
-                if not payload.startswith(b'\x89PNG'):
-                    raise ValueError(file)
-                continue
-            obj = json.loads(gzip.decompress(payload))
-            name = file.removeprefix('symbols/').removesuffix('.json')
-            if file == 'symbols/index.json':
-                catalog_index = set(obj['symbols'])
-            if file.startswith('symbols/variants/'):
-                variants[file.split('/')[-1].split('.')[0]] = chunk
-            if name in names:
-                if obj['name'] != name or not obj['layerTree'] or name in verified:
-                    raise ValueError(f'Invalid glyph: {file}')
-                verified.add(name)
-                if name in canonical:
-                    internal_chunks.add(chunk)
-                    requested.update(v['id'] for v in obj.get('systemVariants', []))
-        if end != len(data):
-            raise ValueError(f'Unindexed bytes in shard {chunk}')
-    if names != catalog_index:
-        raise ValueError('names.sfc and symbols/index.json disagree')
-    variant_hits = requested & variants.keys()
-    expanded = internal_chunks | {variants[v] for v in variant_hits}
-    print(f'AAR variant references: {len(variant_hits)}/{len(variants)} supplemental glyphs, '
-          f'{len(expanded)}/{len(chunks)} shards including variants')
-    if verified != names:
-        raise ValueError(f'Missing glyphs: {sorted(names - verified)}')
-    print(f'{len(verified)} canonical glyphs, {len(records)} records, {len(chunks)} shards, '
-          f'{len(internal_chunks)} directly referenced by AAR strings before variant resolution')
-
-
-def hashes(archive):
-    assets = {}
-    for entry in archive.infolist():
-        if entry.filename.startswith(ASSETS) and not entry.is_dir():
-            if entry.filename in assets:
-                raise ValueError(f'Duplicate asset: {entry.filename}')
-            assets[entry.filename] = hashlib.sha256(archive.read(entry)).digest()
-    return assets
+def verify(path, reference, requested, zipalign):
+    with zipfile.ZipFile(path) as z:
+        check(len(z.namelist()) == len(set(z.namelist())), 'duplicate APK entry')
+        actual = {n[len(PREFIX):]:z.read(n) for n in z.namelist()
+                  if n.startswith(PREFIX) and not n.endswith('/')}
+        shared['validate'](actual, requested)
+        check(actual == reference, 'altered assets ' + path.name)
+        if zipalign:
+            audit(z, EXPECTED[path.name], 'release' in path.name)
+            subprocess.run([str(zipalign), '-c', '-P', '16', '4', str(path)], check=True)
+    print(path.name, len(requested), 'static names, 0 missing, 1 shard, byte-identical')
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--gradle-home', type=Path, default=Path(os.environ.get('GRADLE_USER_HOME', ROOT.parent / 'gradle-home-c')))
-    parser.add_argument('archives', nargs='*', type=Path)
+    parser = shared['parser']()
+    parser.add_argument('--zipalign', type=Path, help='also run native, resource and privacy checks')
+    parser.add_argument('archives', type=Path, nargs='*')
     args = parser.parse_args()
     paths = args.archives or sorted((ROOT / 'app/build/outputs/apk').glob('*/*.apk'))
-    expected = {f'app-{abi}-{variant}.apk' for abi in ('arm64-v8a', 'x86_64')
-                for variant in ('debug', 'release-unsigned')}
-    if not args.archives and {p.name for p in paths} != expected:
-        parser.error('Expected both debug and unsigned release APKs for arm64-v8a and x86_64')
-    aars = libraries(args.gradle_home)
-    with zipfile.ZipFile(aars['icons']) as aar:
-        aliases = catalog(aar)
-        app = required()
-        internal = references(aars, aliases)
-        verify(aar, app, internal, aliases)
-        reference = hashes(aar)
+    check(len(paths) == 4 and {p.name for p in paths} == EXPECTED.keys() and
+          len({p.resolve() for p in paths}) == 4, 'need all four distinct APK paths')
+    expected, required, sources = shared['build'](args.gradle_home)
+    check({p.name for p in args.out.iterdir()} == expected.keys(), 'stale generated files')
+    generated = {name:(args.out / name).read_bytes() for name in expected}
+    check(expected == generated, 'generated files differ from clean rebuild')
     for path in paths:
-        with zipfile.ZipFile(path) as apk:
-            if hashes(apk) != reference:
-                raise ValueError(f'{path.name}: incomplete or altered SFCompose assets')
-            print(f'{path.name}: {len(app)}/{len(app)} app, {len(internal)}/{len(internal)} AAR, '
-                  f'{len(aliases)}/{len(aliases)} catalog names, {len(reference)} assets byte-identical, 0 missing')
+        verify(path, generated, required, args.zipalign)

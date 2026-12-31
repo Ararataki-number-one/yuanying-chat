@@ -34,8 +34,8 @@ android {
         applicationId 'local.pocketchat'
         minSdk 31
         targetSdk 35
-        versionCode 194
-        versionName '4.9.8'
+        versionCode 195
+        versionName '4.9.9'
         manifestPlaceholders = [
             releaseChannel: providers.gradleProperty('releaseChannel').orElse('stable').get(),
             candidateNumber: providers.gradleProperty('candidateNumber').orElse('0').get()
@@ -68,6 +68,13 @@ android {
         }
     }
     packaging {
+        resources {
+            excludes += [
+                'win32-*/**', 'darwin-*/**', 'linux-*/**', 'freebsd-*/**',
+                'openbsd-*/**', 'sunos-*/**', 'aix-*/**',
+                'google/protobuf/**', 'DebugProbesKt.bin'
+            ]
+        }
         jniLibs {
             useLegacyPackaging = true
             // Cargo already strips this release artifact. Preserve the audited bytes.
@@ -108,6 +115,71 @@ android {
     sourceSets.main.jniLibs.srcDir layout.buildDirectory.dir('cefrium-payload/jni').get().asFile
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('cefrium-payload/assets').get().asFile
     tasks.named('preBuild').configure { dependsOn stageCefriumPayload }
+}
+
+abstract class PocketStage2Assets extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getMergedAssets()
+
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getCompactIcons()
+
+    @OutputDirectory
+    abstract DirectoryProperty getFinalAssets()
+
+    @javax.inject.Inject
+    abstract org.gradle.api.file.FileSystemOperations getFileOps()
+
+    @TaskAction
+    void transformAssets() {
+        def prefix = 'glasmio/sfcompose'
+        def merged = mergedAssets.get().asFile
+        def compact = compactIcons.get().asFile
+        def target = finalAssets.get().asFile
+        def original = new File(merged, prefix)
+        def exact = ['0.sfc', 'index.sfc', 'names.sfc'] as Set
+        if (compact.list().toList().toSet() != exact || !original.isDirectory() ||
+                original.list().toList().toSet() != (exact + (1..72).collect { it.toString() + '.sfc' })) {
+            throw new GradleException('Unexpected Glasmio inputs')
+        }
+        fileOps.sync { spec ->
+            spec.into(target)
+            spec.from(merged) { part -> part.exclude(prefix + '/**') }
+            spec.from(compact) { part -> part.into(prefix) }
+            spec.duplicatesStrategy = DuplicatesStrategy.FAIL
+        }
+        def result = new File(target, prefix)
+        if (result.list().toList().toSet() != exact || exact.any { name ->
+            java.nio.file.Files.mismatch(new File(result, name).toPath(),
+                    new File(compact, name).toPath()) != -1L
+        }) {
+            throw new GradleException('Incomplete Glasmio transformation')
+        }
+    }
+}
+
+def compactDir = layout.buildDirectory.dir('stage2/glasmio/sfcompose')
+def pruneIcons = tasks.register('pruneGlasmioIcons', Exec) {
+    def script = rootProject.file('tools/prune-glasmio-icons.py')
+    def python = providers.gradleProperty('pocketPython').orElse('python').get()
+    commandLine python, script.absolutePath, '--gradle-home', gradle.gradleUserHomeDir.absolutePath,
+            '--out', compactDir.get().asFile.absolutePath
+    outputs.dir(compactDir)
+    outputs.file(layout.buildDirectory.file('reports/stage2-icons.json'))
+    outputs.upToDateWhen { false }
+    outputs.doNotCacheIf('Rescan sources and pinned offline AARs') { true }
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def stage = tasks.register("compact${variant.name.capitalize()}GlasmioAssets", PocketStage2Assets) {
+        dependsOn(pruneIcons)
+        compactIcons.set(compactDir)
+    }
+    variant.artifacts.use(stage)
+            .wiredWithDirectories({ t -> t.mergedAssets }, { t -> t.finalAssets })
+            .toTransform(com.android.build.api.artifact.SingleArtifact.ASSETS.INSTANCE)
 }
 
 def nativeDigest = { File binary ->
