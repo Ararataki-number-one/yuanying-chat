@@ -12,9 +12,12 @@ import java.util.Date
 import java.util.Locale
 import org.json.JSONObject
 
-internal class DownloadProjection(
-    val english: Boolean, val window: DownloadPageWindow, val files: List<JSONObject>, val entries: UiRows<DownloadListEntry>,
-    val rows: Map<String, JSONObject>, val scopes: UiRows<Pair<String,String>>
+@Immutable
+internal data class DownloadProjection(
+    val english: Boolean, val zone: String, val total: Int, val start: Int, val fileCount: Int,
+    val previous: String, val next: String, val newer: Boolean, val activeCount: Int,
+    val stored: Long, val storedLabel: String, val retry: Boolean, val busy: Boolean,
+    val entries: UiRows<DownloadListEntry>, val scopes: UiRows<Pair<String, String>>,
 )
 
 internal class DownloadRowMapper {
@@ -24,7 +27,7 @@ internal class DownloadRowMapper {
     private val savedRows = object : LinkedHashMap<RowStamp, DownloadRowUi>(128, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<RowStamp, DownloadRowUi>?) = size > 120
     }
-    fun project(result: DownloadDisplayCache.Page, s: WorkspaceStrings, sort: Int): DownloadProjection {
+    fun project(result: DownloadDisplayCache.Page, s: WorkspaceStrings, sort: Int): Pair<DownloadProjection, Map<String, JSONObject>> {
         val window = result.window
         val files = (0 until window.rows.length()).mapNotNull { window.rows.optJSONObject(it) }
             .distinctBy(DownloadListPolicy::key)
@@ -141,7 +144,14 @@ internal class DownloadRowMapper {
                 appendGroup(entries, "hdr:${bucket.name}", title, rowsInBucket)
             }
         }
-        return DownloadProjection(s.english,window, files, UiRows(entries), map, UiRows(result.scopes.map { it.key to it.value }))
+        val stored = result.update?.getLong("packageStoredBytes") ?: 0L
+        val snapshot = DownloadProjection(
+            s.english, result.zone.id, window.total, window.start, files.size, window.previous, window.next,
+            window.newer, result.activeCount, stored, if (stored > 0) DownloadTasks.amount(stored) else "",
+            result.update?.getBoolean("packageDeleteRetry") == true, models.any { DownloadListPolicy.busy(it.state) },
+            UiRows(entries), UiRows(result.scopes.map { it.key to it.value }),
+        )
+        return snapshot to map
     }
     private fun taskLabel(s: WorkspaceStrings, row: JSONObject): String {
         val state = row.optString("state")

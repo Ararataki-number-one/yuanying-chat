@@ -49,6 +49,7 @@ import kotlin.math.exp
 import kotlin.math.sign
 
 // Each host records only its own strip. The Chromium frame is a sibling, never a backdrop.
+@Stable
 internal class BrowserChromeCompose(private val a: BrowserActivity) {
     private var nodeLabel by mutableStateOf("网络待连接")
     private var statusText by mutableStateOf("检测中…")
@@ -179,12 +180,6 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     }
 
     @Composable
-    private fun chromeBarSurface(): Color {
-        val colors = LocalGlassColors.current
-        return if (colors.isDark) Color(0xFF141416) else colors.elevatedBackground
-    }
-
-    @Composable
     fun Telemetry(modifier: Modifier = Modifier, alignment: Alignment.Horizontal = Alignment.End) {
         val colors = LocalGlassColors.current
         Column(
@@ -220,7 +215,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         a.environmentName.doAfterTextChanged { name = it.toString() }
         return strip {
             val colors = LocalGlassColors.current
-            val barBg = chromeBarSurface()
+            val barBg = if (colors.isDark) Color(0xFF141416) else colors.elevatedBackground
             val envBg = if (colors.isDark) Color(0xFF222226) else colors.groupedBackground
             val envBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.6f)
             Row(
@@ -341,16 +336,69 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         }
     }
 
+    @Composable
+    private fun RowScope.AddressPill(pull: State<Offset>, pillBg: Color, pillBorder: Color) {
+        val colors = LocalGlassColors.current
+        val x = animateFloatAsState(pull.value.x, spring(stiffness = 1600f), label = "tab swipe")
+        val y = animateFloatAsState(pull.value.y, spring(stiffness = 1600f), label = "tab wall")
+        Row(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 4.dp)
+                .height(34.dp)
+                .graphicsLayer { translationX = x.value; translationY = y.value }
+                .clip(CircleShape)
+                .background(pillBg)
+                .border(0.5.dp, pillBorder, CircleShape)
+                .combinedClickable(
+                    onClick = a::openAddressDialog,
+                    onLongClick = { BrowserSheetsUi.showAddressLongPress(a) },
+                    onClickLabel = "地址栏",
+                    onLongClickLabel = "地址快捷操作",
+                )
+                .padding(start = 11.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SfIcon(
+                if (secure) "lock.fill" else "globe",
+                if (secure) "HTTPS" else "HTTP",
+                size = 12.dp,
+                tint = colors.secondaryContent,
+            )
+            Text(
+                domain.ifBlank { "网址或搜索" },
+                Modifier.weight(1f).padding(horizontal = 6.dp),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.content,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = a::reloadOrStop),
+                contentAlignment = Alignment.Center,
+            ) {
+                SfIcon(
+                    if (loading) "xmark" else "arrow.clockwise",
+                    if (loading) "停止" else "刷新",
+                    size = 13.5.dp,
+                    tint = colors.secondaryContent,
+                )
+            }
+        }
+    }
+
     fun footer() = strip {
         // Unified drag recognizer across the slim Quark-style bar for tab swipe & upward tab wall.
-        var pull by remember { mutableStateOf(Offset.Zero) }
-        val x by animateFloatAsState(pull.x, spring(stiffness = 1600f), label = "tab swipe")
-        val y by animateFloatAsState(pull.y, spring(stiffness = 1600f), label = "tab wall")
+        val pull = remember { mutableStateOf(Offset.Zero) }
         val colors = LocalGlassColors.current
         val warm = AppAppearance.warm()
         val density = LocalDensity.current
         val haptics = LocalHapticFeedback.current
-        val barBg = chromeBarSurface()
+        val barBg = if (colors.isDark) Color(0xFF141416) else colors.elevatedBackground
         val hairline = when {
             colors.isDark -> Color.White.copy(alpha = 0.08f)
             warm -> colors.separator.copy(alpha = 0.35f)
@@ -394,14 +442,14 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                             distance = Offset.Zero
                             fired = false
                             address = it.x in 86.dp.toPx()..(size.width - 86.dp.toPx())
-                        }, onDragCancel = { pull = Offset.Zero }, onDragEnd = { pull = Offset.Zero }) { change, delta ->
+                        }, onDragCancel = { pull.value = Offset.Zero }, onDragEnd = { pull.value = Offset.Zero }) { change, delta ->
                             if (fired) return@detectDragGestures
                             distance += delta
                             val dx = distance.x
                             val dy = distance.y
                             val horizontal = abs(dx) > abs(dy) * 1.2f
                             val upward = address && -dy > abs(dx) * 1.2f
-                            pull = when {
+                            pull.value = when {
                                 horizontal -> Offset(damp(dx, 16, 52), 0f)
                                 upward -> Offset(0f, damp(dy, 11, 42))
                                 else -> Offset.Zero
@@ -409,7 +457,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                             if ((horizontal && abs(dx) >= 42.dp.toPx()) || (upward && -dy >= 34.dp.toPx())) {
                                 change.consume()
                                 fired = true
-                                pull = Offset.Zero
+                                pull.value = Offset.Zero
                                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 if (upward) a.showTabs() else a.switchTabBy(if (dx < 0) 1 else -1, true)
                             }
@@ -421,59 +469,12 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 QuarkBarIcon(
                     icon = "house",
                     label = "主页",
-                    onClick = { a.go(BrowserPreferences.home(a)) },
+                    onClick = { a.go(a.homeUrl) },
                     onLongClick = { BrowserSheetsUi.showHomeQuickSheet(a) },
                     longClickLabel = "主页与快捷入口",
                 )
                 QuarkWindowsButton()
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .padding(horizontal = 4.dp)
-                        .height(34.dp)
-                        .graphicsLayer { translationX = x; translationY = y }
-                        .clip(CircleShape)
-                        .background(pillBg)
-                        .border(0.5.dp, pillBorder, CircleShape)
-                        .combinedClickable(
-                            onClick = a::openAddressDialog,
-                            onLongClick = { BrowserSheetsUi.showAddressLongPress(a) },
-                            onClickLabel = "地址栏",
-                            onLongClickLabel = "地址快捷操作",
-                        )
-                        .padding(start = 11.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SfIcon(
-                        if (secure) "lock.fill" else "globe",
-                        if (secure) "HTTPS" else "HTTP",
-                        size = 12.dp,
-                        tint = colors.secondaryContent,
-                    )
-                    Text(
-                        domain.ifBlank { "网址或搜索" },
-                        Modifier.weight(1f).padding(horizontal = 6.dp),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.content,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Box(
-                        Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = a::reloadOrStop),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SfIcon(
-                            if (loading) "xmark" else "arrow.clockwise",
-                            if (loading) "停止" else "刷新",
-                            size = 13.5.dp,
-                            tint = colors.secondaryContent,
-                        )
-                    }
-                }
+                AddressPill(pull, pillBg, pillBorder)
                 QuarkBarIcon(
                     icon = "square.grid.2x2",
                     label = "网页工具",

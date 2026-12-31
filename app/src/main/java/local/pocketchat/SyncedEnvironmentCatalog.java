@@ -171,6 +171,8 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   }
 
   /** Returns a filesystem-safe Cefrium profile directory name strictly isolated under {@code profile-pc-*}. */
+  private static final java.util.regex.Pattern UNSAFE_PROFILE = java.util.regex.Pattern.compile("[^A-Za-z0-9_-]");
+
   static String profileNameFor(String syncUuid) {
     String clean = (syncUuid == null ? "" : syncUuid.trim()).replaceAll("[^A-Za-z0-9_-]", "");
     if (clean.isEmpty()) clean = "default";
@@ -226,6 +228,19 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
     if (uuid.isEmpty()) return;
     synchronized (lock) {
       Record existing = find(uuid);
+      if (existing != null) {
+        if (!existing.peerNodeId.isEmpty() && !existing.peerNodeId.equals(peerNodeId)) return;
+        // Preserve local identity, clock and ownership until a full payload wins.
+        if (!"summary".equals(payloadState(uuid))) {
+          if (existing.peerNodeId.equals(peerNodeId) && existing.pcRunning != summary.optBoolean("running")) {
+            ContentValues status = new ContentValues();
+            status.put("pc_running", summary.optBoolean("running") ? 1 : 0);
+            getWritableDatabase().update(TABLE, status, "sync_uuid=?", new String[]{uuid});
+            LinkSnapshots.envChanged();
+          }
+          return;
+        }
+      }
       JSONObject geo = summary.optJSONObject("geoHint");
       JSONArray urls = summary.optJSONArray("activeUrls");
       ContentValues cv = new ContentValues();
@@ -250,7 +265,7 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       cv.put("vault_count", existing != null ? existing.vaultCount : 0);
       cv.put("open_tab_count", urls != null ? urls.length() : (existing != null ? existing.openTabCount : 0));
       cv.put("handed_off", existing != null && existing.handedOff ? 1 : 0);
-      cv.put("payload_token",existing==null?"":existing.payloadToken);
+      cv.put("payload_token", existing == null ? java.util.UUID.randomUUID().toString() : existing.payloadToken);
       cv.put("remote_revision",existing==null || !existing.peerNodeId.equals(peerNodeId) || existing.remoteRevision<summary.optLong("revision",0)?-1L:existing.remoteRevision);
       cv.put("payload_state", payloadState(uuid));
       replace(cv);
@@ -258,11 +273,51 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
   }
 
   /**
-   * Stores a complete {@code SyncedEnvPayload} (from RPC {@code env.pull} or offline {@code .lpenv} import).
+   * Stores an explicit handoff or offline {@code .lpenv} import.
    * Preserves {@code fingerprints.desktop} verbatim and encrypts the full payload in {@link SecretStore}.
    */
   Record upsertPayload(JSONObject rawPayload, String peerNodeId, boolean pcRunning) throws IOException {
-    return storePayload(rawPayload, peerNodeId, pcRunning, false);
+    return upsertPayload(rawPayload, peerNodeId, pcRunning, null);
+  }
+
+  Record upsertPayload(JSONObject raw, String peer, boolean running, Long epoch) throws IOException {
+    synchronized (lock) {
+      if (epoch != null) PeerAccess.require(peer, epoch);
+      String uuid = raw.optString("syncUuid", "");
+      Record prev = find(uuid);
+      if (epoch != null && prev != null && !prev.peerNodeId.isEmpty() && !peer.equals(prev.peerNodeId))
+        throw new IOException("环境所属电脑已变更");
+      return storeVerified(raw, peer, running, false, verifiedLocal(uuid), prev, epoch);
+    }
+  }
+
+  // Keep explicit handoff/import separate. The actual sealed file can be newer than
+  // the last PC revision (restore, schema migration or a live browser save).
+  Record refresh(Record requested, JSONObject raw, String peer, long epoch, long minimum, boolean running)
+      throws IOException {
+    synchronized (lock) {
+      PeerAccess.require(peer, epoch);
+      Record current = find(requested.syncUuid);
+      if (current == null) return null;
+      PayloadRefresh grant = new PayloadRefresh(requested.syncUuid, peer, requested.peerNodeId,
+          requested.payloadToken, minimum);
+      JSONObject local = verifiedLocal(requested.syncUuid);
+      if (!grant.accepts(current.peerNodeId, current.payloadToken, current.revision, local, raw)) return null;
+      PeerAccess.require(peer, epoch);
+      return storeVerified(raw, peer, running, false, local, current, epoch);
+    }
+  }
+
+  Record receivePush(JSONObject raw, String peer, long epoch) throws IOException {
+    synchronized (lock) {
+      PeerAccess.require(peer, epoch);
+      String uuid = raw.optString("syncUuid", "").trim();
+      if (uuid.isEmpty()) throw new IOException("环境标识缺失");
+      Record current = find(uuid);
+      if (current == null && "summary".equals(payloadState(uuid)) && uuid.equals(raw.opt("syncUuid")))
+        return upsertPayload(raw, peer, false, epoch);
+      return current == null ? null : refresh(current, raw, peer, epoch, 0, false);
+    }
   }
 
   /** Compare and apply atomically so a browser save during a cloud pull cannot be rolled back. */
@@ -272,83 +327,85 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
       JSONObject local = verifiedLocal(uuid);
       if (!RestorePlan.shouldApply(local, payload)) return;
       Record prev = find(uuid);
-      storePayload(payload, prev == null ? "" : prev.peerNodeId, prev != null && prev.pcRunning, true);
+      // A full cloud backup is authoritative for desktop fingerprints. Only a
+      // mobile-only backup inherits the current desktop fields.
+      JSONObject fp = payload.optJSONObject("fingerprints");
+      JSONObject inherited = fp != null && fp.optJSONObject("desktop") != null ? null : local;
+      storeVerified(payload, prev == null ? "" : prev.peerNodeId, prev != null && prev.pcRunning,
+          true, inherited, prev, null);
     }
   }
 
-  private Record storePayload(JSONObject rawPayload, String peerNodeId, boolean pcRunning, boolean cloud)
-      throws IOException {
-    synchronized (lock) {
-      // Authoritative full snapshots carry desktop fields. Mobile-only updates inherit them.
-      JSONObject fp = rawPayload.optJSONObject("fingerprints");
-      JSONObject existingPayload = cloud && fp != null && fp.optJSONObject("desktop") != null
-          ? null : verifiedLocal(rawPayload.optString("syncUuid", ""));
-      JSONObject normalized = LumaLinkProtocol.preserveDesktopFingerprint(existingPayload, rawPayload);
-      String uuid = normalized.optString("syncUuid", "").trim();
-      Record prev = find(uuid);
+  // Called only under lock. Reuse the verified copy instead of decrypting and parsing twice.
+  private Record storeVerified(JSONObject rawPayload, String peerNodeId, boolean pcRunning, boolean cloud,
+      JSONObject existingPayload, Record prev, Long epoch) throws IOException {
+    JSONObject normalized = LumaLinkProtocol.preserveDesktopFingerprint(existingPayload, rawPayload);
+    String uuid = normalized.optString("syncUuid", "").trim();
 
-      // Save full payload (including cookies, vault, proxy creds, desktop 46-item fingerprint) encrypted at rest.
-      String next = nextSlot(uuid);
-      byte[] payloadBytes = normalized.toString().getBytes(StandardCharsets.UTF_8);
-      try {
-        secrets().put(next, payloadBytes);
-      } catch (Exception e) {
-        throw new IOException("无法加密保存电脑同步环境", e);
-      } finally {
-        Arrays.fill(payloadBytes, (byte) 0);
-      }
-
-      // Sync embedded vault entries into SyncedVaultStore (conflict-preserving).
-      JSONArray vaultArr = normalized.optJSONArray("vault");
-      if (!cloud && vaultArr != null && vaultArr.length() > 0) {
-        List<LumaLinkProtocol.SyncVaultEntry> incomingVault = new ArrayList<>(vaultArr.length());
-        for (int i = 0; i < vaultArr.length(); i++) {
-          LumaLinkProtocol.SyncVaultEntry e = LumaLinkProtocol.SyncVaultEntry.fromJson(vaultArr.optJSONObject(i));
-          if (e != null) incomingVault.add(e);
-        }
-        try {
-          SyncedVaultStore.mergeFromRemote(appContext, incomingVault);
-        } catch (Exception ignored) {}
-      }
-
-      JSONObject id = normalized.optJSONObject("identity");
-      JSONObject net = normalized.optJSONObject("network");
-      JSONObject geo = net != null ? net.optJSONObject("geoHint") : null;
-      JSONArray cookies = normalized.optJSONArray("cookies");
-      JSONObject tabs = normalized.optJSONObject("tabs");
-      JSONArray tabUrls = tabs != null ? tabs.optJSONArray("urls") : null;
-
-      ContentValues cv = new ContentValues();
-      cv.put("sync_uuid", uuid);
-      cv.put("name", id != null ? id.optString("name", "电脑环境") : "电脑环境");
-      cv.put("group_name", id != null ? id.optString("group", "") : "");
-      cv.put("note", id != null ? id.optString("note", "") : "");
-      cv.put("color", id != null ? id.optInt("color", 1) : 1);
-      cv.put("favorite", (id != null && id.optBoolean("favorite", false)) ? 1 : 0);
-      cv.put("revision", normalized.optLong("revision", 1L));
-      cv.put("updated_at_ms", normalized.optLong("updatedAtMs", System.currentTimeMillis()));
-      cv.put("last_opened_ms", prev != null ? prev.lastOpenedMs : 0L);
-      cv.put("pinned", prev != null && prev.pinned ? 1 : 0);
-      cv.put("prefer_pc_tunnel", (net == null || net.optBoolean("preferPcTunnel", true)) ? 1 : 0);
-      cv.put("pc_running", pcRunning ? 1 : 0);
-      cv.put("peer_node_id", (peerNodeId != null && !peerNodeId.isEmpty())
-          ? peerNodeId : (prev != null ? prev.peerNodeId : ""));
-      cv.put("home_url", id != null ? id.optString("homeUrl", BrowserAddressPolicy.home()) : BrowserAddressPolicy.home());
-      cv.put("country_code", geo != null ? geo.optString("countryCode", "") : "");
-      cv.put("city", geo != null ? geo.optString("city", "") : "");
-      cv.put("exit_ip", geo != null ? geo.optString("lastExitIp", "") : "");
-      cv.put("cookie_count", cookies != null ? cookies.length() : 0);
-      cv.put("vault_count", vaultArr != null ? vaultArr.length() : 0);
-      cv.put("open_tab_count", tabUrls != null ? tabUrls.length() : 0);
-      cv.put("handed_off", prev != null && prev.handedOff ? 1 : 0);
-      cv.put("payload_state", next);
-      cv.put("payload_token",java.util.UUID.randomUUID().toString());
-      cv.put("remote_revision",cloud?-1L:normalized.optLong("revision",0L));
-      replace(cv);
-      pruneUnpinnedProfilesLocked(DEFAULT_LRU_CACHE_LIMIT);
-      CloudSyncManager.changed(appContext);
-      return find(uuid);
+    // Save full payload (including cookies, vault, proxy creds, desktop 46-item fingerprint) encrypted at rest.
+    String next = nextSlot(uuid);
+    byte[] payloadBytes = normalized.toString().getBytes(StandardCharsets.UTF_8);
+    try {
+      secrets().put(next, payloadBytes);
+    } catch (Exception e) {
+      throw new IOException("无法加密保存电脑同步环境", e);
+    } finally {
+      Arrays.fill(payloadBytes, (byte) 0);
     }
+
+    // Encryption may have outlived the pairing. The previous slot is still authoritative.
+    if (epoch != null) PeerAccess.require(peerNodeId, epoch);
+    // Sync embedded vault entries into SyncedVaultStore (conflict-preserving).
+    JSONArray vaultArr = normalized.optJSONArray("vault");
+    if (!cloud && vaultArr != null && vaultArr.length() > 0) {
+      List<LumaLinkProtocol.SyncVaultEntry> incomingVault = new ArrayList<>(vaultArr.length());
+      for (int i = 0; i < vaultArr.length(); i++) {
+        LumaLinkProtocol.SyncVaultEntry e = LumaLinkProtocol.SyncVaultEntry.fromJson(vaultArr.optJSONObject(i));
+        if (e != null) incomingVault.add(e);
+      }
+      try {
+        SyncedVaultStore.mergeFromRemote(appContext, incomingVault);
+      } catch (Exception ignored) {}
+    }
+
+    JSONObject id = normalized.optJSONObject("identity");
+    JSONObject net = normalized.optJSONObject("network");
+    JSONObject geo = net != null ? net.optJSONObject("geoHint") : null;
+    JSONArray cookies = normalized.optJSONArray("cookies");
+    JSONObject tabs = normalized.optJSONObject("tabs");
+    JSONArray tabUrls = tabs != null ? tabs.optJSONArray("urls") : null;
+
+    ContentValues cv = new ContentValues();
+    cv.put("sync_uuid", uuid);
+    cv.put("name", id != null ? id.optString("name", "电脑环境") : "电脑环境");
+    cv.put("group_name", id != null ? id.optString("group", "") : "");
+    cv.put("note", id != null ? id.optString("note", "") : "");
+    cv.put("color", id != null ? id.optInt("color", 1) : 1);
+    cv.put("favorite", (id != null && id.optBoolean("favorite", false)) ? 1 : 0);
+    cv.put("revision", normalized.optLong("revision", 1L));
+    cv.put("updated_at_ms", normalized.optLong("updatedAtMs", System.currentTimeMillis()));
+    cv.put("last_opened_ms", prev != null ? prev.lastOpenedMs : 0L);
+    cv.put("pinned", prev != null && prev.pinned ? 1 : 0);
+    cv.put("prefer_pc_tunnel", (net == null || net.optBoolean("preferPcTunnel", true)) ? 1 : 0);
+    cv.put("pc_running", pcRunning ? 1 : 0);
+    cv.put("peer_node_id", (peerNodeId != null && !peerNodeId.isEmpty())
+        ? peerNodeId : (prev != null ? prev.peerNodeId : ""));
+    cv.put("home_url", id != null ? id.optString("homeUrl", BrowserAddressPolicy.home()) : BrowserAddressPolicy.home());
+    cv.put("country_code", geo != null ? geo.optString("countryCode", "") : "");
+    cv.put("city", geo != null ? geo.optString("city", "") : "");
+    cv.put("exit_ip", geo != null ? geo.optString("lastExitIp", "") : "");
+    cv.put("cookie_count", cookies != null ? cookies.length() : 0);
+    cv.put("vault_count", vaultArr != null ? vaultArr.length() : 0);
+    cv.put("open_tab_count", tabUrls != null ? tabUrls.length() : 0);
+    cv.put("handed_off", prev != null && prev.handedOff ? 1 : 0);
+    cv.put("payload_state", next);
+    cv.put("payload_token",java.util.UUID.randomUUID().toString());
+    cv.put("remote_revision",cloud?-1L:normalized.optLong("revision",0L));
+    if (epoch != null) PeerAccess.require(peerNodeId, epoch);
+    replace(cv);
+    pruneUnpinnedProfilesLocked(DEFAULT_LRU_CACHE_LIMIT);
+    CloudSyncManager.changed(appContext);
+    return find(uuid);
   }
 
   private void replace(ContentValues values) {
@@ -528,15 +585,11 @@ final class SyncedEnvironmentCatalog extends SQLiteOpenHelper {
     try {
       File dataDir = ChromiumProfileCleanup.dataDirectory(appContext);
       if (dataDir == null || !dataDir.isDirectory()) return;
-      List<Record> unpinned = new ArrayList<>();
-      for (Record r : list()) {
-        if (!r.pinned && r.lastOpenedMs > 0) unpinned.add(r);
-      }
-      if (unpinned.size() <= maxActiveProfiles) return;
-      unpinned.sort((a, b) -> Long.compare(a.lastOpenedMs, b.lastOpenedMs));
-      int toPrune = unpinned.size() - maxActiveProfiles;
-      for (int i = 0; i < toPrune; i++) {
-        deleteProfileDirectorySafe(unpinned.get(i).cefriumProfileName());
+      UiPerfStats.syncedQuery();
+      try (Cursor c = getReadableDatabase().query(TABLE, new String[]{"sync_uuid"},
+          "pinned=0 AND last_opened_ms>0", null, null, null,
+          "last_opened_ms DESC, sync_uuid", maxActiveProfiles + ",2147483647")) {
+        while (c.moveToNext()) deleteProfileDirectorySafe(profileNameFor(c.getString(0)));
       }
     } catch (IOException | RuntimeException ignored) {}
   }

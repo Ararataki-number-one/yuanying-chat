@@ -97,7 +97,7 @@ final class AppAppearance {
       int ticket=++loadTicket;
       IO.execute(()->{
         try{
-          Map<String,String> settings=AppSettings.all(app);
+          Map<String,String> settings=AppSettings.read(app,KEY,WEB_SYNC,DIFFUSION,REDUCE,"starBackground",AppLanguage.SETTING);
           UI.post(()->{if(ticket==loadTicket)applySettings(app,null,settings);});
         }catch(RuntimeException ignored){/* Retain platform defaults until the next refresh. */}
       });

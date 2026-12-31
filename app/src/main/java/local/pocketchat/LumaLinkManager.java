@@ -91,15 +91,16 @@ final class LumaLinkManager {
 
   static void pairWithUri(Context context, String rawUri, ResultCallback<LumaLinkStore.TrustedPeer> callback) {
     Context app = Profiles.global(context).getApplicationContext();
+    long queued = PeerAccess.checkpoint();
     submit(RPC, callback, () -> {
       try {
-        LumaLinkStore.TrustedPeer peer = LumaLinkNode.pairWithUriBlocking(app, rawUri);
+        LumaLinkStore.TrustedPeer peer = LumaLinkNode.pairWithUriBlocking(app, rawUri, queued);
         MAIN.post(() -> LumaLinkKeepAliveService.reconcile(app));
         notifyListeners();
         // Trigger immediate initial env.list + vault.sync in the background after pairing succeeds.
         try { syncPeerBlocking(app, peer); } catch (Exception ignored) {}
         notifyListeners();
-        deliver(callback, true, peer, "已成功连接「" + peer.name + "」");
+        deliverCurrent(peer, callback, peer, "已成功连接「" + peer.name + "」");
       } catch (Exception e) {
         notifyListeners();
         deliver(callback, false, null, e.getMessage() == null ? "配对失败，请核对链接或网络" : e.getMessage());
@@ -160,6 +161,7 @@ final class LumaLinkManager {
   /** Executes {@code env.handoff_acquire} on the paired PC (closing PC tab + grabbing live CDP cookies), then updates local catalog. */
   static void acquireHandoffFromPc(Context context, String syncUuid, ResultCallback<SyncedEnvironmentCatalog.Record> callback) {
     Context app = Profiles.global(context).getApplicationContext();
+    long queued = PeerAccess.checkpoint();
     submit(RPC, callback, () -> {
       SyncedEnvironmentCatalog catalog = SyncedEnvironmentCatalog.get(app);
       SyncedEnvironmentCatalog.Record rec = catalog.find(syncUuid);
@@ -173,6 +175,7 @@ final class LumaLinkManager {
         return;
       }
       try {
+        requireTarget(rec, peer, queued);
         JSONObject resp = LumaLinkNode.rpcCallBlocking(
             app, peer, LumaLinkProtocol.METHOD_ENV_HANDOFF_ACQUIRE, J.obj("syncUuid", syncUuid));
         if (!resp.optBoolean("ok", false)) {
@@ -182,11 +185,13 @@ final class LumaLinkManager {
         JSONObject result = resp.optJSONObject("result");
         JSONObject payload = LumaLinkProtocol.extractEnvPayload(result);
         if(payload==null||!syncUuid.equals(payload.optString("syncUuid")))throw new IOException("接力载荷缺失或环境不匹配");
-        catalog.upsertPayload(payload,peer.nodeId,false);
+        PeerAccess.require(peer.nodeId, peer.epoch);
+        catalog.upsertPayload(payload,peer.nodeId,false,peer.epoch);
+        PeerAccess.require(peer.nodeId, peer.epoch);
         catalog.markOpened(syncUuid, true);
         SyncedEnvironmentCatalog.Record updated = catalog.find(syncUuid);
         notifyListeners();
-        deliver(callback, true, updated, "已从电脑接力最新会话与标签");
+        deliverCurrent(peer, callback, updated, "已从电脑接力最新会话与标签");
       } catch (Exception e) {
         notifyListeners();
         deliver(callback, false, rec, e.getMessage() == null ? "接力失败" : e.getMessage());
@@ -216,7 +221,7 @@ final class LumaLinkManager {
           JSONObject result = resp.optJSONObject("result");
           JSONObject payload = LumaLinkProtocol.extractEnvPayload(result);
           if (payload != null) {
-            catalog.upsertPayload(payload, peer.nodeId, rec.pcRunning);
+            catalog.refresh(rec, payload, peer.nodeId, peer.epoch, 0, rec.pcRunning);
           }
         }
         SyncedEnvironmentCatalog.Record updated = catalog.find(syncUuid);
@@ -231,14 +236,23 @@ final class LumaLinkManager {
 
   /** Pushes updated cookies & tabs back to PC via {@code env.push} while guaranteeing {@code fingerprints.desktop} is untouched. */
   static void pushEnvToPc(Context context, String syncUuid, boolean handoff, ResultCallback<String> callback) {
-    push(context, syncUuid, handoff, null, callback);
+    push(context, syncUuid, handoff, null, PeerAccess.checkpoint(), callback);
   }
 
-  static void pushCommitted(Context context, String uuid, SessionSnapshot.Committed saved, ResultCallback<String> callback) {
-    push(context, uuid, false, saved, callback);
+  static void pushCommitted(Context context, String uuid, SessionSnapshot.Committed saved, long queued,
+      ResultCallback<String> callback) {
+    push(context, uuid, false, saved, queued, callback);
   }
 
-  private static void push(Context context, String syncUuid, boolean handoff, SessionSnapshot.Committed saved,
+  private static void requireTarget(SyncedEnvironmentCatalog.Record rec, LumaLinkStore.TrustedPeer peer,
+      long queued) throws IOException {
+    // Cloud imports can be unbound. A primary peer substitution must not redirect a queued handoff.
+    if (rec.peerNodeId.isEmpty() && queued != PeerAccess.checkpoint()) throw new IOException("配对已改变，请重新选择");
+    PeerAccess.epochAt(peer.nodeId, queued);
+    PeerAccess.require(peer.nodeId, peer.epoch);
+  }
+
+  private static void push(Context context, String syncUuid, boolean handoff, SessionSnapshot.Committed saved, long queued,
       ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
     submit(RPC, callback, () -> {
@@ -256,6 +270,7 @@ final class LumaLinkManager {
           deliver(callback, false, "", "尚未配对目标电脑");
           return;
         }
+        requireTarget(rec, peer, queued);
         JSONObject resp = LumaLinkNode.rpcCallBlocking(
             app, peer, LumaLinkProtocol.METHOD_ENV_PUSH,
             J.obj("syncUuid", syncUuid, "handoff", handoff, "payload", payload));
@@ -264,7 +279,7 @@ final class LumaLinkManager {
           throw new IOException(err != null ? err.optString("message", "回传失败") : "回传失败");
         }
         notifyListeners();
-        deliver(callback, true, "", (saved == null ? "已回传本地缓存到「" : "已回传实时 Cookie 与标签到「") + peer.name + "」");
+        deliverCurrent(peer, callback, "", (saved == null ? "已回传本地缓存到「" : "已回传实时 Cookie 与标签到「") + peer.name + "」");
       } catch (Exception e) {
         notifyListeners();
         deliver(callback, false, "", e.getMessage() == null ? "电脑离线，更改已保存在本机" : e.getMessage());
@@ -273,6 +288,8 @@ final class LumaLinkManager {
   }
 
   private static final ExecutorService MUTATIONS = Executors.newSingleThreadExecutor();
+  // Never queue the durable revoke marker behind a slow encrypted environment mutation.
+  private static final ExecutorService REVOCATIONS = Executors.newSingleThreadExecutor();
   static void mutate(Runnable change, Runnable complete) {
     MUTATIONS.execute(() -> {
       try { change.run(); MAIN.post(complete); }
@@ -282,23 +299,23 @@ final class LumaLinkManager {
 
   static void unpairPeer(Context context, String nodeId) {
     Context app = context.getApplicationContext();
-    LumaLinkStore.revokePending(nodeId);
-    LumaLinkNode.revokePeer(nodeId);
-    LinkStream.forget(nodeId);
-    long epoch=PeerAccess.epoch(nodeId);
-    MUTATIONS.execute(()->removePeer(app,nodeId,epoch));
+    long epoch = LumaLinkStore.revokePending(nodeId);
+    REVOCATIONS.execute(()->removePeer(app,nodeId,epoch));
+    WINDOWS.remove(nodeId);
+    SyncedWorkbenchStore.updateRemoteTasksCache(List.of());
   }
 
   private static void removePeer(Context context,String nodeId,long epoch) {
-    WINDOWS.remove(nodeId);
     if(!LumaLinkStore.retryRemoval(context,nodeId,epoch))MAIN.post(()->{
       android.widget.Toast.makeText(context,"设备已禁用，解除配对保存失败，正在重试",android.widget.Toast.LENGTH_LONG).show();
-      MAIN.postDelayed(()->MUTATIONS.execute(()->{
+      MAIN.postDelayed(()->REVOCATIONS.execute(()->{
         if(!LumaLinkStore.retryRemoval(context,nodeId,epoch))
-          MAIN.post(()->android.widget.Toast.makeText(context,"设备保持禁用，请重新扫码以重试旧配对清理",android.widget.Toast.LENGTH_LONG).show());
+          MAIN.post(()->android.widget.Toast.makeText(context,"本次运行已禁用设备，持久解绑未确认。请检查存储后重试",android.widget.Toast.LENGTH_LONG).show());
       }),2000);
     });
-    SyncedWorkbenchStore.updateRemoteTasksCache(List.of());
+    if (PeerAccess.epoch(nodeId) != epoch) return;
+    PeerDownloads.prune(new java.io.File(Profiles.global(context).getCacheDir(), "lumalink-blob-parts"),
+        nodeId, epoch, System.currentTimeMillis());
     MAIN.post(() -> LumaLinkKeepAliveService.reconcile(context.getApplicationContext()));
     notifyListeners();
   }
@@ -346,20 +363,22 @@ final class LumaLinkManager {
         if (summary == null) continue;
         String uuid = summary.optString("syncUuid", "").trim();
         if (uuid.isEmpty()) continue;
-        SyncedEnvironmentCatalog.Record existing = catalog.find(uuid);
-        long remoteRev = summary.optLong("revision", 0L);
-        boolean running = summary.optBoolean("running", false);
+        PeerAccess.require(peer.nodeId, peer.epoch);
         catalog.upsertSummaryFromPc(peer.nodeId, summary);
-        // Pull full payload if new or remote revision advanced.
-        if (BrowserEpoch.needsPull(existing==null?-1:existing.remoteRevision, remoteRev,
-            existing!=null && existing.peerNodeId.equals(peer.nodeId) && catalog.loadPayload(uuid)!=null)) {
+        SyncedEnvironmentCatalog.Record requested = catalog.find(uuid);
+        if (requested == null || (!requested.peerNodeId.isEmpty()
+            && !requested.peerNodeId.equals(peer.nodeId))) continue;
+        long remoteRev = summary.optLong("revision", 0L);
+        if (BrowserEpoch.needsPull(requested.remoteRevision, remoteRev,
+            requested.remoteRevision >= 0 && requested.peerNodeId.equals(peer.nodeId))) {
           try {
-            JSONObject pullResp=LumaLinkNode.rpcCallBlocking(app,peer,LumaLinkProtocol.METHOD_ENV_PULL,J.obj("syncUuid",uuid));
-            if(!pullResp.optBoolean("ok"))continue;
-            JSONObject payload=LumaLinkProtocol.extractEnvPayload(pullResp.optJSONObject("result"));
-            if(payload==null||!uuid.equals(payload.optString("syncUuid"))||payload.optLong("revision",0)<remoteRev)continue;
-            catalog.upsertPayload(payload,peer.nodeId,running);
-          } catch(Exception failed){continue;}
+            JSONObject response = LumaLinkNode.rpcCallBlocking(app, peer,
+                LumaLinkProtocol.METHOD_ENV_PULL, J.obj("syncUuid", uuid));
+            if (!response.optBoolean("ok")) continue;
+            JSONObject payload = LumaLinkProtocol.extractEnvPayload(response.optJSONObject("result"));
+            if (catalog.refresh(requested, payload, peer.nodeId, peer.epoch, remoteRev,
+                summary.optBoolean("running")) == null) continue;
+          } catch (Exception failed) { continue; }
         }
         synced++;
       }
@@ -399,6 +418,7 @@ final class LumaLinkManager {
       boolean autoPullBack,
       ResultCallback<JSONObject> callback) {
     Context app = Profiles.global(context).getApplicationContext();
+    long queued = PeerAccess.checkpoint();
     submit(RPC, callback, () -> {
       LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
       if (peer == null) {
@@ -406,6 +426,7 @@ final class LumaLinkManager {
         return;
       }
       try {
+        if (queued != PeerAccess.checkpoint()) throw new IOException("配对已改变，请重新选择");
         JSONObject params = LumaLinkProtocol.buildDownloadSubmitParams(kind, rawText, syncUuid, quality, autoPullBack);
         JSONObject resp = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_DOWNLOAD_SUBMIT, params);
         if (!resp.optBoolean("ok", false)) {
@@ -415,7 +436,7 @@ final class LumaLinkManager {
         JSONObject res = resp.optJSONObject("result");
         String title = res != null ? res.optString("title", "").trim() : "";
         notifyListeners();
-        deliver(callback, true, res,
+        deliverCurrent(peer, callback, res,
             title.isEmpty() ? "已提交至电脑「" + peer.name + "」高速代下队列" : "已入队电脑代下：" + title);
       } catch (Exception e) {
         deliver(callback, false, null, e.getMessage() == null ? "提交远程代下失败，请确认电脑在线" : e.getMessage());
@@ -448,8 +469,15 @@ final class LumaLinkManager {
             LumaLinkProtocol.parseRemoteDownloadTasks(resp.optJSONObject("result"));
         LumaLinkStore.TrustedPeer primary = resolvePeerFor(app, "");
         if (primary == null || !primary.nodeId.equals(peer.nodeId)) throw new IOException("电脑已切换");
-        SyncedWorkbenchStore.updateRemoteTasksCache(tasks);
-        deliver(callback, true, tasks, "");
+        synchronized (PeerAccess.class) {
+          PeerAccess.require(peer.nodeId, peer.epoch);
+          SyncedWorkbenchStore.updateRemoteTasksCache(tasks);
+        }
+        MAIN.post(() -> {
+          if (callback == null) return;
+          if (PeerAccess.valid(peer.nodeId, peer.epoch)) callback.onResult(true, tasks, "");
+          else callback.onResult(false, List.of(), "配对已改变，请重新选择");
+        });
       } catch (Exception e) {
         deliver(callback, false, SyncedWorkbenchStore.cachedRemoteTasks(),
             e.getMessage() == null ? "电脑离线，展示最近缓存状态" : e.getMessage());
@@ -486,11 +514,13 @@ final class LumaLinkManager {
             mime == null ? "application/octet-stream" : mime,
             sourceLabel == null ? "来自电脑 · 工作台" : sourceLabel,
             (done, total) -> {
-              if (progressCallback != null) MAIN.post(() -> progressCallback.onProgress(done, total));
+              if (progressCallback != null) MAIN.post(() -> {
+                if (PeerAccess.valid(peer.nodeId, epoch)) progressCallback.onProgress(done, total);
+              });
             });
         notifyListeners();
         String savedName = saved != null ? saved.optString("name", fileName) : fileName;
-        deliver(callback, true, saved, "已通过 SHA-256 校验并保存至下载中心：" + savedName);
+        deliverCurrent(peer, callback, saved, "已通过 SHA-256 校验并保存至下载中心：" + savedName);
       } catch (Exception e) {
         deliver(callback, false, null, e.getMessage() == null ? "拉回文件失败" : e.getMessage());
       }
@@ -532,14 +562,12 @@ final class LumaLinkManager {
           byte[] buf = new byte[LumaLinkProtocol.BLOB_STREAM_CHUNK_BYTES];
           int n;
           while ((n = in.read(buf)) > 0) {
+            PeerAccess.require(peer.nodeId, epoch);
             md.update(buf, 0, n);
             totalBytes += n;
           }
         }
-        byte[] digest = md.digest();
-        StringBuilder sb = new StringBuilder(digest.length * 2);
-        for (byte b : digest) sb.append(String.format(java.util.Locale.ROOT, "%02x", b));
-        String sha256 = sb.toString();
+        String sha256 = Sha256.hex(md.digest());
 
         if(!LumaLinkStore.isTrusted(app,peer.nodeId))throw new IOException("配对已失效");
         BlobTicketRegistry.Ticket ticket;
@@ -560,7 +588,7 @@ final class LumaLinkManager {
           throw new IOException(err != null ? err.optString("message", "电脑端拒收文件") : "电脑端拒收文件");
         }
         notifyListeners();
-        deliver(callback, true, ticket.ticketId,
+        deliverCurrent(peer, callback, ticket.ticketId,
             "已发往电脑「" + peer.name + "」：" + ticket.fileName + "（" + PluginManifest.formatBytes(totalBytes) + "）");
       } catch (Exception e) {
         deliver(callback, false, "", e.getMessage() == null ? "发送到电脑失败，请确认电脑在线" : e.getMessage());
@@ -610,6 +638,7 @@ final class LumaLinkManager {
       String title,
       ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
+    long queued = PeerAccess.checkpoint();
     submit(RPC, callback, () -> {
       LumaLinkStore.TrustedPeer peer = resolvePeerFor(app, "");
       if (peer == null) {
@@ -617,6 +646,7 @@ final class LumaLinkManager {
         return;
       }
       try {
+        if (queued != PeerAccess.checkpoint()) throw new IOException("配对已改变，请重新选择");
         LumaLinkProtocol.InboxItem item = new LumaLinkProtocol.InboxItem(
             java.util.UUID.randomUUID().toString(), scope, kind, content, title, System.currentTimeMillis());
         JSONObject resp = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_INBOX_SEND, item.toJson());
@@ -624,7 +654,7 @@ final class LumaLinkManager {
           JSONObject err = resp.optJSONObject("error");
           throw new IOException(err != null ? err.optString("message", "发送失败") : "发送失败");
         }
-        deliver(callback, true, item.id, "已安全投送至电脑「" + peer.name + "」");
+        deliverCurrent(peer, callback, item.id, "已安全投送至电脑「" + peer.name + "」");
       } catch (Exception e) {
         deliver(callback, false, "", e.getMessage() == null ? "发送失败，请确认电脑在线" : e.getMessage());
       }
@@ -655,10 +685,11 @@ final class LumaLinkManager {
 
   static void openUrlOnPc(Context context, String node, String uuid, String url, ResultCallback<String> callback) {
     Context app = Profiles.global(context).getApplicationContext();
+    long epoch = PeerAccess.epoch(node);
     submit(RPC, callback, () -> {
       JSONObject request = LinkEvents.openUrl(uuid, url);
       LumaLinkStore.TrustedPeer peer = LumaLinkStore.findPeer(app, node);
-      if (request == null || peer == null) {
+      if (request == null || peer == null || peer.epoch != epoch) {
         deliver(callback, false, "", "请打开网页并确认此环境已配对");
         return;
       }
@@ -671,7 +702,7 @@ final class LumaLinkManager {
           response = LumaLinkNode.rpcCallBlocking(app, peer, LumaLinkProtocol.METHOD_INBOX_SEND, item.toJson());
         }
         if (!response.optBoolean("ok")) throw new IOException();
-        deliver(callback, true, "", fallback ? "已发到旧版电脑的对应环境收件箱" : "已在电脑对应环境打开");
+        deliverCurrent(peer, callback, "", fallback ? "已发到旧版电脑的对应环境收件箱" : "已在电脑对应环境打开");
       } catch (Exception ignored) { deliver(callback, false, "", "电脑未能打开，请检查连接或网址"); }
     });
   }
@@ -706,6 +737,14 @@ final class LumaLinkManager {
         deliver(callback, false, null, "请求失败，请检查电脑连接和 LumaBrowse 版本");
       }
       notifyListeners();
+    });
+  }
+
+  private static <T> void deliverCurrent(LumaLinkStore.TrustedPeer peer, ResultCallback<T> cb, T value, String msg) {
+    if (cb == null) return;
+    MAIN.post(() -> {
+      if (PeerAccess.valid(peer.nodeId, peer.epoch)) cb.onResult(true, value, msg);
+      else cb.onResult(false, null, "配对已改变，请重新选择");
     });
   }
 

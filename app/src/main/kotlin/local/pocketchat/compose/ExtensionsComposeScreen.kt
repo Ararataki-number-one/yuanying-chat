@@ -13,6 +13,7 @@ import kotlinx.coroutines.*
  * Users assemble lightweight .pcplugin downloaders, live efficiency widgets, and custom cards
  * across 1x1 / 2x1 / 2x2 / divider Bento layouts with custom titles, colors, icons, and order.
  */
+@Stable
 internal class ExtensionsComposeScreen(host: ThemedActivity) {
     private val controller = ExtensionsController(host)
 
@@ -20,5 +21,5 @@ internal class ExtensionsComposeScreen(host: ThemedActivity) {
     fun refresh() = controller.refresh()
 
     @Composable
-    fun page(list: LazyListState): PocketPage = controller.renderPage(list)
+    fun Page(list: LazyListState, render: @Composable (PocketPage) -> Unit) = controller.RenderPage(list, render)
 }

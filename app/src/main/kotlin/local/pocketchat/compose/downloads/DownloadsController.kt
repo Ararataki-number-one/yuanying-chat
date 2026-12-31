@@ -25,7 +25,15 @@ internal class DownloadsController(val host: ThemedActivity, val actions: SavedF
     var searchOpen by mutableStateOf(query.text.isNotEmpty())
     var anchor = state?.getString("downloadAnchor").orEmpty()
     var viewed = ""
-    var page by mutableStateOf<DownloadDisplayCache.Page?>(null)
+    // Only events look up raw rows. Unchanged display snapshots skip recomposition.
+    private var commands = emptyMap<String, JSONObject>()
+    fun resolve(model: DownloadRowUi) = commands[model.key]?.takeIf { DownloadCollection.key(it) == model.publication }
+    fun selectPage() {
+        if (!actions.busy) {
+            collection.addPage(commands.values.toList())
+            syncSelection()
+        }
+    }
     var projection by mutableStateOf<DownloadProjection?>(null)
     var notice by mutableStateOf("")
     var infoNotice by mutableStateOf("")
@@ -71,7 +79,7 @@ internal class DownloadsController(val host: ThemedActivity, val actions: SavedF
     }
 
     fun view() = ComposeView(host).apply {
-        setContent { PocketGlasmioTheme { PocketGlasmioScaffold(renderPage(rememberLazyListState())) } }
+        setContent { PocketGlasmioTheme { RenderPage(rememberLazyListState()) } }
     }
 
     fun save(out: Bundle) {
@@ -147,12 +155,11 @@ internal class DownloadsController(val host: ThemedActivity, val actions: SavedF
                             readFailed = mapped == null
                             if (mapped != null) {
                                 // Publish rows and commands together. Never clear list keys during progress ticks.
-                                projection = mapped
-                                page = result
-                                anchor = mapped.rows.keys.firstOrNull().orEmpty()
+                                commands = mapped.second
+                                projection = mapped.first
+                                anchor = commands.keys.firstOrNull().orEmpty()
                                 main.removeCallbacks(tick)
-                                if (mapped.entries.any { it is DownloadListEntry.FileRow &&
-                                        DownloadListPolicy.busy(it.model.state) }) main.postDelayed(tick, 2000)
+                                if (mapped.first.busy) main.postDelayed(tick, 2000)
                             }
                         }
                         } finally { complete() }
@@ -172,7 +179,7 @@ internal class DownloadsController(val host: ThemedActivity, val actions: SavedF
         epoch++
         scope.invalidate()
         navigation++
-        page = null
+        commands = emptyMap()
         projection = null
         main.removeCallbacks(delayedSearch)
         refresh()

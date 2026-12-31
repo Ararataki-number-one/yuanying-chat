@@ -80,13 +80,14 @@ final class RollCallScheduler {
     return -1L;
   }
 
-  static void reschedule(Context context) {
+  static synchronized void reschedule(Context context) {
     Context app = context.getApplicationContext();
     JobScheduler js = app.getSystemService(JobScheduler.class);
     if (js == null) return;
     js.cancel(JOB_ID);
 
     RollCallModel.Config cfg = RollCallStore.loadConfig(app);
+    if (cfg == null || !cfg.autoEnabled) return;
     RollCallModel.RuntimeState st = RollCallStore.loadState(app);
     long nowMs = System.currentTimeMillis();
     long triggerAt = computeNextTriggerAtMs(cfg, st, RollCallClient.cstNow());

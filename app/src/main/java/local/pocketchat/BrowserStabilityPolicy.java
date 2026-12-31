@@ -6,7 +6,7 @@ final class BrowserStabilityPolicy {
   static final int MAX_AUTO_RECOVERIES_IN_WINDOW = 2;
   static final long EVIDENCE_CACHE_TTL_MS = 400L;
   static final long VIEWPORT_RESIZE_DEBOUNCE_MS = 48L;
-  static final long BACKGROUND_HIBERNATION_DELAY_MS = 12_000L;
+  static final long BACKGROUND_HIBERNATION_DELAY_MS = 6_000L;
   static final long CRASH_RECOVERY_DELAY_MS = 180L;
   static final long OOM_RECOVERY_DELAY_MS = 280L;
   static final long PROXY_ERROR_COOLDOWN_MS = 8_000L;
@@ -299,6 +299,17 @@ final class BrowserStabilityPolicy {
   /** Returns true when Process-level trim memory should reap zero-frame idle Chromium renderer processes. */
   static boolean shouldReapRenderersOnAppTrim(int trimLevel) {
     return trimLevel == 10 || trimLevel == 15 || trimLevel >= 20;
+  }
+
+  /** Upper bound for decoded map tiles, charged by allocation bytes. */
+  static int mapTileBudget(long heapBytes) {
+    return (int) Math.max(4L << 20, Math.min(12L << 20, heapBytes / 24));
+  }
+
+  /** Background owners can evict the extra surface and overview cache under pressure. */
+  static int effectiveTrim(int level, boolean foreground) {
+    if (!foreground && level >= 10 && level < 40) return 40;
+    return level;
   }
 
   /** Ignores trailing <100% progress ticks emitted after Chromium already reported loading finished. */

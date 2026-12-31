@@ -41,7 +41,6 @@ internal object LinkStream {
     private val quotaRequests = ConcurrentHashMap<String, LinkOperations.PendingQuotaRefresh>()
     private val autoFailed = ConcurrentHashMap.newKeySet<String>()
     @JvmStatic fun autoPullFailed(node: String) = autoFailed.contains(node)
-    private val receiving = ConcurrentHashMap.newKeySet<String>()
     private val quota = ConcurrentHashMap<String, LinkEvents.Quota>()
     private val fetching = ConcurrentHashMap.newKeySet<String>()
     private val pending = ConcurrentHashMap.newKeySet<String>()
@@ -68,6 +67,7 @@ internal object LinkStream {
         clients.keys.filterNot(ids::contains).forEach { clients.remove(it)?.cancel() }
         servers.keys.filterNot(ids::contains).forEach { servers.remove(it)?.cancel() }
         for (peer in peers) {
+            if (!PeerAccess.valid(peer.nodeId, peer.epoch)) continue
             if (clients[peer.nodeId]?.isActive == true) continue
             clients[peer.nodeId] = scope.launch {
                 LumaLinkNode.registerNetworkObserver(app)
@@ -110,18 +110,18 @@ internal object LinkStream {
         }
     }
 
-    suspend fun serve(app: Context, node: String, conn: Connection) {
+    suspend fun serve(node: String, epoch: Long, conn: Connection) {
         val job = currentCoroutineContext().job
         val queue = Channel<JSONObject>(128)
         var probeAnswered = false
         try {
-            if (!active || !LumaLinkStore.isTrusted(app, node)) return
+            if (!active || !PeerAccess.valid(node, epoch)) return
             val stream = withTimeout(12_000) { conn.acceptBi() }
             try {
                 val hello = withTimeout(12_000) { readJsonFrame(stream) }
                 // Diagnostics must not replace a live subscriber or consume its cursor.
                 if (LumaLinkProtocol.isChannelProbe(hello)) {
-                    if (!active || !LumaLinkStore.isTrusted(app, node)) return
+                    if (!active || !PeerAccess.valid(node, epoch)) return
                     writeJsonFrame(stream, LumaLinkProtocol.channelProbe(LumaLinkProtocol.ALPN_EVENTS))
                     stream.send().use { it.finish() }
                     probeAnswered = true
@@ -135,7 +135,7 @@ internal object LinkStream {
                 val since = hello.optLong("sinceMs", 0)
                 val now = System.currentTimeMillis()
                 synchronized(journal) {
-                    if (network.value == null || !active) return
+                    if (network.value == null || !active || !PeerAccess.valid(node, epoch)) return
                     servers.put(node, job)?.cancel()
                     outgoing[node] = queue
                     if (since > 0) for ((target, event) in journal) {
@@ -149,7 +149,7 @@ internal object LinkStream {
                     val timeout = nextPing - android.os.SystemClock.elapsedRealtime()
                     val msg = withTimeoutOrNull(timeout) { queue.receive() }
                     if (msg != null && msg.optString("topic") !in wanted) continue
-                    if (!LumaLinkStore.isTrusted(app, node)) return
+                    if (!PeerAccess.valid(node, epoch)) return
                     val event = msg ?: LinkEvents.event("ping","heartbeat",JSONObject())
                     withTimeout(10_000) { writeJsonFrame(stream, event) }
                     if (msg == null) nextPing = android.os.SystemClock.elapsedRealtime() + 25_000
@@ -170,10 +170,10 @@ internal object LinkStream {
         val prefs = app.getSharedPreferences("link-event-cursors", Context.MODE_PRIVATE)
         val seen = linkedSetOf<String>()
         var attempt = 0
-        while (active && currentCoroutineContext().isActive && LumaLinkStore.isTrusted(app, node)) {
+        while (active && currentCoroutineContext().isActive && PeerAccess.valid(node, peer.epoch)) {
             val generation = generations.incrementAndGet()
             try {
-                val currentPeer = LumaLinkStore.findPeer(app,node) ?: return
+                val currentPeer = LumaLinkStore.findPeer(app,node)?.takeIf { it.epoch == peer.epoch } ?: return
                 val ep = LumaLinkNode.ensureStarted(app)
                 val conn = withTimeout(12_000) {
                     ep.connect(LumaLinkNode.buildEndpointAddr(currentPeer), LumaLinkProtocol.ALPN_EVENTS_BYTES)
@@ -188,18 +188,19 @@ internal object LinkStream {
                         if (!ack.optBoolean("ok") || ack.optInt("heartbeatSec") != 25 || ack.optLong("serverNowMs") <= 0) error("handshake")
                         val context = currentCoroutineContext()
                         synchronized(this@LinkStream) {
-                            if (!LinkOperations.acceptEpoch(network.value, epoch, active, context.isActive)) return
+                            if (!LinkOperations.acceptEpoch(network.value, epoch, active, context.isActive)
+                                || !PeerAccess.valid(node, peer.epoch)) return
                             LinkOperations.acknowledge(connected, node, generation)
                             acknowledgements.value = generations.incrementAndGet()
                         }
                         Log.i(TAG, "events client subscribed")
                         LumaLinkManager.notifyListeners()
                         attempt = 0
-                        if (quota.containsKey(node)) refreshQuota(app, node)
+                        if (quota.containsKey(node)) refreshQuota(app, node, changed = true)
                         while (active && currentCoroutineContext().isActive) {
                             val event = withTimeout(75_000) { readJsonFrame(stream) }
                             if (!LinkOperations.acceptEpoch(network.value, epoch, active, currentCoroutineContext().isActive)
-                                || connected[node] != generation || !LumaLinkStore.isTrusted(app, node)) return
+                                || connected[node] != generation || !PeerAccess.valid(node, peer.epoch)) return
                             val topic = event.optString("topic")
                             if (topic == "ping" || topic !in LinkEvents.TOPICS) continue
                             val payload = event.optJSONObject("payload") ?: continue
@@ -233,7 +234,8 @@ internal object LinkStream {
     }
 
     private fun refresh(app: Context, peer: LumaLinkStore.TrustedPeer, topic: String) {
-        val key = peer.nodeId + topic
+        if (!PeerAccess.valid(peer.nodeId, peer.epoch)) return
+        val key = peer.nodeId + peer.epoch + topic
         if (!fetching.add(key)) { pending.add(key); return }
         fun done() {
             fetching.remove(key)
@@ -252,37 +254,49 @@ internal object LinkStream {
     private fun pull(app: Context, peer: LumaLinkStore.TrustedPeer, payload: JSONObject) {
         val key = LinkEvents.taskKey(peer.nodeId, payload.getString("taskId"))
         val records = app.getSharedPreferences("link-completed-tasks", Context.MODE_PRIVATE)
-        if (records.contains(key) || !receiving.add(key)) {
-            Log.i(TAG,"autoPull duplicate skipped")
-            return
-        }
-        scope.launch {
-            try {
-                for (attempt in 0..3) {
-                    if (attempt > 0) delay(1_000L shl attempt)
-                    network.filterNotNull().first()
-                    val currentPeer = LumaLinkStore.findPeer(app, peer.nodeId) ?: return@launch
-                    try {
-                        LumaLinkNode.pullBlobToDownloads(app, currentPeer, payload.getString("blobTicketId"),
-                            payload.optString("fileName"), payload.getString("sha256"), "application/octet-stream",
-                            "来自电脑 · 自动拉回") { _, total ->
-                                if (total != payload.getLong("sizeBytes")) error("size mismatch")
-                            }
-                        records.edit { putBoolean(key, true) }
-                        autoFailed.remove(peer.nodeId)
-                        Log.i(TAG,"autoPull saved")
-                        emit("transfer", "transfer_progress", peer.nodeId)
-                        LumaLinkManager.notifyListeners()
-                        return@launch
-                    } catch (_: Exception) { currentCoroutineContext().ensureActive() }
-                }
-                if (LumaLinkStore.isTrusted(app, peer.nodeId)) {
+        if (records.contains(key)) return
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            if (records.contains(key)) return@launch
+            val size = payload.getLong("sizeBytes")
+            val progress = LumaLinkNode.BlobProgressListener { _, total ->
+                if (total != size) error("size mismatch")
+            }
+            var owner: EnvironmentSpec.Identity? = null
+            for (attempt in 0..3) {
+                if (attempt > 0) delay(1_000L shl attempt)
+                network.filterNotNull().first()
+                if (!PeerAccess.valid(peer.nodeId, peer.epoch)) return@launch
+                try {
+                    val target = owner ?: PluginRouteClient.peerFileOwner(app).also { owner = it }
+                    LumaLinkNode.pullBlobToDownloads(app, peer, payload.getString("blobTicketId"),
+                        payload.optString("fileName"), payload.getString("sha256"), "application/octet-stream",
+                        "来自电脑 · 自动拉回", progress, target)
+                    if (!PeerAccess.valid(peer.nodeId, peer.epoch)) return@launch
+                    records.edit { putBoolean(key, true) }
+                    autoFailed.remove(peer.nodeId)
+                    Log.i(TAG,"autoPull saved")
+                    emit("transfer", "transfer_progress", peer.nodeId)
+                    LumaLinkManager.notifyListeners()
+                    return@launch
+                } catch (_: Exception) { currentCoroutineContext().ensureActive() }
+            }
+            synchronized(this@LinkStream) {
+                if (PeerAccess.valid(peer.nodeId, peer.epoch)) {
                     autoFailed.add(peer.nodeId)
                     LumaLinkManager.notifyListeners()
                     Log.w(TAG,"autoPull retry later")
                 }
-            } finally { receiving.remove(key) }
+            }
         }
+        // Revoke cancels even a suspended network wait. Completion releases only this lease.
+        val lease = try {
+            PeerAccess.receive(peer.nodeId, peer.epoch, key) { job.cancel() }
+        } catch (_: java.io.IOException) {
+            job.cancel()
+            return
+        }
+        job.invokeOnCompletion { lease.close() }
+        job.start()
     }
 
     fun refreshQuota(app: Context, node: String, probe: Boolean = false, changed: Boolean = false, completed: (Boolean) -> Unit = {}) {
@@ -298,14 +312,16 @@ internal object LinkStream {
                         error("offline")
                     LinkEvents.Quota(response.getJSONObject("result"))
                 }.getOrNull()
-                val ready = pending.finish()
-                if (ready != null) {
-                    val ok = synchronized(this@LinkStream) {
-                        if (result != null && quotaRequests[node] === pending) {
-                            quota[node] = result
-                            true
-                        } else false
+                var ok = false
+                val ready = synchronized(this@LinkStream) {
+                    val waiters = pending.finish()
+                    if (waiters != null && result != null && quotaRequests[node] === pending) {
+                        quota[node] = result
+                        ok = true
                     }
+                    waiters
+                }
+                if (ready != null) {
                     withContext(Dispatchers.Main) {
                         ready.forEach { waiter -> try { waiter.accept(ok && quotaRequests[node] === pending) } catch (_: RuntimeException) {} }
                         LumaLinkManager.notifyListeners()

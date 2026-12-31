@@ -38,10 +38,11 @@ final class CloudSyncManager {
   }
 
   static final class SyncOutcome extends TestResult {
-    final String summary;
-    SyncOutcome(CloudSyncClient.Manifest manifest, String summary) {
+    final String summary, repairToken;
+    SyncOutcome(CloudSyncClient.Manifest manifest, String summary, String repairToken) {
       super(manifest);
       this.summary = summary;
+      this.repairToken = repairToken;
     }
   }
 
@@ -56,6 +57,8 @@ final class CloudSyncManager {
         MAIN.post(() -> callback.onResult(true, result, ""));
       } catch (SyncedPayloadSlots.Incomplete | RestorePlan.RetryRequired | CloudSyncClient.Conflict | BundleLimits.TooLarge failure) {
         MAIN.post(() -> callback.onResult(false, null, failure.getMessage()));
+      } catch (CloudSyncClient.Failure failure) {
+        MAIN.post(() -> callback.onResult(false, null, failure.problem.message));
       } catch (Exception ignored) {
         // Transport errors can contain URLs, account names or response bodies.
         MAIN.post(() -> callback.onResult(false, null, "操作失败，请检查 HTTPS 地址、权限、独立口令与快照完整性"));
@@ -88,11 +91,17 @@ final class CloudSyncManager {
   }
 
   private static SyncOutcome record(Context app, Config config, CloudSyncClient.Manifest manifest,
-      String direction, int count) throws Exception {
-    String summary = ("upload".equals(direction) ? "已加密上传" : "fallback".equals(direction) ? "当前快照校验失败，已恢复上一份备份" : "已拉取合并") + " · " + count + " 个环境";
+      String direction, int count, String repairToken) throws Exception {
+    String summary = switch (direction) {
+      case "upload" -> "已加密上传";
+      case "repair" -> "已修复云端备份";
+      case "fallback" -> "已合并上一份备份，当前快照未变更" + (repairToken == null ? "，请重新拉取" : "");
+      default -> "已拉取合并";
+    };
+    summary += " · " + count + " 个环境";
     new CloudSyncStore(config, System.currentTimeMillis(), direction, summary).save(app);
     LumaLinkManager.notifyListeners();
-    return new SyncOutcome(manifest, summary);
+    return new SyncOutcome(manifest, summary, repairToken);
   }
 
   private static final java.util.concurrent.atomic.AtomicLong GENERATION = new java.util.concurrent.atomic.AtomicLong();
@@ -113,15 +122,18 @@ final class CloudSyncManager {
         if (state == null || !state.config.autoSyncEnabled || !state.config.endpointUrl.startsWith("https://")) return;
         String base=bases(app).getString(binding(state.config),"");
         if("conflict".equals(base)||base.startsWith("repair/"))return;
-        upload(app, state.config);
+        upload(app, state.config, null);
         synchronized (CloudSyncManager.class) {
           if (GENERATION.get() == stamp) app.getSharedPreferences("cloud-changes", 0).edit().remove("dirty").apply();
         }
       } catch (Exception unavailable) {
         if (state == null) return;
         try {
-          new CloudSyncStore(state.config, state.lastSyncAtMs, state.lastDirection,
-              unavailable instanceof CloudSyncClient.Conflict || unavailable instanceof SyncedPayloadSlots.Incomplete ? unavailable.getMessage() : "自动同步暂未成功，将在下次变更或回到前台重试").save(app);
+          String summary = "自动同步暂未成功，将在下次变更或回到前台重试";
+          if (unavailable instanceof CloudSyncClient.Failure failure) summary = failure.problem.message;
+          else if (unavailable instanceof CloudSyncClient.Conflict || unavailable instanceof SyncedPayloadSlots.Incomplete)
+            summary = unavailable.getMessage();
+          new CloudSyncStore(state.config, state.lastSyncAtMs, state.lastDirection, summary).save(app);
           LumaLinkManager.notifyListeners();
         } catch (Exception ignored) {}
       } finally { if (state != null) state.config.close(); }
@@ -134,7 +146,12 @@ final class CloudSyncManager {
 
   static void uploadSnapshotNow(Context context, Config config, ResultCallback<SyncOutcome> callback) {
     Context app = Profiles.global(context);
-    submit(config, () -> upload(app, config), callback);
+    submit(config, () -> upload(app, config, null), callback);
+  }
+
+  static void repairSnapshotNow(Context context, Config config, String repairToken, ResultCallback<SyncOutcome> callback) {
+    Context app = Profiles.global(context);
+    submit(config, () -> upload(app, config, Objects.requireNonNull(repairToken)), callback);
   }
 
   private static String binding(Config config){
@@ -148,11 +165,15 @@ final class CloudSyncManager {
     if(!bases(app).edit().putString(binding(config),base).commit())throw new IOException("无法记录云端同步版本");
   }
 
-  private static SyncOutcome upload(Context app, Config config) throws Exception {
+  private static SyncOutcome upload(Context app, Config config, String repairToken) throws Exception {
     if (pending(new SecretStore(app)) != null) throw new RestorePlan.RetryRequired("pending", 0);
     CloudSyncClient client = new CloudSyncClient(config);
     String base=bases(app).getString(binding(config),"");
     if("conflict".equals(base))throw new CloudSyncClient.Conflict();
+    if (repairToken == null && base.startsWith("repair/"))
+      throw new CloudSyncClient.Failure(CloudSyncClient.Problem.CONFIRM_REPAIR);
+    if (repairToken != null && !repairToken.equals(binding(config) + "/" + base))
+      throw new CloudSyncClient.Conflict();
     client.requireBase(base);
     JSONArray envs = new JSONArray();
     for (JSONObject env : SyncedEnvironmentCatalog.get(app).loadAllPayloads()) envs.put(env);
@@ -162,9 +183,11 @@ final class CloudSyncManager {
         "vault", SyncedVaultStore.toJsonArray(SyncedVaultStore.loadAllIncludingTombstones(app)),
         "workbench", LumaLinkProtocol.buildWorkbenchSyncParams(board.memos, board.cloudBookmarks, board.webTools));
     try {
-      var info=client.uploadSnapshot(bundle,"PocketChat Android",LumaLinkNode.localNodeIdOrEmpty());
+      String node = LumaLinkNode.localNodeIdOrEmpty();
+      var info = repairToken == null ? client.uploadSnapshot(bundle, "PocketChat Android", node)
+          : client.repairSnapshot(bundle, "PocketChat Android", node);
       saveBase(app,config,CloudSyncClient.version(info));
-      return record(app,config,info,"upload",envs.length());
+      return record(app, config, info, repairToken == null ? "upload" : "repair", envs.length(), null);
     } catch(CloudSyncClient.Conflict conflict){
       saveBase(app,config,"conflict");
       throw conflict;
@@ -196,12 +219,14 @@ final class CloudSyncManager {
       JSONObject bundle;
       CloudSyncClient.Manifest manifest;
       boolean fallback;
+      String restoredBase;
       String id;
       if (cursor == null) {
         CloudSyncClient client = new CloudSyncClient(config);
         bundle = client.downloadAndVerifySnapshot();
         manifest = client.lastManifest;
         fallback = client.recoveredPrevious;
+        restoredBase = CloudSyncClient.restoreBase(manifest, client.recoveryCause);
         id = UUID.randomUUID().toString();
       } else {
         id = cursor.getString("restoreId");
@@ -213,6 +238,8 @@ final class CloudSyncManager {
           fallback = staged.getBoolean("fallback");
           manifest = CloudSyncClient.Manifest.decode(staged.getString("manifest").getBytes(java.nio.charset.StandardCharsets.UTF_8));
           if (fallback) manifest = manifest.previous;
+          // Old interrupted recoveries did not distinguish network failures from corruption.
+          restoredBase = fallback ? staged.optString("repairBase", "conflict") : CloudSyncClient.version(manifest);
         }
       }
       RestorePlan plan = new RestorePlan(id, bundle);
@@ -228,10 +255,13 @@ final class CloudSyncManager {
       if (plan.board != null) SyncedWorkbenchStore.validateMerge(app, plan.board);
       if (cursor == null) {
         persist(store, STAGE, J.obj("restoreId", id, "binding", binding, "bundle", bundle, "fallback", fallback,
+            "repairBase", fallback ? restoredBase : null,
             "manifest", new String(manifest.encode(), java.nio.charset.StandardCharsets.UTF_8)));
         cursor = plan.cursor(0, "Prepared");
         persist(store, JOURNAL, cursor);
       }
+      // A crash after the journal commits but before saving the new base must block automatic uploads.
+      if (fallback) saveBase(app, config, "conflict");
       RESTORING.set(true);
       try {
         plan.commit(cursor.getInt("next"), value -> persist(store, JOURNAL, value), new RestorePlan.Target() {
@@ -247,9 +277,10 @@ final class CloudSyncManager {
           }
         });
       } finally { RESTORING.remove(); }
-      saveBase(app,config,CloudSyncClient.restoreBase(manifest,fallback));
+      saveBase(app, config, restoredBase);
       try { store.remove(STAGE); } catch (Exception ignored) { /* Committed journal supersedes stale stage. */ }
-      return record(app, config, manifest, fallback ? "fallback" : "pull", plan.environments.size());
+      String token = fallback && restoredBase.startsWith("repair/") ? binding + "/" + restoredBase : null;
+      return record(app, config, manifest, fallback ? "fallback" : "pull", plan.environments.size(), token);
     }, callback);
   }
 }

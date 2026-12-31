@@ -36,6 +36,8 @@ import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.*
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Immutable
 private data class SpaceRowUi(
@@ -64,6 +66,7 @@ private data class MaintenanceTaskUi(
 )
 
 /** All actions retain the catalog identity captured by the displayed snapshot. */
+@Stable
 internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial: Int) {
     var tab by mutableIntStateOf(initial)
         private set
@@ -112,18 +115,20 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             if (ticket == transition) motion.finish(tab)
         }
         BackHandler(tab != AppHub.ENVIRONMENTS) { host.selectTab(AppHub.ENVIRONMENTS) }
-        val spec = when (tab) {
-            AppHub.DOWNLOADS -> host.ensureDownloads().page(downloads)
-            AppHub.NETWORK -> host.ensureNetworkUi().screen.page(network)
-            AppHub.SETTINGS -> host.ensureSettings().page(settings)
-            AppHub.EXTENSIONS -> host.ensureExtensions().page(extensions)
-            else -> environments(spaces)
+        // Move a single scaffold between restartable branches: previous headers,
+        // dock motion and per-tab searches must survive a tab change.
+        val render = remember { movableContentOf<PocketPage> { PocketGlasmioScaffold(it, motion) } }
+        when (tab) {
+            AppHub.DOWNLOADS -> host.ensureDownloads().Page(downloads, render)
+            AppHub.NETWORK -> host.ensureNetworkUi().screen.Page(network, render)
+            AppHub.SETTINGS -> host.ensureSettings().Page(settings, render)
+            AppHub.EXTENSIONS -> host.ensureExtensions().Page(extensions, render)
+            else -> Environments(spaces, render)
         }
-        PocketGlasmioScaffold(spec, motion)
     }
 
     @Composable
-    private fun environments(list: LazyListState): PocketPage {
+    private fun Environments(list: LazyListState, render: @Composable (PocketPage) -> Unit) {
         revision
         val t = workspaceStrings()
         val pcMode = spaceSection == 1
@@ -146,10 +151,11 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
         val syncedPeers = if (pcMode) LinkSnapshots.peers.observe(host) else emptyList()
         val syncedEnvs = if (pcMode) LinkSnapshots.environments.observe(host) else emptyList()
         val pcSearch = remember(pcMode) { TextFieldState() }
-        val query = pcSearch.text.toString().trim().lowercase()
-        val filteredEnvs = remember(syncedEnvs, query) {
-            if (query.isEmpty()) syncedEnvs
-            else syncedEnvs.filter { it.search.contains(query) }
+        val query by remember(pcSearch) { derivedStateOf { pcSearch.text.toString().trim().lowercase() } }
+        val filteredEnvs = if (query.isEmpty()) syncedEnvs else key(syncedEnvs, query) {
+            produceState<List<SyncedEnvironmentUi>>(emptyList()) {
+                value = withContext(Dispatchers.Default) { UiRows(syncedEnvs.filter { it.search.contains(query) }) }
+            }.value
         }
         val primaryPeer = syncedPeers.firstOrNull()
         val primaryTele = remember(revision, primaryPeer?.nodeId) {
@@ -220,7 +226,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     checked = checked,
                 )
             }
-            uiList to byKey
+            UiRows(uiList) to byKey
         }
         val (taskRows, taskByKey) = remember(revision) {
             val rawTasks = host.maintenance.toList()
@@ -230,28 +236,31 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                 byKey[taskKey] = row
                 MaintenanceTaskUi(taskKey, row.optBoolean("deleting"), row.optString("name"))
             }
-            uiList to byKey
+            UiRows(uiList) to byKey
         }
-        val actions = if (pcMode) {
-            listOf(
-                headerIcon("arrow.trianglehead.2.clockwise.rotate.90", t("同步电脑环境", "Sync PC spaces")) {
-                    LumaLinkManager.syncAllPeers(host) { ok, _, msg ->
-                        host.showNotice(msg, !ok)
-                        refresh()
-                    }
-                },
-                headerIcon("desktopcomputer", t("设备互联", "Device Link")) {
-                    DeviceLinkComposeSheets.showDeviceLinkSheet(host)
-                },
-            )
-        } else if (selecting) {
-            val done = t("完成", "Done")
-            listOf(GlasmioHeaderAction("done", done, done, { host.setSelecting(false) }) {
-                Text(done, style = IosTypography.headline, maxLines = 1)
-            })
-        } else buildList {
-            if (!wide) add(headerIcon("magnifyingglass", t("搜索", "Search")) { PocketSearchLauncher.show(host) })
-            if (!preparing) add(headerIcon("plus", t("新建环境", "Create environment")) { host.createWindow() })
+        val tabletPairs = remember(spaceRows, wide) { spaceRows.chunked(2) }
+        val actions = remember(pcMode, selecting, t, wide, preparing) {
+            if (pcMode) {
+                listOf(
+                    headerIcon("arrow.trianglehead.2.clockwise.rotate.90", t("同步电脑环境", "Sync PC spaces")) {
+                        LumaLinkManager.syncAllPeers(host) { ok, _, msg ->
+                            host.showNotice(msg, !ok)
+                            refresh()
+                        }
+                    },
+                    headerIcon("desktopcomputer", t("设备互联", "Device Link")) {
+                        DeviceLinkComposeSheets.showDeviceLinkSheet(host)
+                    },
+                )
+            } else if (selecting) {
+                val done = t("完成", "Done")
+                listOf(GlasmioHeaderAction("done", done, done, { host.setSelecting(false) }) {
+                    Text(done, style = IosTypography.headline, maxLines = 1)
+                })
+            } else buildList {
+                if (!wide) add(headerIcon("magnifyingglass", t("搜索", "Search")) { PocketSearchLauncher.show(host) })
+                if (!preparing) add(headerIcon("plus", t("新建环境", "Create environment")) { host.createWindow() })
+            }
         }
 
         BackHandler(selecting || filter.isNotEmpty() || pcMode) {
@@ -262,7 +271,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             }
         }
         LaunchedEffect(selecting, filter, pcMode) { swipes.close() }
-        return PocketPage(
+        val spec = PocketPage(
             host, AppHub.ENVIRONMENTS, t("环境", "Spaces"), subtitle, actions,
             refreshing = refreshing,
             onRefresh = {
@@ -369,7 +378,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
                     val twoColumns = LocalWideTwoColumns.current
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (twoColumns) {
-                            spaceRows.chunked(2).forEach { pair ->
+                            tabletPairs.forEach { pair ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     pair.forEach { uiRow ->
                                         key(uiRow.key) {
@@ -408,6 +417,7 @@ internal class HomeWorkbenchScreen(private val host: WindowHomeActivity, initial
             }
             }
         }
+        render(spec)
     }
 
     @Composable

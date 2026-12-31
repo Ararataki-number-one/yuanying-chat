@@ -188,10 +188,19 @@ final class CefriumEngine {
   }
 
   /** Reclaims zero-frame idle Chromium renderer processes to reduce RAM pressure and GC jank. */
+  private static boolean reapPosted;
+
   static void reapIdleRenderers() {
-    if (Looper.myLooper() != Looper.getMainLooper() || !Cefrium.isInitialized()) return;
+    if (Looper.myLooper() != Looper.getMainLooper() || reapPosted || !Cefrium.isInitialized()) return;
+    // Activities and Application receive the same trim. Let surfaces detach first.
+    reapPosted = true;
+    new Handler(Looper.getMainLooper()).post(CefriumEngine::reapAfterDetach);
+  }
+
+  private static void reapAfterDetach() {
+    reapPosted = false;
     try {
-      if (CefriumBrowser.zeroFrameRenderProcessCount() > 0) {
+      if (Cefrium.isInitialized() && CefriumBrowser.zeroFrameRenderProcessCount() > 0) {
         CefriumBrowser.reapUnusedRenderers();
       }
     } catch (RuntimeException | LinkageError ignored) {}

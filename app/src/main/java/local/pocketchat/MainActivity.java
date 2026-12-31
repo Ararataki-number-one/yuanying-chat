@@ -21,6 +21,7 @@ public class MainActivity extends ThemedActivity {
   Bundle downloadUiState;
   boolean active,destroyed;
   private boolean deferredBrowser, deferredOverview;
+  private boolean pendingOpening;
   private long launchSequence;
   private static final java.util.concurrent.ExecutorService LAUNCH =
       java.util.concurrent.Executors.newSingleThreadExecutor(r->new Thread(r,"profile-launch"));
@@ -46,19 +47,17 @@ public class MainActivity extends ThemedActivity {
   }
 
   private void initializeWorkspace(Bundle state){
-    if(!ProfileCatalog.get(this).available(Profiles.slot(this))){
-      startActivity(new Intent(this,WindowHomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-      finish();return;
-    }
-    initializeAdmittedWorkspace(state);
-  }
-
-  private void initializeAdmittedWorkspace(Bundle state){
-    deferredOverview=false;
-    getWindow().setDecorFitsSystemWindows(false);
-    prefs=getSharedPreferences("chat",MODE_PRIVATE);
+    // Export results may be delivered before the first onResume/worker reply.
     nativeSavedFiles=SavedFileActions.restore(this,state);
     downloadUiState=state==null?null:state.getBundle("uxDownloads");
+    deferredOverview=true;
+    if(active)verifyWorkspace();
+  }
+
+  private void initializeAdmittedWorkspace(SharedPreferences settings){
+    deferredOverview=false;
+    getWindow().setDecorFitsSystemWindows(false);
+    prefs=settings;
     environmentOverview=new EnvironmentOverviewUi(this);
     if(nativeSavedFiles!=null){
       Intent restoring=new Intent().putExtra("openWindowAction","settings");
@@ -78,7 +77,7 @@ public class MainActivity extends ThemedActivity {
       deferredBrowser=false;
       initializeWorkspace(null);
     }else {
-      handleOpening(intent);
+      pendingOpening=true;
       if(active&&!isFinishing())verifyWorkspace();
     }
   }
@@ -95,18 +94,27 @@ public class MainActivity extends ThemedActivity {
   }
 
   private void dispatchBrowser(Intent intent){
-    if(!ProfileCatalog.get(this).available(Profiles.slot(this))){finish();return;}
-    if(BrowserPreferences.engine(this)!=EnvironmentEngine.CHROMIUM
-        ||!BrowserActivity.open(this,BrowserPreferences.openingAddress(intent),intent)){
-      openNativeWorkspace(new Intent().putExtra("openWindowAction","settings"));
-      status("环境暂时无法打开，请返回环境列表重新选择。");return;
-    }
-    finish();
+    long ticket=++launchSequence;
+    pendingOpening=intent!=null;
+    LAUNCH.execute(()->{
+      Intent requested=intent==null?EnvironmentOverviewUi.browserOpening(this,Profiles.slot(this)):intent;
+      Intent next=BrowserActivity.prepareLaunch(this,BrowserPreferences.openingAddress(requested),requested,null);
+      handler.post(()->{
+        if(!active||destroyed||isFinishing()||ticket!=launchSequence)return;
+        pendingOpening=false;
+        if(nativeFileWorkPending())return;
+        if(next!=null){
+          try{startActivity(next);finish();return;}catch(RuntimeException unavailable){}
+        }
+        openNativeWorkspace(new Intent().putExtra("openWindowAction","settings"));
+        status("环境暂时无法打开，请返回环境列表重新选择。");
+      });
+    });
   }
 
   void openBoundBrowser(){
     if(nativeFileWorkPending()){status("请完成当前文件操作，然后重新打开此环境。");return;}
-    dispatchBrowser(EnvironmentOverviewUi.browserOpening(this,Profiles.slot(this)));
+    dispatchBrowser(null);
   }
 
   void openNativeWorkspace(Intent intent){
@@ -160,12 +168,19 @@ public class MainActivity extends ThemedActivity {
       });
       return;
     }
-    JSONObject row=null;
-    try{row=DownloadTaskRevisions.find(new JSONArray(getSharedPreferences("download-tasks",MODE_PRIVATE).getString("rows","[]")),id);}
-    catch(JSONException unavailable){}
-    if(row==null){PocketGlasmioDialogs.info(this,"下载任务","请在下载中心查看已保存的文件。");return;}
-    if("saved".equals(row.optString("state"))){nativeSavedFiles.show(row);return;}
-    PocketGlasmioDialogs.info(this,row.optString("name","下载任务"),"请在原网页重新开始下载。已保存的文件可在下载中心打开。");
+    long ticket=launchSequence;
+    nativeSavedFiles.worker.execute(()->{
+      JSONObject tracked=null;
+      try{tracked=DownloadTaskRevisions.find(new JSONArray(getSharedPreferences("download-tasks",MODE_PRIVATE).getString("rows","[]")),id);}
+      catch(JSONException|RuntimeException unavailable){}
+      JSONObject row=tracked;
+      handler.post(()->{
+        if(destroyed||isFinishing()||ticket!=launchSequence)return;
+        if(row==null){PocketGlasmioDialogs.info(this,"下载任务","请在下载中心查看已保存的文件。");return;}
+        if("saved".equals(row.optString("state"))){nativeSavedFiles.show(row);return;}
+        PocketGlasmioDialogs.info(this,row.optString("name","下载任务"),"请在原网页重新开始下载。已保存的文件可在下载中心打开。");
+      });
+    });
   }
 
   boolean nativeFileWorkPending(){return nativeSavedFiles!=null&&nativeSavedFiles.exporting!=null;}
@@ -217,11 +232,20 @@ public class MainActivity extends ThemedActivity {
 
   private void verifyWorkspace(){
     long ticket=++launchSequence;
+    boolean initializing=deferredOverview;
     LAUNCH.execute(()->{
       boolean available;
-      try{available=ProfileCatalog.get(this).available(Profiles.slot(this));}
+      SharedPreferences settings=null;
+      try{
+        available=ProfileCatalog.get(this).available(Profiles.slot(this));
+        if(available&&initializing){
+          settings=getSharedPreferences("chat",MODE_PRIVATE);
+          settings.contains("networkConfigured"); // Wait for the XML reader here, never on main.
+        }
+      }
       catch(RuntimeException unavailable){available=false;}
       boolean admitted=available;
+      SharedPreferences loaded=settings;
       handler.post(()->{
         if(!active||destroyed||isFinishing()||ticket!=launchSequence)return;
         if(!admitted){
@@ -229,7 +253,8 @@ public class MainActivity extends ThemedActivity {
           finish();
           return;
         }
-        if(deferredOverview)initializeAdmittedWorkspace(null);
+        if(deferredOverview)initializeAdmittedWorkspace(loaded);
+        else if(pendingOpening){pendingOpening=false;handleOpening(getIntent());}
         resumeWorkspace();
       });
     });

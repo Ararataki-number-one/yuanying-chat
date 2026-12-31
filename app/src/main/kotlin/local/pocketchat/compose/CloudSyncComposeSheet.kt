@@ -64,7 +64,8 @@ internal object CloudSyncComposeSheet {
             var busy by remember { mutableStateOf(false) }
             var status by remember { mutableStateOf(if (c == null) "" else saved.lastSummary.orEmpty()) }
             var manifest by remember { mutableStateOf<CloudSyncClient.Manifest?>(null) }
-            fun run(action: Int) {
+            var repairToken by remember { mutableStateOf<String?>(null) }
+            fun run(action: Int, confirmation: String? = null) {
                 if (busy) return
                 val id = user.text.toString()
                 val credential = secret.text
@@ -80,9 +81,11 @@ internal object CloudSyncComposeSheet {
                 busy = true
                 status = "处理中…"
                 manifest = null
+                repairToken = null
                 val done = LumaLinkManager.ResultCallback<CloudSyncManager.SyncOutcome> { ok, value, error ->
                     busy = false
                     manifest = value?.manifest
+                    repairToken = value?.repairToken
                     status = if (ok) value.summary else error
                 }
                 when (action) {
@@ -92,6 +95,7 @@ internal object CloudSyncComposeSheet {
                         status = if (ok) "连接成功 · 配置已加密保存" else error
                     }
                     1 -> CloudSyncManager.uploadSnapshotNow(a, input, done)
+                    3 -> CloudSyncManager.repairSnapshotNow(a, input, checkNotNull(confirmation), done)
                     else -> CloudSyncManager.pullAndMergeSnapshotNow(a, input, done)
                 }
             }
@@ -120,8 +124,14 @@ internal object CloudSyncComposeSheet {
                     PocketLinkSecondaryButton("云端拉取合并", { run(2) }, Modifier.weight(1f))
                 }
                 if (status.isNotBlank()) LinkNote(status)
+                repairToken?.let { token ->
+                    LinkNote("当前快照缺失或损坏。修复会将本机合并后的数据设为新备份，可能缺少最新更改。若当前快照已恢复，请重新拉取。")
+                    PocketLinkSecondaryButton("确认用合并结果修复云端备份", { run(3, token) }, Modifier.fillMaxWidth())
+                }
                 manifest?.let {
-                    val time = if (it.updatedAtMs == 0L) "时间未知" else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.updatedAtMs))
+                    val time = remember(it.updatedAtMs) {
+                        if (it.updatedAtMs == 0L) "时间未知" else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.updatedAtMs))
+                    }
                     LinkNote(it.deviceName + " · " + time + "\n" + it.sizeBytes + " B · SHA-256 " + it.snapshotSha256.take(12) + "…")
                 }
                 LinkNote("端到端 age v1 加密，只同步电脑环境、互通账号库和工作台，不触碰本地 8 个隔离槽位。云端可见清单元数据。上传会保留历史快照。请先拉取并保管好独立口令。")

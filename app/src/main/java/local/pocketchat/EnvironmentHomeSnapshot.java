@@ -185,7 +185,8 @@ final class EnvironmentHomeSnapshot {
       List<ActivityManager.RunningAppProcessInfo> processes = manager == null ? null : manager.getRunningAppProcesses();
       if (processes != null) for (ActivityManager.RunningAppProcessInfo process : processes) running.add(process.pid);
     } catch (RuntimeException unavailable) {}
-    Map<String, String> allSettings = AppSettings.all(context);
+    Map<String, String> allSettings = AppSettings.read(context, AppSettings.KEY_HOME_CARD_MODE,
+        "starBackground", BrowserHomePresets.SETTING_CUSTOM_SITES);
     boolean detailed = AppSettings.HOME_MODE_DETAILED.equals(AppSettings.homeCardMode(allSettings));
     Map<Integer, SpaceNetworkSummary> summaries = new HashMap<>();
     for (int i = 0; i < rows.length(); i++) {
@@ -199,7 +200,7 @@ final class EnvironmentHomeSnapshot {
         running,
         AppSettings.defaultSlot(context),
         AppSettings.bool(allSettings, "starBackground", false),
-        BrowserPreferences.customHomeSites(context),
+        BrowserHomePresets.parseCustomSites(AppSettings.str(allSettings, BrowserHomePresets.SETTING_CUSTOM_SITES, "")),
         summaries, detailed
     );
   }

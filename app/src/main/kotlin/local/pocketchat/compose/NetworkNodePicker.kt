@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -33,12 +34,20 @@ import androidx.compose.ui.unit.sp
 import com.kyant.capsule.ContinuousRoundedRectangle
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.scaffold.GlasmioProgressIndicator
 import io.github.neoruaa.glasmio.ui.*
+import java.util.Collections
 import java.util.Random
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONObject
 
 private const val REGION_FAVORITES = "_favorites"
+
+// Persist taps in order, even when the sheet is closed immediately. A reopened sheet reads
+// on this same queue. Jobs capture the application context and values only.
+private val nodeSettingsQueue = Dispatchers.IO.limitedParallelism(1)
+private val nodeSettingsWrites = CoroutineScope(SupervisorJob() + nodeSettingsQueue)
 
 @Immutable
 private data class NetworkNodeRowUi(
@@ -50,8 +59,7 @@ private data class NetworkNodeRowUi(
     val flag: String,
     val badge: String,
     val badgeTone: StatusTone,
-    val chosen: Boolean,
-    val favorite: Boolean,
+    val latencyKey: Int,
 )
 
 private fun shortProtocolTag(raw: String): String = when (raw.trim().uppercase()) {
@@ -63,6 +71,72 @@ private fun shortProtocolTag(raw: String): String = when (raw.trim().uppercase()
     "ANYTLS" -> "ANYTLS"
     "SOCKS5", "SOCKS" -> "SOCKS5"
     else -> raw.trim().uppercase().take(7)
+}
+
+@Immutable
+private class NodeResults(rows: List<NetworkNodeRowUi>, val favoriteCount: Int) {
+    val rows: List<NetworkNodeRowUi> = Collections.unmodifiableList(rows)
+}
+
+@Immutable
+private class NodeIndex(
+    names: List<String>,
+    samples: JSONObject,
+    detail: (String) -> String,
+    protocol: ((String) -> String)?,
+    showProtocolAsBadge: Boolean,
+) {
+    // All metadata is copied from the read-only subscription and sample snapshots once.
+    private val rows = names.map { name ->
+        val sample = samples.optJSONObject(name)
+        val count = sample?.optInt("samples") ?: 0
+        val delay = sample?.optInt("delay", -1) ?: -1
+        val code = NetworkCountryHint.code(name)
+        val tag = shortProtocolTag(protocol?.invoke(name).orEmpty())
+        NetworkNodeRowUi(
+            rawName = name,
+            displayName = NetworkWorkspaceUi.nodeName(name),
+            subtitle = detail(name).ifBlank { null },
+            protocolTag = tag,
+            regionCode = code,
+            flag = if (code.isNotBlank()) networkFlag(code).trim() else "",
+            badge = if (showProtocolAsBadge && count <= 0 && delay <= 0) tag.ifBlank { "未测" }
+                else EntryLatencyPolicy.badgeText(count, delay),
+            badgeTone = when (EntryLatencyPolicy.badgeTone(count, delay)) {
+                EntryLatencyPolicy.TONE_GREEN -> StatusTone.POSITIVE
+                EntryLatencyPolicy.TONE_AMBER -> StatusTone.WARNING
+                EntryLatencyPolicy.TONE_RED -> StatusTone.DANGER
+                else -> StatusTone.NEUTRAL
+            },
+            latencyKey = when {
+                count == 0 -> Int.MAX_VALUE - 1
+                delay > 0 -> delay
+                else -> Int.MAX_VALUE
+            },
+        )
+    }
+    val regions: List<String> = Collections.unmodifiableList(
+        rows.mapNotNull { it.regionCode.takeIf(String::isNotBlank) }.distinct().sorted()
+    )
+
+    fun filter(query: String, region: String, byLatency: Boolean, favorites: Set<String>): NodeResults {
+        var count = 0
+        val pinned = ArrayList<NetworkNodeRowUi>()
+        val rest = ArrayList<NetworkNodeRowUi>()
+        for (row in rows) {
+            val favorite = row.rawName in favorites
+            if (favorite) count++
+            if (region == REGION_FAVORITES && !favorite) continue
+            if (region.isNotEmpty() && region != REGION_FAVORITES && row.regionCode != region) continue
+            if (query.isNotEmpty() && !row.rawName.contains(query, true) && !row.regionCode.contains(query, true)) continue
+            (if (favorite) pinned else rest).add(row)
+        }
+        if (byLatency) {
+            pinned.sortBy { it.latencyKey }
+            rest.sortBy { it.latencyKey }
+        }
+        return NodeResults(if (pinned.isEmpty()) rest else pinned.apply { addAll(rest) }, count)
+    }
 }
 
 /** FlClash/CMFA/Shadowrocket-grade node selector: 2-column grid + list toggle, favorites, colored latency pills. */
@@ -83,22 +157,36 @@ internal fun NetworkNodeList(
     scanBusy: Boolean = false,
     controls: @Composable () -> Unit = {},
 ) {
-    val context = LocalContext.current
+    val context = Profiles.global(LocalContext.current)
     var query by remember { mutableStateOf(TextFieldValue()) }
     var debouncedQuery by remember { mutableStateOf("") }
-    LaunchedEffect(query.text) {
-        val trimmed = query.text.trim()
-        if (trimmed.isNotEmpty()) delay(50L)
-        debouncedQuery = trimmed
+    LaunchedEffect(Unit) {
+        snapshotFlow { query.text.trim() }.collectLatest {
+            if (it.isNotEmpty()) delay(50L)
+            debouncedQuery = it
+        }
     }
     var active by remember { mutableStateOf(false) }
     var region by remember { mutableStateOf("") }
     var latencySort by remember { mutableStateOf(false) }
-    var viewMode by remember { mutableStateOf(AppSettings.networkNodeViewMode(context)) }
-    var favorites by remember(favScope) {
-        mutableStateOf(
-            if (favScope.isBlank()) emptySet() else AppSettings.favoriteNodes(context, favScope).toSet()
-        )
+    var viewMode by remember(context, favScope) { mutableStateOf<String?>(null) }
+    var favorites by remember(context, favScope) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(context, favScope) {
+        val (mode, saved) = withContext(nodeSettingsQueue) {
+            AppSettings.networkNodeViewMode(context) to AppSettings.favoriteNodes(context, favScope).toSet()
+        }
+        favorites = saved
+        viewMode = mode
+    }
+    var index by remember(names, favScope) { mutableStateOf<NodeIndex?>(null) }
+    LaunchedEffect(names, favScope, samples, detail, protocol, showProtocolAsBadge) {
+        index = withContext(Dispatchers.Default) { NodeIndex(names, samples, detail, protocol, showProtocolAsBadge) }
+    }
+    val source = index
+    // No preference mutation is admitted until the first ordered read completes.
+    if (viewMode == null || source == null) {
+        GlasmioProgressIndicator(Modifier.padding(16.dp))
+        return
     }
 
     val focus = LocalFocusManager.current
@@ -112,89 +200,35 @@ internal fun NetworkNodeList(
         if (viewMode == next) return
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         viewMode = next
-        AppSettings.setNetworkNodeViewMode(context, next)
+        nodeSettingsWrites.launch { AppSettings.setNetworkNodeViewMode(context, next) }
     }
     fun toggleFavorite(rawName: String) {
         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-        val next = if (rawName in favorites) favorites - rawName else favorites + rawName
-        favorites = next
-        if (favScope.isNotBlank()) AppSettings.saveFavoriteNodes(context, favScope, next)
-    }
-
-    val regions = remember(names) { names.associateWith { NetworkCountryHint.code(it) } }
-    val grouped = remember(regions) { regions.values.filter { it.isNotBlank() }.distinct().sorted() }
-    val favCount = remember(names, favorites) { names.count { it in favorites } }
-
-    val rows by remember(debouncedQuery, region, latencySort, favorites, names, samples, detail, protocol, chosen) {
-        derivedStateOf {
-            val filtered = names.filter { name ->
-                val regionMatch = when (region) {
-                    "" -> true
-                    REGION_FAVORITES -> name in favorites
-                    else -> regions[name] == region
-                }
-                val queryMatch = debouncedQuery.isEmpty() ||
-                    name.contains(debouncedQuery, true) ||
-                    regions[name].orEmpty().contains(debouncedQuery, true)
-                regionMatch && queryMatch
-            }
-            fun latencyKey(name: String): Int {
-                val sample = samples.optJSONObject(name)
-                val ms = sample?.optInt("delay", -1) ?: -1
-                return when {
-                    sample == null || sample.optInt("samples") == 0 -> Int.MAX_VALUE - 1
-                    ms > 0 -> ms
-                    else -> Int.MAX_VALUE
-                }
-            }
-            val ordered = if (latencySort) {
-                filtered.sortedWith(compareBy<String>({ if (it in favorites) 0 else 1 }, { latencyKey(it) }))
-            } else {
-                filtered.sortedBy { if (it in favorites) 0 else 1 }
-            }
-            ordered.map { name ->
-                val sample = samples.optJSONObject(name)
-                val sampleCount = sample?.optInt("samples") ?: 0
-                val delayMs = sample?.optInt("delay", -1) ?: -1
-                val code = regions[name].orEmpty()
-                val rawProto = protocol?.invoke(name).orEmpty()
-                val shortProto = shortProtocolTag(rawProto)
-                val hasLatencySample = sampleCount > 0 || delayMs > 0
-                val badgeText = if (hasLatencySample || showProtocolAsBadge) {
-                    if (hasLatencySample) EntryLatencyPolicy.badgeText(sampleCount, delayMs)
-                    else shortProto.ifBlank { "未测" }
-                } else {
-                    EntryLatencyPolicy.badgeText(sampleCount, delayMs)
-                }
-                val tone = when (EntryLatencyPolicy.badgeTone(sampleCount, delayMs)) {
-                    EntryLatencyPolicy.TONE_GREEN -> StatusTone.POSITIVE
-                    EntryLatencyPolicy.TONE_AMBER -> StatusTone.WARNING
-                    EntryLatencyPolicy.TONE_RED -> StatusTone.DANGER
-                    else -> StatusTone.NEUTRAL
-                }
-                NetworkNodeRowUi(
-                    rawName = name,
-                    displayName = NetworkWorkspaceUi.nodeName(name),
-                    subtitle = detail(name).ifBlank { null },
-                    protocolTag = shortProto,
-                    regionCode = code,
-                    flag = if (code.isNotBlank()) networkFlag(code).trim() else "",
-                    badge = badgeText,
-                    badgeTone = tone,
-                    chosen = chosen(name),
-                    favorite = name in favorites,
-                )
-            }
+        val add = rawName !in favorites
+        favorites = if (add) favorites + rawName else favorites - rawName
+        if (favScope.isNotBlank()) nodeSettingsWrites.launch {
+            val current = AppSettings.favoriteNodes(context, favScope)
+            if (add) current.add(rawName) else current.remove(rawName)
+            AppSettings.saveFavoriteNodes(context, favScope, current)
         }
     }
 
+    val grouped = source.regions
+    val filterText = debouncedQuery
+    val filterRegion = region
+    val sort = latencySort
+    val pinned = favorites
+    var results by remember { mutableStateOf<NodeResults?>(null) }
+    LaunchedEffect(source, filterText, filterRegion, sort, pinned) {
+        results = withContext(Dispatchers.Default) { source.filter(filterText, filterRegion, sort, pinned) }
+    }
+    val filtered = results
+    val rows = filtered?.rows.orEmpty()
+    val favCount = filtered?.favoriteCount ?: 0
     val isListMode = viewMode == AppSettings.NODE_VIEW_LIST
-    val cardRows = remember(rows) { rows.chunked(2) }
     val sheetPadding = LocalGlasmioSheetContentPadding.current
     val listState = rememberLazyListState()
-    val edge = rememberSheetLazyBlurProgress(listState)
-    val reportBlur = LocalSheetScrollProgress.current
-    LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
+    NodeScrollEdge(listState)
 
     val starGold = if (dark) Color(0xFFFFB340) else if (warm) Color(0xFFB86B14) else Color(0xFFD97706)
     val searchColors = if (!dark && !warm) {
@@ -204,7 +238,6 @@ internal fun NetworkNodeList(
     val protocolTagInk = if (!dark && !warm) Color(0xFF525258) else colors.secondaryContent
     val chipBg = if (dark) Color(0xFF252529) else colors.elevatedBackground
     val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.55f)
-    val (activeChipBg, activeChipInk) = pocketPrimaryCtaColors()
     val cardShape = remember { ContinuousRoundedRectangle(15.dp) }
     val tagShape = remember { ContinuousRoundedRectangle(6.dp) }
 
@@ -252,43 +285,8 @@ internal fun NetworkNodeList(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                @Composable
-                fun FlClashAction(
-                    icon: String,
-                    label: String,
-                    highlighted: Boolean = false,
-                    actionEnabled: Boolean = enabled && !scanBusy,
-                    onClick: () -> Unit,
-                ) {
-                    Row(
-                        Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .clip(CircleShape)
-                            .background(if (highlighted) activeChipBg else chipBg)
-                            .border(0.5.dp, if (highlighted) Color.Transparent else hairline, CircleShape)
-                            .alpha(if (actionEnabled) 1f else 0.45f)
-                            .clickable(enabled = actionEnabled, role = Role.Button) {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                onClick()
-                            }
-                            .padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                    ) {
-                        SfIcon(icon, null, size = 13.dp, tint = if (highlighted) activeChipInk else colors.content)
-                        Text(
-                            label,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (highlighted) activeChipInk else colors.content,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
                 if (onScanAll != null) {
-                    FlClashAction("speedometer", "全部测速", onClick = onScanAll)
+                    FlClashAction("speedometer", "全部测速", actionEnabled = enabled && !scanBusy, onClick = onScanAll)
                 }
                 FlClashAction(
                     icon = "arrow.up.arrow.down",
@@ -297,7 +295,7 @@ internal fun NetworkNodeList(
                     actionEnabled = enabled,
                 ) { latencySort = !latencySort }
                 if (onScanFastest != null) {
-                    FlClashAction("bolt.fill", "自动选最快", onClick = onScanFastest)
+                    FlClashAction("bolt.fill", "自动选最快", actionEnabled = enabled && !scanBusy, onClick = onScanFastest)
                 }
             }
         }
@@ -312,44 +310,6 @@ internal fun NetworkNodeList(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                @Composable
-                fun FilterChip(
-                    label: String,
-                    isSelected: Boolean,
-                    starIcon: Boolean = false,
-                    onClick: () -> Unit,
-                ) {
-                    Row(
-                        Modifier
-                            .height(32.dp)
-                            .clip(CircleShape)
-                            .background(if (isSelected) activeChipBg else chipBg)
-                            .border(0.5.dp, if (isSelected) Color.Transparent else hairline, CircleShape)
-                            .clickable(role = Role.Tab) {
-                                if (!isSelected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                onClick()
-                            }
-                            .padding(horizontal = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (starIcon) {
-                            SfIcon(
-                                "star.fill",
-                                null,
-                                size = 11.5.dp,
-                                tint = if (isSelected) activeChipInk else starGold,
-                            )
-                        }
-                        Text(
-                            label,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSelected) activeChipInk else colors.content,
-                            maxLines = 1,
-                        )
-                    }
-                }
                 FilterChip("全部 (${names.size})", region == "") { region = "" }
                 FilterChip(
                     label = if (favCount > 0) "收藏 ($favCount)" else "收藏",
@@ -357,7 +317,7 @@ internal fun NetworkNodeList(
                     starIcon = true,
                 ) { region = REGION_FAVORITES }
                 grouped.forEach { code ->
-                    FilterChip(networkFlag(code) + code, region == code) { region = code }
+                    key(code) { FilterChip(networkFlag(code) + code, region == code) { region = code } }
                 }
             }
         }
@@ -367,7 +327,9 @@ internal fun NetworkNodeList(
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { controls() }
         }
 
-        if (rows.isEmpty()) {
+        if (filtered == null) {
+            item("loading", contentType = "loading") { GlasmioProgressIndicator(Modifier.padding(16.dp)) }
+        } else if (rows.isEmpty()) {
             item("empty", contentType = "empty") {
                 Box(
                     Modifier
@@ -389,17 +351,20 @@ internal fun NetworkNodeList(
             }
         } else if (!isListMode) {
             // 2-Column FlClash Compact Card Grid
-            items(cardRows, key = { pair -> "grid:" + pair.joinToString("|") { it.rawName } }, contentType = { "node_grid_row" }) { pair ->
+            items((rows.size + 1) / 2, key = { "grid:" + rows[it * 2].rawName }, contentType = { "node_grid_row" }) { pairIndex ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    pair.forEach { row ->
+                    for (i in pairIndex * 2 until minOf(rows.size, pairIndex * 2 + 2)) {
+                        val row = rows[i]
+                        val isChosen by remember(row.rawName, chosen) { derivedStateOf { chosen(row.rawName) } }
+                        val isFavorite = row.rawName in pinned
                         val selectedBorder = if (dark) Color(0xFF5EB0FF) else colors.accent
                         val cardBg = when {
-                            row.chosen && dark -> Color(0xFF182433)
-                            row.chosen && warm -> Color(0xFFF6EDE2)
-                            row.chosen -> Color(0xFFEFF6FF)
+                            isChosen && dark -> Color(0xFF182433)
+                            isChosen && warm -> Color(0xFFF6EDE2)
+                            isChosen -> Color(0xFFEFF6FF)
                             else -> colors.elevatedBackground
                         }
                         val tagBg = if (dark) Color(0xFF2B2B30) else colors.groupedBackground
@@ -410,8 +375,8 @@ internal fun NetworkNodeList(
                                 .clip(cardShape)
                                 .background(cardBg)
                                 .border(
-                                    width = if (row.chosen) 1.5.dp else 0.5.dp,
-                                    color = if (row.chosen) selectedBorder else hairline,
+                                    width = if (isChosen) 1.5.dp else 0.5.dp,
+                                    color = if (isChosen) selectedBorder else hairline,
                                     shape = cardShape,
                                 )
                                 .clickable(enabled = enabled) {
@@ -452,15 +417,15 @@ internal fun NetworkNodeList(
                                         .clip(CircleShape)
                                         .clickable(role = Role.Button) { toggleFavorite(row.rawName) }
                                         .semantics {
-                                            contentDescription = if (row.favorite) "取消收藏 ${row.displayName}" else "收藏 ${row.displayName}"
+                                            contentDescription = if (isFavorite) "取消收藏 ${row.displayName}" else "收藏 ${row.displayName}"
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     SfIcon(
-                                        if (row.favorite) "star.fill" else "star",
+                                        if (isFavorite) "star.fill" else "star",
                                         null,
                                         size = 14.dp,
-                                        tint = if (row.favorite) starGold else unselectedStarTint,
+                                        tint = if (isFavorite) starGold else unselectedStarTint,
                                     )
                                 }
                             }
@@ -471,7 +436,7 @@ internal fun NetworkNodeList(
                                 Modifier.padding(top = 6.dp, bottom = 8.dp),
                                 fontSize = 13.5.sp,
                                 lineHeight = 18.sp,
-                                fontWeight = if (row.chosen) FontWeight.SemiBold else FontWeight.Medium,
+                                fontWeight = if (isChosen) FontWeight.SemiBold else FontWeight.Medium,
                                 color = colors.content,
                                 minLines = 2,
                                 maxLines = 2,
@@ -489,7 +454,7 @@ internal fun NetworkNodeList(
                                     tone = row.badgeTone,
                                     enabled = enabled,
                                 )
-                                if (row.chosen) {
+                                if (isChosen) {
                                     SfIcon(
                                         "checkmark.circle.fill",
                                         "已选择",
@@ -500,17 +465,19 @@ internal fun NetworkNodeList(
                             }
                         }
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    if (pairIndex * 2 + 1 >= rows.size) Spacer(Modifier.weight(1f))
                 }
             }
         } else {
             // Compact 1-Row List View Mode
             items(rows, key = { "list:" + it.rawName }, contentType = { "node_list_row" }) { row ->
+                val isChosen by remember(row.rawName, chosen) { derivedStateOf { chosen(row.rawName) } }
+                val isFavorite = row.rawName in pinned
                 val selectedBorder = if (dark) Color(0xFF5EB0FF) else colors.accent
                 val rowBg = when {
-                    row.chosen && dark -> Color(0xFF182433)
-                    row.chosen && warm -> Color(0xFFF6EDE2)
-                    row.chosen -> Color(0xFFEFF6FF)
+                    isChosen && dark -> Color(0xFF182433)
+                    isChosen && warm -> Color(0xFFF6EDE2)
+                    isChosen -> Color(0xFFEFF6FF)
                     else -> colors.elevatedBackground
                 }
                 val tagBg = if (dark) Color(0xFF2B2B30) else colors.groupedBackground
@@ -521,8 +488,8 @@ internal fun NetworkNodeList(
                         .clip(cardShape)
                         .background(rowBg)
                         .border(
-                            width = if (row.chosen) 1.5.dp else 0.5.dp,
-                            color = if (row.chosen) selectedBorder else hairline,
+                            width = if (isChosen) 1.5.dp else 0.5.dp,
+                            color = if (isChosen) selectedBorder else hairline,
                             shape = cardShape,
                         )
                         .clickable(enabled = enabled) {
@@ -534,7 +501,7 @@ internal fun NetworkNodeList(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     when {
-                        row.chosen -> SfIcon("checkmark.circle.fill", "已选择", size = 18.dp, tint = selectedBorder)
+                        isChosen -> SfIcon("checkmark.circle.fill", "已选择", size = 18.dp, tint = selectedBorder)
                         row.flag.isNotBlank() -> Text(row.flag, fontSize = 16.sp)
                         else -> SfIcon("globe", null, size = 15.dp, tint = colors.secondaryContent)
                     }
@@ -542,7 +509,7 @@ internal fun NetworkNodeList(
                         Text(
                             row.displayName,
                             fontSize = 14.sp,
-                            fontWeight = if (row.chosen) FontWeight.SemiBold else FontWeight.Medium,
+                            fontWeight = if (isChosen) FontWeight.SemiBold else FontWeight.Medium,
                             color = colors.content,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -581,15 +548,15 @@ internal fun NetworkNodeList(
                             .clip(CircleShape)
                             .clickable(role = Role.Button) { toggleFavorite(row.rawName) }
                             .semantics {
-                                contentDescription = if (row.favorite) "取消收藏 ${row.displayName}" else "收藏 ${row.displayName}"
+                                contentDescription = if (isFavorite) "取消收藏 ${row.displayName}" else "收藏 ${row.displayName}"
                             },
                         contentAlignment = Alignment.Center,
                     ) {
                         SfIcon(
-                            if (row.favorite) "star.fill" else "star",
+                            if (isFavorite) "star.fill" else "star",
                             null,
                             size = 15.dp,
-                            tint = if (row.favorite) starGold else unselectedStarTint,
+                            tint = if (isFavorite) starGold else unselectedStarTint,
                         )
                     }
                     if (share != null) {
@@ -608,6 +575,101 @@ internal fun NetworkNodeList(
             }
         }
     }
+}
+
+@Composable
+private fun RowScope.FlClashAction(
+    icon: String,
+    label: String,
+    highlighted: Boolean = false,
+    actionEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val haptics = LocalHapticFeedback.current
+    val dark = colors.isDark
+    val chipBg = if (dark) Color(0xFF252529) else colors.elevatedBackground
+    val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.55f)
+    val (activeChipBg, activeChipInk) = pocketPrimaryCtaColors()
+    Row(
+        Modifier
+            .weight(1f)
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(if (highlighted) activeChipBg else chipBg)
+            .border(0.5.dp, if (highlighted) Color.Transparent else hairline, CircleShape)
+            .alpha(if (actionEnabled) 1f else 0.45f)
+            .clickable(enabled = actionEnabled, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onClick()
+            }
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+        SfIcon(icon, null, size = 13.dp, tint = if (highlighted) activeChipInk else colors.content)
+        Text(
+            label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (highlighted) activeChipInk else colors.content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun FilterChip(
+    label: String,
+    isSelected: Boolean,
+    starIcon: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val haptics = LocalHapticFeedback.current
+    val dark = colors.isDark
+    val chipBg = if (dark) Color(0xFF252529) else colors.elevatedBackground
+    val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.subtleStroke.copy(alpha = 0.55f)
+    val (activeChipBg, activeChipInk) = pocketPrimaryCtaColors()
+    val starGold = if (dark) Color(0xFFFFB340) else if (AppAppearance.warm()) Color(0xFFB86B14) else Color(0xFFD97706)
+    Row(
+        Modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(if (isSelected) activeChipBg else chipBg)
+            .border(0.5.dp, if (isSelected) Color.Transparent else hairline, CircleShape)
+            .clickable(role = Role.Tab) {
+                if (!isSelected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onClick()
+            }
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (starIcon) {
+            SfIcon(
+                "star.fill",
+                null,
+                size = 11.5.dp,
+                tint = if (isSelected) activeChipInk else starGold,
+            )
+        }
+        Text(
+            label,
+            fontSize = 12.5.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (isSelected) activeChipInk else colors.content,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun NodeScrollEdge(listState: LazyListState) {
+    val edge = rememberSheetLazyBlurProgress(listState)
+    val reportBlur = LocalSheetScrollProgress.current
+    LaunchedEffect(edge, reportBlur) { reportBlur?.invoke(edge) }
 }
 
 @Composable
@@ -668,19 +730,28 @@ private fun NodeViewModeToggle(
     }
 }
 
+// The worker owns the copy and builds both indexes before handing them to the picker.
+internal class PickerSource(raw: JSONObject) {
+    val source = NetworkCatalog.copy(raw)
+    val names = NetworkSourceSelection.names(source)
+    val nodes = source.optJSONArray("nodeDetails")?.networkRows()?.associateBy { it.optString("name") }.orEmpty()
+}
+
+// The subscription is an isolated copy. Observable picker state lives in snapshot delegates.
+@Stable
 internal class NetworkNodePicker(
-    private val ui: NetworkWorkspaceUi, private val source: JSONObject,
+    private val ui: NetworkWorkspaceUi, prepared: PickerSource,
     private val draft: NetworkDraft?, private val changed: () -> Unit, window: WindowNetworkState?,
 ) {
     private val a = ui.a
+    private val source = prepared.source
     private val role = source.optString("role", NetworkCatalog.ENTRY)
     private val exit = role == NetworkCatalog.EXIT
     private val id = source.optString("id")
     private val favScope = NativeNetwork.hash(source.optString("url")).ifBlank { id }
-    private val names = NetworkSourceSelection.names(source)
-    private val nodes = source.optJSONArray("nodeDetails")?.networkRows()?.associateBy { it.optString("name") }.orEmpty()
-    private val owner = window ?: ui.windows.networkRows()
-        .map(ui::state).sortedByDescending { it.connected }.firstOrNull { it.internal && ui.references(it.config, role, id) }
+    private val names = prepared.names
+    private val nodes = prepared.nodes
+    private var owner = window
     private var samples by mutableStateOf(JSONObject())
     private var status by mutableStateOf("")
     private var mode by mutableStateOf(draft?.mode ?: "manual")
@@ -690,7 +761,7 @@ internal class NetworkNodePicker(
         exit -> if (draft.exitSubscriptionId == id) draft.exitNodeName else ""
         else -> draft.entry.takeIf { it in names && (!pooled || it in pool) }.orEmpty()
     })
-    private var busy by mutableStateOf(false)
+    private var busy by mutableStateOf(window == null && !exit)
     private var opened = true
     private val pooled get() = NetworkOptimizationPolicy.pooled(mode)
     private lateinit var dismiss: Runnable
@@ -717,7 +788,19 @@ internal class NetworkNodePicker(
                 }
             }
         }
-        loadSamples()
+        if (owner != null || exit) {
+            loadSamples()
+            return
+        }
+        val snapshot = ui.windows
+        NetworkWorkspaceUi.readSource(a, { snapshot.networkRows().map(ui::state) }) { candidates, _ ->
+            if (!opened || !ui.active()) return@readSource
+            owner = candidates?.asSequence()
+                ?.filter { it.internal && ui.diagnosticWindowCurrent(it) && ui.references(it.config, role, id) }
+                ?.maxByOrNull { it.connected }
+            busy = false
+            loadSamples()
+        }
     }
 
     private fun loadSamples() {
@@ -734,6 +817,7 @@ internal class NetworkNodePicker(
     }
 
     private fun scan(fastest: Boolean) {
+        val owner = this.owner
         if (owner == null || !ui.diagnosticWindowCurrent(owner) || !ui.references(owner.config, role, id) ||
             owner.config.optString("subscriptionUrl") != source.optString("url")) {
             status = "请先在环境中启用此订阅，即可一键测速全部节点。"
@@ -878,6 +962,7 @@ internal class NetworkNodePicker(
             if (!opened || !ui.active()) return@readSource
             busy = false
             if (problem.isNotEmpty()) { status = problem; return@readSource }
+            val owner = this.owner
             if (owner == null || !ui.diagnosticWindowCurrent(owner)) { status = "环境已变化，请重新打开。"; return@readSource }
             ui.catalog = catalog
             if (exit) {

@@ -32,6 +32,8 @@ import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -137,6 +139,8 @@ private data class NetworkExitUi(
     val endpoint: String,
 )
 
+// Java workspace changes invalidate the observable revision, including tab and focus.
+@Stable
 internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
     private val sheets get() = ui.sheets
     private var revision by mutableIntStateOf(0)
@@ -154,7 +158,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
     }
 
     fun content() = ComposeView(ui.a).apply {
-        setContent { PocketGlasmioTheme { PocketGlasmioScaffold(page(rememberLazyListState())) } }
+        setContent { PocketGlasmioTheme { Page(rememberLazyListState()) } }
     }
 
     private fun import(scan: Boolean = false) {
@@ -201,18 +205,34 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
     }
 
     @Composable
-    fun page(list: LazyListState): PocketPage {
+    fun Page(list: LazyListState, render: @Composable (PocketPage) -> Unit = { PocketGlasmioScaffold(it) }) {
         val activity = ui.a as ThemedActivity
         revision
         val s = workspaceStrings()
         val catalog = ui.catalog
         val tab = ui.tab
-        val windows = remember(ui.windows) { ui.windows.networkRows().map { it to ui.state(it) } }
-        val visible = remember(windows, ui.filter, revision) { windows.filter { ui.matches(it.second) } }
+        val snapshot = ui.windows
+        // WindowNetworkState may hit cold preferences and region caches. A slot replacement
+        // invalidates the old action targets immediately, before its background read returns.
+        var states by remember(snapshot) { mutableStateOf<List<Pair<JSONObject, WindowNetworkState>>?>(null) }
+        LaunchedEffect(snapshot) {
+            states = withContext(Dispatchers.IO) { snapshot.networkRows().map { it to ui.state(it) } }
+        }
+        val loadedWindows = states
+        val windows = loadedWindows.orEmpty()
+        val visible = remember(windows, ui.filter) { windows.filter { ui.matches(it.second) } }
         val entries = remember(catalog) { catalog?.subscriptions(NetworkCatalog.ENTRY)?.networkRows().orEmpty() }
         val exits = remember(catalog) { catalog?.subscriptions(NetworkCatalog.EXIT)?.networkRows().orEmpty() }
         val manual = remember(catalog) { catalog?.exits()?.networkRows().orEmpty() }
-        val exitCount = remember(catalog, exits, manual) { exits.sumOf { ui.catalogUi.selectableExitNodes(it) } + manual.size }
+        var counts by remember(catalog) { mutableStateOf<Pair<Map<JSONObject, Int>, Int>?>(null) }
+        LaunchedEffect(catalog) {
+            if (catalog != null) counts = withContext(Dispatchers.Default) {
+                val nodes = (entries + exits).associateWith { NetworkSourceSelection.names(it).size }
+                nodes to (exits.sumOf { ui.catalogUi.selectableExitNodes(it) } + manual.size)
+            }
+        }
+        val nodeCounts = counts?.first
+        val exitCount = counts?.second
         val configured = remember(windows) {
             windows.count { !NetworkWorkspaceUi.setupOnly(it.second, it.first) &&
                 NetworkWorkspaceUi.metadata(it.first).optBoolean("available") && it.second.state != "未配置" }
@@ -263,8 +283,8 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             }
             models to map
         }
-        val activeSources = if (tab == 1) entries else exits
-        val (sourceModels, sourceByKey) = remember(activeSources, tab, s) {
+        val activeSources = when (tab) { 1 -> entries; 2 -> exits; else -> emptyList() }
+        val (sourceModels, sourceByKey) = remember(activeSources, tab, s, nodeCounts) {
             val map = HashMap<String, JSONObject>(activeSources.size)
             val models = activeSources.map { source ->
                 val id = source.optString("id")
@@ -272,7 +292,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                 map[key] = source
                 val local = NetworkCatalog.local(source)
                 val role = source.optString("role", NetworkCatalog.ENTRY)
-                val nodeCount = NetworkSourceSelection.names(source).size
+                val nodeCount = nodeCounts?.get(source) ?: 0
                 val cachedProblem = source.optString("lastError").takeIf { it.isNotBlank() }?.let {
                     NetworkSubscriptionCatalogPolicy.displayError(it, nodeCount > 0)
                 }
@@ -290,14 +310,19 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     name = source.optString("name"),
                     subtitle = subtitle,
                     cachedProblem = cachedProblem,
-                    badge = if (role == NetworkCatalog.EXIT && !type.isNullOrBlank()) type else s("$nodeCount 节点", "$nodeCount nodes"),
+                    badge = when {
+                        nodeCounts == null -> "…"
+                        role == NetworkCatalog.EXIT && !type.isNullOrBlank() -> type
+                        else -> s("$nodeCount 节点", "$nodeCount nodes")
+                    },
                 )
             }
             models to map
         }
-        val (exitModels, exitByKey) = remember(manual) {
-            val map = HashMap<String, JSONObject>(manual.size)
-            val models = manual.map { exit ->
+        val shownExits = if (tab == 2) manual else emptyList()
+        val (exitModels, exitByKey) = remember(shownExits) {
+            val map = HashMap<String, JSONObject>(shownExits.size)
+            val models = shownExits.map { exit ->
                 val key = "exit:" + exit.optString("id")
                 map[key] = exit
                 NetworkExitUi(
@@ -312,7 +337,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         val readFailure = ui.readFailure.ifBlank { catalog?.readError().orEmpty() }
         val subtitle = when {
             readFailure.isNotEmpty() -> s("网络库读取失败", "Library unavailable")
-            catalog == null -> s("正在读取网络信息", "Loading network settings")
+            catalog == null || loadedWindows == null || exitCount == null -> s("正在读取网络信息", "Loading network settings")
             else -> s("$configured 个已配置环境 · ${entries.size} 个入口订阅 · $exitCount 个出口节点",
                 "$configured configured · ${entries.size} entries · $exitCount exits")
         }
@@ -362,10 +387,10 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                         showTopSeparator = false, titleColor = GlasmioTheme.colors.destructive, onClick = ui::reload)
                 }
             }
-            if (catalog == null && readFailure.isEmpty()) item("loading", contentType = "loading") {
+            if ((catalog == null || (tab == 0 && loadedWindows == null)) && readFailure.isEmpty()) item("loading", contentType = "loading") {
                 GlasmioContentUnavailableView(GlasmioContentUnavailableConfiguration.loading(subtitle))
             }
-            if (catalog != null && tab == 0) {
+            if (catalog != null && tab == 0 && loadedWindows != null) {
                 if (windowModels.isEmpty()) item("empty", contentType = "empty") {
                     Empty(s("没有匹配的环境", "No matching spaces"), s("请创建环境或更改筛选条件", "Create a space or change filters"),
                         if (ui.filter != 0) s("清除筛选", "Reset filter") else s("查看环境", "Spaces")) {
@@ -376,7 +401,7 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                         RouteCard(model, windowByKey, s, focused)
                     }
                 }
-            } else if (catalog != null && readFailure.isEmpty()) {
+            } else if (catalog != null && tab != 0 && readFailure.isEmpty()) {
                 val empty = sourceModels.isEmpty() && (tab == 1 || exitModels.isEmpty())
                 if (empty) item("empty", contentType = "empty") {
                     if (tab == 1) Empty(s("暂无入口订阅", "No entry subscriptions"),
@@ -417,13 +442,46 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
             if (tab == 0) GlasmioMenuItem(s("筛选环境", "Filter spaces"), { close(); sheets.filters() },
                 systemName = "line.3.horizontal.decrease", backdrop = backdrop)
         }
-        return spec
+        render(spec)
     }
 
     @Composable
     private fun Empty(title: String, description: String, button: String, add: () -> Unit) {
         GlasmioContentUnavailableView(GlasmioContentUnavailableConfiguration.empty(title, description,
             systemName = "network").copy(button = GlasmioContentUnavailableAction(button, add)))
+    }
+
+    @Composable
+    private fun RowScope.ActionChip(icon: String, label: String, onClick: () -> Unit) {
+        val colors = LocalGlassColors.current
+        val haptics = LocalHapticFeedback.current
+        val dark = colors.isDark
+        val actionBg = if (dark) Color(0xFF28282E) else colors.groupedBackground
+        val actionBorder = if (dark) Color(0xFF3C3C42) else Color.Transparent
+        Row(
+            Modifier
+                .weight(1f)
+                .height(32.dp)
+                .clip(CircleShape)
+                .background(actionBg)
+                .then(if (dark) Modifier.border(0.5.dp, actionBorder, CircleShape) else Modifier)
+                .clickable(role = Role.Button) {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onClick()
+                }
+                .padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SfIcon(icon, null, size = 13.dp, tint = colors.content)
+            Text(
+                label,
+                style = PocketType.chip,
+                color = colors.content,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 
     @Composable
@@ -434,13 +492,10 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
         focused: BringIntoViewRequester,
     ) {
         val colors = LocalGlassColors.current
-        val haptics = LocalHapticFeedback.current
         val dark = colors.isDark
         val insetShape = remember { ContinuousRoundedRectangle(12.dp) }
         val insetBg = if (dark) Color(0xFF26262B) else colors.groupedBackground
         val insetBorder = if (dark) Color(0xFF3A3A40) else Color.Transparent
-        val actionBg = if (dark) Color(0xFF28282E) else colors.groupedBackground
-        val actionBorder = if (dark) Color(0xFF3C3C42) else Color.Transparent
         val hairline = if (dark) Color.White.copy(alpha = 0.08f) else colors.separator.copy(alpha = 0.55f)
         val measure: () -> Unit = { windowByKey[model.key]?.second?.let { sheets.operate(it, "measure") } ?: Unit }
         val edit: () -> Unit = { windowByKey[model.key]?.first?.let(ui::edit) }
@@ -535,33 +590,6 @@ internal class NetworkComposeScreen(private val ui: NetworkWorkspaceUi) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    @Composable
-                    fun ActionChip(icon: String, label: String, onClick: () -> Unit) {
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .height(32.dp)
-                                .clip(CircleShape)
-                                .background(actionBg)
-                                .then(if (dark) Modifier.border(0.5.dp, actionBorder, CircleShape) else Modifier)
-                                .clickable(role = Role.Button) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    onClick()
-                                }
-                                .padding(horizontal = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SfIcon(icon, null, size = 13.dp, tint = colors.content)
-                            Text(
-                                label,
-                                style = PocketType.chip,
-                                color = colors.content,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                     ActionChip("speedometer", s("测速", "Speed"), measure)
                     ActionChip("arrow.left.arrow.right", s("切换线路", "Switch"), edit)
                     ActionChip("info.circle", s("详情", "Details"), details)

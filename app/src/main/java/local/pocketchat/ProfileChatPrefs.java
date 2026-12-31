@@ -9,6 +9,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import org.xmlpull.v1.XmlPullParser;
 
 /**
@@ -19,7 +20,7 @@ import org.xmlpull.v1.XmlPullParser;
  */
 final class ProfileChatPrefs {
   private static final long STAT_TTL_MS = 500L;
-  private static final CachedXml[] CACHE = new CachedXml[Profiles.MAX];
+  private static final AtomicReferenceArray<CachedXml> CACHE = new AtomicReferenceArray<>(Profiles.MAX);
   private static final class CachedXml {
     final String path;
     final long modified, length, checkedAt;
@@ -29,7 +30,8 @@ final class ProfileChatPrefs {
     }
   }
   static void invalidate(int slot) {
-    if (slot >= 0 && slot < CACHE.length) CACHE[slot] = null;
+    // Unique stamp prevents a reader still parsing the previous file from publishing after a reset.
+    if (slot >= 0 && slot < CACHE.length()) CACHE.set(slot, new CachedXml("", -1, -1, -1, null));
   }
   final String networkMode;
   final String proxy;
@@ -81,20 +83,20 @@ final class ProfileChatPrefs {
       File xml = new File(dir, (slot == 0 ? "chat" : "env" + slot + "_chat") + ".xml");
       String path = xml.getPath();
       long now = SystemClock.elapsedRealtime();
-      CachedXml cached = slot >= 0 && slot < CACHE.length ? CACHE[slot] : null;
+      CachedXml cached = CACHE.get(slot);
       if (cached != null && path.equals(cached.path) && now - cached.checkedAt < STAT_TTL_MS) {
         return cached.value;
       }
       if (xml.isFile()) {
         long mod = xml.lastModified(), len = xml.length();
         if (cached != null && path.equals(cached.path) && cached.modified == mod && cached.length == len) {
-          if (slot >= 0 && slot < CACHE.length) CACHE[slot] = new CachedXml(path, mod, len, now, cached.value);
+          CACHE.compareAndSet(slot, cached, new CachedXml(path, mod, len, now, cached.value));
           return cached.value;
         }
         Map<String, Object> parsed = parseXml(xml);
         if (parsed != null) {
           ProfileChatPrefs fresh = fromMap(parsed);
-          if (slot >= 0 && slot < CACHE.length) CACHE[slot] = new CachedXml(path, mod, len, now, fresh);
+          CACHE.compareAndSet(slot, cached, new CachedXml(path, mod, len, now, fresh));
           return fresh;
         }
       }

@@ -69,27 +69,19 @@ internal object RollCallComposeSheet {
                 if (current == null) {
                     LinkPanel { LinkNote("正在读取加密晚点名配置…") }
                 } else {
+                    val setBusy = remember { { value: Boolean -> busy = value } }
+                    val feedback: (Boolean, String) -> Unit = remember {
+                        { ok, msg ->
+                            statusErr = !ok
+                            statusNote = msg
+                            rev++
+                        }
+                    }
                     when (tab) {
-                        0 -> DashboardTab(a, current, busy, { b -> busy = b }) { ok, msg ->
-                            statusErr = !ok
-                            statusNote = msg
-                            rev++
-                        }
-                        1 -> AuthTab(a, current, busy, { b -> busy = b }) { ok, msg ->
-                            statusErr = !ok
-                            statusNote = msg
-                            rev++
-                        }
-                        2 -> LocationTab(a, current, busy, { b -> busy = b }) { ok, msg ->
-                            statusErr = !ok
-                            statusNote = msg
-                            rev++
-                        }
-                        else -> ScheduleTab(a, current, busy, { b -> busy = b }) { ok, msg ->
-                            statusErr = !ok
-                            statusNote = msg
-                            rev++
-                        }
+                        0 -> DashboardTab(a, current, busy, setBusy, feedback)
+                        1 -> AuthTab(a, current, busy, setBusy, feedback)
+                        2 -> LocationTab(a, current, busy, setBusy, feedback)
+                        else -> ScheduleTab(a, current, busy, setBusy, feedback)
                     }
                 }
             }
@@ -174,7 +166,7 @@ internal object RollCallComposeSheet {
         if (snap.runs.isNotEmpty()) {
             LinkPanel {
                 Text("最近执行记录", style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = colors.content)
-                for (run in snap.runs.take(5)) {
+                for (run in remember(snap) { snap.runs.take(5) }) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "${run.mode} · ${run.status}" + if (run.campus.isNotEmpty()) " · ${run.campus}" else "",

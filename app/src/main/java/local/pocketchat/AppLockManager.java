@@ -144,7 +144,8 @@ final class AppLockManager {
     });
     CHECKS.execute(()->{
       java.util.Map<String,String> loaded;
-      try { loaded=AppSettings.all(a.getApplicationContext()); }
+      try { loaded=AppSettings.read(a.getApplicationContext(), KEY_ENABLED, KEY_TIMEOUT_SEC,
+          KEY_PRIVACY_BLUR, KEY_BG_WALL_MS, KEY_UNLOCKED_WALL_MS); }
       catch(RuntimeException failed){ loaded=null; }
       final java.util.Map<String,String> settings=loaded;
       a.runOnUiThread(()->{

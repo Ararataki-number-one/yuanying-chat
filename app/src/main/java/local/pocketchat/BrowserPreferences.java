@@ -7,6 +7,11 @@ import android.net.Uri;
 
 /** Entry preferences remain scoped to the environment across upgrades. */
 final class BrowserPreferences {
+  /** Workers revalidate storage. The UI reads the opened generation's settings. */
+  interface SnapshotOwner {
+    Boolean openedRestoreTabs();
+    String openedHome();
+  }
   static final String DEFAULT_URL="https://chatgpt.com/";
   static final String KEY_HOME="browserHomeUrl";
   static final String KEY_PAGE_ZOOM="browserPageZoom";
@@ -119,6 +124,10 @@ final class BrowserPreferences {
     catch(RuntimeException ignored){}
   }
   static boolean restoreTabs(Context context){
+    if (context instanceof SnapshotOwner) {
+      Boolean cached = ((SnapshotOwner) context).openedRestoreTabs();
+      if (cached != null) return cached;
+    }
     try{
       int slot=Profiles.slot(context);
       if(slot==Profiles.processSlot())return preferences(context).getBoolean(KEY_RESTORE_TABS,true);
@@ -149,6 +158,10 @@ final class BrowserPreferences {
   }
   static boolean startBrowser(Context context){return engine(context)==EnvironmentEngine.CHROMIUM;}
   static String home(Context context){
+    if (context instanceof SnapshotOwner) {
+      String cached = ((SnapshotOwner) context).openedHome();
+      if (cached != null) return cached;
+    }
     try{return normalizeHome(ProfileChatPrefs.read(context,Profiles.slot(context)).browserHomeUrl);}
     catch(IllegalArgumentException invalid){return DEFAULT_URL;}
   }

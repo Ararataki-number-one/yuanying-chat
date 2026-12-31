@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import org.json.*;
+import local.pocketchat.CloudSyncClient.Problem;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Real loopback sockets, durable files and explicitly ordered callbacks. */
@@ -61,7 +62,7 @@ public final class Wave6BlindAuditFixTest {
         check(closes.get()==1&&!PeerAccess.valid(node,PeerAccess.epoch(node)),"disabled");
         reject(()->PeerAccess.watch(node,epoch,()->{}));
         check(!registry.validateAccess(ticket.ticketId,node,0,System.currentTimeMillis()).ok,"old ticket");
-        PeerAccess.enable(node);
+        new PeerAccess.Pairings().replace(node,PeerAccess.epoch(node),blocked->{},()->{},()->{});
         release.countDown();
         check(send.get(5,TimeUnit.SECONDS)&&PeerAccess.valid(other,0),"fixed recipient");
       }
@@ -91,10 +92,53 @@ public final class Wave6BlindAuditFixTest {
   private static JSONObject item(String id, boolean done){return J.obj("id",id,"text",id,"done",done);}
   private static String memo(Object... items){return J.obj("items",J.arr(items)).toString();}
 
+  private static void expectProblem(Problem problem, Action task) throws Exception {
+    try { task.run(); }
+    catch (CloudSyncClient.Failure failure) {
+      check(failure.problem == problem, "expected " + problem + ", saw " + failure.problem);
+      return;
+    }
+    throw new AssertionError("missing rejection " + problem);
+  }
+
+  private static void expectConflict(Action task) throws Exception {
+    try { task.run(); }
+    catch (CloudSyncClient.Conflict expected) { return; }
+    throw new AssertionError("must re-merge before publication");
+  }
+
   private static void cloud()throws Exception{
     var test=new Wave2CloudTest();
     var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),8);
-    server.createContext("/sync/",test::serve);
+    var target = new AtomicReference<String>();
+    var previous = new AtomicReference<String>();
+    var status = new AtomicInteger();
+    var previousReads = new AtomicInteger();
+    var restoreDuringUpload = new AtomicReference<Runnable>();
+    server.createContext("/sync/",http -> {
+      String path = http.getRequestURI().getPath().substring("/sync/".length());
+      if ("GET".equals(http.getRequestMethod())) {
+        if (path.equals(previous.get())) previousReads.incrementAndGet();
+        int code = status.get();
+        if (path.equals(target.get()) && code != 0) {
+          try (http) {
+            if (code == -1) return; // Close before response headers, including any transport retry.
+            if (code == -2) {
+              http.getResponseHeaders().set("Connection", "close");
+              http.sendResponseHeaders(200, test.files.get(path).length);
+              http.getResponseBody().write(0);
+              return;
+            }
+            http.sendResponseHeaders(code, -1);
+          }
+          return;
+        }
+      } else if (path.startsWith("manifests/") && "PUT".equals(http.getRequestMethod())) {
+        Runnable restore = restoreDuringUpload.getAndSet(null);
+        if (restore != null) restore.run();
+      }
+      test.serve(http);
+    });
     server.start();
     try(var config=new CloudSyncClient.Config("webdav","http://127.0.0.1:"+server.getAddress().getPort(),
         "/sync/","wave6-fixture","u","fixture","","","","")){
@@ -118,11 +162,60 @@ public final class Wave6BlindAuditFixTest {
       stale.downloadAndVerifySnapshot();
       stale.requireBase(CloudSyncClient.version(stale.lastManifest));
       var merged=stale.uploadSnapshot(bundle,"merged");
+      stale.requireBase(CloudSyncClient.version(merged));
       var duplicate=J.obj("memos",J.arr(J.obj("id","board","items",J.arr(item("x",true),item("x",false)))));
       bundle.put("workbench",duplicate);
-      reject(()->stale.uploadSnapshot(bundle,"invalid"));
+      expectProblem(Problem.STRUCTURE, () -> stale.uploadSnapshot(bundle, "invalid"));
       reject(()->CloudSyncClient.validateBundle(J.obj("schema","lumapocket.bundle.v2","environments",J.arr(),
           "extra",new JSONArray("[".repeat(65)+"]".repeat(65)))));
+      // A valid pointer alone cannot prove that the current object is broken.
+      target.set(merged.snapshotPath);
+      previous.set(merged.previous.snapshotPath);
+      var clean = client.downloadAndVerifySnapshot();
+      int published = test.version.get();
+      for (int code : List.of(503, 408, 429, 401, 403, 206, -1, -2)) {
+        status.set(code);
+        Problem kind = code == 401 || code == 403 ? Problem.AUTH : Problem.TRANSPORT;
+        expectProblem(kind, client::downloadAndVerifySnapshot);
+        check(client.lastManifest == null && !client.recoveredPrevious && client.recoveryCause == null,
+            "stale recovery state " + code);
+        expectConflict(() -> CloudSyncClient.restoreBase(merged, kind));
+      }
+      status.set(0);
+      try (var wrong = new CloudSyncClient.Config("webdav",config.endpointUrl,"/sync/","wrong",
+          "u","fixture","","","","")) {
+        expectProblem(Problem.UNLOCK, new CloudSyncClient(wrong)::downloadAndVerifySnapshot);
+      }
+      check(previousReads.get() == 0, "transient failure or wrong credentials read the previous generation");
+      status.set(404);
+      var fallback = client.downloadAndVerifySnapshot();
+      check(client.recoveryCause == Problem.MISSING && client.recoveredPrevious, "missing object");
+      expectProblem(Problem.CONFIRM_REPAIR, () -> client.uploadSnapshot(fallback, "same client"));
+      var repair = new CloudSyncClient(config);
+      repair.requireBase(CloudSyncClient.restoreBase(client.lastManifest, client.recoveryCause));
+      expectProblem(Problem.CONFIRM_REPAIR, () -> repair.uploadSnapshot(fallback, "ordinary"));
+      status.set(503);
+      expectProblem(Problem.TRANSPORT, client::downloadAndVerifySnapshot);
+      check(client.recoveryCause == null && !client.recoveredPrevious && client.lastManifest == null,
+          "failed retry retained previous authorization");
+      expectProblem(Problem.TRANSPORT, () -> repair.repairSnapshot(fallback, "repair", ""));
+      status.set(0);
+      expectConflict(() -> repair.repairSnapshot(fallback, "recovered", ""));
+      byte[] healthy = test.files.get(merged.snapshotPath);
+      byte[] corrupt = healthy.clone();
+      corrupt[0] ^= 1;
+      test.files.put(merged.snapshotPath, corrupt);
+      expectConflict(() -> repair.repairSnapshot(fallback, "cause changed", ""));
+      client.downloadAndVerifySnapshot();
+      check(client.recoveryCause == Problem.DIGEST, "digest mismatch");
+      repair.requireBase(CloudSyncClient.restoreBase(client.lastManifest, client.recoveryCause));
+      restoreDuringUpload.set(() -> test.files.put(merged.snapshotPath, healthy));
+      expectConflict(() -> repair.repairSnapshot(fallback, "recovered after staging", ""));
+      check(restoreDuringUpload.get() == null && test.version.get() == published
+          && client.downloadAndVerifySnapshot().toString().equals(clean.toString())
+          && client.lastManifest.generation.equals(merged.generation), "healthy generation lost");
+      System.out.println("W6-02 PASS 503/408/429, auth, partial, disconnect, short read, passphrase, missing, digest, recovery before and during repair");
+
       // Valid envelope and digest, invalid business structure. Recover the predecessor.
       byte[] compressed=BundleLimits.compress(bundle.toString());
       byte[] sealed=AgeV1Codec.encryptWithPassphrase(compressed,"wave6-fixture".toCharArray());
@@ -132,8 +225,11 @@ public final class Wave6BlindAuditFixTest {
       test.files.put(Wave2CloudTest.INDEX,bad.encode());
       var restored=client.downloadAndVerifySnapshot();
       check(client.recoveredPrevious && client.lastManifest.generation.equals(merged.generation),"schema fallback");
-      client.requireBase(CloudSyncClient.restoreBase(client.lastManifest,true));
-      check(client.uploadSnapshot(restored,"repair").previous.generation.equals(merged.generation),"repair base");
+      check(client.recoveryCause == Problem.STRUCTURE, "business structure");
+      client.requireBase("repair/" + CloudSyncClient.version(bad));
+      expectConflict(() -> client.repairSnapshot(restored, "legacy authorization", ""));
+      client.requireBase(CloudSyncClient.restoreBase(client.lastManifest,client.recoveryCause));
+      check(client.repairSnapshot(restored,"repair","").previous.generation.equals(merged.generation),"repair base");
     }finally{server.stop(0);}
     System.out.println("Wave6 P1-01/02 PASS no/weak ETag, 412, stale restart, merge, business fallback and repair");
   }

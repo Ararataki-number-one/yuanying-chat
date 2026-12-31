@@ -65,158 +65,164 @@ internal object DeviceLinkComposeSheets {
     fun showDeviceLinkSheet(activity: Activity) {
         val s = workspaceStringsFor(activity)
         PocketGlasmioDialogs.sheet(activity, s("设备互联 · LumaBrowse", "Device Link · LumaBrowse")) { close ->
-            val t = workspaceStrings()
-            val colors = LocalGlassColors.current
-            var tick by remember { mutableIntStateOf(0) }
-            var statusMessage by remember { mutableStateOf("") }
-            var statusError by remember { mutableStateOf(false) }
-            var busy by remember { mutableStateOf(false) }
-            var localNodeId by remember { mutableStateOf("") }
+            Devices(activity, close)
+        }
+    }
 
-            DisposableEffect(Unit) {
-                val listener = Runnable {
+    @Composable
+    private fun Devices(activity: Activity, close: () -> Unit) {
+        val t = workspaceStrings()
+        val colors = LocalGlassColors.current
+        var tick by remember { mutableIntStateOf(0) }
+        var statusMessage by remember { mutableStateOf("") }
+        var statusError by remember { mutableStateOf(false) }
+        var busy by remember { mutableStateOf(false) }
+        var localNodeId by remember { mutableStateOf("") }
+
+        DisposableEffect(Unit) {
+            val listener = Runnable {
+                tick++
+            }
+            LumaLinkManager.addListener(listener)
+            run {
+                LumaLinkManager.ensureNodeStartedAsync(activity) { ok, id, msg ->
+                    if (ok && id.isNotEmpty()) {
+                        localNodeId = id
+                    } else if (!ok && msg.isNotEmpty()) {
+                        statusError = true
+                        statusMessage = msg
+                    }
                     tick++
                 }
-                LumaLinkManager.addListener(listener)
-                run {
-                    LumaLinkManager.ensureNodeStartedAsync(activity) { ok, id, msg ->
-                        if (ok && id.isNotEmpty()) {
-                            localNodeId = id
-                        } else if (!ok && msg.isNotEmpty()) {
-                            statusError = true
-                            statusMessage = msg
-                        }
-                        tick++
-                    }
-                }
-                onDispose { LumaLinkManager.removeListener(listener) }
             }
+            onDispose { LumaLinkManager.removeListener(listener) }
+        }
 
-            tick // in-memory telemetry only
-            val peers = LinkSnapshots.peers.observe(activity)
-            val syncedEnvCount = LinkSnapshots.environments.observe(activity).size
-            val vaultCount = LinkSnapshots.vaultCount.observe(activity)
-            val deviceName by produceState("", activity) {
-                value = withContext(Dispatchers.IO) { LumaLinkStore.deviceName(activity) }
+        val peers = LinkSnapshots.peers.observe(activity)
+        val syncedEnvCount = LinkSnapshots.environments.observe(activity).size
+        val vaultCount = LinkSnapshots.vaultCount.observe(activity)
+        val deviceName by produceState("", activity) {
+            value = withContext(Dispatchers.IO) { LumaLinkStore.deviceName(activity) }
+        }
+        var preferenceRevision by remember { mutableIntStateOf(0) }
+        val keepState by produceState(false to false, LumaLinkKeepAliveService.isRunning(), peers, preferenceRevision) {
+            value = withContext(Dispatchers.IO) {
+                LumaLinkKeepAliveService.enabled(activity) to LumaLinkKeepAliveService.paused(activity)
             }
-            var preferenceRevision by remember { mutableIntStateOf(0) }
-            val keepState by produceState(false to false, LumaLinkKeepAliveService.isRunning(), peers, preferenceRevision) {
-                value = withContext(Dispatchers.IO) {
-                    LumaLinkKeepAliveService.enabled(activity) to LumaLinkKeepAliveService.paused(activity)
-                }
-            }
+        }
 
-            GlasmioSheetScrollColumn {
-                // Local Node Identity Card
-                PocketSheetCard(Modifier.fillMaxWidth()) {
-                    Column(
-                        Modifier.fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+        GlasmioSheetScrollColumn {
+            // Local Node Identity Card
+            PocketSheetCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.12f)),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Box(
-                                Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.12f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SfIcon("desktopcomputer", null, size = 20.dp, tint = pluginInteractiveAccent())
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    deviceName,
-                                    style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.content,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    if (localNodeId.isNotEmpty()) {
-                                        t("本机公钥 ", "Node ID ") + shortNodeId(localNodeId)
-                                    } else {
-                                        t("正在初始化端到端加密节点…", "Starting encrypted P2P node…")
-                                    },
-                                    style = PocketType.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
-                                    color = colors.secondaryContent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            SemanticStatusPill(
-                                label = if (localNodeId.isNotEmpty()) t("已就绪", "Ready") else t("启动中", "Starting"),
-                                tone = if (localNodeId.isNotEmpty()) StatusTone.POSITIVE else StatusTone.WARNING,
+                            SfIcon("desktopcomputer", null, size = 20.dp, tint = pluginInteractiveAccent())
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                deviceName,
+                                style = PocketType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.content,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                if (localNodeId.isNotEmpty()) {
+                                    t("本机公钥 ", "Node ID ") + shortNodeId(localNodeId)
+                                } else {
+                                    t("正在初始化端到端加密节点…", "Starting encrypted P2P node…")
+                                },
+                                style = PocketType.rowSubtitle.copy(fontFamily = FontFamily.Monospace),
+                                color = colors.secondaryContent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            PocketLinkPrimaryButton(
-                                label = t("扫码连接电脑", "Scan PC QR"),
-                                icon = "qrcode",
-                                onClick = {
-                                    close()
-                                    startQrPairingFlow(activity)
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            PocketLinkSecondaryButton(
-                                label = t("粘贴配对链接", "Paste link"),
-                                icon = "link",
-                                onClick = {
-                                    close()
-                                    showPastePairUriSheet(activity, "")
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        SemanticStatusPill(
+                            label = if (localNodeId.isNotEmpty()) t("已就绪", "Ready") else t("启动中", "Starting"),
+                            tone = if (localNodeId.isNotEmpty()) StatusTone.POSITIVE else StatusTone.WARNING,
+                        )
                     }
-                }
 
-                if (statusMessage.isNotBlank()) {
-                    PocketSheetCard(Modifier.fillMaxWidth()) {
-                        Text(
-                            statusMessage,
-                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            style = PocketType.rowSubtitle,
-                            color = if (statusError) colors.destructive else colors.content,
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PocketLinkPrimaryButton(
+                            label = t("扫码连接电脑", "Scan PC QR"),
+                            icon = "qrcode",
+                            onClick = {
+                                close()
+                                startQrPairingFlow(activity)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        PocketLinkSecondaryButton(
+                            label = t("粘贴配对链接", "Paste link"),
+                            icon = "link",
+                            onClick = {
+                                close()
+                                showPastePairUriSheet(activity, "")
+                            },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
+            }
 
-                // Trusted PCs Section
-                PocketSheetGroupTitle(t("已配对电脑 (${peers.size})", "Paired computers (${peers.size})"))
-                if (peers.isEmpty()) {
-                    PocketSheetCard(Modifier.fillMaxWidth()) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                t("尚未绑定 LumaBrowse 电脑", "No computer paired yet"),
-                                style = PocketType.rowTitle.copy(fontWeight = FontWeight.Medium),
-                                color = colors.content,
-                            )
-                            Text(
-                                t(
-                                    "在 Windows 电脑打开 LumaBrowse「手机互联」，扫码或粘贴一次性配对链接即可建立加密直连。",
-                                    "Open Device Link in LumaBrowse on Windows and scan the pairing QR code or paste its link."
-                                ),
-                                style = PocketType.rowSubtitle,
-                                color = colors.secondaryContent,
-                            )
-                        }
+            if (statusMessage.isNotBlank()) {
+                PocketSheetCard(Modifier.fillMaxWidth()) {
+                    Text(
+                        statusMessage,
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        style = PocketType.rowSubtitle,
+                        color = if (statusError) colors.destructive else colors.content,
+                    )
+                }
+            }
+
+            // Trusted PCs Section
+            PocketSheetGroupTitle(t("已配对电脑 (${peers.size})", "Paired computers (${peers.size})"))
+            if (peers.isEmpty()) {
+                PocketSheetCard(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            t("尚未绑定 LumaBrowse 电脑", "No computer paired yet"),
+                            style = PocketType.rowTitle.copy(fontWeight = FontWeight.Medium),
+                            color = colors.content,
+                        )
+                        Text(
+                            t(
+                                "在 Windows 电脑打开 LumaBrowse「手机互联」，扫码或粘贴一次性配对链接即可建立加密直连。",
+                                "Open Device Link in LumaBrowse on Windows and scan the pairing QR code or paste its link."
+                            ),
+                            style = PocketType.rowSubtitle,
+                            color = colors.secondaryContent,
+                        )
                     }
-                } else {
-                    PocketSheetGroupedList {
-                        peers.forEachIndexed { idx, peer ->
-                            val tele = LumaLinkNode.telemetry(peer.nodeId)
+                }
+            } else {
+                PocketSheetGroupedList {
+                    peers.forEachIndexed { idx, peer ->
+                        key(peer.nodeId, peer.epoch) {
+                            val tele = remember(tick, peer.nodeId) { LumaLinkNode.telemetry(peer.nodeId) }
                             val badge = peerTransportLabel(tele.kind, tele.rttMs, t)
                             val tone = peerStatusTone(tele.kind)
                             Column(Modifier.fillMaxWidth()) {
@@ -319,75 +325,75 @@ internal object DeviceLinkComposeSheets {
                         }
                     }
                 }
+            }
 
-                PocketLinkSecondaryButton(t("连接诊断", "Connection diagnostics"), {
-                    LinkDiagnosticSheet.show(activity)
-                }, Modifier.fillMaxWidth(), compact = true)
-                val keepAlive = keepState.first
-                PocketSheetGroupedList {
-                    PocketSwitchPreference(
-                        title = { Text(t("后台常驻保活", "Stay connected in background")) },
-                        checked = keepAlive, showTopSeparator = false,
-                        description = if (keepState.second)
-                            t("已因系统省电暂停，点此重新开启", "Paused by Android. Tap to resume.")
-                        else t("需配对电脑。Android 15 后台同步每天共享 6 小时，到时暂停，可手动重新开启。",
-                            "Pair first. Android 15 shares 6 background hours per day. Turn it back on to resume."),
-                        onCheckedChange = { on ->
-                            preferenceRevision++
-                            if (!LumaLinkKeepAliveService.setEnabled(activity, on))
-                                statusMessage = t("请确认配对状态和系统权限", "Check pairing and system permissions")
-                            tick++
-                        },
-                    )
-                }
-
-                // Quick Sync Data & Offline Bundle Section
-                val cloudStatus = LinkSnapshots.cloud.observe(activity)
-                PocketSheetGroupTitle(t("互通数据与离线兜底", "Synced data & offline fallback"))
-                PocketSheetGroupedList {
-                    GlasmioListRow(
-                        title = t("零知识云同步（WebDAV / S3 · R2）", "Encrypted sync · WebDAV / S3 / R2"),
-                        subtitle = cloudStatus,
-                        systemName = "lock.shield",
-                        showTopSeparator = false,
-                        onClick = { CloudSyncComposeSheet.show(activity) },
-                    )
-                    GlasmioListRow(
-                        title = t("跨端同步账号与 2FA 库", "Synced accounts & 2FA"),
-                        subtitle = t(
-                            "共 $vaultCount 条账号 · $syncedEnvCount 个电脑同步环境（冲突自动保留副本）",
-                            "$vaultCount credentials · $syncedEnvCount synced PC spaces"
-                        ),
-                        systemName = "lock.shield",
-                        showTopSeparator = true,
-                        onClick = {
-                            close()
-                            showSyncedVaultSheet(activity, null)
-                        },
-                    )
-                    GlasmioListRow(
-                        title = t("跨端加密包导入导出", "Cross-device encrypted bundle"),
-                        subtitle = t(
-                            "离线标准 age 格式（${LumaLinkProtocol.LPENV_EXTENSION}），与 Windows 电脑无损互导",
-                            "Standard age offline format (${LumaLinkProtocol.LPENV_EXTENSION}) for Windows transfer"
-                        ),
-                        systemName = "externaldrive.badge.icloud",
-                        onClick = {
-                            close()
-                            activity.startActivity(Intent(activity, EnvironmentConfigBackupActivity::class.java))
-                        },
-                    )
-                }
-
-                Text(
-                    t(
-                        "安全说明：本机 8 个原生环境槽位完全隔离不变；电脑互通采用 Iroh QUIC + TLS 1.3 + Ed25519 公钥端到端加密，未配对设备所有非配对通道均以 403 直接拒绝。",
-                        "Privacy: Original 8 local spaces are untouched. Device Link uses end-to-end encrypted Iroh QUIC with Ed25519 mutual trust."
-                    ),
-                    style = PocketType.rowSubtitle,
-                    color = colors.secondaryContent,
+            PocketLinkSecondaryButton(t("连接诊断", "Connection diagnostics"), {
+                LinkDiagnosticSheet.show(activity)
+            }, Modifier.fillMaxWidth(), compact = true)
+            val keepAlive = keepState.first
+            PocketSheetGroupedList {
+                PocketSwitchPreference(
+                    title = { Text(t("后台常驻保活", "Stay connected in background")) },
+                    checked = keepAlive, showTopSeparator = false,
+                    description = if (keepState.second)
+                        t("已因系统省电暂停，点此重新开启", "Paused by Android. Tap to resume.")
+                    else t("需配对电脑。Android 15 后台同步每天共享 6 小时，到时暂停，可手动重新开启。",
+                        "Pair first. Android 15 shares 6 background hours per day. Turn it back on to resume."),
+                    onCheckedChange = { on ->
+                        preferenceRevision++
+                        if (!LumaLinkKeepAliveService.setEnabled(activity, on))
+                            statusMessage = t("请确认配对状态和系统权限", "Check pairing and system permissions")
+                        tick++
+                    },
                 )
             }
+
+            // Quick Sync Data & Offline Bundle Section
+            val cloudStatus = LinkSnapshots.cloud.observe(activity)
+            PocketSheetGroupTitle(t("互通数据与离线兜底", "Synced data & offline fallback"))
+            PocketSheetGroupedList {
+                GlasmioListRow(
+                    title = t("零知识云同步（WebDAV / S3 · R2）", "Encrypted sync · WebDAV / S3 / R2"),
+                    subtitle = cloudStatus,
+                    systemName = "lock.shield",
+                    showTopSeparator = false,
+                    onClick = { CloudSyncComposeSheet.show(activity) },
+                )
+                GlasmioListRow(
+                    title = t("跨端同步账号与 2FA 库", "Synced accounts & 2FA"),
+                    subtitle = t(
+                        "共 $vaultCount 条账号 · $syncedEnvCount 个电脑同步环境（冲突自动保留副本）",
+                        "$vaultCount credentials · $syncedEnvCount synced PC spaces"
+                    ),
+                    systemName = "lock.shield",
+                    showTopSeparator = true,
+                    onClick = {
+                        close()
+                        showSyncedVaultSheet(activity, null)
+                    },
+                )
+                GlasmioListRow(
+                    title = t("跨端加密包导入导出", "Cross-device encrypted bundle"),
+                    subtitle = t(
+                        "离线标准 age 格式（${LumaLinkProtocol.LPENV_EXTENSION}），与 Windows 电脑无损互导",
+                        "Standard age offline format (${LumaLinkProtocol.LPENV_EXTENSION}) for Windows transfer"
+                    ),
+                    systemName = "externaldrive.badge.icloud",
+                    onClick = {
+                        close()
+                        activity.startActivity(Intent(activity, EnvironmentConfigBackupActivity::class.java))
+                    },
+                )
+            }
+
+            Text(
+                t(
+                    "安全说明：本机 8 个原生环境槽位完全隔离不变；电脑互通采用 Iroh QUIC + TLS 1.3 + Ed25519 公钥端到端加密，未配对设备所有非配对通道均以 403 直接拒绝。",
+                    "Privacy: Original 8 local spaces are untouched. Device Link uses end-to-end encrypted Iroh QUIC with Ed25519 mutual trust."
+                ),
+                style = PocketType.rowSubtitle,
+                color = colors.secondaryContent,
+            )
         }
     }
 
@@ -404,9 +410,12 @@ internal object DeviceLinkComposeSheets {
             var successMsg by remember { mutableStateOf("") }
 
             val rawText = uriState.text.toString().trim()
-            val parsedPreview = remember(rawText) {
-                if (rawText.isEmpty()) null
-                else try { LumaLinkProtocol.parsePairingUri(rawText) } catch (_: Exception) { null }
+            val parsedPreview = key(rawText) {
+                produceState<LumaLinkProtocol.PairingUri?>(null) {
+                    if (rawText.isNotEmpty()) value = withContext(Dispatchers.Default) {
+                        try { LumaLinkProtocol.parsePairingUri(rawText) } catch (_: Exception) { null }
+                    }
+                }.value
             }
 
             GlasmioSheetScrollColumn {

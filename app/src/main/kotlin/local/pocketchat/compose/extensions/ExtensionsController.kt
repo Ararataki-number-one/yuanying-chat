@@ -35,7 +35,7 @@ internal class ExtensionsController(val host: ThemedActivity) {
     fun view() = ComposeView(host).apply {
         setContent {
             PocketGlasmioTheme {
-                PocketGlasmioScaffold(renderPage(rememberLazyListState()))
+                RenderPage(rememberLazyListState())
             }
         }
     }

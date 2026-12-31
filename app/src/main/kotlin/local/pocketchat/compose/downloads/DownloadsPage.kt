@@ -20,13 +20,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
+internal fun DownloadsController.RenderPage(list: LazyListState, render: @Composable (PocketPage) -> Unit = { PocketGlasmioScaffold(it) }) {
     val s = workspaceStrings()
-    val result = page
-    val window = result?.window
-    val activeCount = result?.activeCount ?: 0
-    LaunchedEffect(s, result?.zone) {
-        if (result != null && projection?.english != s.english) refresh()
+    val window = projection
+    val activeCount = window?.activeCount ?: 0
+    LaunchedEffect(s, window?.zone) {
+        if (window != null && window.english != s.english) refresh()
         while (true) {
             val nextDay = Calendar.getInstance().apply {
                 add(Calendar.DAY_OF_YEAR, 1)
@@ -38,12 +37,8 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
             refresh()
         }
     }
-    val visiblePage = projection?.takeIf { it.window === window }
-    val files = visiblePage?.files.orEmpty()
-    val flatEntries = visiblePage?.entries.orEmpty()
-    val rowByKey = visiblePage?.rows.orEmpty()
-    val lookup by rememberUpdatedState(rowByKey)
-    val current = remember { { model: DownloadRowUi -> lookup[model.key]?.takeIf { DownloadCollection.key(it) == model.publication } } }
+    val flatEntries = window?.entries.orEmpty()
+    val current = remember(this) { { model: DownloadRowUi -> resolve(model) } }
     // Single screen-level hoisted overflow menu state (0 per-row menus while scrolling!)
     var activeMenuModel by remember { mutableStateOf<DownloadRowUi?>(null) }
     var lastMenuModel by remember { mutableStateOf<DownloadRowUi?>(null) }
@@ -64,7 +59,7 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
         collecting -> s("已选 ${selected.size} 个文件", "${selected.size} selected")
         readFailed -> s("刷新失败", "Unable to refresh")
         window == null -> s("读取中…", "Loading…")
-        window.total > files.size -> "${window.start + 1}–${window.start + files.size} / ${window.total}"
+        window.total > window.fileCount -> "${window.start + 1}–${window.start + window.fileCount} / ${window.total}"
         else -> s("${window.total} 个项目", if (window.total == 1) "1 item" else "${window.total} items")
     }
     val searchActive = searchOpen || query.text.isNotEmpty()
@@ -104,11 +99,11 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
         // 2. Single-Row Edge-to-Edge Quick File-Type & Status Filter Chips
         item("filterStrip", contentType = "filterStrip") {
             Box(Modifier.padding(top = 12.dp, bottom = 6.dp)) {
-                QuickFilterStrip(s, visiblePage?.scopes, activeCount, wide)
+                QuickFilterStrip(s, window?.scopes, activeCount, wide)
             }
         }
         if (collecting) item("selectionBar", contentType = "selectionBar") {
-            Box(Modifier.padding(bottom = 8.dp)) { SelectionBar(s, { if (!actions.busy) { collection.addPage(files); syncSelection() } }) { review = true } }
+            Box(Modifier.padding(bottom = 8.dp)) { SelectionBar(s, ::selectPage) { review = true } }
         }
         if (infoNotice.isNotEmpty()) item("infoNotice", contentType = "infoNotice") {
             Box(Modifier.padding(bottom = 10.dp)) {
@@ -136,18 +131,18 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
                 GlasmioButton(onClick = ::reload) { Text(s("刷新失败，点击重试", "Refresh failed. Retry")) }
             }
         }
-        val stored = result?.update?.getLong("packageStoredBytes") ?: 0L
-        if (stored > 0 || result?.update?.getBoolean("packageDeleteRetry") == true) item("updatePackage", contentType = "updatePackage") {
+        val stored = window?.stored ?: 0L
+        if (stored > 0 || window?.retry == true) item("updatePackage", contentType = "updatePackage") {
             Box(Modifier.padding(bottom = 10.dp)) {
                 GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
                     GlasmioListRow(
                         s("管理更新安装包", "Manage update package"), systemName = "app.badge",
-                        detail = DownloadTasks.amount(stored), showTopSeparator = false, onClick = { AppUpdates.open(host) }
+                        detail = window?.storedLabel.orEmpty(), showTopSeparator = false, onClick = { AppUpdates.open(host) }
                     )
                 }
             }
         }
-        if (result != null && window != null) {
+        if (window != null) {
             if (window.total == 0) item("empty", contentType = "empty") {
                 val restricted = query.restricted() || filter != 0
                 Box(
@@ -191,9 +186,11 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
                         is DownloadListEntry.FileRow -> {
                             VirtualizedDownloadRow(
                                 s = s,
-                                model = entry.model.copy(
-                                    selectable = collecting && entry.model.selectable,
-                                    picked = entry.model.publication in selected),
+                                model = if (!collecting && !entry.model.selectable) entry.model else
+                                    remember(entry.model, collecting, entry.model.publication in selected) {
+                                        entry.model.copy(selectable = collecting && entry.model.selectable,
+                                            picked = entry.model.publication in selected)
+                                    },
                                 position = entry.position,
                                 rowByKey = current,
                                 onOpenMenu = { model, bounds ->
@@ -241,12 +238,12 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
             expandFromAnchor = Alignment.End,
             anchor = {},
         ) { backdrop, close ->
-            val targetRow = rowByKey[menuModel.key]?.takeIf { DownloadCollection.key(it) == menuModel.publication }
+            fun targetRow() = resolve(menuModel)
             if (menuModel.saved) {
                 if (recipient != null) {
                     GlasmioMenuItem(s("发到 " + recipient.name, "Send to " + recipient.name), {
                         close()
-                        targetRow?.let { row ->
+                        targetRow()?.let { row ->
                             useFile(row) { savedRow ->
                                 notice = ""
                                 infoNotice = s("正在加密发往电脑…", "Sending to PC…")
@@ -267,36 +264,36 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
                 }
                 GlasmioMenuItem(s("分享", "Share"), {
                     close()
-                    targetRow?.let { row -> useFile(row) { SavedFileActions.share(host, it) } }
+                    targetRow()?.let { row -> useFile(row) { SavedFileActions.share(host, it) } }
                 }, systemName = "square.and.arrow.up", backdrop = backdrop)
                 GlasmioMenuItem(s("另存为", "Save As"), {
                     close()
-                    targetRow?.let { row -> useFile(row) { actions.export(it) } }
+                    targetRow()?.let { row -> useFile(row) { actions.export(it) } }
                 }, systemName = "folder", backdrop = backdrop)
                 GlasmioMenuItem(s("详细信息", "Details"), {
                     close()
-                    targetRow?.let { row -> useFile(row) { actions.details(it) } }
+                    targetRow()?.let { row -> useFile(row) { actions.details(it) } }
                 }, systemName = "info.circle", backdrop = backdrop)
                 GlasmioMenuItem(s("删除", "Delete"), {
                     close()
-                    targetRow?.let { row -> useFile(row) { deletion = listOf(it) } }
+                    targetRow()?.let { row -> useFile(row) { deletion = listOf(it) } }
                 }, destructive = true, systemName = "trash", backdrop = backdrop)
             } else {
                 if (menuModel.controllable) {
                     GlasmioMenuItem(if (menuModel.paused) s("继续下载", "Resume") else s("暂停", "Pause"), {
                         close()
-                        targetRow?.let { row ->
+                        targetRow()?.let { row ->
                             DownloadTaskControls.send(host, row, if (menuModel.paused) DownloadTaskControls.RESUME else DownloadTaskControls.PAUSE)
                         }
                     }, systemName = if (menuModel.paused) "play.fill" else "pause.fill", backdrop = backdrop)
                     GlasmioMenuItem(s("取消下载", "Cancel download"), {
                         close()
-                        cancellation = targetRow
+                        cancellation = targetRow()
                     }, destructive = true, systemName = "xmark.circle", backdrop = backdrop)
                 }
                 GlasmioMenuItem(s("任务详情", "Task details"), {
                     close()
-                    targetRow?.let { DesignDownloads.open(host, it, actions) }
+                    targetRow()?.let { DesignDownloads.open(host, it, actions) }
                 }, systemName = "info.circle", backdrop = backdrop)
             }
         }
@@ -304,5 +301,5 @@ internal fun DownloadsController.renderPage(list: LazyListState): PocketPage {
 
     SelectionReview(s, review) { review = false }
     Confirmations(s)
-    return spec
+    render(spec)
 }

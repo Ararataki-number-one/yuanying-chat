@@ -23,7 +23,7 @@ final class EnvironmentOverviewUi {
   private final MainActivity a;
   private static final java.util.concurrent.ExecutorService STORAGE =
       java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r,"overview-storage"));
-  private long request, refresh;
+  private long request, refresh, action;
   private boolean reading;
   private Runnable pendingShow;
   private Dialog dialog;
@@ -141,11 +141,20 @@ final class EnvironmentOverviewUi {
   private void autoProbeOnOpen(EnvironmentSpec.Identity identity){
     if(identity==null||identity.slot!=Profiles.processSlot())return;
     externalChecking=false;externalGeo=null;externalError="";
+    EnvironmentOverviewState owner=state;
+    STORAGE.execute(()->{
+      try{
+        ProfileChatPrefs prefs=ProfileChatPrefs.read(a,identity.slot);
+        if(!prefs.networkConfigured||!identity.equals(identity()))return;
+        NativeNetwork network="internal".equals(prefs.networkMode)?NativeNetwork.get(a):null;
+        a.handler.post(()->{if(visible(owner))probe(prefs,network);});
+      }catch(RuntimeException ignored){}
+    });
+  }
+
+  private void probe(ProfileChatPrefs prefs,NativeNetwork n){
     try{
-      ProfileChatPrefs prefs=ProfileChatPrefs.read(a,identity.slot);
-      if(!prefs.networkConfigured)return;
-      if("internal".equals(prefs.networkMode)){
-        NativeNetwork n=NativeNetwork.get(a);
+      if(n!=null){
         if(n.recoveryBlocked)return;
         if(n.ready&&n.connectionAdmission().usable()&&n.coreAlive()){
           if(!n.exitIp.isEmpty()&&n.proxyPort>0){
@@ -195,10 +204,9 @@ final class EnvironmentOverviewUi {
     catch(IOException|RuntimeException unavailable){return null;}
   }
 
-  private EnvironmentSpec.Identity visibleIdentity(){
-    if(dialog==null||!dialog.isShowing()||state==null||a.isDestroyed()||a.isFinishing())return null;
-    EnvironmentSpec.Identity identity=identity();
-    return identity!=null&&state.matches(identity.environmentId,identity.slot,identity.generation)?identity:null;
+  private boolean visible(EnvironmentOverviewState owner){
+    return owner!=null&&state==owner&&a.active&&dialog!=null&&dialog.isShowing()
+        &&!a.isDestroyed()&&!a.isFinishing();
   }
 
   void render(){
@@ -252,25 +260,44 @@ final class EnvironmentOverviewUi {
   private void inspectIdentity(){openDashboardDestination(Destination.FINGERPRINT);}
 
   private void openDashboardDestination(Destination destination){
-    EnvironmentSpec.Identity identity=visibleIdentity();
-    if(identity==null)return;
-    Intent opening=browserOpening(a,identity.slot);
-    if(!fresh(opening,identity))return;
-    boolean opened;
-    switch(destination){
-      case COOKIE: opened=BrowserActivity.openCookies(a,opening);break;
-      case NETWORK: opened=BrowserActivity.openNetworkDiagnostics(a,opening);break;
-      case IP_LOOKUP: opened=BrowserActivity.open(a,IP_LOOKUP_URL,opening);break;
-      case FINGERPRINT: opened=BrowserActivity.openFingerprintDiagnostics(a,opening);break;
-      default: opened=BrowserActivity.open(a,null,opening);break;
-    }
-    if(opened)close();
-    else ReferenceUi.message(a,"环境暂不可用","请返回环境列表后重新打开。");
+    EnvironmentOverviewState owner=state;
+    if(!visible(owner))return;
+    long ticket=++action;
+    STORAGE.execute(()->{
+      EnvironmentSpec.Identity expected=new EnvironmentSpec.Identity(owner.slot,owner.generation,owner.environmentId);
+      Intent opening=browserOpening(a,owner.slot);
+      String diagnostic=switch(destination){
+        case COOKIE -> "cookies";
+        case NETWORK -> "network";
+        case FINGERPRINT -> "fingerprint";
+        default -> null;
+      };
+      Intent next=fresh(opening,expected)?BrowserActivity.prepareLaunch(a,
+          destination==Destination.IP_LOOKUP?IP_LOOKUP_URL:null,opening,diagnostic):null;
+      a.handler.post(()->{
+        if(ticket!=action||!visible(owner)||AppLockManager.shieldVisible())return;
+        if(next!=null&&fresh(opening,expected)){
+          try{a.startActivity(next);close();return;}catch(RuntimeException unavailable){}
+        }
+        ReferenceUi.message(a,"环境暂不可用","请返回环境列表后重新打开。");
+      });
+    });
   }
 
   private void details(){
-    EnvironmentSpec.Identity identity=visibleIdentity();
-    if(identity!=null)PocketGlasmioDialogs.info(a,"环境信息与来源",EnvironmentOverviewInfo.text(EnvironmentOverviewInfo.read(a,identity)));
+    EnvironmentOverviewState owner=state;
+    if(!visible(owner))return;
+    long ticket=++action;
+    STORAGE.execute(()->{
+      EnvironmentSpec.Identity identity=identity();
+      if(identity==null)return;
+      ProfileChatPrefs prefs=ProfileChatPrefs.read(a,owner.slot);
+      a.handler.post(()->{
+        if(ticket!=action||!visible(owner)||AppLockManager.shieldVisible()
+            ||!owner.matches(identity.environmentId,identity.slot,identity.generation))return;
+        PocketGlasmioDialogs.info(a,"环境信息与来源",EnvironmentOverviewInfo.text(EnvironmentOverviewInfo.read(a,identity,prefs)));
+      });
+    });
   }
 
   private final Runnable tick=new Runnable(){
@@ -291,7 +318,7 @@ final class EnvironmentOverviewUi {
     a.handler.removeCallbacks(tick);
     if(dialog!=null)a.handler.post(tick);
   }
-  void pause(){refresh++;reading=false;a.handler.removeCallbacks(tick);}
+  void pause(){refresh++;action++;reading=false;a.handler.removeCallbacks(tick);}
   boolean back(){if(dialog==null)return false;close();return true;}
 
   void close(){

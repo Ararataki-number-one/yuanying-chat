@@ -336,12 +336,16 @@ final class PluginRouteClient {
     return saveLocalFileToDownloadsWithSource(context, slot, localFile, requestedName, mime, sourceUrl, null);
   }
 
-  static JSONObject publishPeerFile(Context context,File file,String name,String mime,String url,
+  static EnvironmentSpec.Identity peerFileOwner(Context context) throws IOException {
+    return PeerDownloads.owner(AppSettings.requestedDefault(context), Profiles.MAX, ProfileCatalog.get(context)::identity);
+  }
+
+  static JSONObject publishPeerFile(Context context,EnvironmentSpec.Identity owner,File file,String name,String mime,String url,
       String label,long expected,String sha,java.util.function.BooleanSupplier valid)throws IOException {
     String clean=DownloadFileFormat.safeName(name);
     var result=new BrowserDownloadTransfer.Result(file,url,"",DownloadFileFormat.mimeForName(clean,mime,ext->""),expected);
-    return new BrowserDownloadStore(Profiles.context(context,0)).save(result,clean,valid,
-        UUID.randomUUID().toString(),ProfileCatalog.get(context).identity(0),label,sha);
+    return new BrowserDownloadStore(Profiles.context(context,owner.slot)).save(result,clean,valid,
+        UUID.randomUUID().toString(),owner,label,sha);
   }
 
   /** Publishes a local file to Downloads with an optional cross-device source label (e.g. {@code 来自电脑 · 工作台}). */

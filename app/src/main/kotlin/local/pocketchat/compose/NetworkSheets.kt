@@ -567,15 +567,23 @@ internal class NetworkSheets(private val ui: NetworkWorkspaceUi) {
         }
     }
 
-    fun browse(source: JSONObject) {
-        if (NetworkSourceSelection.names(source).isEmpty()) readPool(source) { pickNodes(it) }
-        else pickNodes(source)
-    }
+    fun browse(source: JSONObject) = pickNodes(source, fetchEmpty = true)
 
+    private var pickerRequest = 0L
     private fun pickNodes(source: JSONObject, draft: NetworkDraft? = null, changed: () -> Unit = {},
-                          window: WindowNetworkState? = null) {
-        val picker = NetworkNodePicker(ui, NetworkCatalog.copy(source), draft, changed, window)
-        picker.show()
+                          window: WindowNetworkState? = null, fetchEmpty: Boolean = false) {
+        val request = ++pickerRequest
+        NetworkWorkspaceUi.readSource(a, { PickerSource(source) }) { prepared, error ->
+            if (request != pickerRequest || !ui.active()) return@readSource
+            if (window != null && !current(window)) return@readSource this.changed()
+            when {
+                prepared == null -> PocketGlasmioDialogs.info(a, "无法读取节点", error)
+                fetchEmpty && prepared.names.isEmpty() -> readPool(source) {
+                    if (request == pickerRequest) pickNodes(it)
+                }
+                else -> NetworkNodePicker(ui, prepared, draft, changed, window).show()
+            }
+        }
     }
 
     fun sourceDetails(source: JSONObject) {

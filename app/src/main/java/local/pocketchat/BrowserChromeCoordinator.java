@@ -154,7 +154,7 @@ final class BrowserChromeCoordinator {
     host.root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
     host.inspector=new BrowserInspector(host,workspace);
     host.content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->host.viewport.onContentLayoutChanged(r-l,b-t));
-    host.home=BrowserToolbarUi.action(host,"home","打开当前环境主页，长按切换反重力、ChatGPT、Claude、Gemini 或自定义主页",()->host.go(BrowserPreferences.home(host)));
+    host.home=BrowserToolbarUi.action(host,"home","打开当前环境主页，长按切换反重力、ChatGPT、Claude、Gemini 或自定义主页",()->host.go(host.homeUrl));
     host.home.setLongClickable(true);
     host.home.setOnLongClickListener(v->{ReferenceUi.hapticClick(v);BrowserSheetsUi.showHomeQuickSheet(host);return true;});
     host.home.setTooltipText("主页 · 长按快速切换网站");

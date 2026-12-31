@@ -67,6 +67,35 @@ final class CloudSyncClient {
     Conflict() { super("云端备份已变更，请重新拉取后重试"); }
   }
 
+  enum Problem {
+    TRANSPORT("云端暂不可用或传输中断，请稍后重试"),
+    AUTH("云端认证失败，请检查账号和访问权限"),
+    MISSING("云端对象不存在"),
+    DIGEST("云端快照摘要不一致"),
+    STRUCTURE("云快照结构无效，无法恢复"),
+    UNLOCK("无法解密当前快照，请确认独立口令和文件格式"),
+    UNSUPPORTED("无法识别云端备份格式，请检查客户端版本"),
+    CONFIRM_REPAIR("请重新拉取合并，确认后单独修复云端快照");
+
+    final String message;
+    Problem(String message) { this.message = message; }
+    boolean allowsFallback() { return this == MISSING || this == DIGEST || this == STRUCTURE; }
+  }
+
+  static final class Failure extends IOException {
+    final Problem problem;
+    Failure(Problem problem) {
+      super(problem == Problem.DIGEST ? "SHA-256 mismatch" : problem.message);
+      this.problem = problem;
+    }
+  }
+
+  private static Failure statusFailure(int status) {
+    if (status == 401 || status == 403 || status == 407) return new Failure(Problem.AUTH);
+    if (status == 404) return new Failure(Problem.MISSING);
+    return new Failure(Problem.TRANSPORT);
+  }
+
   static final class Manifest {
     final String schema, generation, snapshotPath, manifestPath, deviceName, snapshotSha256;
     final long updatedAtMs, sizeBytes;
@@ -103,11 +132,12 @@ final class CloudSyncClient {
       if (previous != null && snapshotPath.equals(previous.snapshotPath)) throw invalid();
     }
 
-    private static IOException invalid() { return new IOException("Invalid manifest"); }
+    private static IOException invalid() { return new Failure(Problem.UNSUPPORTED); }
     byte[] encode() { return fields.toString().getBytes(UTF_8); }
     static Manifest decode(byte[] raw) throws IOException {
       if (raw == null || raw.length > 65536) throw invalid();
-      return new Manifest(parse(raw), false);
+      try { return new Manifest(parse(raw), false); }
+      catch (IOException malformed) { throw invalid(); }
     }
 
     static Manifest prepare(JSONObject bundle, String device, String node, byte[] data, Manifest old) throws IOException {
@@ -138,12 +168,16 @@ final class CloudSyncClient {
   private final String root, prefix;
   Manifest lastManifest;
   boolean recoveredPrevious;
+  Problem recoveryCause;
   private String pointerEtag;
   private String mergedBase;
   void requireBase(String value) { mergedBase=value; }
-  static String restoreBase(Manifest m,boolean fallback)throws IOException {
-    if(!fallback)return version(m);
-    return "repair/"+version(Manifest.decode(m.encode()));
+  // A previous Manifest retains the complete pointer in fields, including both generations.
+  // Pin the exact pair and failure kind. Legacy repair/<generation>/<digest> cannot authorize repair.
+  static String restoreBase(Manifest m, Problem cause) throws IOException {
+    if (cause == null) return version(m);
+    if (!cause.allowsFallback()) throw new Conflict();
+    return "repair/" + cause.name() + "/" + sha256(m.encode());
   }
   static String version(Manifest m) {
     return m==null ? "" : (m.generation==null?"v1":m.generation)+"/"+m.snapshotSha256;
@@ -153,7 +187,8 @@ final class CloudSyncClient {
       String raw=bundle.toString();
       BundleLimits.checkRaw(raw);
       new RestorePlan("validate",WireJson.object(raw));
-    } catch (Exception invalid) { throw new IOException("云快照结构无效，无法恢复"); }
+    } catch (BundleLimits.TooLarge limit) { throw limit; }
+    catch (Exception invalid) { throw new Failure(Problem.STRUCTURE); }
   }
 
   // Match the desktop's Unicode White_Space check. Never silently trim a secret.
@@ -324,6 +359,8 @@ final class CloudSyncClient {
         }
         throw new IOException("Invalid DAV response");
       }
+    } catch (IOException failed) {
+      throw new Failure(Problem.TRANSPORT);
     }
   }
 
@@ -332,6 +369,17 @@ final class CloudSyncClient {
   }
 
   private byte[] request(String method, String object, byte[] payload, boolean allowMissing, String condition)
+      throws IOException {
+    try {
+      return exchange(method, object, payload, allowMissing, condition);
+    } catch (Failure | Conflict | BundleLimits.TooLarge known) {
+      throw known;
+    } catch (IOException interrupted) {
+      throw new Failure(Problem.TRANSPORT);
+    }
+  }
+
+  private byte[] exchange(String method, String object, byte[] payload, boolean allowMissing, String condition)
       throws IOException {
     URL url = new URL(root + prefix + object);
     HttpURLConnection connection = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
@@ -366,16 +414,24 @@ final class CloudSyncClient {
         pointerEtag = tag != null && tag.startsWith("\"") && tag.endsWith("\"") ? tag : null;
       }
       if (allowMissing && status == 404) return null;
-      if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
+      if (status < 200 || status >= 300) throw statusFailure(status);
       if (!"GET".equals(method)) return EMPTY;
+      if (status != 200 || connection.getHeaderField("Content-Range") != null)
+        throw new Failure(Problem.TRANSPORT);
       try (InputStream in = connection.getInputStream()) {
-        if (object.endsWith(".json")) return J.read(in, 65536);
-        if (connection.getContentLengthLong() > MAX_OBJECT) throw new BundleLimits.TooLarge(BundleLimits.Layer.CIPHERTEXT);
-        try (BundleLimits.Buffer buffer = new BundleLimits.Buffer(BundleLimits.Layer.CIPHERTEXT)) {
-          byte[] chunk = new byte[16384];
-          for (int n; (n = in.read(chunk)) >= 0;) buffer.write(chunk, 0, n);
-          return buffer.copy();
+        long declared = connection.getContentLengthLong();
+        byte[] body;
+        if (object.endsWith(".json")) body = J.read(in, 65536);
+        else {
+          if (declared > MAX_OBJECT) throw new BundleLimits.TooLarge(BundleLimits.Layer.CIPHERTEXT);
+          try (BundleLimits.Buffer buffer = new BundleLimits.Buffer(BundleLimits.Layer.CIPHERTEXT)) {
+            byte[] chunk = new byte[16384];
+            for (int n; (n = in.read(chunk)) >= 0;) buffer.write(chunk, 0, n);
+            body = buffer.copy();
+          }
         }
+        if (declared >= 0 && declared != body.length) throw new Failure(Problem.TRANSPORT);
+        return body;
       }
     } finally { connection.disconnect(); }
   }
@@ -386,7 +442,7 @@ final class CloudSyncClient {
     } else {
       int status = dav("PROPFIND", prefix);
       if (status == 404) return null;
-      if (status != 200 && status != 207) throw new IOException("DAV " + status);
+      if (status != 200 && status != 207) throw statusFailure(status);
     }
     byte[] info = request("GET", INDEX, EMPTY, true);
     return info == null ? null : Manifest.decode(info);
@@ -412,21 +468,41 @@ final class CloudSyncClient {
   }
 
   Manifest uploadSnapshot(JSONObject bundle, String device, String node) throws IOException {
+    if (recoveredPrevious || (mergedBase != null && mergedBase.startsWith("repair/")))
+      throw new Failure(Problem.CONFIRM_REPAIR);
+    return publish(bundle, device, node, false);
+  }
+
+  Manifest repairSnapshot(JSONObject bundle, String device, String node) throws IOException {
+    if (mergedBase == null || !mergedBase.startsWith("repair/")) throw new Conflict();
+    return publish(bundle, device, node, true);
+  }
+
+  private void requireStillDamaged(Manifest head) throws IOException {
+    if (head == null || head.previous == null) throw new Conflict();
+    try {
+      downloadAndVerifySnapshot(head);
+    } catch (Failure failure) {
+      if (!failure.problem.allowsFallback()) throw failure;
+      if (!restoreBase(head, failure.problem).equals(mergedBase)) throw new Conflict();
+      return;
+    }
+    throw new Conflict(); // The current object recovered. It must be merged before any upload.
+  }
+
+  private Manifest publish(JSONObject bundle, String device, String node, boolean repairing) throws IOException {
     if (!LumaLinkProtocol.SCHEMA_BUNDLE_V2.equals(bundle.opt("schema")) || bundle.optJSONArray("environments") == null)
       throw new IOException("Invalid bundle");
     byte[] index = request("GET", INDEX, EMPTY, true);
     String condition = index == null ? "*" : pointerEtag;
-    Manifest old = index == null ? null : Manifest.decode(index);
-    boolean repairing=mergedBase!=null && mergedBase.startsWith("repair/");
-    if ((index!=null && (condition==null || !condition.matches("\"[^\\x00-\\x20\\x7f\"]*\""))) ||
-        (mergedBase!=null && !mergedBase.equals((repairing?"repair/":"")+version(old)))) throw new Conflict();
+    Manifest head = index == null ? null : Manifest.decode(index);
+    if (index != null && (condition == null || !condition.matches("\"[^\\x00-\\x20\\x7f\"]*\""))) throw new Conflict();
+    if (repairing) requireStillDamaged(head);
+    else if (mergedBase != null && !mergedBase.equals(version(head))) throw new Conflict();
+    Manifest old = repairing ? head.previous : head;
     JSONObject pool = sealedPool(bundle);
     if (index != null) {
       // An unknown format, stale manifest or wrong passphrase must never erase an existing backup.
-      if(repairing){
-        if(old.previous==null)throw new Conflict();
-        old=old.previous;
-      }
       pool = sealedPool(downloadAndVerifySnapshot(old));
     } else if (request("GET", SNAPSHOT, EMPTY, true) != null) {
       throw new IOException("Incomplete remote snapshot");
@@ -456,12 +532,12 @@ final class CloudSyncClient {
           int probe = dav("PROPFIND", dir);
           if (probe == 200 || probe == 207) continue;
         }
-        throw new IOException("DAV " + status);
+        throw statusFailure(status);
       }
       for (String sub : List.of("snapshots/", "manifests/")) {
         int status = dav("MKCOL", prefix + sub);
         if (status != 201 && status != 405 && !List.of(200, 207).contains(dav("PROPFIND", prefix + sub)))
-          throw new IOException("DAV " + status);
+          throw statusFailure(status);
       }
     }
     // Immutable uploads first. The pointer is the only publication point.
@@ -472,6 +548,8 @@ final class CloudSyncClient {
     if (!Arrays.equals(raw, request("GET", info.manifestPath, EMPTY, false)))
       throw new IOException("Archive verification failed");
     if (!Arrays.equals(index, request("GET", INDEX, EMPTY, true))) throw new Conflict();
+    // Restoring a missing or damaged object does not necessarily change the pointer ETag.
+    if (repairing) requireStillDamaged(head);
     try {
       request("PUT", INDEX, raw, false, condition);
     } catch (Conflict conflict) {
@@ -486,19 +564,22 @@ final class CloudSyncClient {
   }
 
   JSONObject downloadAndVerifySnapshot() throws IOException {
+    lastManifest = null;
     recoveredPrevious = false;
+    recoveryCause = null;
     Manifest current = Manifest.decode(request("GET", INDEX, EMPTY, false));
-    byte[] bytes;
     try {
-      bytes = verified(current);
-      return open(current,bytes);
-    } catch (IOException failed) {
-      if (current.previous == null) throw failed;
-      current = current.previous;
-      bytes = verified(current);
+      JSONObject bundle = downloadAndVerifySnapshot(current);
+      lastManifest = current;
+      return bundle;
+    } catch (Failure failed) {
+      if (current.previous == null || !failed.problem.allowsFallback()) throw failed;
+      JSONObject bundle = downloadAndVerifySnapshot(current.previous);
+      lastManifest = current.previous;
+      recoveryCause = failed.problem;
       recoveredPrevious = true;
+      return bundle;
     }
-    return open(current, bytes);
   }
 
   private byte[] verified(Manifest info) throws IOException {
@@ -508,28 +589,32 @@ final class CloudSyncClient {
   }
 
   private static void verify(Manifest info, byte[] encrypted) throws IOException {
-    if (encrypted.length != info.sizeBytes || !sha256(encrypted).equals(info.snapshotSha256)) {
-      throw new IOException("SHA-256 mismatch");
-    }
+    // A close-delimited response can end early without an IOException. Never bless a short read.
+    if (encrypted.length != info.sizeBytes) throw new Failure(Problem.TRANSPORT);
+    if (!sha256(encrypted).equals(info.snapshotSha256)) throw new Failure(Problem.DIGEST);
   }
 
   private JSONObject downloadAndVerifySnapshot(Manifest info) throws IOException {
-    return open(info, verified(info));
-  }
-
-  private JSONObject open(Manifest info, byte[] encrypted) throws IOException {
-    byte[] compressed = AgeV1Codec.decryptWithPassphrase(encrypted, config.passphrase);
+    byte[] encrypted = verified(info);
+    byte[] compressed;
+    try { compressed = AgeV1Codec.decryptWithPassphrase(encrypted, config.passphrase); }
+    catch (IOException cannotUnlock) { throw new Failure(Problem.UNLOCK); }
     try {
       byte[] raw = BundleLimits.expand(compressed);
       try {
         JSONObject bundle = parse(raw);
-        if (!LumaLinkProtocol.SCHEMA_BUNDLE_V2.equals(bundle.opt("schema"))
-            || bundle.optJSONArray("environments") == null) throw new IOException("Invalid bundle");
-        sealedPool(bundle);
+        if (bundle.has("schema") && !LumaLinkProtocol.SCHEMA_BUNDLE_V2.equals(bundle.opt("schema")))
+          throw new Failure(Problem.UNSUPPORTED);
+        try { sealedPool(bundle); }
+        catch (IOException unknownPool) { throw new Failure(Problem.UNSUPPORTED); }
         validateBundle(bundle);
-        lastManifest = info;
         return bundle;
       } finally { Arrays.fill(raw, (byte) 0); }
+    } catch (Failure | BundleLimits.TooLarge known) {
+      throw known;
+    } catch (IOException malformed) {
+      // Only authenticated, local gzip / JSON validation reaches this branch.
+      throw new Failure(Problem.STRUCTURE);
     } finally { Arrays.fill(compressed, (byte) 0); }
   }
 }

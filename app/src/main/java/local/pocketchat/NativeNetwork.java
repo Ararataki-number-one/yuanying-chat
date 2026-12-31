@@ -496,8 +496,31 @@ class NativeNetwork {
       if(c!=null){untrack(c);c.disconnect();}
     }
   }
-  static List<String> providerNames(JSONArray nodes){List<String> out=new ArrayList<>();for(int i=0;i<nodes.length();i++){JSONObject p=nodes.optJSONObject(i);if(p!=null&&p.optString("name").startsWith("Entry|")&&!out.contains(p.optString("name")))out.add(p.optString("name"));}return out;}
-  static JSONArray safeNodeDetails(JSONArray nodes){JSONArray out=new JSONArray();for(int i=0;i<nodes.length();i++){JSONObject node=nodes.optJSONObject(i);if(node!=null&&node.optString("configFingerprint").matches("[0-9a-f]{64}")&&node.optInt("configFingerprintVersion")==1)out.put(J.obj("name",node.optString("name"),"type",node.optString("type"),"configFingerprint",node.optString("configFingerprint"),"configFingerprintVersion",1));}return out;}
+  private static final java.util.regex.Pattern NODE_DIGEST = java.util.regex.Pattern.compile("[0-9a-f]{64}");
+  static List<String> providerNames(JSONArray nodes){
+    Set<String> unique = new LinkedHashSet<>();
+    for(int i=0;i<nodes.length();i++){
+      JSONObject node=nodes.optJSONObject(i);
+      if(node==null)continue;
+      String name=node.optString("name");
+      if(name.startsWith("Entry|"))unique.add(name);
+    }
+    return new ArrayList<>(unique);
+  }
+
+  static JSONArray safeNodeDetails(JSONArray nodes){
+    JSONArray out=new JSONArray();
+    for(int i=0;i<nodes.length();i++){
+      JSONObject node=nodes.optJSONObject(i);
+      if(node==null||node.optInt("configFingerprintVersion")!=1)continue;
+      String digest=node.optString("configFingerprint");
+      if(NODE_DIGEST.matcher(digest).matches()){
+        out.put(J.obj("name",node.optString("name"),"type",node.optString("type"),
+            "configFingerprint",digest,"configFingerprintVersion",1));
+      }
+    }
+    return out;
+  }
   void validateEntryIdentities(JSONArray nodes)throws Exception{validateEntryIdentities(settings,nodes);}
   static void validateEntryIdentities(JSONObject settings,JSONArray nodes)throws Exception{
     Map<String,String> actual=new HashMap<>();for(int i=0;i<nodes.length();i++){JSONObject node=nodes.optJSONObject(i);if(node!=null)actual.put(node.optString("name"),node.optString("configFingerprint"));}
@@ -1169,11 +1192,17 @@ class NativeNetwork {
       main.post(()->cb.done(success,detail));
     });
   }
-  synchronized JSONObject entryPoolSnapshot(){
-    JSONArray arr=new JSONArray();
-    for(String item:names)arr.put(item);
-    String subHash=settings==null?"":hash(settings.optString("subscriptionUrl"));
-    return J.obj("entries",arr,"current",currentEntry==null?"":currentEntry,
+  JSONObject entryPoolSnapshot(){
+    List<String> entries;
+    String subscription,current;
+    synchronized(this){
+      entries = new ArrayList<>(names);
+      subscription = settings==null ? null : settings.optString("subscriptionUrl");
+      current = currentEntry;
+    }
+    // Do not hold the network monitor across hashing, quality locking and JSON encoding.
+    String subHash = subscription==null ? "" : hash(subscription);
+    return J.obj("entries",new JSONArray(entries),"current",current==null?"":current,
         "latencies",quality.snapshotForSubscription(subHash,System.currentTimeMillis()));
   }
   /** A bounded HEAD on the current protected route after primary failure only.

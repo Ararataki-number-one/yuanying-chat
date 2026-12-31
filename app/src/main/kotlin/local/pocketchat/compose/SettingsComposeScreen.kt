@@ -35,9 +35,11 @@ private data class SettingsUiSnapshot(
     val memoryStatus: String = "",
     val deviceLinkSummary: String = "",
     val rollCallSummary: String = "",
+    val detailedCards: Boolean = false,
 )
 
 /** Both the standalone activity and an environment owner display the same settings workspace. */
+@Stable
 internal class SettingsComposeScreen(private val host: ThemedActivity) {
     private companion object {
         val worker = Executors.newSingleThreadExecutor { task ->
@@ -52,7 +54,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
     private var loaded = false
 
     fun view() = ComposeView(host).apply {
-        setContent { PocketGlasmioTheme { PocketGlasmioScaffold(page(rememberLazyListState())) } }
+        setContent { PocketGlasmioTheme { Page(rememberLazyListState()) } }
     }
 
     fun refresh() {
@@ -60,6 +62,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
         worker.execute {
             val version = cachedVersion ?: AppVersion.name(host).also { cachedVersion = it }
             val all = AppSettings.all(host)
+            val detailed = AppSettings.homeCardMode(all) == AppSettings.HOME_MODE_DETAILED
             val defaultSlot = AppSettings.defaultSlot(host)
             val defaultSpaceName = if (defaultSlot >= 0) Profiles.display(host, defaultSlot) else ""
             val startupLanding = AppSettings.startupLanding(all)
@@ -93,6 +96,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                     memoryStatus = snapshot.memoryStatus,
                     deviceLinkSummary = linkSummary,
                     rollCallSummary = rollCallSummary,
+                    detailedCards = detailed,
                 )
                 if (!loaded || next != snapshot) {
                     loaded = true
@@ -112,7 +116,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
     }
 
     @Composable
-    fun page(list: LazyListState): PocketPage {
+    fun Page(list: LazyListState, render: @Composable (PocketPage) -> Unit = { PocketGlasmioScaffold(it) }) {
         LaunchedEffect(Unit) {
             if (!loaded) refresh()
         }
@@ -120,12 +124,13 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
         val ui = snapshot
         val version = ui.version
         val hub = (host as? MainActivity)?.hub
-        return PocketPage(host, AppHub.SETTINGS, s("设置", "Settings"), listState = list, select = hub?.let { it::select }) {
+        val spec = PocketPage(host, AppHub.SETTINGS, s("设置", "Settings"), listState = list, select = hub?.let { it::select }) {
             item("identity", contentType = "identity") { Identity(s, version) }
             item("general", contentType = "group") { GeneralPreferences(s, ui) }
             item("privacy", contentType = "group") { PrivacyPreferences(s, ui) }
             item("data", contentType = "group") { DataAndUpdatePreferences(s, ui, version) }
         }
+        render(spec)
     }
 
     @Composable
@@ -189,7 +194,7 @@ internal class SettingsComposeScreen(private val host: ThemedActivity) {
                 else s("直进 · ", "Direct · ") + ui.defaultSpaceName
             else -> "$landingLabel · ${ui.defaultSpaceName}"
         }
-        val cardModeLabel = if (AppSettings.HOME_MODE_DETAILED == AppSettings.homeCardMode(host)) {
+        val cardModeLabel = if (ui.detailedCards) {
             s("详细卡片", "Detailed cards")
         } else {
             s("简洁卡片", "Compact cards")

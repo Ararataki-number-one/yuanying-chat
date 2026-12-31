@@ -101,7 +101,7 @@ public class WindowHomeActivity extends ThemedActivity {
         }
       }
     }
-    refresh();
+    // The first visible(true) starts the queue. No work is needed before onResume.
   }
   DownloadsComposeScreen ensureDownloads(){
     if(downloads==null){
@@ -182,7 +182,11 @@ public class WindowHomeActivity extends ThemedActivity {
     }else screen.finishRefresh();
     if(resumed&&tab==AppHub.DOWNLOADS)ensureDownloads().resume();else if(downloads!=null)downloads.pause();
     if(networkVisible())ensureNetworkUi().reload();
-    if(resumed&&tab==AppHub.SETTINGS){ensureSettings().refresh();AppUpdates.schedule(this);}
+    if(resumed&&tab==AppHub.SETTINGS){
+      ensureSettings().refresh();
+      Context app=Profiles.global(this);
+      snapshotWorker.execute(()->AppUpdates.schedule(app));
+    }
     if(resumed&&tab==AppHub.EXTENSIONS){ensureExtensions().refresh();}
   }
   @Override protected void onResume(){
@@ -291,13 +295,14 @@ public class WindowHomeActivity extends ThemedActivity {
       if(opened>0&&now-opened<86400000L){hasRecentRow=true;break;}
     }
     long minuteBucket=hasRecentRow?(now/60000L):-1L;
-    String fullKey=value.fingerprint+"|"+workbench.liveStateFingerprint(value,now);
-    boolean unchanged=!hadIssue&&snapshot!=null&&fullKey.equals(lastRenderedSnapshotKey)&&minuteBucket==lastRecentMinuteBucket;
+    String liveKey=workbench.liveStateFingerprint(value,now);
+    boolean unchanged=!hadIssue&&snapshot!=null&&snapshot.fingerprint.equals(value.fingerprint)
+        &&liveKey.equals(lastRenderedSnapshotKey)&&minuteBucket==lastRecentMinuteBucket;
     snapshot=value;
     detailedCards=value.detailed;
     DesignUi.Stars.setting(value.stars);
     if(unchanged)return;
-    lastRenderedSnapshotKey=fullKey;
+    lastRenderedSnapshotKey=liveKey;
     lastRecentMinuteBucket=minuteBucket;
     renderSnapshot(value);
   }

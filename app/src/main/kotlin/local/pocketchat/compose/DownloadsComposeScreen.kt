@@ -10,6 +10,7 @@ import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.*
 
 /** One bounded display request per visible host. All library, verification and deletion I/O stays off main. */
+@Stable
 internal class DownloadsComposeScreen(host: ThemedActivity, actions: SavedFileActions, state: Bundle?) {
     private val controller = DownloadsController(host, actions, state)
 
@@ -22,5 +23,5 @@ internal class DownloadsComposeScreen(host: ThemedActivity, actions: SavedFileAc
     fun refresh() = controller.refresh()
 
     @Composable
-    fun page(list: LazyListState): PocketPage = controller.renderPage(list)
+    fun Page(list: LazyListState, render: @Composable (PocketPage) -> Unit) = controller.RenderPage(list, render)
 }

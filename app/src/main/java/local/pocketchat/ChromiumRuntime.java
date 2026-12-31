@@ -63,14 +63,31 @@ final class ChromiumRuntime implements AutoCloseable {
     }
   }
 
-  ChromiumRuntime(Activity activity,Listener listener){
+  // Constructed on browser-startup. SharedPreferences may stat another process's
+  // XML, and creating NativeNetwork opens the route caches and runtime directory.
+  static final class Startup {
+    final Context context;
+    final SharedPreferences prefs;
+    final ConnectivityManager connectivity;
+    final NativeNetwork network;
+    Startup(Context host){
+      HotPathPolicy.requireWorker(Looper.getMainLooper().getThread());
+      int slot=Profiles.slot(host);
+      context=Profiles.context(host,slot);
+      prefs=context.getSharedPreferences("chat",0);
+      connectivity=context.getSystemService(ConnectivityManager.class);
+      network=slot==Profiles.processSlot()?NativeNetwork.get(context):null;
+    }
+  }
+
+  ChromiumRuntime(Activity activity,Listener listener,Startup startup){
     this.activity=activity;this.listener=listener;
     slot=Profiles.slot(activity);
     reader=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"chromium-route-"+slot);t.setPriority(Thread.NORM_PRIORITY-1);return t;});
-    context=Profiles.context(activity,slot);
-    prefs=context.getSharedPreferences("chat",0);
-    connectivity=(ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
-    network=slot==Profiles.processSlot()?NativeNetwork.get(context):null;
+    context=startup.context;
+    prefs=startup.prefs;
+    connectivity=startup.connectivity;
+    network=startup.network;
   }
 
   static ChromiumRuntime owner(int slot){
@@ -226,14 +243,28 @@ final class ChromiumRuntime implements AutoCloseable {
       return;
     }
     try { CefriumEngine.prepare(context); } catch(IOException error){fail(selected.ticket,error);return;}
+    verifyBeforeAdmission(selected,()->applyCefriumProfile(selected));
+  }
+
+  // Both sides of setProxy require a storage check. The route stays blocked
+  // throughout. An owner or network change invalidates either queued completion.
+  private void verifyBeforeAdmission(Route selected,Runnable ready){
+    if(closed||!policy.pending(selected.ticket))return;
+    try{
+      if(slot!=Profiles.processSlot())ProfileChatPrefs.invalidate(slot);
+      if(!selected.evidenceCurrent()){
+        fail(selected.ticket,new IOException("线路已变化，正在重新连接…"));
+        return;
+      }
+    }catch(RuntimeException unavailable){fail(selected.ticket,new IOException("线路状态待核实"));return;}
     main.post(()->{
-    if(closed||OWNERS[slot]!=this||!policy.pending(selected.ticket))return;
-    if(!selected.evidenceCurrent()){fail(selected.ticket,new IOException("线路已变化，正在重新连接…"));return;}
-    applyCefriumProfile(selected);
-  });}
+      if(closed||OWNERS[slot]!=this||!policy.pending(selected.ticket))return;
+      if(!selected.liveEvidence()){fail(selected.ticket,new IOException("线路已变化，正在重新连接…"));return;}
+      ready.run();
+    });
+  }
 
   void applyCefriumProfile(Route selected){
-    if(closed||OWNERS[slot]!=this||!policy.pending(selected.ticket)||!selected.evidenceCurrent())return;
     try{
       CefriumProfile profile=CefriumEngine.profile(context,selected.identity);
       profile.setWebRtcIpHandlingPolicy(CefriumWebRtcIpPolicy.DISABLE_NON_PROXIED_UDP);
@@ -244,7 +275,16 @@ final class ChromiumRuntime implements AutoCloseable {
       if(!proxyOk)throw new IllegalStateException("Chromium 独立环境代理应用失败");
       installProfileInterceptor(profile,selected.ticket);
       installProxyErrorListener(profile);
-      if(!selected.evidenceCurrent()||!policy.admit(selected.ticket,true)){block("线路已变化，请重新连接");return;}
+      reader.execute(()->verifyBeforeAdmission(selected,()->admitProfile(selected,profile)));
+    }catch(IOException|RuntimeException|LinkageError unavailable){
+      String reason=unavailable.getMessage();
+      block(reason==null||reason.isEmpty()?"独立 Chromium 启动或线路配置失败，联网已暂停":reason);
+    }
+  }
+
+  private void admitProfile(Route selected,CefriumProfile profile){
+    try{
+      if(!policy.admit(selected.ticket,true)){block("线路已变化，请重新连接");return;}
       cancelAutoReconnect();
       autoReconnectAttempts=0;
       lastRouteLossConfigChanged=false;
@@ -259,7 +299,7 @@ final class ChromiumRuntime implements AutoCloseable {
       listener.changed(true,message);
       if(slot==0)NetworkUiProvider.chromiumRouteReady();
       else notifyRemoteRouteReady();
-    }catch(IOException|RuntimeException|LinkageError unavailable){
+    }catch(RuntimeException|LinkageError unavailable){
       String reason=unavailable.getMessage();
       block(reason==null||reason.isEmpty()?"独立 Chromium 启动或线路配置失败，联网已暂停":reason);
     }
@@ -695,15 +735,25 @@ final class ChromiumRuntime implements AutoCloseable {
       }
       return cachedEvidenceValid;
     }
+    boolean liveEvidence(){
+      try{
+        if(closed||!policy.pending(ticket))return false;
+        if(receipt!=null)return internalCurrent(receipt);
+        if(remoteInternal!=null)return remoteInternal.proxyPort>0;
+        if(vpn!=null)return vpn.equals(connectivity.getActiveNetwork())&&BrowserNetworkGuard.vpnDefaultRouteIssue(context).isEmpty();
+        return !BrowserNetworkGuard.needsVpn(false,proxyAddress,requireVpn);
+      }catch(RuntimeException unavailable){return false;}
+    }
+    boolean configured(){
+      try{
+        ProfileChatPrefs currentPrefs=ProfileChatPrefs.read(context,slot);
+        return mode.equals(currentPrefs.networkMode)&&proxyAddress.equals(currentPrefs.proxy)
+            &&requireVpn==currentPrefs.requireExternalVpn&&currentPrefs.networkConfigured;
+      }catch(RuntimeException unavailable){return false;}
+    }
     boolean evidenceCurrent(){
-      ProfileChatPrefs currentPrefs=ProfileChatPrefs.read(context,slot);
-      boolean ok=!closed&&policy.pending(ticket)&&mode.equals(currentPrefs.networkMode)&&proxyAddress.equals(currentPrefs.proxy)&&requireVpn==currentPrefs.requireExternalVpn&&currentPrefs.networkConfigured;
-      if(ok){
-        if(receipt!=null)ok=internalCurrent(receipt);
-        else if(remoteInternal!=null)ok=remoteInternal.proxyPort>0;
-        else if(vpn!=null)ok=vpn.equals(connectivity.getActiveNetwork())&&BrowserNetworkGuard.vpnDefaultRouteIssue(context).isEmpty();
-        else ok=!BrowserNetworkGuard.needsVpn(false,proxyAddress,requireVpn);
-      }
+      if(Looper.myLooper()==Looper.getMainLooper())return liveEvidence()&&evidenceCurrentFast();
+      boolean ok=configured()&&liveEvidence();
       cachedEvidenceValid=ok;
       cachedEvidenceMono=SystemClock.elapsedRealtime();
       return ok;

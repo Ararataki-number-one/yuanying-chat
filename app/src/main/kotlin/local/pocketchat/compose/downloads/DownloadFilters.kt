@@ -34,12 +34,7 @@ internal fun DownloadsController.QuickFilterStrip(
     activeCount: Int,
     wide: Boolean,
 ) {
-    val colors = LocalGlassColors.current
-    val dark = colors.isDark
     val haptics = LocalHapticFeedback.current
-    val (activeBg, activeInk) = pocketPrimaryCtaColors()
-    val inactiveBg = if (dark) Color(0xFF252529) else colors.elevatedBackground
-    val hairline = if (dark) Color(0xFF3A3A40) else colors.subtleStroke.copy(alpha = 0.6f)
     var filterMenuOpen by remember { mutableStateOf(false) }
     val anchor = rememberGlasmioMenuAnchorState()
     val extraFilterActive = query.owner.isNotEmpty() || query.sort != 0 || query.kind == 6
@@ -62,44 +57,6 @@ internal fun DownloadsController.QuickFilterStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        @Composable
-        fun QuickChip(
-            label: String,
-            selected: Boolean,
-            leadingIcon: String? = null,
-            modifier: Modifier = Modifier,
-            onClick: () -> Unit,
-        ) {
-            Row(
-                modifier
-                    .height(34.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) activeBg else inactiveBg)
-                    .border(0.5.dp, if (selected) Color.Transparent else hairline, CircleShape)
-                    .clickable(role = Role.Tab, onClick = onClick)
-                    .semantics { this.selected = selected }
-                    .padding(horizontal = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                if (leadingIcon != null) {
-                    SfIcon(
-                        leadingIcon,
-                        null,
-                        size = 12.5.dp,
-                        tint = if (selected) activeInk else colors.content,
-                    )
-                }
-                Text(
-                    label,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) activeInk else colors.content,
-                    maxLines = 1,
-                )
-            }
-        }
-
         QuickChip(s("全部", "All"), filter == 0 && query.kind == 0) { selectPreset(0, 0) }
         QuickChip(
             label = if (activeCount > 0) s("进行中 ($activeCount)", "Active ($activeCount)") else s("进行中", "Active"),
@@ -166,6 +123,49 @@ internal fun DownloadsController.QuickFilterStrip(
                         change(DownloadQuery.all())
                     }),
             ),
+        )
+    }
+}
+
+@Composable
+private fun QuickChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    leadingIcon: String? = null,
+    onClick: () -> Unit,
+) {
+    val colors = LocalGlassColors.current
+    val dark = colors.isDark
+    val (activeBg, activeInk) = pocketPrimaryCtaColors()
+    val inactiveBg = if (dark) Color(0xFF252529) else colors.elevatedBackground
+    val hairline = if (dark) Color(0xFF3A3A40) else colors.subtleStroke.copy(alpha = 0.6f)
+    Row(
+        modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(if (selected) activeBg else inactiveBg)
+            .border(0.5.dp, if (selected) Color.Transparent else hairline, CircleShape)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (leadingIcon != null) {
+            SfIcon(
+                leadingIcon,
+                null,
+                size = 12.5.dp,
+                tint = if (selected) activeInk else colors.content,
+            )
+        }
+        Text(
+            label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) activeInk else colors.content,
+            maxLines = 1,
         )
     }
 }

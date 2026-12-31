@@ -120,19 +120,38 @@ final class LumaLinkStore {
     AppSettings.put(Profiles.global(context), PREF_DEVICE_NAME, clean);
   }
 
-  private static final java.util.Set<String> removing = java.util.concurrent.ConcurrentHashMap.newKeySet();
+  private static final PeerAccess.Pairings PAIRINGS = new PeerAccess.Pairings();
+  private static final Map<String, Long> lastTouch = new java.util.concurrent.ConcurrentHashMap<>();
 
-  static void revokePending(String node) { removing.add(node); PeerAccess.revoke(node); LinkSnapshots.peerChanged(); }
-  static void revokeFinished(String node) { removing.remove(node); LinkSnapshots.peerChanged(); }
+  private static void resetPeer(String node) {
+    lastTouch.remove(node);
+    LumaLinkNode.revokePeer(node);
+    LinkStream.forget(node);
+  }
+
+  static long revokePending(String node) {
+    long revoked = PeerAccess.revoke(node);
+    resetPeer(node);
+    return revoked;
+  }
 
   private static android.content.SharedPreferences disabled(Context c) {
     return Profiles.global(c).getSharedPreferences("disabled-peers",0);
   }
 
+  private static PeerAccess.Marker marker(Context app, String node) {
+    return blocked -> {
+      var editor = disabled(app).edit();
+      if (blocked) editor.putBoolean(node, true);
+      else editor.remove(node);
+      if (!editor.commit()) throw new IOException("配对授权保存失败");
+    };
+  }
+
   static List<TrustedPeer> listTrustedPeers(Context context) {
     synchronized (LOCK) {
       List<TrustedPeer> current = new ArrayList<>(loadPeerMapLocked(Profiles.global(context)).values());
-      current.removeIf(peer -> removing.contains(peer.nodeId)||disabled(context).getBoolean(peer.nodeId,false));
+      current.removeIf(peer -> !PeerAccess.valid(peer.nodeId,peer.epoch)||disabled(context).getBoolean(peer.nodeId,false));
       return current;
     }
   }
@@ -145,7 +164,10 @@ final class LumaLinkStore {
     if (nodeId == null) return null;
     synchronized (LOCK) {
       String key = nodeId.trim().toLowerCase(Locale.ROOT);
-      return removing.contains(key)||disabled(context).getBoolean(key,false) ? null : loadPeerMapLocked(Profiles.global(context)).get(key);
+      long epoch = PeerAccess.epoch(key);
+      if (!PeerAccess.valid(key,epoch) || disabled(context).getBoolean(key,false)) return null;
+      TrustedPeer peer = loadPeerMapLocked(Profiles.global(context)).get(key);
+      return PeerAccess.valid(key,epoch) ? peer : null;
     }
   }
 
@@ -153,61 +175,50 @@ final class LumaLinkStore {
     return findPeer(context, nodeId) != null;
   }
 
-  static void upsertTrustedPeer(Context context, TrustedPeer peer,long pairingEpoch) throws IOException {
+  static long upsertTrustedPeer(Context context, TrustedPeer peer,long pairingEpoch) throws IOException {
     if (peer == null || !LumaLinkProtocol.isValidEndpointId(peer.nodeId)) {
       throw new IOException("无效的信任设备公钥");
     }
-    synchronized (LOCK) {
-      Context global = Profiles.global(context);
-      Map<String, TrustedPeer> map = loadPeerMapLocked(global);
-      if(PeerAccess.epoch(peer.nodeId)!=pairingEpoch)throw new IOException("配对已取消");
-      if(removing.contains(peer.nodeId)){
-        if(!removeTrustedPeer(global,peer.nodeId))throw new IOException("解除旧配对失败，请重试");
-        revokeFinished(peer.nodeId);
-      }
-      map.put(peer.nodeId, peer);
-      savePeerMapLocked(global, map);
-      if(!disabled(global).edit().remove(peer.nodeId).commit())throw new IOException("配对授权保存失败");
-      if(PeerAccess.epoch(peer.nodeId)!=pairingEpoch)throw new IOException("配对已取消");
-      PeerAccess.revoke(peer.nodeId);
-      LumaLinkNode.revokePeer(peer.nodeId);
-      LinkStream.forget(peer.nodeId);
-      PeerAccess.enable(peer.nodeId);
-      LinkSnapshots.peerChanged();
-    }
+    Context global = Profiles.global(context);
+    try {
+      return PAIRINGS.replace(peer.nodeId, pairingEpoch, marker(global, peer.nodeId), () -> {
+        synchronized (LOCK) {
+          Map<String, TrustedPeer> map = readPeerMapLocked(global);
+          map.put(peer.nodeId, peer);
+          savePeerMapLocked(global, map);
+        }
+      }, () -> resetPeer(peer.nodeId));
+    } finally { LinkSnapshots.peerChanged(); }
   }
 
-  static boolean retryRemoval(Context context,String nodeId,long expected){
-    synchronized(LOCK){
-      if(!removing.contains(nodeId)||PeerAccess.epoch(nodeId)!=expected)return true;
-      try {
-        if(!removeTrustedPeer(context,nodeId))return false;
-        revokeFinished(nodeId);
-        return true;
-      }catch(RuntimeException failed){return false;}
-    }
+  static boolean retryRemoval(Context context, String nodeId, long expected) {
+    Context global = Profiles.global(context);
+    try {
+      PAIRINGS.remove(nodeId, expected, marker(global, nodeId), () -> {
+        synchronized (LOCK) {
+          Map<String, TrustedPeer> map = readPeerMapLocked(global);
+          if (map.remove(nodeId) == null) throw new IOException("旧配对记录不可用");
+          savePeerMapLocked(global, map);
+        }
+      });
+      return true;
+    } catch (IOException | RuntimeException failed) {
+      return false;
+    } finally { LinkSnapshots.peerChanged(); }
   }
 
   static boolean removeTrustedPeer(Context context, String nodeId) {
     if (nodeId == null) return false;
-    synchronized (LOCK) {
-      Context global = Profiles.global(context);
-      Map<String, TrustedPeer> map = loadPeerMapLocked(global);
-      if (!disabled(global).edit().putBoolean(nodeId,true).commit())return false;
-      if (map.remove(nodeId.trim().toLowerCase(Locale.ROOT)) == null) return false;
-      try {
-        savePeerMapLocked(global, map);
-        LinkSnapshots.peerChanged();
-        return true;
-      } catch (IOException ignored) {
-        return false;
-      }
-    }
+    String node = nodeId.trim().toLowerCase(Locale.ROOT);
+    return retryRemoval(context, node, revokePending(node));
   }
 
-  static void touchLastSeen(Context context, String nodeId) {
-    if (nodeId == null) return;
+  // Last-seen is advisory. Avoid decrypting and rewriting the peer list for each RPC.
+  static void touchLastSeen(Context context, String nodeId, long epoch) {
+    long now = android.os.SystemClock.elapsedRealtime();
+    if (!PeerAccess.valid(nodeId, epoch) || now < lastTouch.getOrDefault(nodeId, -60000L) + 60000L) return;
     synchronized (LOCK) {
+      if (!PeerAccess.valid(nodeId, epoch) || now < lastTouch.getOrDefault(nodeId, -60000L) + 60000L) return;
       Context global = Profiles.global(context);
       Map<String, TrustedPeer> map = loadPeerMapLocked(global);
       TrustedPeer cur = map.get(nodeId.trim().toLowerCase(Locale.ROOT));
@@ -215,11 +226,19 @@ final class LumaLinkStore {
       map.put(cur.nodeId, new TrustedPeer(
           cur.nodeId, cur.name, cur.platform, cur.relayUrl, cur.directAddrs,
           cur.pairedAtMs, System.currentTimeMillis()));
-      try { savePeerMapLocked(global, map); } catch (IOException ignored) {}
+      try {
+        savePeerMapLocked(global, map);
+        lastTouch.put(nodeId, now);
+      } catch (IOException ignored) {}
     }
   }
 
   private static Map<String, TrustedPeer> loadPeerMapLocked(Context global) {
+    try { return readPeerMapLocked(global); }
+    catch (IOException unavailable) { return new LinkedHashMap<>(); }
+  }
+
+  private static Map<String, TrustedPeer> readPeerMapLocked(Context global) throws IOException {
     Map<String, TrustedPeer> map = new LinkedHashMap<>();
     byte[] raw = null;
     try {
@@ -230,7 +249,8 @@ final class LumaLinkStore {
         TrustedPeer p = TrustedPeer.fromJson(arr.optJSONObject(i));
         if (p != null) map.put(p.nodeId, p);
       }
-    } catch (Exception ignored) {
+    } catch (Exception failed) {
+      throw new IOException("无法读取已配对设备列表", failed);
     } finally {
       if (raw != null) Arrays.fill(raw, (byte) 0);
     }

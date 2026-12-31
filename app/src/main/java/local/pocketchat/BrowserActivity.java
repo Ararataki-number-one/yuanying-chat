@@ -14,7 +14,13 @@ import java.util.*;
 
 /** The browser for each environment, backed by the embedded Chromium 158 (Cefrium 0.22.0) engine. */
 @SuppressWarnings("deprecation")
-public class BrowserActivity extends ThemedActivity {
+public class BrowserActivity extends ThemedActivity implements BrowserPreferences.SnapshotOwner {
+  @Override public Boolean openedRestoreTabs() {
+    return Looper.myLooper() == Looper.getMainLooper() && openedEnvironment != null ? restoreTabsEnabled : null;
+  }
+  @Override public String openedHome() {
+    return Looper.myLooper() == Looper.getMainLooper() && openedEnvironment != null ? homeUrl : null;
+  }
   static final int MAX_TABS=8;
   private static final String OPEN_DIAGNOSTICS="chromiumDiagnostics";
   private static final String NETWORK_CHECK="network", FINGERPRINT_CHECK="fingerprint";
@@ -45,7 +51,8 @@ public class BrowserActivity extends ThemedActivity {
   private Bundle pendingState;
   final BrowserEpoch.Once<String> scan = new BrowserEpoch.Once<>();
   BrowserCookieUi.ImportWait cookieWait;
-  private String homeUrl = BrowserAddressPolicy.home();
+  String homeUrl = BrowserAddressPolicy.home();
+  boolean restoreTabsEnabled = true;
   private volatile String heartbeatMode = "线路待核实";
   private volatile boolean closingBrowser;
   private boolean routeSuspendedShowing;
@@ -169,6 +176,7 @@ public class BrowserActivity extends ThemedActivity {
     final Intent opening=getIntent();
     STORAGE.execute(()->{
       try{
+        ProfileChatPrefs.invalidate(profileSlot());
         EnvironmentSpec.Identity identity=environmentIdentity();
         if(identity==null)throw new java.io.IOException();
         BrowserLibrary store=new BrowserLibrary(this);
@@ -177,10 +185,14 @@ public class BrowserActivity extends ThemedActivity {
         Set<String> allow=BrowserPreferences.adBlockWhitelist(this);
         String orientation=BrowserPreferences.orientationMode(this);
         boolean pull=BrowserPreferences.pullToRefresh(this),hide=BrowserPreferences.autoHideTopBar(this);
+        float zoom=BrowserPreferences.pageZoom(this);
+        boolean restore=BrowserPreferences.restoreTabs(this);
         String homePage=BrowserPreferences.home(this);
         String label=Profiles.display(this,identity.slot);
-        BrowserLibrary.SavedTabs saved=intentAddress(opening)==null&&BrowserPreferences.restoreTabs(this)
+        String initial=intentAddress(opening);
+        BrowserLibrary.SavedTabs saved=initial==null&&restore
             ?store.restoreTabs(identity):null;
+        ChromiumRuntime.Startup startup=new ChromiumRuntime.Startup(this);
         if(!identity.equals(environmentIdentity()))throw new java.io.IOException();
         fingerprintMain.post(()->{
           if(ticket!=startTicket||destroyed||isFinishing()||!resumed||getIntent()!=opening)return;
@@ -189,9 +201,10 @@ public class BrowserActivity extends ThemedActivity {
           if(!acceptsOpening(opening)){finish();return;}
           library=store;adBlockEnabled=block;adBlockWhitelist=allow;orientationMode=orientation;
           pullToRefreshEnabled=pull;autoHideTopBarEnabled=hide;homeUrl=homePage;toolbar.setEnvironmentName(label);
-          completeOpening(pendingState,saved);
+          restoreTabsEnabled=restore;
+          completeOpening(pendingState,saved,initial,zoom,startup);
           pendingState=null;
-          resumeVerified();
+          resumeVerified(true);
         });
       }catch(Exception failed){
         fingerprintMain.post(()->{if(!destroyed&&ticket==startTicket)finish();});
@@ -199,7 +212,8 @@ public class BrowserActivity extends ThemedActivity {
     });
   }
 
-  private void completeOpening(Bundle state,BrowserLibrary.SavedTabs saved){
+  private void completeOpening(Bundle state,BrowserLibrary.SavedTabs saved,String initial,float zoom,
+      ChromiumRuntime.Startup startup){
     CefriumEngine.enforceSingleActiveSlot(openedEnvironment.slot);
     untrackSession=CefriumEngine.trackSession(openedEnvironment,this::closeForEnvironmentSwitch);
     fp=new BrowserFingerprintController(this);
@@ -207,16 +221,15 @@ public class BrowserActivity extends ThemedActivity {
     tabController=new BrowserTabController(this);
     actionsUi=new BrowserActionsUi(this);
     applyRequestedOrientation();
-    viewport=new BrowserViewportController(this,fingerprintMain);
+    viewport=new BrowserViewportController(this,fingerprintMain,zoom);
     buildUi();
     if(state!=null&&state.getBoolean("browser.inspector"))inspector.setOpen(true);
-    runtime=new ChromiumRuntime(this,this::routeChanged);
+    runtime=new ChromiumRuntime(this,this::routeChanged,startup);
     runtime.identity=openedEnvironment;
     files=new BrowserFiles(this,this::message,runtime);
     files.setDownloadLifecycle(new BrowserDownloadBridge(this));
     permissions=new BrowserPermissions(this,this::web,this::message);
     loadFingerprintState();
-    String initial=intentAddress(getIntent());
     if(state!=null&&openedEnvironment.environmentId.equals(state.getString(EnvironmentOverviewUi.ID))
         &&openedEnvironment.generation==state.getInt(EnvironmentOverviewUi.GENERATION,-1)
         &&state.getStringArrayList("browser.urls")!=null){
@@ -321,7 +334,16 @@ public class BrowserActivity extends ThemedActivity {
 
   void onHomePreferenceChanged(){
     if(destroyed||isFinishing())return;
-    String nextHome=BrowserPreferences.home(this);
+    STORAGE.execute(()->{
+      String nextHome=BrowserPreferences.home(this);
+      fingerprintMain.post(()->{
+        if(!destroyed&&!isFinishing())applyHome(nextHome);
+      });
+    });
+  }
+
+  private void applyHome(String nextHome){
+    homeUrl=nextHome;
     if(selected!=null&&!selected.committedPage&&!routeReady){
       selected.url=nextHome;
       updateChrome();
@@ -332,8 +354,10 @@ public class BrowserActivity extends ThemedActivity {
   void syncDesktopViewport(Tab tab,CefriumBrowser view,boolean documentCommitted){viewport.syncDesktopViewport(tab,view,documentCommitted);}
   void syncGoogleAuthCompat(Tab tab,CefriumBrowser view,String url){if(surfaceBinder!=null)surfaceBinder.syncGoogleAuthCompat(tab,view,url);}
 
-  void syncAutoHideTopBar(){
-    autoHideTopBarEnabled=BrowserPreferences.autoHideTopBar(this);
+  void applyBrowserSettings(String homePage,boolean restore,boolean autoHide){
+    applyHome(homePage);
+    restoreTabsEnabled=restore;
+    autoHideTopBarEnabled=autoHide;
     if(!autoHideTopBarEnabled)setTopBarAutoHidden(false);
   }
 
@@ -571,7 +595,7 @@ public class BrowserActivity extends ThemedActivity {
 
   @Override public void onTrimMemory(int level){
     super.onTrimMemory(level);
-    if(tabController!=null)tabController.onTrimMemory(level);
+    if(tabController!=null)tabController.onTrimMemory(BrowserStabilityPolicy.effectiveTrim(level,foreground));
   }
 
   @Override public void onLowMemory(){
@@ -583,11 +607,21 @@ public class BrowserActivity extends ThemedActivity {
 
   void go(String input){
     try{
-      String url=BrowserAddressPolicy.normalizeInput(input==null||input.trim().isEmpty()?BrowserPreferences.home(this):input);
+      String url=BrowserAddressPolicy.normalizeInput(input==null||input.trim().isEmpty()?homeUrl:input);
       hideKeyboard();closeFind();setTopBarAutoHidden(false);
       Tab tab=selected;
       if(tab==null){newTab(url);return;}
       CefriumBrowser view=tab.web;
+      // An Activity result may arrive before Chromium's asynchronous route and surface.
+      // Preserve the target on this tab until startSurface admits it through the usual gates.
+      if(view==null){
+        tab.url=url;tab.savedNavigation=null;tab.fingerprintNavigation=url;
+        tab.title="";tab.committedPage=false;
+        if(tabController!=null)tabController.invalidateTabThumbnailForNavigation(tab);
+        showSelected();
+        updateChrome();
+        return;
+      }
       if(!beginPageNavigation(tab,view))return;
       long navigation=tab.generation;
       if(!pageNavigationCurrent(tab,view,tab,navigation))return;
@@ -598,7 +632,7 @@ public class BrowserActivity extends ThemedActivity {
         if(tabController!=null)tabController.invalidateTabThumbnailForNavigation(tab);
       }
       tab.url=url;tab.savedNavigation=null;
-      if(view!=null&&fingerprintTraffic(tab,view)){
+      if(fingerprintTraffic(tab,view)){
         tab.fingerprintNavigation=null;
         tab.fingerprintStarted=true;
         tab.loading=true;
@@ -838,21 +872,26 @@ public class BrowserActivity extends ThemedActivity {
     resumed=true;
     if(runtime==null){beginOpening();return;}
     long ticket=++resumeTicket;
+    ChromiumRuntime.Route retained=runtime.route;
     STORAGE.execute(()->{
+      ProfileChatPrefs.invalidate(profileSlot());
       EnvironmentSpec.Identity id=environmentIdentity();
+      boolean configured=retained==null||retained.configured();
       boolean autoHide=BrowserPreferences.autoHideTopBar(this);
+      boolean restore=BrowserPreferences.restoreTabs(this);
+      String homePage=BrowserPreferences.home(this);
       fingerprintMain.post(()->{
         if(destroyed||isFinishing()||!resumed||resumeTicket!=ticket)return;
         if(!openedEnvironment.equals(id)){leaveBrowser();return;}
-        autoHideTopBarEnabled=autoHide;
-        resumeVerified();
+        if(!configured&&runtime.route==retained)runtime.changedRoute(true);
+        autoHideTopBarEnabled=autoHide;restoreTabsEnabled=restore;homeUrl=homePage;
+        resumeVerified(false);
       });
     });
   }
 
-  private void resumeVerified(){
+  private void resumeVerified(boolean opening){
     CefriumEngine.enforceSingleActiveSlot(openedEnvironment.slot);
-    ProfileChatPrefs.invalidate(openedEnvironment.slot);
     if(tabController!=null)tabController.cancelBackgroundTrim();
     foreground=true;
     if(tabController!=null)tabController.runBackgroundMaintenance(getApplicationContext());
@@ -865,7 +904,7 @@ public class BrowserActivity extends ThemedActivity {
     pausedAtMono=0;
     syncDarkMode();
     if(!autoHideTopBarEnabled)setTopBarAutoHidden(false);
-    refreshEnvironmentLabel();
+    if(!opening)refreshEnvironmentLabel();
     CefriumBrowser activeView=web();
     if(selected!=null&&activeView!=null&&!activeView.isClosed()&&surfaceBinder!=null){
       surfaceBinder.resumeTabSurface(selected,activeView);
@@ -952,7 +991,7 @@ public class BrowserActivity extends ThemedActivity {
     if(runtime!=null&&event.getAction()==KeyEvent.ACTION_DOWN&&event.isCtrlPressed()){
       switch(event.getKeyCode()){
         case KeyEvent.KEYCODE_L:focusAddress();return true;
-        case KeyEvent.KEYCODE_T:newTab(BrowserPreferences.home(this));focusAddress();return true;
+        case KeyEvent.KEYCODE_T:newTab(homeUrl);focusAddress();return true;
         case KeyEvent.KEYCODE_W:if(selected!=null)closeTab(selected);return true;
         case KeyEvent.KEYCODE_F:chrome.showFind();return true;
         case KeyEvent.KEYCODE_R:reloadOrStop();return true;

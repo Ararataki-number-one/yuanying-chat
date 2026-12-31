@@ -37,7 +37,7 @@ import kotlinx.coroutines.*
 import androidx.compose.foundation.lazy.LazyColumn
 
 @Composable
-internal fun ExtensionsController.renderPage(list: LazyListState): PocketPage {
+internal fun ExtensionsController.RenderPage(list: LazyListState, render: @Composable (PocketPage) -> Unit = { PocketGlasmioScaffold(it) }) {
     DisposableEffect(manager) {
         manager.addListener(listener)
         refresh()
@@ -472,5 +472,5 @@ internal fun ExtensionsController.renderPage(list: LazyListState): PocketPage {
         }
     }
 
-    return spec
+    render(spec)
 }

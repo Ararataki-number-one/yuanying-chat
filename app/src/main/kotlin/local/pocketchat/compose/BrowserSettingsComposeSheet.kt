@@ -206,7 +206,7 @@ internal object BrowserSettingsComposeSheet {
                         if (ok) {
                             if (a is BrowserActivity) {
                                 if (!tabs) a.library?.clearSavedTabs()
-                                a.syncAutoHideTopBar()
+                                a.applyBrowserSettings(address, tabs, autoHide)
                             }
                             close()
                             refresh?.run()

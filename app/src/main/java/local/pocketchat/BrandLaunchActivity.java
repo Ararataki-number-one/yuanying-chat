@@ -44,13 +44,18 @@ public class BrandLaunchActivity extends ThemedActivity {
   }
 
   private void markSeen() {
-    AppUpdates.schedule(this);
     AppSettings.put(this, "brandSeen", "true");
+    scheduleUpdates();
   }
 
-  private Runnable destination() {
-    markSeen();
-    String landing = AppSettings.startupLanding(this);
+  private void scheduleUpdates() {
+    // Queue behind routing so the first frame does not wait for JobScheduler.
+    STORAGE.execute(() -> {
+      try { AppUpdates.schedule(this); } catch (RuntimeException ignored) {}
+    });
+  }
+
+  private Runnable destination(String landing) {
     if (AppSettings.LANDING_LIST.equals(landing)) return launch(home());
     ProfileCatalog catalog = ProfileCatalog.get(this);
     int id = AppSettings.LANDING_LAST_BROWSER.equals(landing) ? AppSettings.recentSlot(this) : -1;
@@ -60,7 +65,12 @@ public class BrandLaunchActivity extends ThemedActivity {
     return launch(EnvironmentOverviewUi.opening(this, id).putExtra("forceWebMode", true));
   }
 
-  void route() { resolve(this::destination); }
+  void route() {
+    resolve(() -> {
+      markSeen();
+      return destination(AppSettings.startupLanding(this));
+    });
+  }
 
   void startWithDirectNetwork(Runnable onStarted) {
     if (busy) return;
@@ -122,7 +132,13 @@ public class BrandLaunchActivity extends ThemedActivity {
         catalog.opened(slot);
         return launch(EnvironmentOverviewUi.browserOpening(this, slot));
       }
-      if (!preview && AppSettings.bool(this, "brandSeen", false)) return destination();
+      if (!preview) {
+        var settings=AppSettings.read(this, "brandSeen", AppSettings.KEY_STARTUP_LANDING, "startupDirect");
+        if (AppSettings.bool(settings, "brandSeen", false)) {
+          scheduleUpdates();
+          return destination(AppSettings.startupLanding(settings));
+        }
+      }
       return () -> {
         setContentView(new BrandLaunchComposeScreen(this, preview).view());
         AppAppearance.window(getWindow());

@@ -38,10 +38,10 @@ final class BrowserViewportController {
   boolean imeAnimating;
   float pageZoom=BrowserPreferences.ZOOM_DEFAULT;
 
-  BrowserViewportController(BrowserActivity activity,Handler main){
+  BrowserViewportController(BrowserActivity activity,Handler main,float zoom){
     this.activity=activity;
     this.main=main;
-    this.pageZoom=BrowserPreferences.pageZoom(activity);
+    this.pageZoom=zoom;
   }
 
   private static String extractHost(String url){

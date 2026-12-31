@@ -80,10 +80,14 @@ final class AppSettings {
   static String startupLanding(Context c){
     return startupLanding(all(c));
   }
-  static Map<String,String> all(Context c){
+  static Map<String,String> all(Context c){return read(c);}
+  /** Avoid materializing unrelated settings such as per-subscription favorites on every resume. */
+  static Map<String,String> read(Context c,String... keys){
     UiPerfStats.catalogRead();
     Map<String,String> out=new HashMap<>(16);
-    try(Cursor rows=ProfileCatalog.get(c).getReadableDatabase().query("app_settings",new String[]{"name","value"},null,null,null,null,null)){
+    String selection=keys.length==0?null:"name IN ("+String.join(",",Collections.nCopies(keys.length,"?"))+")";
+    try(Cursor rows=ProfileCatalog.get(c).getReadableDatabase().query("app_settings",new String[]{"name","value"},
+        selection,keys.length==0?null:keys,null,null,null)){
       while(rows.moveToNext())out.put(rows.getString(0),rows.getString(1));
     }
     return out;

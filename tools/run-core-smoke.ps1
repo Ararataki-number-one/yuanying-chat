@@ -113,6 +113,13 @@ try {
         "$RepoRoot\app\src\main\java\local\pocketchat\RestorePlan.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\LinkOperations.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\PeerAccess.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\RollCallCrypto.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\RollCallClient.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\RollCallModel.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\RollCallAuth.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\SyncedBrowserSession.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\PeerDownloads.java" `
+        "$RepoRoot\app\src\main\java\local\pocketchat\PayloadRefresh.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\MemoOps.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\BrowserEpoch.java" `
         "$RepoRoot\app\src\main\java\local\pocketchat\DownloadReadGate.java" `
@@ -139,6 +146,10 @@ try {
         "$RepoRoot\tests\browser-runtime\Wave4ContractTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave5ChaosFuzzTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave6BlindAuditFixTest.java" `
+        "$RepoRoot\tests\browser-runtime\RollCallProtocolTest.java" `
+        "$RepoRoot\tests\browser-runtime\SyncedBrowserSessionTest.java" `
+        "$RepoRoot\tests\browser-runtime\Stage1PeerTest.java" `
+        "$RepoRoot\tests\browser-runtime\Stage1RefreshTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave2CloudTest.java" `
         "$RepoRoot\tests\browser-runtime\Phase3SyncCloudTest.java"
     if ($LASTEXITCODE -ne 0) { throw "javac 失败 ($LASTEXITCODE)" }
@@ -162,6 +173,10 @@ try {
         'local.pocketchat.Wave4ContractTest',
         'local.pocketchat.Wave5ChaosFuzzTest',
         'local.pocketchat.Wave6BlindAuditFixTest',
+        'local.pocketchat.RollCallProtocolTest',
+        'local.pocketchat.SyncedBrowserSessionTest',
+        'local.pocketchat.Stage1PeerTest',
+        'local.pocketchat.Stage1RefreshTest',
         'local.pocketchat.Wave2CloudTest',
         'local.pocketchat.AppearanceColorsTest',
         'local.pocketchat.AppearancePaletteTest'

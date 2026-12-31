@@ -51,17 +51,6 @@ final class RollCallMapHelper {
   static final String EXAMPLE_ADDR =
       "旗山校区 福建省福州市闽侯县乌龙江北大道2号靠近福州大学旗山校区生活区X号楼";
 
-  private static final LruCache<String, Bitmap> CACHE = new LruCache<>(72);
-  private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
-  private static final ExecutorService POOL =
-      Executors.newFixedThreadPool(
-          4,
-          r -> {
-            Thread t = new Thread(r, "rollcall-map-tile");
-            t.setDaemon(true);
-            return t;
-          });
-
   static String tileUrl(int layer, int x, int y, int z) {
     int s = ((x + y) & 3) + 1;
     if (layer == 1) {
@@ -80,39 +69,71 @@ final class RollCallMapHelper {
         + z;
   }
 
-  static Bitmap getOrFetchTile(int layer, int x, int y, int z, Runnable onLoaded, Runnable onError) {
-    String key = layer + ":" + z + ":" + x + ":" + y;
-    Bitmap cached = CACHE.get(key);
-    if (cached != null && !cached.isRecycled()) return cached;
-    if (!IN_FLIGHT.add(key)) return null;
-    POOL.execute(
-        () -> {
-          HttpURLConnection conn = null;
-          try {
-            conn = (HttpURLConnection) new URL(tileUrl(layer, x, y, z)).openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(8000);
-            conn.setRequestProperty(
-                "User-Agent", "Mozilla/5.0 (Linux; Android 15) PocketChatMap/1.0");
-            if (conn.getResponseCode() == 200) {
-              try (InputStream is = conn.getInputStream()) {
-                Bitmap bmp = BitmapFactory.decodeStream(is);
-                if (bmp != null) {
-                  CACHE.put(key, bmp);
-                  if (onLoaded != null) onLoaded.run();
-                  return;
-                }
-              }
+  /** Owned by exactly one visible picker. Late responses cannot warm another session. */
+  static final class TileSession implements AutoCloseable {
+    private final int budget = BrowserStabilityPolicy.mapTileBudget(Runtime.getRuntime().maxMemory());
+    private final LruCache<String, Bitmap> cache = new LruCache<>(budget) {
+      @Override protected int sizeOf(String key, Bitmap value) {
+        return value.getAllocationByteCount();
+      }
+    };
+    private final Set<String> pending = ConcurrentHashMap.newKeySet();
+    private final ExecutorService pool = Executors.newFixedThreadPool(4, task -> {
+      Thread t = new Thread(task, "rollcall-map-tile");
+      t.setDaemon(true);
+      return t;
+    });
+    private volatile boolean closed;
+
+    @Override public synchronized void close() {
+      closed = true;
+      pool.shutdownNow();
+      pending.clear();
+      cache.evictAll(); // Never recycle a bitmap that Canvas may still reference.
+    }
+
+    synchronized Bitmap getOrFetchTile(int layer, int x, int y, int z, int visible,
+        Runnable onLoaded, Runnable onError) {
+      if (closed) return null;
+      // Leave room for the whole viewport, even on high-density screens.
+      int sample = 1;
+      while (sample < 8 && (long) visible * TILE_SIZE * TILE_SIZE * 4 / (sample * sample) > budget)
+        sample *= 2;
+      String key = layer + ":" + z + ":" + x + ":" + y + ":" + sample;
+      Bitmap hit = cache.get(key);
+      if (hit != null) return hit;
+      if (pending.size() >= 48 || !pending.add(key)) return null;
+      int factor = sample;
+      pool.execute(() -> {
+        HttpURLConnection conn = null;
+        Bitmap bmp = null;
+        try {
+          if (closed) return;
+          conn = (HttpURLConnection) new URL(tileUrl(layer, x, y, z)).openConnection();
+          conn.setConnectTimeout(8000);
+          conn.setReadTimeout(8000);
+          conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) PocketChatMap/1.0");
+          if (!closed && conn.getResponseCode() == 200) {
+            try (InputStream is = conn.getInputStream()) {
+              BitmapFactory.Options options = new BitmapFactory.Options();
+              options.inSampleSize = factor;
+              options.inPreferredConfig = Bitmap.Config.RGB_565;
+              bmp = BitmapFactory.decodeStream(is, null, options);
             }
-            if (onError != null) onError.run();
-          } catch (Exception ignored) {
-            if (onError != null) onError.run();
-          } finally {
-            IN_FLIGHT.remove(key);
-            if (conn != null) conn.disconnect();
           }
-        });
-    return null;
+        } catch (Exception | OutOfMemoryError ignored) {
+          bmp = null;
+        } finally {
+          if (conn != null) conn.disconnect();
+          synchronized (this) {
+            pending.remove(key);
+            if (!closed && bmp != null) cache.put(key, bmp);
+          }
+        }
+        if (!closed) (bmp == null ? onError : onLoaded).run();
+      });
+      return null;
+    }
   }
 
   static double[] worldPx(double lng, double lat, int z) {
