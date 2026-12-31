@@ -1,16 +1,16 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.9.7（193）
+## 最新正式版 4.9.8（194）
 
-本版新增手机端完全独立运行的「晚点名自动签到」模块（入口位于「设置 → 晚点名自动签到」，不依赖电脑端、零新增 `.so` 与 Manifest 契约漂移）：支持统一身份认证 SSO 登录与校外 IP 6 位短信二次验证、4 种浏览器 Cookie 格式换票与手动 Token、内置免 Key 高德 GCJ-02 交互地图选点（自动降级 OSM）、Android Keystore `SecretStore` 加密存储，以及按北京时间（UTC+8）复用持久化 `JobScheduler` 的无人值守后台自动定时签到与多渠道通知推送。
+本版为 Stage 1 极致性能与 True Golden 闭环版本：核心 Compose 可跳过函数提升至 57/57（100%）、启动目录查表提速 40.9 倍、摘要转码内存分配降低 97.6%、后台休眠与地图瓦片动态内存预算更省电省内存；同时全面闭环 Wave 6 独立盲审全部 7 项 P1/P2 边界问题（云恢复防回滚覆盖、临时断网保护快照、接力权威 Cookie 同步清理、解绑原子撤销防复活、代理失败阻断直连等）。[查看 Stage 1 性能与闭环报告](tests/performance/Stage1-Perf-v4.9.8.md)
 
 沿用原正式版签名，可直接覆盖安装，原有八个本机浏览器槽位、网页会话、网络配置与下载记录均保持保留。大多数 Android 手机请选择 ARM64，x86_64 设备请手动下载对应版本。应用内更新通道继续提供 ARM64 安装包。
 
-- [下载 4.9.7 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.7-chromium/PocketChat-4.9.7-chromium-arm64.apk)
-- [下载 4.9.7 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.7-chromium/PocketChat-4.9.7-chromium-x86_64.apk)
-- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.7-chromium/SHA256SUMS.txt)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.7-chromium)
-- [4.9.7 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.7-chromium)
+- [下载 4.9.8 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.8-chromium/PocketChat-4.9.8-chromium-arm64.apk)
+- [下载 4.9.8 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.8-chromium/PocketChat-4.9.8-chromium-x86_64.apk)
+- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.8-chromium/SHA256SUMS.txt)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.8-chromium)
+- [4.9.8 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.8-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 ---
