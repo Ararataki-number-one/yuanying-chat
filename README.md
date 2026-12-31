@@ -1,16 +1,16 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 4.9.8（194）
+## 最新正式版 4.9.9（195）
 
-本版为 Stage 1 极致性能与 True Golden 闭环版本：核心 Compose 可跳过函数提升至 57/57（100%）、启动目录查表提速 40.9 倍、摘要转码内存分配降低 97.6%、后台休眠与地图瓦片动态内存预算更省电省内存；同时全面闭环 Wave 6 独立盲审全部 7 项 P1/P2 边界问题（云恢复防回滚覆盖、临时断网保护快照、接力权威 Cookie 同步清理、解绑原子撤销防复活、代理失败阻断直连等）。[查看 Stage 1 性能与闭环报告](tests/performance/Stage1-Perf-v4.9.8.md)
+本次 Stage 2 极致轻量化版本在不削减任何功能与图标的前提下，将正式安装包体积直降约 82.2 MiB（-35.4%，ARM64 从 232.4 MiB 降至 150.5 MiB）：包含 SF Symbols 图标库按需传递闭包裁剪（71.2 → 1.44 MiB，0 缺失）、剔除误打包的桌面端 iroh 动态库（-11.04 MiB）以及 Rust 核心库 libpocket_core.so 深度瘦身（ARM64 -38.3%，保持 191/31/23 ABI 与 SQLite 性能零回退）。
 
 沿用原正式版签名，可直接覆盖安装，原有八个本机浏览器槽位、网页会话、网络配置与下载记录均保持保留。大多数 Android 手机请选择 ARM64，x86_64 设备请手动下载对应版本。应用内更新通道继续提供 ARM64 安装包。
 
-- [下载 4.9.8 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.8-chromium/PocketChat-4.9.8-chromium-arm64.apk)
-- [下载 4.9.8 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.8-chromium/PocketChat-4.9.8-chromium-x86_64.apk)
-- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.8-chromium/SHA256SUMS.txt)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.8-chromium)
-- [4.9.8 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.8-chromium)
+- [下载 4.9.9 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/PocketChat-4.9.9-chromium-arm64.apk)
+- [下载 4.9.9 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/PocketChat-4.9.9-chromium-x86_64.apk)
+- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v4.9.9-chromium/SHA256SUMS.txt)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v4.9.9-chromium)
+- [4.9.9 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v4.9.9-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 ---
