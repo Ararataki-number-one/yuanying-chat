@@ -1,16 +1,16 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 5.0.0（196）
+## 最新正式版 5.0.1（197）
 
-指纹防关联 2.0 升级：官方 Chromium 11 字符动态 GREASE 全链路贯通、空白 iframe 与 Worker 跨 Realm 泄漏封堵、pocket-core Chrome 158 升级及 R8 深度审计。
+根治内置浏览器聊天记录上下滑动卡顿（消除滚动期 60-120Hz IPC 与内滚容器顶栏回弹重排、延后顶栏切换至手势与惯性停稳、过滤宽度不变的桌面缩放重发、移除逐次触摸 JS DOM 遍历并在滚动期推迟 GPU 缩略图回读），并将指纹脚本减重 16.2%、拆解核心控制器、同步 pocket-core Wave 3 零分配优化。
 
 沿用原正式版签名，可直接覆盖安装，原有八个本机浏览器槽位、网页会话、网络配置与下载记录均保持保留。大多数 Android 手机请选择 ARM64，x86_64 设备请手动下载对应版本。应用内更新通道继续提供 ARM64 安装包。
 
-- [下载 5.0.0 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.0-chromium/PocketChat-5.0.0-chromium-arm64.apk)
-- [下载 5.0.0 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.0-chromium/PocketChat-5.0.0-chromium-x86_64.apk)
-- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.0-chromium/SHA256SUMS.txt)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v5.0.0-chromium)
-- [5.0.0 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v5.0.0-chromium)
+- [下载 5.0.1 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.1-chromium/PocketChat-5.0.1-chromium-arm64.apk)
+- [下载 5.0.1 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.1-chromium/PocketChat-5.0.1-chromium-x86_64.apk)
+- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.1-chromium/SHA256SUMS.txt)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v5.0.1-chromium)
+- [5.0.1 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v5.0.1-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 ---
