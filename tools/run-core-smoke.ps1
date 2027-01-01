@@ -148,6 +148,7 @@ try {
         "$RepoRoot\tests\browser-runtime\Wave6BlindAuditFixTest.java" `
         "$RepoRoot\tests\browser-runtime\RollCallProtocolTest.java" `
         "$RepoRoot\tests\browser-runtime\SyncedBrowserSessionTest.java" `
+        "$RepoRoot\tests\browser-runtime\BrowserStabilityPolicyTest.java" `
         "$RepoRoot\tests\browser-runtime\Stage1PeerTest.java" `
         "$RepoRoot\tests\browser-runtime\Stage1RefreshTest.java" `
         "$RepoRoot\tests\browser-runtime\Wave2CloudTest.java" `
@@ -175,6 +176,7 @@ try {
         'local.pocketchat.Wave6BlindAuditFixTest',
         'local.pocketchat.RollCallProtocolTest',
         'local.pocketchat.SyncedBrowserSessionTest',
+        'local.pocketchat.BrowserStabilityPolicyTest',
         'local.pocketchat.Stage1PeerTest',
         'local.pocketchat.Stage1RefreshTest',
         'local.pocketchat.Wave2CloudTest',

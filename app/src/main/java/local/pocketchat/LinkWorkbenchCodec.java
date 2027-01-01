@@ -103,4 +103,63 @@ final class LinkWorkbenchCodec {
     }
     return out;
   }
+
+  static JSONObject encode(SyncMemoItem value) {
+    return J.obj("id", value.id, "text", value.text, "done", value.done);
+  }
+
+  static JSONObject encode(SyncMemo value) {
+    JSONArray arr = new JSONArray();
+    for (SyncMemoItem it : value.items) if (it != null) arr.put(it.toJson());
+    return J.obj(
+        "id", value.id,
+        "title", value.title,
+        "content", value.content,
+        "items", arr,
+        "updatedAtMs", value.updatedAtMs,
+        "deleted", value.deleted);
+  }
+
+  static JSONObject encode(SyncCloudBookmark value) {
+    return J.obj(
+        "id", value.id,
+        "title", value.title,
+        "providerId", value.providerId,
+        "providerName", value.providerName,
+        "cleanUrl", value.cleanUrl,
+        "extractCode", value.extractCode,
+        "note", value.note,
+        "updatedAtMs", value.updatedAtMs,
+        "deleted", value.deleted);
+  }
+
+  static JSONObject encode(SyncWebTool value) {
+    return J.obj(
+        "id", value.id,
+        "title", value.title,
+        "url", value.url,
+        "description", value.description,
+        "accentHex", value.accentHex,
+        "icon", value.icon,
+        "updatedAtMs", value.updatedAtMs,
+        "deleted", value.deleted);
+  }
+
+  static JSONObject encode(WorkbenchMergeResult value, long serverNowMs) {
+    JSONArray mArr = new JSONArray();
+    for (SyncMemo m : value.memos) mArr.put(m.toJson());
+    JSONArray bArr = new JSONArray();
+    for (SyncCloudBookmark b : value.cloudBookmarks) bArr.put(b.toJson());
+    JSONArray tArr = new JSONArray();
+    for (SyncWebTool t : value.webTools) tArr.put(t.toJson());
+    return J.obj(
+        "serverNowMs", serverNowMs,
+        "memos", mArr,
+        "cloudBookmarks", bArr,
+        "webTools", tArr,
+        "stats", J.obj(
+            "memosMerged", value.memosMerged,
+            "bookmarksMerged", value.bookmarksMerged,
+            "toolsMerged", value.toolsMerged));
+  }
 }

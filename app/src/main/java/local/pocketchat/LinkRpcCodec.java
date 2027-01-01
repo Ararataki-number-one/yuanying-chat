@@ -9,6 +9,7 @@ import static local.pocketchat.LumaLinkProtocol.*;
 final class LinkRpcCodec {
   private LinkRpcCodec() {}
 
+  /** Extracts {@code env.pull} / {@code env.handoff_acquire} payload from either wrapped {@code {payload: {...}}} or top-level {@code {syncUuid: ...}}. */
   static JSONObject extractEnvPayload(JSONObject resultObj) {
     if (resultObj == null) return null;
     JSONObject payload = resultObj.optJSONObject("payload");
@@ -16,6 +17,7 @@ final class LinkRpcCodec {
     return payload;
   }
 
+  /** Extracts {@code vault.sync} array preferring canonical {@code items} key with {@code entries} fallback. */
   static JSONArray extractVaultItems(JSONObject obj) {
     if (obj == null) return null;
     JSONArray items = obj.optJSONArray("items");

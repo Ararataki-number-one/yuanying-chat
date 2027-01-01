@@ -18,4 +18,13 @@ final class LinkTabCodec {
         url,
         o.optBoolean("active", false));
   }
+
+  static JSONObject encode(SyncedTabItem value) {
+    return J.obj(
+        "syncUuid", value.syncUuid,
+        "envName", value.envName,
+        "title", value.title,
+        "url", value.url,
+        "active", value.active);
+  }
 }

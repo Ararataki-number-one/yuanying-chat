@@ -80,6 +80,7 @@ final class LinkCookieCodec {
     return "unspecified";
   }
 
+  /** Converts Sync v2 normalized cookies to PocketChat's {@link BrowserCookieCodec.Entry} list. */
   static List<BrowserCookieCodec.Entry> syncCookiesToEntries(JSONArray syncCookies) {
     JSONArray normalized = normalizeSyncCookies(syncCookies);
     List<BrowserCookieCodec.Entry> out = new ArrayList<>(normalized.length());

@@ -11,6 +11,7 @@ import static local.pocketchat.LumaLinkProtocol.*;
 final class LinkBundleCodec {
   private LinkBundleCodec() {}
 
+  /** Encodes an {@code LpenvBundle} as gzipped {@code lumapocket.bundle.v2} JSON encrypted with age v1 scrypt. */
   static byte[] encryptLpenvWithPassphrase(List<JSONObject> environments, char[] passphrase) throws IOException {
     return encryptLpenvWithPassphrase(environments, passphrase, AgeV1Codec.DEFAULT_SCRYPT_WORK_FACTOR);
   }
@@ -90,5 +91,18 @@ final class LinkBundleCodec {
     } finally {
       Arrays.fill(jsonBytes, (byte) 0);
     }
+  }
+
+  static String summaryText(List<JSONObject> environments) {
+    int cookies = 0, vault = 0, bookmarks = 0;
+    for (JSONObject env : environments) {
+      JSONArray c = env.optJSONArray("cookies");
+      JSONArray v = env.optJSONArray("vault");
+      JSONArray b = env.optJSONArray("bookmarks");
+      if (c != null) cookies += c.length();
+      if (v != null) vault += v.length();
+      if (b != null) bookmarks += b.length();
+    }
+    return environments.size() + " 个环境 · " + cookies + " 条 Cookie · " + vault + " 条账号/2FA · " + bookmarks + " 个书签";
   }
 }

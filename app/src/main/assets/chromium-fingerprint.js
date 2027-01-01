@@ -57,6 +57,7 @@
     return false;
   }
   if (isGoogleAuthContext()) return;
+
   function hash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; }
   const salt = hash(policy.seed + '|' + origin);
 
@@ -379,13 +380,18 @@
     const proto = win.TextMetrics?.prototype;
     if (!proto) return;
     let width;
-    const noise = (((hash(salt + ':measureText') % 7) - 3) || 1) * 0.00001;
+    // Preserve native measureText and TextMetrics identity. No per-read wrapper, hash or array.
+    const noise = (((hash(salt + ':measureText:' + policy.osPlatform) % 7) - 3) || 1) * 0.00001;
     for (const key of ['width', 'actualBoundingBoxRight']) {
-      const original = descriptor(proto, key)?.get;
-      if (original && overrideGetter(proto, key, function () {
+      const d = descriptor(proto, key);
+      if (!d?.get || !d.configurable) continue;
+      const original = d.get;
+      const get = maskNative(({read() {
         const value = apply(original, this, noArgs);
-        return typeof value === 'number' ? value + noise : value;
-      }) && key === 'width') width = descriptor(proto, key).get;
+        return value && typeof value === 'number' ? value + noise : value;
+      }}).read, 'get ' + key, 0);
+      define(proto, key, {...d, get});
+      if (key === 'width') width = get;
     }
     return width;
   }
@@ -461,10 +467,6 @@
       photoCanvases = selectedPhotoCanvases();
       installed.canvas = {guardedImageData: proto.getImageData, guardedURL: canvasProto.toDataURL, guardedBlob: canvasProto.toBlob};
     }
-    try {
-      const widthGetter = installTextMetrics(win);
-      if (main) installed.measureText = widthGetter;
-    } catch (_) {}
     return 'installed';
   }
 
@@ -510,6 +512,7 @@
   }
 
   if (policy.canvas) {
+    try { installed.measureText = installTextMetrics(g); } catch (_) {}
     try { statuses.canvas = installCanvas(g); } catch (_) { statuses.canvas = 'failed'; }
     try {
       statuses.offscreenCanvas = installOffscreenCanvas(g);
@@ -523,8 +526,10 @@
   function installWebGl(win, guards) {
     if (webglMode === 'off') return 'not-requested';
     const realistic = webglMode === 'realistic' && !!policy.webglVendor && !!policy.webglRenderer;
-    const desktop = realistic && policy.desktop;
-    const visible = name => name.toLowerCase() !== 'webgl_debug_renderer_info';
+    const desktop = webglMode === 'realistic' && policy.desktop;
+    const mobileTexture = /^(?:webkit_|moz_)?webgl_compressed_texture_(?:etc1?|astc|pvrtc)$/i;
+    const visible = name => (!desktop || !mobileTexture.test(name))
+        && (realistic || name.toLowerCase() !== 'webgl_debug_renderer_info');
     const call = Function.prototype.call.bind(Function.prototype.call);
     const IntPair = win.Int32Array, Bytes = win.Uint8Array;
     for (const WebGL of [win.WebGLRenderingContext, win.WebGL2RenderingContext]) {
@@ -532,34 +537,55 @@
       const p = WebGL.prototype, extension = p.getExtension, parameter = p.getParameter;
       const supported = p.getSupportedExtensions, readPixels = p.readPixels;
       function guardedExtension(name) {
+        if (!arguments.length) return apply(extension, this, arguments);
         const key = domString(name);
-        if (!realistic && !visible(key)) {
-          if (guards) call(extension, this, '__privacy_receiver_check__');
+        if (!visible(key)) {
+          call(extension, this, '__privacy_receiver_check__');
           return null;
         }
         return call(extension, this, key);
       }
       function guardedParameter(name) {
+        if (!arguments.length) return apply(parameter, this, arguments);
         const key = (+name) >>> 0;
         const result = call(parameter, this, key);
         if (key === 37445) return realistic ? policy.webglVendor : null;
         if (key === 37446) return realistic ? policy.webglRenderer : null;
-        if (!desktop) return result;
-        if (typeof result === 'number') {
-          if ((key === 3379 || key === 34076 || key === 34024) && result < 16384) return 16384;
-          if ((key === 34930 || key === 34921) && result < 16) return 16;
-          if (key === 35661 && result < 32) return 32;
-        } else if (key === 3386 && result && result.length >= 2 && (result[0] < 16384 || result[1] < 16384)) {
-          // Never share mutable return values with a subsequent call.
-          const size = new IntPair(2);
-          size[0] = size[1] = 16384;
-          return size;
+        if (!desktop || result == null) return result;
+        // Report conservative ANGLE ceilings. A smaller real allocation limit always wins.
+        switch (key) {
+          case 3379: case 34076: case 34024: return Math.min(result, 16384); // texture, cube, renderbuffer
+          case 36347: case 36349: return Math.min(result, 1024); // vertex / fragment uniform vectors
+          case 35658: case 35657: return Math.min(result, 4096); // WebGL2 uniform components
+          case 3386:
+            if (result[0] > 16384 || result[1] > 16384) {
+              const pair = new IntPair(2);
+              pair[0] = Math.min(result[0], 16384);
+              pair[1] = Math.min(result[1], 16384);
+              return pair;
+            }
         }
         return result;
       }
+      const precision = p.getShaderPrecisionFormat;
+      if (desktop && typeof precision === 'function') {
+        replace(p, 'getShaderPrecisionFormat', function (shader, type) {
+          if (arguments.length < 2) return apply(precision, this, arguments);
+          const stage = (+shader) >>> 0, kind = (+type) >>> 0;
+          const format = call(precision, this, stage, kind);
+          // Clamp float formats to binary32, preserving reduced precision and unsupported stages.
+          if (format && kind >= 0x8df0 && kind <= 0x8df2) {
+            for (const field of ['rangeMin', 'rangeMax', 'precision']) {
+              const limit = field === 'precision' ? 23 : 127;
+              if (format[field] > limit) try { define(format, field, {value: limit}); } catch (_) {}
+            }
+          }
+          return format;
+        });
+      }
       function guardedExtensions() {
         const result = apply(supported, this, arguments);
-        return realistic || !result ? result : result.filter(visible);
+        return !result || (realistic && !desktop) ? result : result.filter(visible);
       }
       function guardedReadPixels(x, y, w, h, format, type, pixels) {
         const result = apply(readPixels, this, arguments);
@@ -570,7 +596,7 @@
       }
       const extOk = replace(p, 'getExtension', guardedExtension);
       const paramOk = replace(p, 'getParameter', guardedParameter);
-      const listOk = (!guards && realistic) || replace(p, 'getSupportedExtensions', guardedExtensions);
+      const listOk = (!guards && realistic && !desktop) || replace(p, 'getSupportedExtensions', guardedExtensions);
       const readOk = typeof readPixels !== 'function' || replace(p, 'readPixels', guardedReadPixels);
       if (guards) {
         if (!extOk || !paramOk || !listOk || !readOk) return 'failed';
@@ -947,46 +973,102 @@
     }
   }
   installWindowProfile(g);
-  if (policy.desktop) {
-    // Prevent Android Chinese/system TTS voice list from contradicting desktop OS & configured locale.
-    if (g.SpeechSynthesis && g.SpeechSynthesis.prototype && typeof g.SpeechSynthesis.prototype.getVoices === 'function') {
-      try {
-        const origVoices = g.SpeechSynthesis.prototype.getVoices;
-        const targetLangBase = String(policy.locale || '').toLowerCase().split('-')[0];
-        function guardedGetVoices() {
-          const list = apply(origVoices, this, arguments);
-          if (!Array.isArray(list) || !targetLangBase) return [];
-          return list.filter(v => v && typeof v.lang === 'string' && v.lang.toLowerCase().startsWith(targetLangBase)).slice(0, 4);
-        }
-        replace(g.SpeechSynthesis.prototype, 'getVoices', guardedGetVoices);
-      } catch (_) {}
-    }
+
+  // Use a real engine voice so assigning it to SpeechSynthesisUtterance.voice still works.
+  function installSpeech(win) {
+    const proto = win.SpeechSynthesis?.prototype, voices = proto?.getVoices;
+    if (!voices) return;
+    const locale = String(policy.locale || policy.languages?.[0] || win.navigator.language || 'en-US').replace('_', '-');
+    const tag = locale.toLowerCase(), base = tag.split('-')[0];
+    const os = policy.desktop ? policy.osPlatform : 'Android';
+    const engine = os === 'Windows' ? 'Microsoft' : os === 'macOS' ? 'Apple' : 'Google';
+    const label = engine + ' ' + locale;
+    let last;
+    replace(proto, 'getVoices', function () {
+      const list = apply(voices, this, arguments);
+      if (!Array.isArray(list) || !list.length) return list;
+      let match;
+      for (const voice of list) {
+        const lang = voice?.lang?.replace('_', '-').toLowerCase();
+        if (lang === tag) { match = voice; break; }
+        if (!match && lang?.split('-')[0] === base) match = voice;
+      }
+      // Never invent unavailable language support. Preserve the native empty list until voiceschanged.
+      if (!match) return new win.Array();
+      if (match !== last) {
+        try {
+          Object.defineProperties(match, {
+            name: {value: label, configurable: true}, voiceURI: {value: label, configurable: true},
+            lang: {value: locale, configurable: true}, default: {value: true, configurable: true}
+          });
+          last = match;
+        } catch (_) { return new win.Array(); }
+      }
+      return win.Array.of(match);
+    });
   }
 
-  // Pre-permission MediaDevices.enumerateDevices normalization (prevents Android multi-camera count leakage while keeping granted calls working).
-  if (g.MediaDevices && g.MediaDevices.prototype && typeof g.MediaDevices.prototype.enumerateDevices === 'function') {
-    try {
-      const origEnum = g.MediaDevices.prototype.enumerateDevices;
-      function guardedEnumerateDevices() {
-        return apply(origEnum, this, arguments).then(list => {
-          if (!Array.isArray(list)) return list;
-          // If the user explicitly granted media permissions on this origin (any label present), do not break real devices.
-          if (list.some(d => d && d.label && d.label.length > 0)) return list;
-          const stub = kind => Object.freeze({
-            deviceId: '',
-            kind: kind,
-            label: '',
-            groupId: '',
-            toJSON: makeNativeMethod('toJSON', 0, function () { return {deviceId: '', kind: kind, label: '', groupId: ''}; })
-          });
-          return policy.desktop
-            ? [stub('audioinput'), stub('videoinput'), stub('audiooutput')]
-            : [stub('audioinput'), stub('videoinput'), stub('audiooutput')];
-        });
-      }
-      replace(g.MediaDevices.prototype, 'enumerateDevices', guardedEnumerateDevices);
-    } catch (_) {}
+  function installMedia(win) {
+    const proto = win.MediaDevices?.prototype, enumerate = proto?.enumerateDevices;
+    if (!enumerate) return;
+    const kinds = ['audioinput', 'videoinput', 'audiooutput'];
+    replace(proto, 'enumerateDevices', function () {
+      return apply(enumerate, this, arguments).then(list => {
+        // Keep granted device IDs usable, and never fabricate a kind denied by Permissions Policy.
+        if (!Array.isArray(list) || list.some(d => d?.label)) return list;
+        const result = new win.Array();
+        for (const kind of kinds) {
+          const device = list.find(d => d?.kind === kind);
+          if (!device) continue;
+          if (device.deviceId === '' && device.groupId === '' && device.label === '') {
+            result.push(device);
+          } else {
+            const fields = () => win.Object.assign(new win.Object(), {deviceId:'', kind, label:'', groupId:''});
+            const item = fields();
+            item.toJSON = makeNativeMethod('toJSON', 0, fields);
+            result.push(Object.freeze(item));
+          }
+        }
+        return result;
+      });
+    });
   }
+
+  // Restrict only single platform names. Use Chromium's answer for fallback lists and
+  // declared webfonts, including dynamically added faces and unicode ranges.
+  const platformFont = {
+    'roboto':'Android', 'droid sans':'Android', 'droid serif':'Android',
+    'segoe ui':'Windows', 'calibri':'Windows', 'cambria':'Windows', 'consolas':'Windows', 'microsoft yahei':'Windows',
+    'helvetica neue':'macOS', 'menlo':'macOS', 'pingfang sc':'macOS', 'sf pro display':'macOS',
+    'ubuntu':'Linux', 'liberation sans':'Linux', 'dejavu sans':'Linux'
+  };
+  function installFontCheck(win) {
+    const proto = win.FontFaceSet?.prototype || win.document?.fonts;
+    const check = proto?.check;
+    if (typeof check !== 'function') return;
+    const platform = policy.desktop ? policy.osPlatform : 'Android';
+    replace(proto, 'check', function (spec) {
+      const ok = apply(check, this, arguments);
+      if (!ok || typeof spec !== 'string' || spec.includes(',')) return ok;
+      const m = /(?:^|\s)\d+(?:\.\d+)?(?:px|pt|em|rem|%)(?:\s*\/\s*[\d.]+\w*)?\s+(['"]?)([\w ]+)\1\s*$/i.exec(spec);
+      const name = m && m[2].trim().toLowerCase();
+      if (!Object.hasOwn(platformFont, name) || platformFont[name] === platform) return ok;
+      try {
+        for (const face of this) {
+          const family = face.family;
+          if (family.includes('\\') || family.replace(/^['"]|['"]$/g, '').trim().toLowerCase() === name) return ok;
+        }
+      } catch (_) { return ok; }
+      return false;
+    });
+  }
+
+  function installMediaProfile(win) {
+    try { installSpeech(win); } catch (_) {}
+    try { installMedia(win); } catch (_) {}
+    try { installFontCheck(win); } catch (_) {}
+  }
+  installMediaProfile(g);
 
   // Keep these installers self-contained. The Blob worker preamble serializes the same functions.
   function installUaData(win, cfg, getter, method) {
@@ -1221,10 +1303,17 @@
 
   // Blank / srcdoc / same-origin iframe Realm escape guard: patches child window on first contentWindow/contentDocument access.
   const subRealmGuards = new WeakMap();
+  function authOrigin(value) {
+    const m = String(value || '').match(/^https?:\/\/([^/:]+)/i);
+    return m && isGoogleAuthHostname(m[1]);
+  }
   function patchSubRealm(win) {
     if (!win || win === g || typeof win !== 'object') return;
     try {
-      if (win[marker]) return;
+      if (win[marker] || isGoogleAuthHostname(win.location?.hostname)) return;
+      const ancestors = win.location?.ancestorOrigins;
+      for (let i = 0; i < ancestors?.length; i++) if (authOrigin(ancestors[i])) return;
+      if (!win.location?.hostname && authOrigin(win.document?.referrer)) return;
       define(win, marker, {value: true, configurable: false, enumerable: false});
     } catch (_) { return; }
 
@@ -1240,8 +1329,12 @@
       installWebGpu(win, policy, webglMode, replace, maskNative);
 
       installWindowProfile(win);
+      installMediaProfile(win);
       try { installWebGl(win); } catch (_) {}
-      if (policy.canvas) try { installCanvas(win); } catch (_) {}
+      if (policy.canvas) {
+        try { installTextMetrics(win); } catch (_) {}
+        try { installCanvas(win); } catch (_) {}
+      }
       if (webrtcMode === 'block') installWebRtc(win, 'Window');
 
       // Recursive iframe hook and Worker fingerprint proxy for nested blank iframes
@@ -2117,6 +2210,7 @@
     return {schema: 1, scope: 'document-start-frames', fingerprintProtectionVerified: false, fields, environment: env, workerCreation: workerObservation(),
       unsupported: workerProxyInstalled ? ['serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet'] : ['worker', 'serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet']};
   }
+
   // Passive top-frame mobile pre-IME scale tracker (zero per-touch capture listeners or DOM walks).
   let preImeScale = 1;
   const diagPdCount = 0, diagTouchCount = 0, diagClickCount = 0, diagLastInput = '';

@@ -182,4 +182,22 @@ final class LinkWorkbenchMerge {
         new ArrayList<>(toolMap.values()),
         memosMerged, bookmarksMerged, toolsMerged);
   }
+
+  static boolean sameContent(SyncCloudBookmark first, SyncCloudBookmark o) {
+    return o != null
+        && first.title.equals(o.title)
+        && first.providerId.equals(o.providerId)
+        && first.cleanUrl.equals(o.cleanUrl)
+        && first.extractCode.equals(o.extractCode)
+        && first.note.equals(o.note);
+  }
+
+  static boolean sameContent(SyncWebTool first, SyncWebTool o) {
+    return o != null
+        && first.title.equals(o.title)
+        && first.url.equals(o.url)
+        && first.description.equals(o.description)
+        && first.accentHex.equals(o.accentHex)
+        && first.icon.equals(o.icon);
+  }
 }

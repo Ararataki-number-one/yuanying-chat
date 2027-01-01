@@ -30,4 +30,14 @@ final class LinkInboxCodec {
         o.optString("title", ""),
         o.optLong("createdAtMs", System.currentTimeMillis()));
   }
+
+  static JSONObject encode(InboxItem value) {
+    return J.obj(
+        "id", value.id,
+        "scope", value.scope,
+        "kind", value.kind,
+        "content", value.content,
+        "title", value.title,
+        "createdAtMs", value.createdAtMs);
+  }
 }

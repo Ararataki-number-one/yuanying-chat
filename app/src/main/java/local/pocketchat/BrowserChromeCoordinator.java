@@ -2,7 +2,6 @@ package local.pocketchat;
 
 import android.text.*;
 import android.view.*;
-import android.view.inputmethod.*;
 import android.widget.*;
 import com.cefrium.CefriumBrowser;
 import java.util.ArrayList;
@@ -11,40 +10,21 @@ import local.pocketchat.BrowserActivity.Tab;
 final class BrowserChromeCoordinator {
   private final BrowserActivity host;
   private boolean topBarAutoHidden;
-  private int expandedTopBarHeightPx;
   private Boolean lastSyncedDarkMode;
   private int lastChromeCanvas;
-  private String cachedEnvironmentName="";
-  private String lastAddressTooltip="",lastWindowsTooltip="";
-  private int lastAddressScheme=-1;
-
   BrowserChromeCoordinator(BrowserActivity host) { this.host = host; }
 
   void buildUi(){
     host.root=DesignUi.column(host);host.root.setBackgroundColor(ReferenceUi.canvasBg());host.root.setClipChildren(false);host.root.setClipToPadding(false);
-    host.address=DesignUi.button(host,"网址或搜索",false,host::openAddressDialog);
-    host.address.setAllCaps(false);
-    BrowserToolbarUi.address(host.address);
-    host.address.setPadding(host.dp(12),host.dp(8),host.dp(14),host.dp(8));
-    GlassMotion.press(host.address,false);
     LinearLayout topHeader=DesignUi.column(host);topHeader.setClipChildren(false);topHeader.setClipToPadding(false);
     int initBarH=host.dp(42+Math.round(Math.max(0f,host.getResources().getConfiguration().fontScale-1f)*28f));
-    expandedTopBarHeightPx=initBarH;
     host.topBar=DesignUi.row(host);host.topBar.setGravity(Gravity.CENTER_VERTICAL);host.topBar.setMinimumHeight(initBarH);host.topBar.setClipChildren(false);host.topBar.setClipToPadding(false);
-    host.environmentName=ReferenceUi.text(host,cachedEnvironmentName,14,DesignUi.GLASS_INK,true);ReferenceUi.readable(host.environmentName);ReferenceUi.single(host.environmentName);
-    host.environmentName.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    host.environmentName.setMinWidth(host.dp(84));host.environmentName.setMaxWidth(host.dp(164));host.environmentName.setMinHeight(host.dp(36));host.environmentName.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);host.environmentName.setPadding(host.dp(12),host.dp(5),host.dp(13),host.dp(5));
-    syncEnvironmentIcon();
-    host.environmentName.setBackground(DesignUi.glass(host,18));GlassMotion.press(host.environmentName,false);
-    host.environmentTouch=new BrowserToolbarUi.EnvironmentButton(host,host.environmentName,host::openEnvironmentsHome,()->EnvironmentSwitcherUi.show(host));
-    host.environmentTouch.setContentDescription("当前环境："+host.environmentName.getText()+"，点按回到环境页，长按切换环境");
-    host.environmentTouch.setTooltipText(host.environmentName.getText()+" · 点按回环境页 · 长按切换");
-    host.networkUi=new ChromiumNetworkUi(host);host.networkLine=host.networkUi.row;
+    host.networkUi=new ChromiumNetworkUi(host);
     host.topBar.addView(host.chrome.header(),new LinearLayout.LayoutParams(-1,-1));
     topHeader.addView(host.topBar,new LinearLayout.LayoutParams(-1,initBarH));
     host.networkDivider=new View(host);host.networkDivider.setBackgroundColor(ReferenceUi.dividerColor());host.networkDivider.setAlpha(0.55f);host.networkDivider.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     topHeader.addView(host.networkDivider,new LinearLayout.LayoutParams(-1,Math.max(1,Math.round(ReferenceUi.dpF(host,0.5f)))));
-    host.identityHeader=topHeader;host.networkBand=null;host.root.addView(topHeader,new LinearLayout.LayoutParams(-1,-2));
+    host.identityHeader=topHeader;host.root.addView(topHeader,new LinearLayout.LayoutParams(-1,-2));
     host.congestionBar=DesignUi.row(host);
     host.congestionBar.setGravity(Gravity.CENTER_VERTICAL);
     host.congestionBar.setPadding(host.dp(12),host.dp(6),host.dp(8),host.dp(6));
@@ -70,22 +50,9 @@ final class BrowserChromeCoordinator {
     host.congestionBar.addView(dismissCongestion,new LinearLayout.LayoutParams(host.dp(36),host.dp(36)));
     host.congestionBar.setVisibility(View.GONE);
     host.root.addView(host.congestionBar,new LinearLayout.LayoutParams(-1,-2));
-    host.findBar=DesignUi.row(host);host.findBar.setGravity(Gravity.CENTER_VERTICAL);host.findBar.setPadding(host.dp(10),host.dp(6),host.dp(6),host.dp(6));host.findBar.setBackgroundColor(ReferenceUi.frostBg());host.findText=new EditText(host);host.findText.setSingleLine(true);host.findText.setTextSize(14.5f);host.findText.setTextColor(ReferenceUi.inkPrimary());host.findText.setHintTextColor(ReferenceUi.secondaryInk());host.findText.setBackground(new ReferenceUi.FieldWell(host));host.findText.setIncludeFontPadding(true);host.findText.setFallbackLineSpacing(true);host.findText.setMinimumHeight(host.dp(42));host.findText.setPadding(host.dp(12),host.dp(8),host.dp(12),host.dp(8));host.findText.setHint("在网页中查找");host.findText.setContentDescription("页内查找文字");host.findText.setImeOptions(EditorInfo.IME_ACTION_SEARCH|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-    host.findText.setOnEditorActionListener((view,action,event)->{if(action==EditorInfo.IME_ACTION_SEARCH||action==EditorInfo.IME_ACTION_DONE||event!=null&&event.getKeyCode()==KeyEvent.KEYCODE_ENTER&&event.getAction()==KeyEvent.ACTION_DOWN){String q=host.findText.getText().toString();if(host.web()!=null&&!host.web().isClosed()&&!q.isEmpty()){host.findAutoFocused=true;host.web().find(q,true,false,true);}return true;}return false;});
-    host.findCount=ReferenceUi.text(host,"",12,ReferenceUi.secondaryInk(),false);
+    host.findBar=DesignUi.row(host);host.findBar.setGravity(Gravity.CENTER_VERTICAL);host.findBar.setPadding(host.dp(10),host.dp(6),host.dp(6),host.dp(6));host.findBar.setBackgroundColor(ReferenceUi.frostBg());
     host.findBar.addView(host.chrome.find(),new LinearLayout.LayoutParams(-1,-2));
     host.findBar.setVisibility(View.GONE);host.root.addView(host.findBar);
-    host.findText.addTextChangedListener(new TextWatcher(){
-      public void beforeTextChanged(CharSequence s,int a,int c,int n){}
-      public void onTextChanged(CharSequence s,int a,int b,int c){
-        CefriumBrowser bView=host.web();if(bView==null||bView.isClosed())return;
-        String q=s==null?"":s.toString();
-        host.lastFindQuery=q;host.findAutoFocused=false;
-        if(q.isEmpty()){host.findCount.setText("");bView.stopFinding(true);}
-        else bView.find(q,true,false,false);
-      }
-      public void afterTextChanged(Editable e){}
-    });
     FrameLayout stage=new FrameLayout(host);
     host.content=new FrameLayout(host);
     host.content.setFocusable(true);
@@ -154,13 +121,6 @@ final class BrowserChromeCoordinator {
     host.root.addView(workspace,new LinearLayout.LayoutParams(-1,0,1));
     host.inspector=new BrowserInspector(host,workspace);
     host.content.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->host.viewport.onContentLayoutChanged(r-l,b-t));
-    host.home=BrowserToolbarUi.action(host,"home","打开当前环境主页，长按切换反重力、ChatGPT、Claude、Gemini 或自定义主页",()->host.go(host.homeUrl));
-    host.home.setLongClickable(true);
-    host.home.setOnLongClickListener(v->{ReferenceUi.hapticClick(v);BrowserSheetsUi.showHomeQuickSheet(host);return true;});
-    host.home.setTooltipText("主页 · 长按快速切换网站");
-    host.windows=BrowserToolbarUi.tabCountAction(host,"网页窗口",host::showTabs);
-    host.tools=BrowserToolbarUi.action(host,"grid","网页工具",host::toolsSheet);
-    host.menu=BrowserToolbarUi.action(host,"more","浏览器菜单",host::menu);
     host.browserBar=new BrowserToolbarUi.NavigationBar(host);
     host.root.addView(host.browserBar,new LinearLayout.LayoutParams(-1,-2));
     applyResponsiveChrome();
@@ -304,7 +264,6 @@ final class BrowserChromeCoordinator {
       if(host.topBar!=null)host.topBar.animate().cancel();
       if(host.networkDivider!=null)host.networkDivider.animate().cancel();
       if(host.identityHeader!=null)host.identityHeader.setVisibility(View.GONE);
-      if(host.networkBand!=null)host.networkBand.setVisibility(View.GONE);
       if(host.browserBar!=null)host.browserBar.setVisibility(View.GONE);
       if(host.noticePill!=null)host.noticePill.setVisibility(View.GONE);
       if(host.startStage!=null)host.startStage.setVisibility(View.GONE);
@@ -314,7 +273,6 @@ final class BrowserChromeCoordinator {
       return;
     }
     if(host.identityHeader!=null)host.identityHeader.setVisibility(topBarAutoHidden?View.GONE:View.VISIBLE);
-    if(host.networkBand!=null)host.networkBand.setVisibility(View.VISIBLE);
     if(host.noticePill!=null&&host.notice!=null&&host.notice.getText().length()>0&&host.noticePill.getVisibility()!=View.VISIBLE)ReferenceUi.animateSlideVisibility(host.noticePill,true,-8f);
     if(host.networkUi!=null)host.networkUi.renderCongestionBar();
     if(host.progress!=null){
@@ -337,20 +295,13 @@ final class BrowserChromeCoordinator {
       lastSyncedDarkMode=dark;
       if(host.root!=null)host.root.setBackgroundColor(ReferenceUi.canvasBg());
       if(host.networkDivider!=null)host.networkDivider.setBackgroundColor(ReferenceUi.dividerColor());
-      syncEnvironmentIcon();
-      if(host.address!=null){BrowserToolbarUi.address(host.address);host.address.setPadding(host.dp(12),host.dp(8),host.dp(14),host.dp(8));GlassMotion.reset(host.address);}
-      lastAddressScheme=-1;
-      showCurrentAddress(true);
       host.chrome.syncAppearance();
-      if(host.windows!=null)host.windows.invalidate();
       if(host.inspector!=null)host.inspector.refresh();
       if(host.networkUi!=null)host.networkUi.update();
       if(host.congestionBar!=null)host.congestionBar.setBackgroundColor(ReferenceUi.tone(0xfffff6e6,0xff2b2214));
       if(host.congestionText!=null)host.congestionText.setTextColor(ReferenceUi.amberInk());
       if(host.congestionSwitchBtn!=null)host.congestionSwitchBtn.setBackground(ReferenceUi.surface(host,ReferenceUi.activeChipSolid(),16,android.graphics.Color.TRANSPARENT));
       if(host.findBar!=null)host.findBar.setBackgroundColor(ReferenceUi.frostBg());
-      if(host.findText!=null){host.findText.setTextColor(ReferenceUi.inkPrimary());host.findText.setHintTextColor(ReferenceUi.secondaryInk());host.findText.setBackground(new ReferenceUi.FieldWell(host));}
-      if(host.findCount!=null)host.findCount.setTextColor(ReferenceUi.secondaryInk());
       if(host.progress!=null)host.progress.setProgressTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
       if(host.noticeSpinner!=null)host.noticeSpinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(themeAccentColor()));
       if(host.notice!=null)host.notice.setTextColor(ReferenceUi.inkPrimary());
@@ -386,78 +337,17 @@ final class BrowserChromeCoordinator {
     }
     int fontExtra=Math.round(Math.max(0f,cfg.fontScale-1f)*28f);
     int barH=host.dp(Math.max(36,BrowserOrientationPolicy.topBarHeightDp(wDp,hDp)-4)+fontExtra);
-    expandedTopBarHeightPx=barH;
     if(host.topBar!=null){
       host.topBar.setMinimumHeight(barH);
       ViewGroup.LayoutParams lp=host.topBar.getLayoutParams();
       if(lp!=null&&lp.height!=barH){lp.height=barH;host.topBar.setLayoutParams(lp);}
-    }
-    if(host.environmentName!=null){
-      host.environmentName.setMaxWidth(host.dp(BrowserOrientationPolicy.envPillMaxWidthDp(wDp)));
-    }
-  }
-
-  private void syncEnvironmentIcon(){
-    if(host.environmentName==null)return;
-    int slot=Profiles.slot(host);
-    Ui.Icon environmentIcon=new Ui.Icon(EnvironmentPresentation.glyph(slot),EnvironmentWorkspaceStyle.emblemColor(slot));
-    environmentIcon.setBounds(0,0,host.dp(16),host.dp(16));
-    host.environmentName.setCompoundDrawables(environmentIcon,null,null,null);
-    host.environmentName.setCompoundDrawablePadding(host.dp(7));
-  }
-
-  private void showCurrentAddress(){showCurrentAddress(false);}
-
-  private void showCurrentAddress(boolean forceRestyle){
-    if(host.selected==null||host.address==null)return;
-    String url=host.selected.url==null?"":host.selected.url;
-    boolean isHttps=url.startsWith("https://");
-    boolean isHttp=url.startsWith("http://");
-    String display=isHttps?url.substring(8):url;
-    if(display.isEmpty())display="网址或搜索";
-    int scheme=display.equals("网址或搜索")?0:isHttps?2:isHttp?1:0;
-    if(scheme!=lastAddressScheme){
-      lastAddressScheme=scheme;
-      String glyph=scheme==2?"lock":scheme==1?"globe":"search";
-      int iconInk=scheme==2?ReferenceUi.greenInk():ReferenceUi.secondaryInk();
-      Ui.Icon lead=new Ui.Icon(glyph,iconInk);
-      int sz=host.dp(14);
-      lead.setBounds(0,0,sz,sz);
-      host.address.setCompoundDrawables(lead,null,null,null);
-      host.address.setCompoundDrawablePadding(host.dp(6));
-    }
-    if(BrowserStabilityPolicy.shouldRestyleAddressBar(!display.contentEquals(host.address.getText()),forceRestyle)){
-      int slash=display.indexOf('/');
-      if(slash>0&&slash<display.length()&&!display.equals("网址或搜索")&&!isHttp){
-        android.text.SpannableString styled=new android.text.SpannableString(display);
-        styled.setSpan(new android.text.style.ForegroundColorSpan(DesignUi.GLASS_MUTED),slash,display.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        host.address.setText(styled);
-      }else{
-        host.address.setText(display);
-      }
-    }
-    host.address.setContentDescription("当前网址 "+url+"，点击输入网址或搜索");
-  }
-
-  void applyEnvironmentLabel(){
-    if(host.environmentName!=null&&!cachedEnvironmentName.contentEquals(host.environmentName.getText()))host.environmentName.setText(cachedEnvironmentName);
-    syncEnvironmentIcon();
-    if(host.environmentTouch!=null){
-      host.environmentTouch.setContentDescription("当前环境："+cachedEnvironmentName+"，点按回到环境页，长按切换环境");
-      host.environmentTouch.setTooltipText(cachedEnvironmentName+" · 点按回环境页 · 长按切换");
     }
   }
 
   void updateChrome(){
     if(host.selected==null)return;
     if(host.inspector!=null)host.inspector.refresh();
-    showCurrentAddress();
-    if(cachedEnvironmentName.isEmpty())host.refreshEnvironmentLabel();
-    String addrTip=host.selected.url==null?"":host.selected.url;
-    if(!addrTip.equals(lastAddressTooltip)){lastAddressTooltip=addrTip;host.address.setTooltipText(addrTip);}
-    String winTip="网页窗口 · "+host.tabs.size()+" 个标签页";
-    if(!winTip.equals(lastWindowsTooltip)){lastWindowsTooltip=winTip;host.windows.setTooltipText(winTip);}
-    BrowserToolbarUi.setTabCount(host.windows,host.tabs.size(),true);
+    if(host.chrome.getEnvironmentName().isEmpty())host.refreshEnvironmentLabel();
     if(host.fullscreenMode){
       host.setLoadingProgress(100);
     }else if(host.selected.loading){
@@ -475,5 +365,4 @@ final class BrowserChromeCoordinator {
 
   boolean isTopBarAutoHidden(){return topBarAutoHidden;}
   void resetAutoHide(){topBarAutoHidden=false;}
-  void setEnvironmentName(String name){cachedEnvironmentName=name;}
 }

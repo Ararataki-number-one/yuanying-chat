@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
-import androidx.core.widget.doAfterTextChanged
 import io.github.neoruaa.glasmio.core.*
 import io.github.neoruaa.glasmio.glass.*
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
@@ -55,7 +54,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     private var statusText by mutableStateOf("检测中…")
     private var statusColorArgb by mutableIntStateOf(0xFFFF9500.toInt())
     private var healthy by mutableStateOf(false)
-    private var name by mutableStateOf("")
+    var environmentName by mutableStateOf("")
     private var domain by mutableStateOf("")
     private var secure by mutableStateOf(false)
     private var loading by mutableStateOf(false)
@@ -63,9 +62,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     private var webDark by mutableStateOf(false)
     private var findFocus by mutableIntStateOf(0)
     private var menuOpen by mutableStateOf(false)
-    private var lastSyncedUrl = ""
-    private var lastParsedHost: String? = null
-    private var lastParsedSecure = false
+    private var lastSyncedUrl: String? = null
 
     fun openMenu() { menuOpen = true }
     fun dismissMenu() { menuOpen = false }
@@ -185,7 +182,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
 
     fun inspector() = strip {
         NetworkSheetBody {
-            Text(name, style = IosTypography.headline)
+            Text(environmentName, style = IosTypography.headline)
             PocketSheetGroupedList {
                 GlasmioListRow("网页指纹", subtitle = if (observing) "正在检测…" else if (score < 0) "尚未检测" else "$score / 100",
                     onClick = a::showFingerprintSettings)
@@ -212,11 +209,10 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         if (loading != tab.loading && tab.loading) a.setTopBarAutoHidden(false)
         if (url != lastSyncedUrl) {
             lastSyncedUrl = url
-            lastParsedHost = if (url.isEmpty()) null else url.toUri().host?.removePrefix("www.")
-            lastParsedSecure = url.startsWith("https://", true)
+            domain = url.toUri().host?.removePrefix("www.")
+                ?: url.removePrefix("https://").ifEmpty { "网址或搜索" }
+            secure = url.startsWith("https://", true)
         }
-        domain = lastParsedHost ?: a.address.text.toString()
-        secure = lastParsedSecure
         loading = tab.loading
         count = a.tabs.size
         webDark = AppAppearance.webDark()
@@ -266,8 +262,6 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     }
 
     fun header(): View {
-        name = a.environmentName.text.toString()
-        a.environmentName.doAfterTextChanged { name = it.toString() }
         return strip {
             val colors = LocalGlassColors.current
             val barBg = if (colors.isDark) Color(0xFF141416) else colors.elevatedBackground
@@ -299,7 +293,7 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 ) {
                     BrowserEmblem(Profiles.slot(a), 20, circular = true)
                     Text(
-                        name,
+                        environmentName,
                         Modifier.padding(start = 6.dp),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -585,22 +579,36 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
         findFocus++
     }
 
+    var findQuery by mutableStateOf("")
+        private set
+    var findResult by mutableStateOf("")
+
+    fun clearFind() {
+        findQuery = ""
+        findResult = ""
+    }
+
+    private fun changeFindQuery(text: String) {
+        findQuery = text
+        a.findAutoFocused = false
+        if (text.isEmpty()) findResult = ""
+        val browser = a.web()?.takeUnless { it.isClosed } ?: return
+        if (text.isEmpty()) browser.stopFinding(true)
+        else browser.find(text, true, false, false)
+    }
+
     fun find(): View {
-        var query by mutableStateOf("")
-        var result by mutableStateOf("")
-        a.findText.doAfterTextChanged { query = it.toString() }
-        a.findCount.doAfterTextChanged { result = it.toString() }
         return strip {
             val focus = remember { androidx.compose.ui.focus.FocusRequester() }
             LaunchedEffect(findFocus) { if (findFocus > 0 && a.findBar.isVisible) focus.requestFocus() }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GlasmioTextField(query, { a.findText.setText(it) }, placeholder = "在网页中查找",
+                GlasmioTextField(findQuery, ::changeFindQuery, placeholder = "在网页中查找",
                     modifier = Modifier.weight(1f).focusRequester(focus))
-                NetworkNote(result)
+                NetworkNote(findResult)
                 for (next in listOf(false, true)) GlasmioIconButton({
-                    a.web()?.takeUnless { it.isClosed || query.isEmpty() }?.let {
+                    a.web()?.takeUnless { it.isClosed || findQuery.isEmpty() }?.let {
                         a.findAutoFocused = true
-                        it.find(query, next, false, true)
+                        it.find(findQuery, next, false, true)
                     }
                 }, Modifier.size(38.dp)) { SfIcon(if (next) "chevron.right" else "chevron.left", if (next) "下一项" else "上一项") }
                 GlasmioIconButton(a::closeFind, Modifier.size(38.dp)) { SfIcon("xmark", "关闭查找") }

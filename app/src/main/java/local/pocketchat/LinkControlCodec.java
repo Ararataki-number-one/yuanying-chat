@@ -2,6 +2,8 @@ package local.pocketchat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -87,5 +89,43 @@ final class LinkControlCodec {
       if (!value.isEmpty()) values.add(value);
     }
     return java.util.Collections.unmodifiableList(values);
+  }
+
+  static Map<String, Health> checkedHealth(JSONObject request, JSONObject result) {
+    String action = request.optString("action");
+    if (!result.optBoolean("ok", false) || !action.equals(result.optString("action")))
+      throw new IllegalArgumentException("Invalid control response");
+    Map<String, Health> checks = new LinkedHashMap<>();
+    if ("health_check".equals(action)) {
+      JSONArray rows = result.optJSONArray("results");
+      if (rows == null || rows.length() > request.optInt("limit"))
+        throw new IllegalArgumentException("Invalid health response");
+      for (int i=0; i<rows.length(); i++) {
+        JSONObject row = rows.optJSONObject(i);
+        if (row == null) continue;
+        String id = row.optString("syncUuid","").trim();
+        if (!id.isEmpty() && !checks.containsKey(id)) {
+          checks.put(id, new Health(row));
+        }
+      }
+    } else if (!"batch_group".equals(action) || !request.optString("group").equals(result.optString("group"))
+        || !request.optString("operation").equals(result.optString("operation"))
+        || result.optInt("affectedCount", -1) < 0
+        || ("open".equals(request.optString("operation")) && result.optInt("affectedCount") > 6)) {
+      throw new IllegalArgumentException("Invalid group response");
+    }
+    return java.util.Collections.unmodifiableMap(checks);
+  }
+
+  static List<PcControlProfile> profiles(JSONObject o) {
+    JSONArray rows = o.optJSONArray("profiles");
+    if (rows == null) rows = o.optJSONArray("windows");
+    List<PcControlProfile> items = new ArrayList<>();
+    for (int i = 0; rows != null && i < rows.length(); i++) {
+      JSONObject row = rows.optJSONObject(i);
+      if (row == null) continue;
+      items.add(new PcControlProfile(row));
+    }
+    return java.util.Collections.unmodifiableList(items);
   }
 }

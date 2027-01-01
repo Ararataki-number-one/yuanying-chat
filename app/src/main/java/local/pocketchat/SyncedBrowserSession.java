@@ -10,6 +10,13 @@ import java.util.function.Consumer;
 final class SyncedBrowserSession {
   private SyncedBrowserSession() {}
 
+  /** A paused window briefly keeps its last background tab warm. Pressure evicts it immediately. */
+  static int hotTabLimit(int level, boolean paused) {
+    int effective = BrowserStabilityPolicy.effectiveTrim(level, !paused);
+    int limit = TabHibernationPolicy.maxHotTabsForTrimLevel(effective);
+    return paused ? Math.min(TabHibernationPolicy.BACKGROUND_IDLE_MAX_HOT_TABS, limit) : limit;
+  }
+
   // This cannot be a payload UUID. Interrupted handoffs must retry the entire snapshot.
   static final String REPLACING = "replacing";
   enum Cookies { KEEP, MERGE, REPLACE }

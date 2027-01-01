@@ -125,7 +125,6 @@ final class BrowserSurfaceBinder {
     if(a.destroyed||view==null||view.isClosed())return;
     if(a.findBar!=null&&a.findBar.getVisibility()==View.VISIBLE)return;
     try{
-      if(a.findText!=null&&a.findText.hasFocus())a.findText.clearFocus();
       FrameLayout container=view.getSurfaceContainer();
       if(container!=null){
         View target=findFocusableSurfaceChild(container);
@@ -554,14 +553,13 @@ final class BrowserSurfaceBinder {
       }
       @Override public void onFindResult(CefriumBrowser source,int activeMatchOrdinal,int totalMatches){
         if(!a.live(tab,source)||tab!=a.selected)return;
+        String q=a.chrome.getFindQuery();
+        if(q.isEmpty())return;
         if(totalMatches>0&&activeMatchOrdinal<=0&&!a.findAutoFocused){
-          String q=a.findText==null?"":a.findText.getText().toString();
-          if(!q.isEmpty()&&q.equals(a.lastFindQuery)){
-            a.findAutoFocused=true;
-            try{source.find(q,true,false,true);}catch(RuntimeException ignored){}
-          }
+          a.findAutoFocused=true;
+          try{source.find(q,true,false,true);}catch(RuntimeException ignored){}
         }
-        a.findCount.setText(totalMatches==0?"0/0":Math.max(1,activeMatchOrdinal)+"/"+totalMatches);
+        a.chrome.setFindResult(totalMatches==0?"0/0":Math.max(1,activeMatchOrdinal)+"/"+totalMatches);
       }
       @Override public boolean onShowFileChooser(CefriumBrowser source,CefriumFileChooserParams params,CefriumFileChooserCallback callback){
         if(!a.live(tab,source)||a.selected!=tab||!a.foreground||!a.fingerprintTraffic(tab,source)){

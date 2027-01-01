@@ -97,4 +97,29 @@ final class LinkVaultCodec {
     }
     return new VaultMergeResult(new ArrayList<>(out.values()), added, updated, conflicts, deleted);
   }
+
+  static JSONObject encode(SyncVaultEntry value) {
+    return J.obj(
+        "id", value.id,
+        "title", value.title,
+        "url", value.url,
+        "domain", value.domain,
+        "username", value.username,
+        "password", value.password,
+        "totpSecret", value.totpSecret,
+        "note", value.note,
+        "updatedAtMs", value.updatedAtMs,
+        "deleted", value.deleted);
+  }
+
+  static boolean sameSecretContent(SyncVaultEntry first, SyncVaultEntry other) {
+    if (other == null) return false;
+    return first.username.equals(other.username)
+        && first.password.equals(other.password)
+        && first.totpSecret.equals(other.totpSecret)
+        && first.title.equals(other.title)
+        && first.url.equals(other.url)
+        && first.domain.equals(other.domain)
+        && first.note.equals(other.note);
+  }
 }

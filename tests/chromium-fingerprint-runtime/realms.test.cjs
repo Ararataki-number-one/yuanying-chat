@@ -18,6 +18,37 @@ const plain = obj => JSON.parse(JSON.stringify(obj));
 
 const platform = `
   globalThis.stats = {high: 0, gpu: 0, workers: 0, frames: 0};
+  for (const key of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+    globalThis[key] = class {
+      extensions = ['WEBGL_compressed_texture_etc', 'WEBGL_compressed_texture_etc1',
+        'WEBGL_compressed_texture_astc', 'WEBGL_compressed_texture_pvrtc',
+        'WEBKIT_WEBGL_compressed_texture_pvrtc', 'WEBGL_compressed_texture_s3tc', 'WEBGL_debug_renderer_info'];
+      limits = {3379:32768, 34076:8192, 34024:32768, 36347:4096, 36349:512, 35658:16384, 35657:2048};
+      getExtension(key) {
+        return this.extensions.some(x => x.toLowerCase() === key.toLowerCase()) ? {key} : null;
+      }
+      getSupportedExtensions() { return this.extensions.slice(); }
+      getParameter(key) {
+        if (this.lost) return null;
+        return key === 3386 ? new Int32Array([32768,8192]) : this.limits[key] ?? null;
+      }
+      getShaderPrecisionFormat(stage, kind) {
+        if (this.lost) return null;
+        return kind === 0x8df0 ? {rangeMin:14, rangeMax:14, precision:10} : {rangeMin:255, rangeMax:255, precision:52};
+      }
+    };
+  }
+  globalThis.TextMetrics = class {
+    constructor(width) { this.value = width; }
+    get width() { return this.value; }
+    get actualBoundingBoxRight() { return this.value; }
+  };
+  globalThis.CanvasRenderingContext2D = class {
+    measureText(text) { return new TextMetrics(text.length * 5); }
+  };
+  globalThis.OffscreenCanvas = class {};
+  globalThis.OffscreenCanvasRenderingContext2D = class extends CanvasRenderingContext2D {};
+  globalThis.originalMeasure = CanvasRenderingContext2D.prototype.measureText;
   globalThis.NavigatorUAData = class {
     get brands() { return [{brand:'Original', version:'1'}]; }
     get mobile() { return true; }
@@ -83,6 +114,28 @@ const windowApis = `
     },
     createRange() { return Object.assign(new Range(), {selectNode(){}}); }
   };
+  globalThis.SpeechSynthesis = class {
+    voices = ['en-US', 'fr-CA', 'fr-FR', 'fr-FR'].map(lang =>
+      ({name:'Android TTS ' + lang, voiceURI:'com.android.tts', lang, localService:true, default:false}));
+    getVoices() { return this.voices.slice(); }
+  };
+  globalThis.speechSynthesis = new SpeechSynthesis();
+  globalThis.MediaDevices = class {
+    rows = ['videoinput','audiooutput','videoinput','audioinput'].map(kind =>
+      ({kind, label:'', deviceId:'hardware', groupId:'group'}));
+    async enumerateDevices() {
+      if (this.denied) throw new DOMException('blocked', 'NotAllowedError');
+      return this.rows;
+    }
+  };
+  navigator.mediaDevices = new MediaDevices();
+  globalThis.FontFaceSet = class extends Set {
+    check(spec, text) {
+      if (spec === 'invalid') throw new SyntaxError();
+      return text !== 'loading';
+    }
+  };
+  document.fonts = new FontFaceSet();
   globalThis.parent = globalThis;
   globalThis.Worker = class {
     constructor(url) { stats.workers++; this.url = url; this.realm = startWorker(this, url); }
@@ -129,7 +182,7 @@ function openPage(script = rendered, hostname = 'host.test', mutateWorker = x =>
 }
 
 test('rendered asset stays within budget, defers probes and leaves auth context untouched', () => {
-  assert.ok(Buffer.byteLength(asset) < 262144);
+  assert.ok(Buffer.byteLength(asset) <= 124000);
   assert.ok(!rendered.includes(token));
   const {win} = openPage();
   assert.deepEqual(plain(win.stats), {high:0, gpu:0, workers:0, frames:0});
@@ -356,4 +409,157 @@ test('a blocked worker releases probe URLs and never claims a successful check',
   assert.equal(env.workerGuardStatus, 'csp-blocked');
   assert.equal(env.workerGuardOk, false);
   assert.equal(blobs.size, 0);
+});
+
+const profile = {...defaults, canvas:true, webglVendor:'NVIDIA', webglRenderer:'ANGLE (NVIDIA)'};
+const mobile = {...profile, desktop:false, osPlatform:'Android', jsPlatform:'Linux armv8l'};
+
+function frames(win) {
+  const child = new win.HTMLIFrameElement().contentDocument.defaultView;
+  return [win, child, new child.HTMLIFrameElement().contentWindow];
+}
+
+test('desktop WebGL1/2 use consistent extension, precision and safe capability ceilings including workers', () => {
+  const {win, blob} = openPage(render(profile));
+  for (const w of [...frames(win), new win.Worker(blob()).realm, new win.SharedWorker(blob()).realm]) {
+    for (const Context of [w.WebGLRenderingContext, w.WebGL2RenderingContext]) {
+      const gl = new Context();
+      const allowed = gl.extensions.slice(-2);
+      assert.deepEqual(plain(gl.getSupportedExtensions()), plain(allowed));
+      for (const name of gl.extensions.slice(0,-2)) assert.equal(gl.getExtension(name.toUpperCase()), null);
+      for (const name of allowed) assert.equal(gl.getExtension(name).key, name);
+      assert.equal(gl.getParameter(37446), profile.webglRenderer);
+      for (const [key, target] of [[3379,16384],[34076,8192],[34024,16384],[36347,1024],[36349,512],
+        [35658,4096],[35657,2048]]) assert.equal(gl.getParameter(key), target);
+      const dims = gl.getParameter(3386);
+      assert.ok(dims instanceof w.Int32Array);
+      dims[0] = 0;
+      assert.deepEqual([...gl.getParameter(3386)], [16384,8192]);
+      assert.deepEqual(plain(gl.getShaderPrecisionFormat(35633,0x8df2)), {rangeMin:127,rangeMax:127,precision:23});
+      assert.equal(gl.getShaderPrecisionFormat(35632,0x8df0).precision,10);
+      assert.equal(gl.getShaderPrecisionFormat(35632,0x8df5).precision,52);
+      gl.lost = true;
+      assert.equal(gl.getParameter(3379), null);
+      assert.equal(gl.getShaderPrecisionFormat(35633,0x8df2), null);
+    }
+  }
+});
+
+test('mobile and off modes retain native GPU capabilities, block mode still hides debug info', () => {
+  for (const cfg of [mobile, {...profile,webglMode:'off'}, {...profile,webglMode:'block'}]) {
+    for (const w of frames(openPage(render(cfg)).win)) {
+      const gl = new w.WebGLRenderingContext();
+      assert.ok(gl.getExtension('WEBGL_compressed_texture_etc'));
+      assert.ok(gl.getSupportedExtensions().includes('WEBGL_compressed_texture_astc'));
+      assert.equal(gl.getParameter(3379),32768);
+      assert.equal(gl.getShaderPrecisionFormat(35633,0x8df2).precision,52);
+      assert.equal(!!gl.getExtension('WEBGL_debug_renderer_info'),cfg.webglMode !== 'block');
+    }
+  }
+});
+
+test('locale voices keep a selectable native object and never disclose Android engine identifiers', () => {
+  for (const [cfg, engine] of [[profile,'Microsoft'], [{...profile,osPlatform:'macOS'},'Apple'],
+    [{...profile,osPlatform:'Linux'},'Google'], [mobile,'Google']]) {
+    for (const w of frames(openPage(render(cfg)).win)) {
+      const synth = w.speechSynthesis;
+      const rows = synth.getVoices();
+      assert.ok(rows instanceof w.Array);
+      assert.equal(rows.length,1);
+      const voice = rows[0];
+      assert.equal(voice,synth.voices[2]);
+      assert.equal(voice.name, engine + ' fr-FR');
+      assert.equal(voice.voiceURI,voice.name);
+      assert.equal(voice.lang,'fr-FR');
+      assert.equal(voice.default,true);
+      rows.pop();
+      assert.equal(synth.getVoices()[0],voice);
+      const available = synth.voices;
+      synth.voices = [];
+      assert.equal(synth.getVoices().length,0);
+      synth.voices = [available[0]];
+      assert.equal(synth.getVoices().length,0);
+      synth.voices = [available[1]];
+      assert.equal(synth.getVoices()[0].lang,'fr-FR');
+    }
+  }
+});
+
+test('media enumerations normalize unlabelled hardware, respect permissions and preserve granted IDs', async () => {
+  for (const cfg of [profile,mobile]) for (const w of frames(openPage(render(cfg)).win)) {
+    const devices = w.navigator.mediaDevices;
+    const rows = await devices.enumerateDevices();
+    assert.ok(rows instanceof w.Array);
+    const expected = ['audioinput','videoinput','audiooutput'].map(kind => ({deviceId:'',kind,label:'',groupId:''}));
+    assert.deepEqual(plain(rows),expected);
+    rows.pop();
+    assert.deepEqual(plain(await devices.enumerateDevices()),expected);
+    devices.rows[0].label = 'camera';
+    assert.equal(await devices.enumerateDevices(),devices.rows);
+    devices.rows = devices.rows.slice(-1);
+    assert.deepEqual(plain(await devices.enumerateDevices()),[expected[0]]);
+    devices.rows = [];
+    assert.equal((await devices.enumerateDevices()).length,0);
+    devices.denied = true;
+    await assert.rejects(devices.enumerateDevices(),{name:'NotAllowedError'});
+  }
+});
+
+test('sub-pixel TextMetrics keep native measureText, zero widths and deterministic values in related frames', () => {
+  for (const cfg of [profile,mobile]) {
+    const {win, blob} = openPage(render(cfg));
+    const values = [...frames(win), new win.Worker(blob()).realm].map(w => {
+      const ctx = new w.CanvasRenderingContext2D();
+      assert.equal(ctx.measureText,w.originalMeasure);
+      assert.equal(ctx.measureText('').width,0);
+      const text = ctx.measureText('test');
+      assert.ok(text instanceof w.TextMetrics);
+      assert.ok(Math.abs(text.width - 20) < 0.0001 && text.width !== 20);
+      assert.equal(text.actualBoundingBoxRight,text.width);
+      assert.equal(new w.OffscreenCanvasRenderingContext2D().measureText('test').width,text.width);
+      for (let i=0; i<100; i++) assert.equal(ctx.measureText('test').width,text.width);
+      return text.width;
+    });
+    assert.equal(new Set(values).size,1);
+  }
+  const {win} = openPage(render({...profile,canvas:false}));
+  assert.equal(new win.CanvasRenderingContext2D().measureText('test').width,20);
+});
+
+test('font checks defer to dynamic webfonts, loading, fallback lists and syntax errors on every platform', () => {
+  for (const [cfg,local,foreign] of [[profile,'Segoe UI','Roboto'],[mobile,'Roboto','Segoe UI'],
+    [{...profile,osPlatform:'macOS'},'Menlo','Calibri'],[{...profile,osPlatform:'Linux'},'Ubuntu','Menlo']]) {
+    for (const w of frames(openPage(render(cfg)).win)) {
+      const fonts = w.document.fonts;
+      const spec = 'italic 700 16px "' + foreign + '"';
+      assert.equal(fonts.check('16px ' + local),true);
+      assert.equal(fonts.check(spec),false);
+      assert.equal(fonts.check(spec + ', sans-serif'),true);
+      assert.equal(fonts.check('16px ExampleWebFont'),true);
+      assert.throws(() => fonts.check('invalid'),{name:'SyntaxError'});
+      const web = {family:'"' + foreign + '"'};
+      fonts.add(web);
+      assert.equal(fonts.check(spec),true);
+      assert.equal(fonts.check(spec,'loading'),false);
+      fonts.delete(web);
+      assert.equal(fonts.check(spec),false);
+    }
+  }
+});
+
+test('auth pages and inherited auth frames retain native media, text, fonts and GPU behavior', async () => {
+  const win = openPage(render(profile),'accounts.google.com').win;
+  const host = openPage(render(profile)).win;
+  const frame = new host.HTMLIFrameElement();
+  frame.win.location = {protocol:'about:',ancestorOrigins:['https://accounts.google.com']};
+  const blank = new host.HTMLIFrameElement();
+  blank.win.location = {protocol:'about:',hostname:''};
+  blank.win.document.referrer = 'https://accounts.google.com/auth';
+  for (const w of [win,frame.contentWindow,blank.contentDocument.defaultView]) {
+    assert.equal(w.speechSynthesis.getVoices().length,4);
+    assert.equal((await w.navigator.mediaDevices.enumerateDevices()).length,4);
+    assert.equal(new w.CanvasRenderingContext2D().measureText('test').width,20);
+    assert.equal(w.document.fonts.check('12px Roboto'),true);
+    assert.equal(new w.WebGLRenderingContext().getParameter(3379),32768);
+  }
 });

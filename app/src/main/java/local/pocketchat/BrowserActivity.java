@@ -26,20 +26,22 @@ public class BrowserActivity extends ThemedActivity implements BrowserPreference
   private static final String NETWORK_CHECK="network", FINGERPRINT_CHECK="fingerprint";
   EnvironmentSpec.Identity openedEnvironment;
   final ArrayList<Tab> tabs=new ArrayList<>();
-  LinearLayout root,findBar,topBar,noticePill;FrameLayout content;LinearLayout startStage;TextView startStageReason;EditText findText;TextView environmentName,notice,findCount,gestureHud;ProgressBar noticeSpinner;View networkLine;Button address,home,windows,tools,menu;
+  LinearLayout root,findBar,topBar,noticePill;FrameLayout content;LinearLayout startStage;TextView startStageReason;TextView notice,gestureHud;ProgressBar noticeSpinner;
+  // BrowserTabController guards its optional native animation target. Compose owns the address.
+  final Button address=null;
   final BrowserChromeCompose chrome=new BrowserChromeCompose(this);
   private final BrowserChromeCoordinator toolbar = new BrowserChromeCoordinator(this);
   private final BrowserFeedbackController feedback = new BrowserFeedbackController(this);
   private final BrowserMenuController menus = new BrowserMenuController(this);
-  BrowserToolbarUi.EnvironmentButton environmentTouch;ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
+  ChromiumNetworkUi networkUi;BrowserToolsUi toolsPanel;
   BrowserInspector inspector;
-  BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkBand,networkDivider;boolean keyboardVisible,fullscreenMode,routeReady;
+  BrowserToolbarUi.NavigationBar browserBar;View identityHeader,networkDivider;boolean keyboardVisible,fullscreenMode,routeReady;
   String orientationMode=BrowserOrientationPolicy.MODE_AUTO;
   boolean pullToRefreshEnabled=true;
   boolean autoHideTopBarEnabled=true;
   LinearLayout congestionBar;TextView congestionText;Button congestionSwitchBtn;
   BrowserViewportController viewport;
-  String lastFindQuery="";boolean findAutoFocused;
+  boolean findAutoFocused;
   ProgressBar progress;ChromiumRuntime runtime;BrowserFiles files;BrowserLibrary library;BrowserPermissions permissions;
   final Handler fingerprintMain=new Handler(Looper.getMainLooper());
   private long lastHeartbeat=-60000;
@@ -200,7 +202,7 @@ public class BrowserActivity extends ThemedActivity implements BrowserPreference
           openedEnvironment=identity;
           if(!acceptsOpening(opening)){finish();return;}
           library=store;adBlockEnabled=block;adBlockWhitelist=allow;orientationMode=orientation;
-          pullToRefreshEnabled=pull;autoHideTopBarEnabled=hide;homeUrl=homePage;toolbar.setEnvironmentName(label);
+          pullToRefreshEnabled=pull;autoHideTopBarEnabled=hide;homeUrl=homePage;chrome.setEnvironmentName(label);
           restoreTabsEnabled=restore;
           completeOpening(pendingState,saved,initial,zoom,startup);
           pendingState=null;
@@ -695,8 +697,7 @@ public class BrowserActivity extends ThemedActivity implements BrowserPreference
       String label=Profiles.display(this,Profiles.slot(this));
       fingerprintMain.post(()->{
         if(destroyed||isFinishing())return;
-        toolbar.setEnvironmentName(label);
-        toolbar.applyEnvironmentLabel();
+        chrome.setEnvironmentName(label);
       });
     });
   }
@@ -804,7 +805,6 @@ public class BrowserActivity extends ThemedActivity implements BrowserPreference
   void share(){if(actionsUi!=null)actionsUi.share();}
   void focusAddress(){openAddressDialog();}
   void hideKeyboard(){
-    if(findText!=null)findText.clearFocus();
     if(root!=null&&root.hasFocus())root.clearFocus();
     IBinder token=root!=null?root.getWindowToken():null;
     if(token!=null){
@@ -823,9 +823,8 @@ public class BrowserActivity extends ThemedActivity implements BrowserPreference
     if(findBar==null)return;
     boolean wasVisible=findBar.getVisibility()==View.VISIBLE;
     ReferenceUi.animateSlideVisibility(findBar,false,-8f);
-    lastFindQuery="";findAutoFocused=false;
-    if(findText!=null)findText.setText("");
-    if(findCount!=null)findCount.setText("");
+    findAutoFocused=false;
+    chrome.clearFind();
     if(web()!=null&&!web().isClosed())try{web().stopFinding(true);}catch(RuntimeException ignored){}
     if(wasVisible){hideKeyboard();updateBrowserBar();}
   }

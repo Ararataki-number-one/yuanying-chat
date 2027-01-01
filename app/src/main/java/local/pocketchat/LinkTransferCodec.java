@@ -75,4 +75,32 @@ final class LinkTransferCodec {
         o.optString("mime", "application/octet-stream"),
         o.optString("targetScope", SCOPE_WORKBENCH));
   }
+
+  static JSONObject encode(RemoteDownloadTask value) {
+    return J.obj(
+        "taskId", value.taskId,
+        "source", value.source,
+        "title", value.title,
+        "status", value.status,
+        "percent", value.percent,
+        "downloadedBytes", value.downloadedBytes,
+        "totalBytes", value.totalBytes,
+        "speedText", value.speedText,
+        "etaText", value.etaText,
+        "fileName", value.fileName,
+        "error", value.error,
+        "blobTicketId", value.blobTicketId,
+        "sha256", value.sha256,
+        "syncUuid", value.syncUuid);
+  }
+
+  static JSONObject encode(FileOffer value) {
+    return J.obj(
+        "ticketId", value.ticketId,
+        "fileName", value.fileName,
+        "sizeBytes", value.sizeBytes,
+        "sha256", value.sha256,
+        "mime", value.mime,
+        "targetScope", value.targetScope);
+  }
 }

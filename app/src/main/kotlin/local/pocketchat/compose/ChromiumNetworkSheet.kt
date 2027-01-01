@@ -81,7 +81,7 @@ internal class ChromiumNetworkSheet(private val ui: ChromiumNetworkUi) {
             if (busy || node.isNotBlank() && current == node) return
             if (!valid()) { status = "当前线路已变化，请重新打开。"; return }
             if (action != "rescanEntries" && a.files?.hasActiveDownload() == true) {
-                ReferenceUi.hapticReject(ui.row)
+                ReferenceUi.hapticReject(ui.activity.root)
                 status = "当前有文件正在下载，完成后即可切换入口。"
                 return
             }
@@ -91,7 +91,7 @@ internal class ChromiumNetworkSheet(private val ui: ChromiumNetworkUi) {
                 if (picker != null && !a.destroyed) {
                     busy = false
                     status = message.orEmpty().ifBlank { if (ok) "已完成" else "操作未完成，请重试。" }
-                    if (ok) ReferenceUi.hapticConfirm(ui.row) else ReferenceUi.hapticReject(ui.row)
+                    if (ok) ReferenceUi.hapticConfirm(ui.activity.root) else ReferenceUi.hapticReject(ui.activity.root)
                     ui.switched()
                     load()
                 }

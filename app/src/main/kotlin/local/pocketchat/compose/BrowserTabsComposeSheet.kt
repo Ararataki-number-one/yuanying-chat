@@ -148,7 +148,7 @@ internal object BrowserTabsComposeSheet {
                 ) {
                     BrowserEmblem(Profiles.slot(a), 28, circular = true)
                     Text(
-                        a.environmentName.text.toString(),
+                        a.chrome.environmentName,
                         Modifier.weight(1f),
                         style = IosTypography.headline,
                         color = colors.content,

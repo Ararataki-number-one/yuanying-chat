@@ -1,18 +1,9 @@
 package local.pocketchat;
 
-import android.graphics.Color;
 import android.os.Bundle;
 import android.os.SystemClock;
-import android.text.SpannableString;
-import android.text.Spanned;
 import android.text.TextUtils;
-import android.text.style.ForegroundColorSpan;
-import android.view.Gravity;
 import android.view.View;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,8 +15,6 @@ import org.json.JSONObject;
 /** Presents Chromium's current node, connection status, and 30-second live latency checks. */
 final class ChromiumNetworkUi {
   final BrowserActivity activity;
-  final LinearLayout row;
-  private final TextView nodeLine,statusLine;
   private final ExecutorService probeWorker=Executors.newSingleThreadExecutor(r->{
     Thread t=new Thread(r,"chromium-net-probe");t.setPriority(Thread.MIN_PRIORITY);return t;
   });
@@ -33,7 +22,6 @@ final class ChromiumNetworkUi {
   private boolean checking,measuringManual,rescanningManual,quickSwitching;
   private boolean needsFastTick;
   private String explanation="";
-  private int renderedColor;
   private String trackedEntryForFails="";
   private long lastCountedDelayAt;
   private int consecutiveFails;
@@ -113,40 +101,6 @@ final class ChromiumNetworkUi {
 
   ChromiumNetworkUi(BrowserActivity activity){
     this.activity=activity;
-    row=DesignUi.column(activity);
-    row.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-    row.setMinimumHeight(activity.dp(40));
-    row.setPadding(activity.dp(8),activity.dp(3),activity.dp(4),activity.dp(3));
-    row.setFocusable(true);
-    row.setClickable(true);
-    row.setBackground(Ui.ripple(activity,Color.TRANSPARENT,12));
-    ReferenceUi.attachPressScale(row,0.97f);
-    row.setOnClickListener(view->{ReferenceUi.hapticTick(view);show();});
-    row.setAccessibilityDelegate(new View.AccessibilityDelegate(){
-      @Override public void onInitializeAccessibilityNodeInfo(View host,AccessibilityNodeInfo info){
-        super.onInitializeAccessibilityNodeInfo(host,info);
-        info.setClassName(Button.class.getName());
-      }
-    });
-
-    nodeLine=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",12,ReferenceUi.inkPrimary(),true)));
-    nodeLine.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,12.5f);
-    nodeLine.setTypeface(ReferenceUi.TYPE_SEMIBOLD);
-    nodeLine.setSingleLine(true);nodeLine.setMaxLines(1);nodeLine.setEllipsize(TextUtils.TruncateAt.END);
-    nodeLine.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-    nodeLine.setIncludeFontPadding(false);
-    nodeLine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    row.addView(nodeLine,new LinearLayout.LayoutParams(-1,-2));
-
-    statusLine=ReferenceUi.tabular(ReferenceUi.crisp(ReferenceUi.workspaceText(activity,"",11,ReferenceUi.secondaryInk(),false)));
-    statusLine.setTypeface(ReferenceUi.TYPE_MEDIUM);
-    statusLine.setSingleLine(true);statusLine.setMaxLines(1);statusLine.setEllipsize(TextUtils.TruncateAt.END);
-    statusLine.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-    statusLine.setIncludeFontPadding(false);
-    statusLine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-    LinearLayout.LayoutParams statusLp=new LinearLayout.LayoutParams(-1,-2);
-    statusLp.topMargin=activity.dp(2);
-    row.addView(statusLine,statusLp);
     update();
   }
 
@@ -160,7 +114,7 @@ final class ChromiumNetworkUi {
     boolean admitted=ticketCurrent&&evidenceCurrent,degraded=false;
     long now=System.currentTimeMillis();
 
-    String nodeLabel="",address="出口 IP 未核验",entryForDetail="",exitCountryForDetail="",latencyShort="",latencyFull="延迟未测",countdownShort="";
+    String nodeLabel="",address="出口 IP 未核验",entryForDetail="",exitCountryForDetail="",latencyShort="",latencyFull="延迟未测";
     String status=admitted?"已连接":"未连接";
     String routeStatus=runtime==null?"浏览器网络尚未就绪":runtime.status();
     if(!admitted&&routeStatus.startsWith("正在"))status="连接中";
@@ -174,7 +128,7 @@ final class ChromiumNetworkUi {
         if(activity.foreground)network.refreshLatency(true);
         String ip=network.exitIp==null?"":network.exitIp.trim();
         if(!ip.isEmpty())address=ip;
-        entryForDetail=NativeNetwork.display(network.currentEntry==null?"":network.currentEntry);
+        if(dialog!=null)entryForDetail=NativeNetwork.display(network.currentEntry==null?"":network.currentEntry);
         String exitName=exitDisplayName(network.settings);
         String exitCode=NetworkRegion.countryCode(runtime.context,ip);
         String exitRegion=NetworkRegion.region(runtime.context,ip);
@@ -195,17 +149,16 @@ final class ChromiumNetworkUi {
         boolean measuring=network.measuringLatency||network.latencyRefreshQueued;
         long rem=network.latencyRemaining(now);
         String rawLat=latency(network,now);
-        latencyFull=rawLat+(measuring?"（测速中）":LatencyRefreshPolicy.countdown(rem));
+        if(dialog!=null)latencyFull=rawLat+(measuring?"（测速中）":LatencyRefreshPolicy.countdown(rem));
         if(measuring){
           latencyShort="测速中";
         }else{
           latencyShort=compactLatency(rawLat);
-          if(rem>0)countdownShort=LatencyRefreshPolicy.shortCountdown(rem);
         }
         degraded=network.connectionAdmission()==NetworkHealthPolicy.Admission.DEGRADED_VERIFICATION;
         if(degraded)status="核验待恢复";
         if(runtime.route!=route||!runtime.internalCurrent(route.receipt)){
-          admitted=false;nodeLabel="";address="出口 IP 未核验";latencyFull="延迟未测";latencyShort="";countdownShort="";
+          admitted=false;nodeLabel="";address="出口 IP 未核验";latencyFull="延迟未测";latencyShort="";
           status="状态待核实";routeStatus="线路状态已变化，等待重新确认";
           clearCongestion();
         }else{
@@ -222,7 +175,7 @@ final class ChromiumNetworkUi {
       if(activity.foreground)scheduleRemotePoll(runtime,route);
       RemoteSnapshot snap=remoteSnapshot;
       String entry=snap!=null&&!snap.entry.isEmpty()?snap.entry:route.remoteInternal.entry;
-      entryForDetail=NativeNetwork.display(entry==null?"":entry);
+      if(dialog!=null)entryForDetail=NativeNetwork.display(entry==null?"":entry);
       String exitIp=snap!=null&&!snap.exitIp.isEmpty()?snap.exitIp:route.remoteInternal.exitIp;
       String exitRegion=snap!=null&&!snap.exitRegion.isEmpty()?snap.exitRegion:route.remoteInternal.exitRegion;
       String exitCode=snap!=null&&!snap.exitCountryCode.isEmpty()?snap.exitCountryCode:route.remoteInternal.exitCountryCode;
@@ -241,12 +194,11 @@ final class ChromiumNetworkUi {
         long elapsed=Math.max(0,now-snap.capturedAt);
         long rem=Math.max(0,snap.remaining-elapsed);
         String rawLat=formatRemoteLatency(snap,now);
-        latencyFull=rawLat+(snap.measuring?"（测速中）":LatencyRefreshPolicy.countdown(rem));
+        if(dialog!=null)latencyFull=rawLat+(snap.measuring?"（测速中）":LatencyRefreshPolicy.countdown(rem));
         if(snap.measuring){
           latencyShort="测速中";
         }else{
           latencyShort=compactLatency(rawLat);
-          if(rem>0)countdownShort=LatencyRefreshPolicy.shortCountdown(rem);
         }
         evaluateRemoteCongestion(runtime,snap,now);
       }else{
@@ -276,12 +228,11 @@ final class ChromiumNetworkUi {
         if(externalDelayMs>0){
           boolean fresh=LatencyRefreshPolicy.fresh(externalMeasuredAt,now);
           latencyShort=externalDelayMs+"ms";
-          latencyFull=externalDelayMs+" ms"+(fresh?"":"（上次）")+LatencyRefreshPolicy.countdown(rem);
+          if(dialog!=null)latencyFull=externalDelayMs+" ms"+(fresh?"":"（上次）")+LatencyRefreshPolicy.countdown(rem);
         }else{
           latencyShort="探测未通过";
-          latencyFull=(externalError.isEmpty()?"探测未通过":externalError)+LatencyRefreshPolicy.countdown(rem);
+          if(dialog!=null)latencyFull=(externalError.isEmpty()?"探测未通过":externalError)+LatencyRefreshPolicy.countdown(rem);
         }
-        if(rem>0&&autoChecks)countdownShort=LatencyRefreshPolicy.shortCountdown(rem);
       }else if(autoChecks){
         latencyShort="测速中";latencyFull="测速中";
       }
@@ -299,29 +250,7 @@ final class ChromiumNetworkUi {
     }
 
     int color=admitted?(degraded?ReferenceUi.amberInk():ReferenceUi.greenInk()):ReferenceUi.secondaryInk();
-    if(!TextUtils.equals(nodeLine.getText(),nodeLabel)){
-      nodeLine.setText(nodeLabel);
-    }
-    int ink=ReferenceUi.inkPrimary();
-    if(nodeLine.getCurrentTextColor()!=ink)nodeLine.setTextColor(ink);
-
-    StringBuilder bottom=new StringBuilder(status);
-    if(admitted&&!latencyShort.isEmpty()){
-      bottom.append(" · ").append(latencyShort);
-    }
-    String statusText=bottom.toString();
-    String bottomText="● "+statusText;
-    int secInk=ReferenceUi.secondaryInk();
-    if(statusLine.getCurrentTextColor()!=secInk)statusLine.setTextColor(secInk);
-    if(renderedColor!=color||!TextUtils.equals(statusLine.getText(),bottomText)){
-      SpannableString statusSpan=new SpannableString(bottomText);
-      statusSpan.setSpan(new ForegroundColorSpan(color),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-      int statusStart=2,statusEnd=2+status.length();
-      statusSpan.setSpan(new ForegroundColorSpan(color),statusStart,statusEnd,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-      renderedColor=color;
-      statusLine.setCompoundDrawables(null,null,null,null);
-      statusLine.setText(statusSpan);
-    }
+    String statusText=admitted&&!latencyShort.isEmpty()?status+" · "+latencyShort:status;
 
     if(dialog!=null){
       StringBuilder detailText=new StringBuilder();
@@ -344,10 +273,7 @@ final class ChromiumNetworkUi {
     boolean sheetOpen=dialog!=null;
     needsFastTick="连接中".equals(status)||"测速中".equals(latencyShort)
         ||sheetOpen||checking||measuringManual||rescanningManual;
-    String fullSummary=(nodeLabel.isEmpty()?"":nodeLabel+" · ")+status+(latencyShort.isEmpty()?"":" · "+latencyShort);
     activity.chrome.network(nodeLabel,statusText,color,admitted&&!degraded);
-    String description="当前环境网络："+fullSummary;
-    if(!TextUtils.equals(row.getContentDescription(),description))row.setContentDescription(description);
   }
 
   /** Uses 1s cadence only while connecting/probing/sheet is open, relaxing to 5s during steady browsing to cut main-thread wakeups. */
@@ -755,7 +681,7 @@ final class ChromiumNetworkUi {
     ChromiumRuntime.Route route=runtime.route;
     if(route==null||!route.hasInternal()){showVerification("当前线路未使用内置订阅入口。");return;}
     if(autoSelectFastest&&activity.files!=null&&activity.files.hasActiveDownload()){
-      ReferenceUi.hapticReject(row);
+      ReferenceUi.hapticReject(activity.root);
       showVerification("当前有文件正在下载，完成后即可自动切换入口。");
       return;
     }
@@ -765,7 +691,7 @@ final class ChromiumNetworkUi {
       if(dialog!=opened||activity.runtime!=runtime||activity.destroyed)return;
       rescanningManual=false;
       lastRemotePollMono=0;
-      if(autoSelectFastest&&ok)ReferenceUi.hapticConfirm(row);
+      if(autoSelectFastest&&ok)ReferenceUi.hapticConfirm(activity.root);
       showVerification(msg==null||msg.isEmpty()?(ok?"测速完成":"批量测速未完成"):msg);
       update();
     };

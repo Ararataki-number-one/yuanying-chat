@@ -11,6 +11,10 @@ import static local.pocketchat.LumaLinkProtocol.*;
 final class LinkEnvironmentCodec {
   private LinkEnvironmentCodec() {}
 
+  /**
+   * Normalizes a {@code SyncedEnvPayload} JSON object while preserving {@code fingerprints.desktop}
+   * and {@code fingerprints.mobile} 100% verbatim (zero field stripping or mutation).
+   */
   static JSONObject normalizeSyncedEnvPayload(JSONObject raw) throws IOException {
     if (raw == null) throw new IOException("SyncedEnvPayload is null");
     String syncUuid = raw.optString("syncUuid", "").trim();
