@@ -149,6 +149,7 @@ final class BrowserViewportController {
     CefriumBrowser cur=tab.web;
     if(cur==null||cur.isClosed())return;
     if(w==tab.lastDesktopW&&h==tab.lastDesktopH)return;
+    boolean widthChanged=w!=tab.lastDesktopW;
     boolean heightShrunk=tab.lastDesktopH>0&&h<tab.lastDesktopH-activity.dp(80);
     if(imeAnimating&&tab.desktop){
       // Avoid blasting CDP Emulation.setDeviceMetricsOverride mid-IME-slide; apply once on animation end.
@@ -158,6 +159,11 @@ final class BrowserViewportController {
     tab.lastDesktopW=w;tab.lastDesktopH=h;
     if(!tab.desktop&&keyboardVisible&&!tab.googleAuthCompatActive){
       engageMobileImeZoomLock(tab,cur);
+    }
+    // Desktop zoom depends solely on surface width; skip redundant setZoomLevel/invalidate on
+    // height-only top-bar hide/show transitions when the keyboard is not active.
+    if(!widthChanged&&!keyboardVisible&&!heightShrunk&&(!tab.desktop||tab.desktopMetricsApplied)){
+      return;
     }
     scheduleViewportResize(tab,cur,w,h,keyboardVisible||heightShrunk,false);
   }

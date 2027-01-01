@@ -67,9 +67,10 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private boolean mirrorOnly;
   private SyncedEnvironmentCatalog.Record record;
   private boolean hasPayload, initialized, paused;
-  private int pendingWrites;
   private long intentTicket, activation;
   private static final ExecutorService STORAGE = Executors.newSingleThreadExecutor();
+  private Runnable setupTimeout;
+  private final List<Runnable> captureTimeouts = new ArrayList<>();
   private final Runnable reap = CefriumEngine::reapIdleRenderers;
   private CefriumProfile profile;
   private CefriumBrowser browser;
@@ -94,7 +95,6 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private String payloadToken="";
   private long loadedRevision;
   private static final String COOKIE_VERSIONS="synced-cookie-versions";
-  private SessionSnapshot savedTabsSnapshot;
   private Button tabButton;
   private String currentUrl = "";
   private String currentPageTitle = "";
@@ -404,7 +404,6 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     }
     loadGeneration = GENERATIONS.incrementAndGet();
     pageGeneration++;
-    savedTabsSnapshot = null;
     committedExit = false;
     syncUuid = targetUuid.trim();
     mirrorOnly = intent.getBooleanExtra(EXTRA_MIRROR_ONLY, false);
@@ -612,8 +611,14 @@ public final class SyncedBrowserActivity extends ThemedActivity {
         @Override void flush(Runnable done) { profile.getCookieManager().flush(done); }
         @Override void post(Runnable step) { main.post(step); }
         @Override void nextFrame(Runnable step) { webContainer.postOnAnimation(step); }
-        @Override void scheduleTimeout(Runnable task) { main.postDelayed(task, 5000); }
-        @Override void cancelTimeout(Runnable task) { main.removeCallbacks(task); }
+        @Override void scheduleTimeout(Runnable task) {
+          setupTimeout = task;
+          main.postDelayed(task, 5000);
+        }
+        @Override void cancelTimeout(Runnable task) {
+          if (setupTimeout == task) setupTimeout = null;
+          main.removeCallbacks(task);
+        }
         @Override void showFailure(String reason) {
           routePill.setText("线路已关闭");
           showBanner(reason);
@@ -666,7 +671,23 @@ public final class SyncedBrowserActivity extends ThemedActivity {
         browser.setBackgroundColor(ReferenceUi.canvasBg());
         browser.setDialogActivity(this);
       } catch (RuntimeException ignored) {}
+      CefriumBrowser owner = browser;
       browser.setNavigationClient(new CefriumNavigationClient() {
+        private int latestProgress;
+        private boolean progressQueued;
+        private final Runnable publishProgress = this::showProgress;
+
+        private void showProgress() {
+          int value;
+          synchronized (this) {
+            progressQueued = false;
+            value = latestProgress;
+          }
+          if (destroyed || owner != tab.view || generation != loadGeneration || tab != activeTab) return;
+          progressBar.setProgress(value);
+          progressBar.setVisibility(value > 0 && value < 100 ? View.VISIBLE : View.GONE);
+        }
+
         @Override public void onUrlChanged(CefriumBrowser source, String url) {
           main.post(() -> {
             if (destroyed || source != tab.view || generation != loadGeneration || url == null || !tabs.contains(tab)) return;
@@ -679,12 +700,10 @@ public final class SyncedBrowserActivity extends ThemedActivity {
             if (!addressInput.isFocused()) addressInput.setText(url);
           });
         }
-        @Override public void onProgressChanged(CefriumBrowser source, int value) {
-          main.post(() -> {
-            if (destroyed || source != tab.view || generation != loadGeneration || tab != activeTab) return;
-            progressBar.setProgress(value);
-            progressBar.setVisibility(value > 0 && value < 100 ? View.VISIBLE : View.GONE);
-          });
+        @Override public synchronized void onProgressChanged(CefriumBrowser source, int value) {
+          if (destroyed || source != owner || generation != loadGeneration) return;
+          latestProgress = value;
+          if (!progressQueued) progressQueued = main.post(publishProgress);
         }
         @Override public void onLoadError(CefriumBrowser source, CefriumLoadError error) {
           if (error == null || BrowserStabilityPolicy.isIgnorableLoadError(error.getErrorCode())) return;
@@ -732,14 +751,20 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   }
 
   private final Runnable publishPending = this::publishTabs;
+  private boolean publishQueued;
   private void schedulePublish() {
-    if (!main.hasCallbacks(publishPending)) main.postDelayed(publishPending, 50);
+    if (!publishQueued && !destroyed) publishQueued = main.postDelayed(publishPending, 50);
+  }
+
+  private void cancelPublish() {
+    if (publishQueued) main.removeCallbacks(publishPending);
+    publishQueued = false;
   }
 
   private void publishTabs() {
-    main.removeCallbacks(publishPending);
+    cancelPublish();
     if (record == null || destroyed || activeTab == null) return;
-    List<LumaLinkProtocol.SyncedTabItem> rows = new ArrayList<>();
+    List<LumaLinkProtocol.SyncedTabItem> rows = new ArrayList<>(tabs.size());
     for (Tab tab : tabs) {
       if (BrowserAddressPolicy.allowed(tab.url))
         rows.add(new LumaLinkProtocol.SyncedTabItem(syncUuid,record.name,tab.title.isEmpty()?record.name:tab.title,
@@ -759,7 +784,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     }
   }
   List<TabName> tabNames() {
-    List<TabName> names = new ArrayList<>();
+    List<TabName> names = new ArrayList<>(tabs.size());
     for (Tab tab : tabs) names.add(new TabName(tab, tab == activeTab));
     return names;
   }
@@ -772,10 +797,16 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   }
 
   private void trimHot(int limit) {
-    List<TabHibernationPolicy.Entry> entries = new ArrayList<>();
+    if (tabs.size() <= limit) return;
+    int live = 0;
+    for (int i = 0; i < tabs.size() && live <= limit; i++) {
+      if (tabs.get(i).view != null) live++;
+    }
+    if (live <= limit) return;
+    List<TabHibernationPolicy.Entry> entries = new ArrayList<>(live);
     for (int i=0; i<tabs.size(); i++) {
       Tab tab = tabs.get(i);
-      entries.add(new TabHibernationPolicy.Entry(i, tab==activeTab, tab.view!=null, false, tab.used));
+      if (tab.view != null) entries.add(new TabHibernationPolicy.Entry(i, tab==activeTab, true, false, tab.used));
     }
     for (int i : TabHibernationPolicy.selectForHibernation(entries, limit)) retire(tabs.get(i), true);
   }
@@ -783,6 +814,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private void retire(Tab tab, boolean save) {
     CefriumBrowser view = tab.view;
     tab.view = null;
+    if (!save) tab.navigation = null;
     if (view == null) return;
     if (save && BrowserAddressPolicy.allowed(tab.url)) {
       try {
@@ -804,7 +836,10 @@ public final class SyncedBrowserActivity extends ThemedActivity {
 
   @Override public void onTrimMemory(int level) {
     super.onTrimMemory(level);
-    trimHot(Math.min(paused ? 2 : 3, TabHibernationPolicy.maxHotTabsForTrimLevel(level)));
+    // Once the UI is hidden under memory pressure, keep the selected renderer
+    // and retain back/forward history for the other tabs via the normal snapshot path.
+    int limit = TabHibernationPolicy.maxHotTabsForTrimLevel(level);
+    trimHot(paused && limit < TabHibernationPolicy.MAX_HOT_TABS ? 1 : Math.min(paused ? 2 : 3, limit));
   }
 
   @Override public void onLowMemory() { super.onLowMemory(); trimHot(1); }
@@ -859,16 +894,15 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   }
 
   private SessionSnapshot snapshot() {
-    List<String> urls = new ArrayList<>();
+    List<String> urls = new ArrayList<>(tabs.size());
     for (Tab tab : tabs) urls.add(tab.url);
     return new SessionSnapshot(syncUuid, loadGeneration, urls, activeIndex());
   }
 
   private void persistAsync(CookieCapture.Success capture, java.util.function.Consumer<SessionSnapshot.Committed> done) {
-    if (main.hasCallbacks(publishPending)) publishTabs();
+    if (publishQueued) publishTabs();
     SessionSnapshot request = snapshot();
     String version=payloadToken;
-    pendingWrites++;
     STORAGE.execute(() -> {
       SessionSnapshot.Committed result = null;
       try {
@@ -877,9 +911,8 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       } catch (Exception failure) { /* Null results never acknowledge a handoff. */ }
       SessionSnapshot.Committed committed = result;
       main.post(() -> {
-        pendingWrites--;
         if (destroyed || !request.owns(syncUuid, loadGeneration) || LIVE.get(syncUuid) != this) return;
-        if (committed != null) {savedTabsSnapshot=request;loadedRevision=committed.revision;}
+        if (committed != null) loadedRevision=committed.revision;
         done.accept(committed);
       });
     });
@@ -887,8 +920,8 @@ public final class SyncedBrowserActivity extends ThemedActivity {
 
   private void saveBeforeLeaving(Runnable after) {
     if (committedExit || !hasPayload || tabs.isEmpty()) { after.run(); return; }
-    SessionSnapshot now = snapshot();
     if(!initialized||browser==null){after.run();return;}
+    SessionSnapshot now = snapshot();
     exportLiveCookies(capture->{
       if(destroyed||!now.owns(syncUuid,loadGeneration))return;
       if(!(capture instanceof CookieCapture.Success)){
@@ -912,6 +945,12 @@ public final class SyncedBrowserActivity extends ThemedActivity {
         else after.run();
       });
     });
+  }
+
+  private static boolean sameDocumentUrl(String first, String second) {
+    int a = first.indexOf('#'), b = second.indexOf('#');
+    int length = a < 0 ? first.length() : a;
+    return length == (b < 0 ? second.length() : b) && first.regionMatches(0, second, 0, length);
   }
 
   private void navigateUserInput(String raw) {
@@ -959,7 +998,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
         try {
           if (!ok) throw new IOException();
           JSONObject frame = new JSONObject(raw).getJSONObject("frameTree").getJSONObject("frame");
-          if (!url.split("#",2)[0].equals(frame.getString("url").split("#",2)[0])) throw new IOException();
+          if (!sameDocumentUrl(url, frame.getString("url"))) throw new IOException();
           String world = J.obj("frameId",frame.getString("id"),"worldName","PocketChatForm").toString();
           main.post(() -> {
             if (!valid.getAsBoolean()) return;
@@ -1023,14 +1062,17 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private void exportLiveCookies(CookieCallback callback) {
     CefriumBrowser source = browser;
     if (source == null) { callback.onCookies(new CookieCapture.Failure()); return; }
-    java.util.concurrent.atomic.AtomicBoolean complete = new java.util.concurrent.atomic.AtomicBoolean();
-    Runnable timeout = () -> {
-      if (complete.compareAndSet(false, true)) callback.onCookies(new CookieCapture.Failure());
+    // Both the timeout and the SDK completion run on main.
+    Runnable timeout = new Runnable() {
+      @Override public void run() {
+        if (captureTimeouts.remove(this)) callback.onCookies(new CookieCapture.Failure());
+      }
     };
+    captureTimeouts.add(timeout);
     main.postDelayed(timeout, 3500);
     try {
       source.executeDevToolsMethod("Network.getAllCookies", "{}", (ok, result) -> main.post(() -> {
-        if (!complete.compareAndSet(false, true)) return;
+        if (!captureTimeouts.remove(timeout)) return;
         main.removeCallbacks(timeout);
         if (destroyed || source != browser) { callback.onCookies(new CookieCapture.Failure()); return; }
         STORAGE.execute(() -> {
@@ -1204,7 +1246,11 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   }
 
   private void teardownSession() {
-    main.removeCallbacks(publishPending);
+    if (setupTimeout != null) {
+      main.removeCallbacks(setupTimeout);
+      setupTimeout = null;
+    }
+    cancelPublish();
     if (browser != null) {
       try { browser.onPause(); } catch (RuntimeException ignored) {}
       browser = null;
@@ -1251,7 +1297,16 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     if (!syncUuid.isEmpty()) {
       if (LIVE.remove(syncUuid, this)) SyncedWorkbenchStore.unregisterLiveTab(syncUuid, loadGeneration);
     }
+    // Complete any pending handoff as failed. Do not discard queued tunnel
+    // cleanup or STORAGE completions by clearing the entire handler.
+    while (!captureTimeouts.isEmpty()) {
+      Runnable timeout = captureTimeouts.get(captureTimeouts.size() - 1);
+      main.removeCallbacks(timeout);
+      timeout.run();
+    }
     teardownSession();
+    record = null;
+    activeInboxItem = null;
     io.shutdownNow();
     super.onDestroy();
   }

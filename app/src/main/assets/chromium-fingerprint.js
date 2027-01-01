@@ -69,49 +69,53 @@
   let cachedWorkerChecked = false, cachedWorkerOk = false, cachedWorkerStatus = '', cachedWorkerSample = '';
 
   // Native Function.prototype.toString stealth masking using non-constructible ES6 concise methods (no .prototype, passes V8 & CreepJS/BrowserScan checks).
-  const nativeNames = new WeakMap();
   const origFnToString = Function.prototype.toString;
-  function maskNative(fn, name, length) {
-    try { define(fn, 'name', {value: name, configurable: true}); } catch (_) {}
-    if (typeof length === 'number') { try { define(fn, 'length', {value: length, configurable: true}); } catch (_) {} }
-    nativeNames.set(fn, name);
-    return fn;
-  }
-  function makeNativeMethod(name, length, impl) {
-    const fn = ({ [name]() { return apply(impl, this, arguments); } })[name];
-    return maskNative(fn, name, length);
-  }
-  function makeNativeGetter(prop, impl) {
-    const gName = 'get ' + prop;
-    const fn = ({ [gName]() { return apply(impl, this, arguments); } })[gName];
-    return maskNative(fn, gName, 0);
-  }
-  let stealthToStringOk = false;
-  try {
-    const stealthToString = ({
-      toString() {
-        if (typeof this === 'function' && nativeNames.has(this)) {
-          return 'function ' + nativeNames.get(this) + '() { [native code] }';
-        }
-        return apply(origFnToString, this, arguments);
-      }
-    }).toString;
-    maskNative(stealthToString, 'toString', 0);
-    const td = descriptor(Function.prototype, 'toString');
-    if (td && td.configurable !== false) {
-      define(Function.prototype, 'toString', Object.assign({}, td, {value: stealthToString}));
-      stealthToStringOk = Function.prototype.toString === stealthToString;
+  // The worker preamble serializes the same factory. Related windows share the weak name map.
+  function createHooks() {
+    const apply = Reflect.apply, define = Object.defineProperty, descriptor = Object.getOwnPropertyDescriptor;
+    const nativeNames = new WeakMap();
+    function maskNative(fn, name, length) {
+      try { define(fn, 'name', {value: name, configurable: true}); } catch (_) {}
+      if (typeof length === 'number') { try { define(fn, 'length', {value: length, configurable: true}); } catch (_) {} }
+      nativeNames.set(fn, name);
+      return fn;
     }
-  } catch (_) {}
-  statuses.stealth = stealthToStringOk ? 'installed' : 'failed';
-
-  function replace(target, name, fn) {
-    const d = descriptor(target, name);
-    if (!d || typeof d.value !== 'function') return false;
-    const wrapped = makeNativeMethod(d.value.name || name, d.value.length, fn);
-    define(target, name, Object.assign({}, d, {value: wrapped}));
-    return target[name] === wrapped;
+    function makeNativeMethod(name, length, impl) {
+      const fn = ({ [name]() { return apply(impl, this, arguments); } })[name];
+      return maskNative(fn, name, length);
+    }
+    function makeNativeGetter(prop, impl) { return makeNativeMethod('get ' + prop, 0, impl); }
+    function installToString(win) {
+      try {
+        const proto = win.Function.prototype, original = proto.toString;
+        return replace(proto, 'toString', function () {
+          const name = nativeNames.get(this);
+          return name === undefined ? apply(original, this, arguments) : 'function ' + name + '() { [native code] }';
+        });
+      } catch (_) { return false; }
+    }
+    function replace(target, name, fn) {
+      const d = descriptor(target, name);
+      if (!d || typeof d.value !== 'function') return false;
+      const wrapped = makeNativeMethod(d.value.name || name, d.value.length, fn);
+      define(target, name, Object.assign({}, d, {value: wrapped}));
+      return target[name] === wrapped;
+    }
+    function overrideGetter(proto, prop, getterImpl) {
+      if (!proto) return false;
+      try {
+        const d = descriptor(proto, prop);
+        if (d && d.configurable === false) return false;
+        const fn = makeNativeGetter(prop, getterImpl);
+        define(proto, prop, {get: fn, enumerable: d ? d.enumerable : true, configurable: true});
+        return true;
+      } catch (_) { return false; }
+    }
+    return {installToString, maskNative, makeNativeMethod, makeNativeGetter, replace, overrideGetter};
   }
+  const {installToString, maskNative, makeNativeMethod, makeNativeGetter, replace, overrideGetter} = createHooks();
+  statuses.stealth = installToString(g) ? 'installed' : 'failed';
+  const noArgs = [];
   function failure(message) { return new DOMException(message, 'SecurityError'); }
 
   const workerMode = policy.workers === 'restrict' ? 'restrict' : 'allow';
@@ -194,19 +198,17 @@
 
   // Canvas 2D + OffscreenCanvas protection (preserving real user file-selection photo pipelines).
   const Canvas = g.HTMLCanvasElement, Context = g.CanvasRenderingContext2D;
-  const getContext = Canvas && Canvas.prototype.getContext;
   const getImageData = Context && Context.prototype.getImageData;
-  const putImageData = Context && Context.prototype.putImageData;
   const createCanvas = g.document && g.document.createElement.bind(g.document);
   const canvasGetter = Context && descriptor(Context.prototype, 'canvas');
   const widthGetter = Canvas && descriptor(Canvas.prototype, 'width'), heightGetter = Canvas && descriptor(Canvas.prototype, 'height');
-  const canvases = new WeakMap();
-  const richDrawCanvases = new WeakSet();
+  const canvases = policy.canvas && new WeakMap();
+  const richDrawCanvases = policy.canvas && new WeakSet();
   let photoCanvases = null;
   let guardedBlobHits = 0;
-  function width(canvas) { return apply(widthGetter.get, canvas, []); }
-  function height(canvas) { return apply(heightGetter.get, canvas, []); }
-  function canvasOf(context) { return canvasGetter && canvasGetter.get ? apply(canvasGetter.get, context, []) : context.canvas; }
+  function width(canvas) { return apply(widthGetter.get, canvas, noArgs); }
+  function height(canvas) { return apply(heightGetter.get, canvas, noArgs); }
+  function canvasOf(context) { return canvasGetter && canvasGetter.get ? apply(canvasGetter.get, context, noArgs) : context.canvas; }
 
   function selectedPhotoCanvases() {
     const Input = g.HTMLInputElement, Image = g.HTMLImageElement, Reader = g.FileReader, Blob = g.Blob;
@@ -234,15 +236,15 @@
       if (!live || !hasSelectedFiles || !source) return false;
       if (bitmaps.has(source) || files.has(source)) return true;
       if (canvases.has(source)) return imageOnly(source);
-      try { const url = apply(sourceGetter, source, []); return urls.has(url) || dataURLs.has(url); } catch (_) { return false; }
+      try { const url = apply(sourceGetter, source, noArgs); return urls.has(url) || dataURLs.has(url); } catch (_) { return false; }
     };
     apply(add, g.document, ['change', event => {
       if (!live || event.isTrusted !== true) return;
       try {
-        const input = event.target; if (apply(inputType, input, []) !== 'file') return;
-        const chosen = apply(filesGetter, input, []);
-        for (let i = 0; i < Math.min(apply(fileLength, chosen, []), 32); i++) {
-          const file = apply(fileItem, chosen, [i]); if (file && raster.has(apply(typeGetter, file, []))) { files.add(file); hasSelectedFiles = true; }
+        const input = event.target; if (apply(inputType, input, noArgs) !== 'file') return;
+        const chosen = apply(filesGetter, input, noArgs);
+        for (let i = 0; i < Math.min(apply(fileLength, chosen, noArgs), 32); i++) {
+          const file = apply(fileItem, chosen, [i]); if (file && raster.has(apply(typeGetter, file, noArgs))) { files.add(file); hasSelectedFiles = true; }
         }
       } catch (_) {}
     }, true]);
@@ -256,7 +258,7 @@
     replace(Reader.prototype, 'readAsDataURL', function (blob) {
       if (!live || !files.has(blob)) return apply(readData, this, arguments);
       const reader = this, selectedGeneration = generation, onload = () => { try {
-        const url = apply(readerResult, reader, []);
+        const url = apply(readerResult, reader, noArgs);
         if (!live || selectedGeneration !== generation || typeof url !== 'string' || url.length > 33554432) return;
         while (dataURLs.size && (dataURLs.size >= 8 || dataBytes + url.length > 33554432)) {
           const old = dataURLs.values().next().value; dataURLs.delete(old); dataBytes -= old.length;
@@ -306,46 +308,57 @@
       const value = state(canvasOf(this)), args = Array.prototype.slice.call(arguments);
       const eligible = (value.kind === 'blank' || value.kind === 'photo') && !value.clip && selectedSource(source) &&
         [3, 5, 9].includes(args.length) && args.slice(1).every(number => typeof number === 'number' && Number.isFinite(number)) &&
-        apply(filter, this, []) === 'none' && /^rgba\(0,\s*0,\s*0,\s*0\)$/.test(apply(shadow, this, []));
+        apply(filter, this, noArgs) === 'none' && /^rgba\(0,\s*0,\s*0,\s*0\)$/.test(apply(shadow, this, noArgs));
       value.kind = 'other'; const result = apply(draw, this, args); if (eligible) value.kind = 'photo'; return result;
     });
     return {track: context => { if (hasSelectedFiles) state(canvasOf(context)); }, imageOnly};
   }
 
-  function shouldPerturbCanvas(canvas) {
-    if (!canvas) return false;
-    try {
-      const w = width(canvas), h = height(canvas);
-      // Skip small anti-tampering solid-color / pixel-grid trap canvases (< 24px or fillRect-only).
-      if (w < 24 && h < 24) return false;
-      if (richDrawCanvases.has(canvas)) return true;
-      return (w * h) >= 4096;
-    } catch (_) { return false; }
+  function shouldPerturbCanvas(canvas, w, h) {
+    return (w >= 24 || h >= 24) && (w * h >= 4096 || richDrawCanvases.has(canvas));
   }
+
+  // Repeated reads at the same dimensions reuse a scalar seed, never a pixel buffer.
+  function createPixelHash() {
+    let lastWidth, lastHeight, lastDomain, value;
+    return (w, h, domain) => {
+      if (typeof w !== 'number' || typeof h !== 'number') return hash(salt + ':' + domain + ':' + w + ':' + h);
+      if (lastWidth !== w || lastHeight !== h || lastDomain !== domain) {
+        value = hash(salt + ':' + domain + ':' + w + ':' + h);
+        lastWidth = w; lastHeight = h; lastDomain = domain;
+      }
+      return value;
+    };
+  }
+  const pixelHash = createPixelHash();
   function perturbBuffer(data, w, hgt, imgW, imgH, x, y, domain) {
-    if (!(data instanceof Uint8ClampedArray) && !(data instanceof Uint8Array)) return;
     if (!(w > 0 && hgt > 0 && imgW > 0 && imgH > 0)) return;
     if (domain === 'canvas' && w < 24 && hgt < 24) return;
     if (w <= 4 && hgt <= 4) return;
     const total = w * hgt;
-    const h = hash(salt + ':' + domain + ':' + w + ':' + hgt);
+    const h = pixelHash(w, hgt, domain);
     const start = h % total;
     const step = (total > 1 && total % 997 !== 0) ? 997 : 1;
     const maxProbe = Math.min(total, 1024);
     // For 2D canvas, avoid perturbing uniform single-color solid rects used by anti-tampering probes.
     if (domain === 'canvas') {
-      const seenColors = new Set();
+      let first = -1, second = -1, varied = false;
       const sampleLimit = Math.min(total, 256);
-      for (let s = 0; s < sampleLimit && seenColors.size < 4; s++) {
+      for (let s = 0; s < sampleLimit; s++) {
         const idx = (start + s * step) % total;
         const px = idx % w, py = Math.floor(idx / w);
         if (px < x || py < y || px >= x + imgW || py >= y + imgH) continue;
         const o = ((py - y) * imgW + (px - x)) * 4;
         if (o + 3 < data.length && data[o + 3] >= 16) {
-          seenColors.add((data[o] << 16) | (data[o + 1] << 8) | data[o + 2]);
+          const color = (data[o] << 16) | (data[o + 1] << 8) | data[o + 2];
+          if (first < 0) first = color;
+          else if (color !== first) {
+            if (second < 0) second = color;
+            else if (color !== second) { varied = true; break; }
+          }
         }
       }
-      if (seenColors.size < 3) return;
+      if (!varied) return;
     }
     // Only perturb an already-painted pixel (alpha >= 16); never introduce fake alpha on blank transparent canvases.
     for (let k = 0; k < maxProbe; k++) {
@@ -361,208 +374,216 @@
     }
     return false;
   }
-  function perturb(image, canvas, x, y) {
-    if (!(image.data instanceof Uint8ClampedArray)) throw failure('This canvas pixel format is not covered by the privacy guard');
-    if (!shouldPerturbCanvas(canvas)) return false;
-    return !!perturbBuffer(image.data, width(canvas), height(canvas), image.width, image.height, x, y, 'canvas');
+
+  function installTextMetrics(win) {
+    const proto = win.TextMetrics?.prototype;
+    if (!proto) return;
+    let width;
+    const noise = (((hash(salt + ':measureText') % 7) - 3) || 1) * 0.00001;
+    for (const key of ['width', 'actualBoundingBoxRight']) {
+      const original = descriptor(proto, key)?.get;
+      if (original && overrideGetter(proto, key, function () {
+        const value = apply(original, this, noArgs);
+        return typeof value === 'number' ? value + noise : value;
+      }) && key === 'width') width = descriptor(proto, key).get;
+    }
+    return width;
   }
-  function cloneWithNoise(canvas) {
-    const w = width(canvas), h = height(canvas);
-    if (w * h > 4194304) throw failure('Canvas privacy export exceeds its memory budget');
-    const image = apply(getImageData, canvases.get(canvas), [0, 0, w, h]);
-    if (!perturb(image, canvas, 0, 0)) return canvas;
-    const clone = createCanvas('canvas'); clone.width = w; clone.height = h;
-    const context = apply(getContext, clone, ['2d']);
-    if (!context) throw failure('Canvas privacy export unavailable');
-    apply(putImageData, context, [image, 0, 0]);
-    return clone;
+
+  // Keep photo tracking on the document that owns the file picker. Borrowed child
+  // methods must consult the same canvas map when called with a parent receiver.
+  function installCanvas(win) {
+    const main = win === g, canvasProto = win.HTMLCanvasElement?.prototype;
+    const proto = win.CanvasRenderingContext2D?.prototype;
+    const read = proto?.getImageData, put = proto?.putImageData, context = canvasProto?.getContext;
+    if (!read || (main && (!canvasProto || !put || !createCanvas || !widthGetter || !heightGetter))) return 'unsupported';
+    const Clamped = win.Uint8ClampedArray;
+    function guardedContext() {
+      if (!arguments.length) return apply(context, this, arguments);
+      width(this);
+      const kind = arguments[0] = domString(arguments[0]);
+      const result = apply(context, this, arguments);
+      if (result && kind === '2d') {
+        canvases.set(this, result);
+        photoCanvases?.track(result);
+      }
+      return result;
+    }
+    function perturb(image, canvas, w, h, x, y) {
+      if (!(image.data instanceof Clamped || image.data instanceof Uint8ClampedArray)) {
+        if (main) throw failure('This canvas pixel format is not covered by the privacy guard');
+        return false;
+      }
+      if ((main || canvases.has(canvas)) && !shouldPerturbCanvas(canvas, w, h)) return false;
+      return perturbBuffer(image.data, w, h, image.width, image.height, x, y, 'canvas');
+    }
+    function guardedImageData() {
+      const canvas = main ? canvasOf(this) : this.canvas;
+      if (arguments.length < 4) return apply(read, this, arguments);
+      // Coerce once before native dispatch, including the optional fifth settings argument unchanged.
+      for (let i = 0; i < 4; i++) arguments[i] = (+arguments[i]) | 0;
+      const image = apply(read, this, arguments);
+      if (!canvas || photoCanvases?.imageOnly(canvas)) return image;
+      const w = main ? width(canvas) : canvas.width, h = main ? height(canvas) : canvas.height;
+      perturb(image, canvas, w, h, arguments[0] + Math.min(0, arguments[2]), arguments[1] + Math.min(0, arguments[3]));
+      return image;
+    }
+    function exportCanvas(canvas, encode, args, typeIndex) {
+      const ctx = canvases.get(canvas);
+      if (!ctx) return apply(encode, canvas, args);
+      if (args[typeIndex] !== undefined) args[typeIndex] = domString(args[typeIndex]);
+      const w = width(canvas), h = height(canvas);
+      if (w && h && w * h <= 4194304 && !photoCanvases?.imageOnly(canvas) && shouldPerturbCanvas(canvas, w, h)) {
+        const image = apply(read, ctx, [0, 0, w, h]);
+        if (perturb(image, canvas, w, h, 0, 0)) {
+          const clone = createCanvas('canvas');
+          clone.width = w; clone.height = h;
+          const target = apply(context, clone, ['2d']);
+          if (!target) throw failure('Canvas privacy export unavailable');
+          apply(put, target, [image, 0, 0]);
+          return apply(encode, clone, args);
+        }
+      }
+      return apply(encode, canvas, args);
+    }
+    const url = canvasProto?.toDataURL, blob = canvasProto?.toBlob;
+    if (main && !replace(canvasProto, 'getContext', guardedContext)) return 'failed';
+    if (!replace(proto, 'getImageData', guardedImageData)) return 'failed';
+    if (url) replace(canvasProto, 'toDataURL', function () {
+      return exportCanvas(this, url, arguments, 0);
+    });
+    if (blob) replace(canvasProto, 'toBlob', function (callback) {
+      if (main) guardedBlobHits++;
+      return typeof callback === 'function' ? exportCanvas(this, blob, arguments, 1) : apply(blob, this, arguments);
+    });
+    if (main) {
+      if (!url || !blob || url === canvasProto.toDataURL || blob === canvasProto.toBlob) return 'failed';
+      photoCanvases = selectedPhotoCanvases();
+      installed.canvas = {guardedImageData: proto.getImageData, guardedURL: canvasProto.toDataURL, guardedBlob: canvasProto.toBlob};
+    }
+    try {
+      const widthGetter = installTextMetrics(win);
+      if (main) installed.measureText = widthGetter;
+    } catch (_) {}
+    return 'installed';
+  }
+
+  function installOffscreenCanvas(win) {
+    const Off = win.OffscreenCanvas, OffCtx = win.OffscreenCanvasRenderingContext2D;
+    if (!Off || !OffCtx || !Off.prototype.getContext || !OffCtx.prototype.getImageData) return 'unsupported';
+    const offGetCtx = Off.prototype.getContext, offGetImg = OffCtx.prototype.getImageData, offPutImg = OffCtx.prototype.putImageData;
+    const offConvert = Off.prototype.convertToBlob;
+    const offMap = new WeakMap();
+    function guardedOffCtx() {
+      const res = apply(offGetCtx, this, arguments);
+      if (res && arguments[0] === '2d') offMap.set(this, res);
+      return res;
+    }
+    function guardedOffImg() {
+      if (arguments.length < 4) return apply(offGetImg, this, arguments);
+      for (let i = 0; i < 4; i++) arguments[i] = (+arguments[i]) | 0;
+      const res = apply(offGetImg, this, arguments), c = this.canvas;
+      if (res && res.data && c && res.data instanceof Uint8ClampedArray) {
+        perturbBuffer(res.data, c.width, c.height, res.width, res.height, arguments[0], arguments[1], 'offscreen');
+      }
+      return res;
+    }
+    function guardedOffBlob() {
+      const ctx = offMap.get(this);
+      if (!ctx || !this.width || !this.height || this.width * this.height > 4194304) return apply(offConvert, this, arguments);
+      try {
+        const img = apply(offGetImg, ctx, [0, 0, this.width, this.height]);
+        if (!(img.data instanceof Uint8ClampedArray) ||
+            !perturbBuffer(img.data, this.width, this.height, img.width, img.height, 0, 0, 'offscreen')) {
+          return apply(offConvert, this, arguments);
+        }
+        const clone = new Off(this.width, this.height);
+        const c2 = apply(offGetCtx, clone, ['2d']);
+        if (c2) { apply(offPutImg, c2, [img, 0, 0]); return apply(offConvert, clone, arguments); }
+      } catch (_) {}
+      return apply(offConvert, this, arguments);
+    }
+    const offOk = replace(Off.prototype, 'getContext', guardedOffCtx)
+        && replace(OffCtx.prototype, 'getImageData', guardedOffImg)
+        && replace(Off.prototype, 'convertToBlob', guardedOffBlob);
+    return offOk ? 'installed' : 'failed';
   }
 
   if (policy.canvas) {
+    try { statuses.canvas = installCanvas(g); } catch (_) { statuses.canvas = 'failed'; }
     try {
-      if (!Canvas || !Context || !getImageData || !putImageData || !createCanvas || !widthGetter || !heightGetter) statuses.canvas = 'unsupported';
-      else {
-        const toDataURL = Canvas.prototype.toDataURL, toBlob = Canvas.prototype.toBlob;
-        function guardedContext() { if (!arguments.length) return apply(getContext, this, arguments); width(this); const args = Array.prototype.slice.call(arguments); args[0] = domString(args[0]); const result = apply(getContext, this, args); if (result && args[0] === '2d') { canvases.set(this, result); photoCanvases?.track(result); } return result; }
-        function guardedImageData() {
-          const canvas = canvasOf(this);
-          if (arguments.length < 4) return apply(getImageData, this, arguments);
-          const args = Array.prototype.slice.call(arguments); for (let i = 0; i < 4; i++) args[i] = (+args[i]) | 0;
-          const result = apply(getImageData, this, args), w = args[2], h = args[3];
-          const x = args[0] + Math.min(0, w), y = args[1] + Math.min(0, h);
-          if (!photoCanvases?.imageOnly(canvas)) perturb(result, canvas, x, y); return result;
-        }
-        function tracked(canvas) { return canvases.has(canvas); }
-        function exportArguments(args, typeIndex) { const result = Array.prototype.slice.call(args); if (result.length > typeIndex && result[typeIndex] !== undefined) result[typeIndex] = domString(result[typeIndex]); return result; }
-        function guardedURL() {
-          if (!tracked(this)) return apply(toDataURL, this, arguments);
-          const args = exportArguments(arguments, 0);
-          const w = width(this), h = height(this);
-          if (!w || !h || w * h > 4194304) return apply(toDataURL, this, args);
-          if (photoCanvases?.imageOnly(this) || !shouldPerturbCanvas(this)) return apply(toDataURL, this, args);
-          return apply(toDataURL, cloneWithNoise(this), args);
-        }
-        function guardedBlob(callback) {
-          guardedBlobHits++;
-          if (typeof callback !== 'function' || !tracked(this)) return apply(toBlob, this, arguments);
-          const args = exportArguments(arguments, 1);
-          const w = width(this), h = height(this);
-          if (!w || !h || w * h > 4194304) return apply(toBlob, this, args);
-          if (photoCanvases?.imageOnly(this) || !shouldPerturbCanvas(this)) return apply(toBlob, this, args);
-          return apply(toBlob, cloneWithNoise(this), args);
-        }
-        const ok = replace(Canvas.prototype, 'getContext', guardedContext) && replace(Context.prototype, 'getImageData', guardedImageData) &&
-          replace(Canvas.prototype, 'toDataURL', guardedURL) && replace(Canvas.prototype, 'toBlob', guardedBlob);
-        if (ok) {
-          photoCanvases = selectedPhotoCanvases();
-          // Deterministic sub-pixel micro-perturbation on TextMetrics prototype getters (zero Proxy, passes native brand checks).
-          try {
-            const TMProto = g.TextMetrics && g.TextMetrics.prototype;
-            if (TMProto) {
-              const textNoise = (((hash(salt + ':measureText') % 7) - 3) || 1) * 0.00001;
-              const wDesc = descriptor(TMProto, 'width');
-              const rDesc = descriptor(TMProto, 'actualBoundingBoxRight');
-              if (wDesc && typeof wDesc.get === 'function' && wDesc.configurable !== false) {
-                const origW = wDesc.get;
-                const wrappedW = makeNativeGetter('width', function () {
-                  const val = apply(origW, this, []);
-                  return typeof val === 'number' ? val + textNoise : val;
-                });
-                define(TMProto, 'width', {get: wrappedW, enumerable: wDesc.enumerable, configurable: true});
-                installed.measureText = wrappedW;
-              }
-              if (rDesc && typeof rDesc.get === 'function' && rDesc.configurable !== false) {
-                const origR = rDesc.get;
-                const wrappedR = makeNativeGetter('actualBoundingBoxRight', function () {
-                  const val = apply(origR, this, []);
-                  return typeof val === 'number' ? val + textNoise : val;
-                });
-                define(TMProto, 'actualBoundingBoxRight', {get: wrappedR, enumerable: rDesc.enumerable, configurable: true});
-              }
-            }
-          } catch (_) {}
-        }
-        installed.canvas = {
-          guardedImageData: Context.prototype.getImageData,
-          guardedURL: Canvas.prototype.toDataURL,
-          guardedBlob: Canvas.prototype.toBlob,
-          guardedContext: Canvas.prototype.getContext
-        };
-        statuses.canvas = ok ? 'installed' : 'failed';
-      }
-    } catch (_) { statuses.canvas = 'failed'; }
-
-    // OffscreenCanvas 2D readback & convertToBlob protection
-    try {
-      const Off = g.OffscreenCanvas, OffCtx = g.OffscreenCanvasRenderingContext2D;
-      if (Off && OffCtx && Off.prototype.getContext && OffCtx.prototype.getImageData && Off.prototype.convertToBlob) {
-        const offGetCtx = Off.prototype.getContext, offGetImg = OffCtx.prototype.getImageData, offPutImg = OffCtx.prototype.putImageData;
-        const offConvert = Off.prototype.convertToBlob;
-        const offMap = new WeakMap();
-        function guardedOffCtx() {
-          const res = apply(offGetCtx, this, arguments);
-          if (res && arguments[0] === '2d') offMap.set(this, res);
-          return res;
-        }
-        function guardedOffImg() {
-          const res = apply(offGetImg, this, arguments);
-          if (res && res.data && arguments.length >= 4) {
-            const c = this.canvas;
-            perturbBuffer(res.data, c.width, c.height, res.width, res.height, (+arguments[0]) | 0, (+arguments[1]) | 0, 'offscreen');
-          }
-          return res;
-        }
-        function guardedOffBlob() {
-          const ctx = offMap.get(this);
-          if (!ctx || !this.width || !this.height || this.width * this.height > 4194304) return apply(offConvert, this, arguments);
-          try {
-            const img = apply(offGetImg, ctx, [0, 0, this.width, this.height]);
-            perturbBuffer(img.data, this.width, this.height, img.width, img.height, 0, 0, 'offscreen');
-            const clone = new Off(this.width, this.height);
-            const c2 = apply(offGetCtx, clone, ['2d']);
-            if (c2) { apply(offPutImg, c2, [img, 0, 0]); return apply(offConvert, clone, arguments); }
-          } catch (_) {}
-          return apply(offConvert, this, arguments);
-        }
-        const offOk = replace(Off.prototype, 'getContext', guardedOffCtx)
-            && replace(OffCtx.prototype, 'getImageData', guardedOffImg)
-            && replace(Off.prototype, 'convertToBlob', guardedOffBlob);
-        installed.offscreenCanvas = {
-          guardedOffCtx: Off.prototype.getContext,
-          guardedOffImg: OffCtx.prototype.getImageData,
-          guardedOffBlob: Off.prototype.convertToBlob
-        };
-        statuses.offscreenCanvas = offOk ? 'installed' : 'failed';
-      } else statuses.offscreenCanvas = 'unsupported';
+      statuses.offscreenCanvas = installOffscreenCanvas(g);
+      installed.offscreenCanvas = statuses.offscreenCanvas === 'installed';
     } catch (_) { statuses.offscreenCanvas = 'failed'; }
   } else {
-    statuses.canvas = 'not-requested';
-    statuses.offscreenCanvas = 'not-requested';
+    statuses.canvas = statuses.offscreenCanvas = 'not-requested';
   }
 
-  // WebGL protection: realistic seed-bound ANGLE profile (or legacy hide) + deterministic readPixels micro-perturbation.
   const webglMode = policy.webglMode || (policy.webgl ? 'realistic' : 'off');
-  if (webglMode !== 'off') {
-    try {
-      const realistic = webglMode === 'realistic' && !!policy.webglVendor && !!policy.webglRenderer;
-      let count = 0; installed.webgl = [];
-      for (const WebGL of [g.WebGLRenderingContext, g.WebGL2RenderingContext]) {
-        if (!WebGL) continue;
-        const p = WebGL.prototype, extension = p.getExtension, parameter = p.getParameter, supported = p.getSupportedExtensions, readPixels = p.readPixels;
-        function guardedExtension(name) {
-          const key = domString(name);
-          if (!realistic && key.toLowerCase() === 'webgl_debug_renderer_info') {
-            apply(extension, this, ['__privacy_receiver_check__']);
-            return null;
-          }
-          return apply(extension, this, [key]);
+  function installWebGl(win, guards) {
+    if (webglMode === 'off') return 'not-requested';
+    const realistic = webglMode === 'realistic' && !!policy.webglVendor && !!policy.webglRenderer;
+    const desktop = realistic && policy.desktop;
+    const visible = name => name.toLowerCase() !== 'webgl_debug_renderer_info';
+    const call = Function.prototype.call.bind(Function.prototype.call);
+    const IntPair = win.Int32Array, Bytes = win.Uint8Array;
+    for (const WebGL of [win.WebGLRenderingContext, win.WebGL2RenderingContext]) {
+      if (!WebGL?.prototype) continue;
+      const p = WebGL.prototype, extension = p.getExtension, parameter = p.getParameter;
+      const supported = p.getSupportedExtensions, readPixels = p.readPixels;
+      function guardedExtension(name) {
+        const key = domString(name);
+        if (!realistic && !visible(key)) {
+          if (guards) call(extension, this, '__privacy_receiver_check__');
+          return null;
         }
-        function guardedParameter(name) {
-          const key = (+name) >>> 0;
-          const result = apply(parameter, this, [key]);
-          if (key === 37445) return realistic ? policy.webglVendor : null;
-          if (key === 37446) return realistic ? policy.webglRenderer : null;
-          if (realistic && policy.desktop) {
-            if ((key === 3379 || key === 34076 || key === 34024) && typeof result === 'number' && result < 16384) return 16384;
-            if (key === 34930 && typeof result === 'number' && result < 16) return 16;
-            if (key === 35661 && typeof result === 'number' && result < 32) return 32;
-            if (key === 34921 && typeof result === 'number' && result < 16) return 16;
-            if (key === 3386 && result && typeof result.length === 'number' && result.length >= 2 && (result[0] < 16384 || result[1] < 16384)) {
-              return new Int32Array([16384, 16384]);
-            }
-          }
-          return result;
-        }
-        function guardedExtensions() {
-          const result = apply(supported, this, arguments);
-          if (realistic) return result;
-          return result && result.filter(name => name.toLowerCase() !== 'webgl_debug_renderer_info');
-        }
-        function guardedReadPixels(x, y, w, h, format, type, pixels) {
-          const result = apply(readPixels, this, arguments);
-          if (pixels instanceof Uint8Array && w > 0 && h > 0 && pixels.length >= 4) {
-            perturbBuffer(pixels, w, h, w, h, 0, 0, 'webgl');
-          }
-          return result;
-        }
-        let ok = replace(p, 'getExtension', guardedExtension)
-            && replace(p, 'getParameter', guardedParameter)
-            && replace(p, 'getSupportedExtensions', guardedExtensions);
-        if (ok && typeof readPixels === 'function') ok = replace(p, 'readPixels', guardedReadPixels);
-        if (!ok) throw failure('WebGL guard unavailable');
-        installed.webgl.push({
-          p,
-          guardedExtension: p.getExtension,
-          guardedParameter: p.getParameter,
-          guardedExtensions: p.getSupportedExtensions,
-          guardedReadPixels: p.readPixels,
-          realistic
-        });
-        count++;
+        return call(extension, this, key);
       }
-      statuses.webgl = count ? 'installed' : 'unsupported';
-    } catch (_) { statuses.webgl = 'failed'; }
-  } else statuses.webgl = 'not-requested';
+      function guardedParameter(name) {
+        const key = (+name) >>> 0;
+        const result = call(parameter, this, key);
+        if (key === 37445) return realistic ? policy.webglVendor : null;
+        if (key === 37446) return realistic ? policy.webglRenderer : null;
+        if (!desktop) return result;
+        if (typeof result === 'number') {
+          if ((key === 3379 || key === 34076 || key === 34024) && result < 16384) return 16384;
+          if ((key === 34930 || key === 34921) && result < 16) return 16;
+          if (key === 35661 && result < 32) return 32;
+        } else if (key === 3386 && result && result.length >= 2 && (result[0] < 16384 || result[1] < 16384)) {
+          // Never share mutable return values with a subsequent call.
+          const size = new IntPair(2);
+          size[0] = size[1] = 16384;
+          return size;
+        }
+        return result;
+      }
+      function guardedExtensions() {
+        const result = apply(supported, this, arguments);
+        return realistic || !result ? result : result.filter(visible);
+      }
+      function guardedReadPixels(x, y, w, h, format, type, pixels) {
+        const result = apply(readPixels, this, arguments);
+        if ((pixels instanceof Bytes || pixels instanceof Uint8Array) && w > 0 && h > 0 && pixels.length >= 4) {
+          perturbBuffer(pixels, w, h, w, h, 0, 0, 'webgl');
+        }
+        return result;
+      }
+      const extOk = replace(p, 'getExtension', guardedExtension);
+      const paramOk = replace(p, 'getParameter', guardedParameter);
+      const listOk = (!guards && realistic) || replace(p, 'getSupportedExtensions', guardedExtensions);
+      const readOk = typeof readPixels !== 'function' || replace(p, 'readPixels', guardedReadPixels);
+      if (guards) {
+        if (!extOk || !paramOk || !listOk || !readOk) return 'failed';
+        guards.push({p, realistic, guardedExtension: p.getExtension, guardedParameter: p.getParameter,
+          guardedExtensions: p.getSupportedExtensions});
+      }
+    }
+    return guards?.length ? 'installed' : 'unsupported';
+  }
+  try {
+    if (webglMode !== 'off') installed.webgl = [];
+    statuses.webgl = installWebGl(g, installed.webgl);
+  } catch (_) { statuses.webgl = 'failed'; }
 
   // All accessible frames share the same salt and backing-store bookkeeping.
   const perturbedBuffers = new WeakMap();
@@ -576,7 +597,7 @@
     const Audio = win.AudioBuffer, proto = Audio && Audio.prototype;
     const nativeCopy = proto && proto.copyFromChannel, nativeChannelData = proto && proto.getChannelData;
     const audioLength = proto && descriptor(proto, 'length');
-    const lengthOf = buffer => audioLength && audioLength.get ? apply(audioLength.get, buffer, []) : buffer.length;
+    const lengthOf = buffer => audioLength && audioLength.get ? apply(audioLength.get, buffer, noArgs) : buffer.length;
     const guards = [];
     function guard(target, name, fn) {
       if (!replace(target, name, fn)) throw new TypeError(name);
@@ -584,7 +605,7 @@
     }
     if (nativeCopy && nativeChannelData) {
       guard(proto, 'copyFromChannel', function (destination, channel, start) {
-        if (arguments.length < 2 || !typedName || apply(typedName.get, destination, []) !== 'Float32Array') {
+        if (arguments.length < 2 || !typedName || apply(typedName.get, destination, noArgs) !== 'Float32Array') {
           return apply(nativeCopy, this, arguments);
         }
         const total = lengthOf(this), selected = (+channel) | 0, offset = start === undefined ? 0 : (+start) >>> 0;
@@ -622,7 +643,7 @@
         if (typeof original !== 'function') continue;
         guard(analyser, name, function (array) {
           const result = apply(original, this, arguments);
-          if (array && array.length && apply(typedName.get, array, []) === (delta ? 'Float32Array' : 'Uint8Array')) {
+          if (array && array.length && apply(typedName.get, array, noArgs) === (delta ? 'Float32Array' : 'Uint8Array')) {
             const h = hash(salt + ':analyser:' + tag + ':' + array.length), i = h % array.length;
             if (delta && Number.isFinite(array[i])) array[i] += (h & 1) ? delta : -delta;
             else if (!delta && array[i] > 0) array[i] ^= 1;
@@ -644,23 +665,33 @@
   function installClientRects(win) {
     if (!policy.clientRects || !win.Element || !win.DOMRect) return null;
     const DOMRectCtor = win.DOMRect;
+    // Chromium returns fresh, mutable snapshots. Reuse these objects and the native
+    // list so indexed access, item() and iteration all retain the same identities.
+    const writable = ['x', 'y', 'width', 'height'].every(key => descriptor(DOMRectCtor.prototype, key)?.set);
+    const RectList = win.DOMRectList;
     function shiftRect(r) {
       if (!r || typeof r.x !== 'number') return r;
       // Preserve collapsed/hidden 0x0 rects so React/Radix/FloatingUI visibility checks stay exact.
       if (r.width === 0 && r.height === 0) return r;
+      if (writable && r instanceof DOMRectCtor) {
+        r.x += rectNoiseX; r.y += rectNoiseY;
+        r.width += rectNoiseX; r.height += rectNoiseY;
+        return r;
+      }
       if (typeof DOMRectCtor === 'function') {
         try { return new DOMRectCtor(r.x + rectNoiseX, r.y + rectNoiseY, r.width + rectNoiseX, r.height + rectNoiseY); } catch (_) {}
       }
       return r;
     }
-    const shiftedLists = new WeakMap();
+    let shiftedLists;
+    const indexKey = /^\d+$/;
     const sharedRectItem = maskNative(function item(idx) {
       const arr = shiftedLists.get(this);
       return arr ? (arr[idx >>> 0] || null) : null;
     }, 'item', 1);
     const sharedRectIter = function () {
       const arr = shiftedLists.get(this);
-      return (arr || [])[Symbol.iterator]();
+      return (arr || noArgs)[Symbol.iterator]();
     };
     const rectListHandler = {
       get(target, prop, receiver) {
@@ -669,7 +700,7 @@
           if (prop === 'length') return shifted.length;
           if (prop === 'item') return sharedRectItem;
           if (prop === Symbol.iterator) return sharedRectIter;
-          if (typeof prop === 'string' && prop.length > 0 && prop.charCodeAt(0) >= 48 && prop.charCodeAt(0) <= 57 && /^\d+$/.test(prop)) {
+          if (typeof prop === 'string' && prop.length > 0 && prop.charCodeAt(0) >= 48 && prop.charCodeAt(0) <= 57 && indexKey.test(prop)) {
             return shifted[Number(prop)];
           }
         }
@@ -679,10 +710,16 @@
     };
     function shiftRectList(list) {
       if (!list || typeof list.length !== 'number' || list.length === 0) return list;
-      const shifted = new Array(list.length);
-      for (let i = 0; i < list.length; i++) shifted[i] = shiftRect(list[i]);
+      const length = list.length;
+      if (writable && RectList && list instanceof RectList) {
+        for (let i = 0; i < length; i++) shiftRect(list[i]);
+        return list;
+      }
+      const shifted = new Array(length);
+      for (let i = 0; i < length; i++) shifted[i] = shiftRect(list[i]);
       try {
         const proxy = new Proxy(list, rectListHandler);
+        if (!shiftedLists) shiftedLists = new WeakMap();
         shiftedLists.set(proxy, shifted);
         return proxy;
       } catch (_) { return list; }
@@ -705,18 +742,6 @@
     installed.clientRects = installClientRects(g);
     statuses.clientRects = !policy.clientRects ? 'not-requested' : installed.clientRects ? 'installed' : 'unsupported';
   } catch (_) { statuses.clientRects = 'failed'; }
-
-  // Helper to cleanly override prototype getters with non-constructible native-code toString stealth.
-  function overrideGetter(proto, prop, getterImpl) {
-    if (!proto) return false;
-    try {
-      const d = descriptor(proto, prop);
-      if (d && d.configurable === false) return false;
-      const fn = makeNativeGetter(prop, getterImpl);
-      define(proto, prop, {get: fn, enumerable: d ? d.enumerable : true, configurable: true});
-      return true;
-    } catch (_) { return false; }
-  }
 
   // Build genuine desktop Chrome built-in PDF Viewer PluginArray & MimeTypeArray (eliminates 0-plugin headless signature).
   function installDesktopPlugins(targetWin) {
@@ -824,137 +849,105 @@
     } catch (_) {}
   }
 
-  // Coherent navigator.deviceMemory matching the environment's selected device profile.
-  if (typeof policy.deviceMemory === 'number' && policy.deviceMemory > 0 && g.Navigator && g.Navigator.prototype) {
-    const memVal = policy.deviceMemory;
-    overrideGetter(g.Navigator.prototype, 'deviceMemory', function () { return memVal; });
-  }
-  if (g.Navigator && g.Navigator.prototype) {
-    if (policy.doNotTrackMode === 'on') {
-      overrideGetter(g.Navigator.prototype, 'doNotTrack', function getDoNotTrack() { return '1'; });
-    } else if (policy.doNotTrackMode === 'off') {
-      overrideGetter(g.Navigator.prototype, 'doNotTrack', function getDoNotTrack() { return null; });
-    }
+  function installNetworkInfo(win, includeType) {
+    const proto = win.NetworkInformation?.prototype;
+    if (!proto) return;
+    overrideGetter(proto, 'effectiveType', () => '4g');
+    overrideGetter(proto, 'rtt', () => 50);
+    overrideGetter(proto, 'downlink', () => 10);
+    overrideGetter(proto, 'saveData', () => false);
+    if (includeType && descriptor(proto, 'type')) overrideGetter(proto, 'type', () => 'ethernet');
   }
 
-  // Desktop mode suppresses Android hardware touch digitizer leakage (maxTouchPoints=0, ontouchstart) and restores Chrome PDF plugins.
-  if (policy.desktop && g.Navigator && g.Navigator.prototype) {
-    overrideGetter(g.Navigator.prototype, 'maxTouchPoints', function () { return 0; });
-    installDesktopPlugins(g);
-    suppressDesktopTouchHandlers(g);
+  function installBattery(win, proto) {
+    if (typeof proto.getBattery !== 'function') return;
+    const battery = Object.freeze({
+      charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1,
+      onchargingchange: null, onchargingtimechange: null, ondischargingtimechange: null, onlevelchange: null,
+      addEventListener: makeNativeMethod('addEventListener', 2, function () {}),
+      removeEventListener: makeNativeMethod('removeEventListener', 2, function () {}),
+      dispatchEvent: makeNativeMethod('dispatchEvent', 1, function () { return false; })
+    });
+    const PromiseCtor = win.Promise || Promise;
+    replace(proto, 'getBattery', () => PromiseCtor.resolve(battery));
   }
 
-  // Ensure navigator.webdriver is strictly false and navigator.platform matches the active desktop/mobile profile.
-  if (g.Navigator && g.Navigator.prototype) {
-    overrideGetter(g.Navigator.prototype, 'webdriver', function getWebdriver() { return false; });
-    if (policy.jsPlatform) {
-      const jp = String(policy.jsPlatform);
-      overrideGetter(g.Navigator.prototype, 'platform', function getPlatform() { return jp; });
-    }
-  }
-
-  // Reusable constant native getters for MediaQueryList.matches overrides (zero per-call allocation).
-  const forcedMatchTrueGetter = makeNativeGetter('matches', function () { return true; });
-  const forcedMatchFalseGetter = makeNativeGetter('matches', function () { return false; });
-
-  // Coherent desktop screen geometry, landscape orientation, outer window dimensions, and pointer/hover media queries.
-  if (policy.desktop) {
+  function installScreen(win) {
     const sw = typeof policy.screenWidth === 'number' && policy.screenWidth >= 1024 ? policy.screenWidth : 1920;
     const sh = typeof policy.screenHeight === 'number' && policy.screenHeight >= 600 ? policy.screenHeight : 1080;
     const availH = Math.max(480, sh - 40);
-    if (g.Screen && g.Screen.prototype) {
-      overrideGetter(g.Screen.prototype, 'width', function getWidth() { return sw; });
-      overrideGetter(g.Screen.prototype, 'height', function getHeight() { return sh; });
-      overrideGetter(g.Screen.prototype, 'availWidth', function getAvailWidth() { return sw; });
-      overrideGetter(g.Screen.prototype, 'availHeight', function getAvailHeight() { return availH; });
-      overrideGetter(g.Screen.prototype, 'availLeft', function getAvailLeft() { return 0; });
-      overrideGetter(g.Screen.prototype, 'availTop', function getAvailTop() { return 0; });
-      overrideGetter(g.Screen.prototype, 'colorDepth', function getColorDepth() { return 24; });
-      overrideGetter(g.Screen.prototype, 'pixelDepth', function getPixelDepth() { return 24; });
-    }
-    if (g.ScreenOrientation && g.ScreenOrientation.prototype) {
-      overrideGetter(g.ScreenOrientation.prototype, 'type', function getType() { return 'landscape-primary'; });
-      overrideGetter(g.ScreenOrientation.prototype, 'angle', function getAngle() { return 0; });
-    }
-    try {
-      const dprVal = typeof policy.dpr === 'number' && policy.dpr > 0 ? policy.dpr : 1;
-      overrideGetter(g, 'devicePixelRatio', function getDevicePixelRatio() { return dprVal; });
-      const origInnerW = descriptor(g, 'innerWidth')?.get;
-      const origInnerH = descriptor(g, 'innerHeight')?.get;
-      overrideGetter(g, 'outerWidth', function getOuterWidth() {
-        const iw = origInnerW ? apply(origInnerW, g, []) : 1280;
-        return Math.min(sw, Math.max(iw || 1280, (iw || 1280) + 16));
-      });
-      overrideGetter(g, 'outerHeight', function getOuterHeight() {
-        const ih = origInnerH ? apply(origInnerH, g, []) : 800;
-        return Math.min(availH, Math.max(ih || 800, (ih || 800) + 88));
-      });
-    } catch (_) {}
+    const screen = win.Screen?.prototype, orientation = win.ScreenOrientation?.prototype;
+    overrideGetter(screen, 'width', () => sw);
+    overrideGetter(screen, 'height', () => sh);
+    overrideGetter(screen, 'availWidth', () => sw);
+    overrideGetter(screen, 'availHeight', () => availH);
+    overrideGetter(screen, 'availLeft', () => 0);
+    overrideGetter(screen, 'availTop', () => 0);
+    overrideGetter(screen, 'colorDepth', () => 24);
+    overrideGetter(screen, 'pixelDepth', () => 24);
+    overrideGetter(orientation, 'type', () => 'landscape-primary');
+    overrideGetter(orientation, 'angle', () => 0);
+    const dpr = typeof policy.dpr === 'number' && policy.dpr > 0 ? policy.dpr : 1;
+    overrideGetter(win, 'devicePixelRatio', () => dpr);
+    if (win !== g) return;
+    const innerW = descriptor(win, 'innerWidth')?.get, innerH = descriptor(win, 'innerHeight')?.get;
+    overrideGetter(win, 'outerWidth', () => Math.min(sw, ((innerW && apply(innerW, win, noArgs)) || 1280) + 16));
+    overrideGetter(win, 'outerHeight', () => Math.min(availH, ((innerH && apply(innerH, win, noArgs)) || 800) + 88));
+  }
 
-    // Intercept exact pointer/hover CSS media queries so desktop profiles report fine mouse + hover instead of Android coarse touch.
-    if (typeof g.matchMedia === 'function') {
-      try {
-        const origMatchMedia = g.matchMedia;
-        const desktopQueryOverrides = {
-          '(pointer:fine)': true,
-          '(any-pointer:fine)': true,
-          '(pointer:coarse)': false,
-          '(any-pointer:coarse)': false,
-          '(pointer:none)': false,
-          '(any-pointer:none)': false,
-          '(hover:hover)': true,
-          '(any-hover:hover)': true,
-          '(hover:none)': false,
-          '(any-hover:none)': false
-        };
-        function guardedMatchMedia(query) {
-          const mql = apply(origMatchMedia, this, arguments);
-          if (!mql || typeof query !== 'string') return mql;
-          const norm = query.toLowerCase().replace(/\s+/g, '');
-          if (Object.prototype.hasOwnProperty.call(desktopQueryOverrides, norm)) {
-            const forced = desktopQueryOverrides[norm];
-            try {
-              define(mql, 'matches', {get: forced ? forcedMatchTrueGetter : forcedMatchFalseGetter, enumerable: true, configurable: true});
-            } catch (_) {}
-          }
-          return mql;
-        }
-        replace(g, 'matchMedia', guardedMatchMedia);
-      } catch (_) {}
-    }
+  const mediaOverrides = policy.desktop && {
+    __proto__: null,
+    '(pointer:fine)': true, '(any-pointer:fine)': true,
+    '(pointer:coarse)': false, '(any-pointer:coarse)': false,
+    '(pointer:none)': false, '(any-pointer:none)': false,
+    '(hover:hover)': true, '(any-hover:hover)': true,
+    '(hover:none)': false, '(any-hover:none)': false
+  };
+  function installMatchMedia(win) {
+    const original = win.matchMedia;
+    if (typeof original !== 'function') return;
+    const positive = {get: makeNativeGetter('matches', () => true), enumerable: true, configurable: true};
+    const negative = {get: makeNativeGetter('matches', () => false), enumerable: true, configurable: true};
+    const whitespace = /\s+/g, relevant = /pointer|hover/i;
+    replace(win, 'matchMedia', function (query) {
+      const mql = apply(original, this, arguments);
+      if (!mql || typeof query !== 'string' || !relevant.test(query)) return mql;
+      const forced = mediaOverrides[query.toLowerCase().replace(whitespace, '')];
+      if (forced !== undefined) {
+        try { define(mql, 'matches', forced ? positive : negative); } catch (_) {}
+      }
+      return mql;
+    });
+  }
 
-    // Coherent desktop AC-power BatteryManager (prevents mobile battery level & discharging state leakage).
-    if (g.Navigator && g.Navigator.prototype && typeof g.Navigator.prototype.getBattery === 'function') {
-      try {
-        const fakeBattery = Object.freeze({
-          charging: true,
-          chargingTime: 0,
-          dischargingTime: Infinity,
-          level: 1.0,
-          onchargingchange: null,
-          onchargingtimechange: null,
-          ondischargingtimechange: null,
-          onlevelchange: null,
-          addEventListener: makeNativeMethod('addEventListener', 2, function () {}),
-          removeEventListener: makeNativeMethod('removeEventListener', 2, function () {}),
-          dispatchEvent: makeNativeMethod('dispatchEvent', 1, function () { return false; })
-        });
-        function guardedGetBattery() { return Promise.resolve(fakeBattery); }
-        replace(g.Navigator.prototype, 'getBattery', guardedGetBattery);
-      } catch (_) {}
-    }
-
-    // Coherent desktop broadband NetworkInformation (hides Android cellular/metered connection hints).
-    if (g.NetworkInformation && g.NetworkInformation.prototype) {
-      overrideGetter(g.NetworkInformation.prototype, 'effectiveType', function getEffectiveType() { return '4g'; });
-      overrideGetter(g.NetworkInformation.prototype, 'rtt', function getRtt() { return 50; });
-      overrideGetter(g.NetworkInformation.prototype, 'downlink', function getDownlink() { return 10; });
-      overrideGetter(g.NetworkInformation.prototype, 'saveData', function getSaveData() { return false; });
-      if (descriptor(g.NetworkInformation.prototype, 'type')) {
-        overrideGetter(g.NetworkInformation.prototype, 'type', function getType() { return 'ethernet'; });
+  function installWindowProfile(win) {
+    const proto = win.Navigator?.prototype;
+    if (proto) {
+      overrideGetter(proto, 'webdriver', () => false);
+      if (policy.jsPlatform) {
+        const platform = String(policy.jsPlatform);
+        overrideGetter(proto, 'platform', () => platform);
+      }
+      if (typeof policy.deviceMemory === 'number' && policy.deviceMemory > 0) {
+        overrideGetter(proto, 'deviceMemory', () => policy.deviceMemory);
+      }
+      if (policy.doNotTrackMode === 'on') overrideGetter(proto, 'doNotTrack', () => '1');
+      else if (policy.doNotTrackMode === 'off') overrideGetter(proto, 'doNotTrack', () => null);
+      if (policy.desktop) {
+        overrideGetter(proto, 'maxTouchPoints', () => 0);
+        installDesktopPlugins(win);
+        suppressDesktopTouchHandlers(win);
+        try { installBattery(win, proto); } catch (_) {}
       }
     }
-
+    if (policy.desktop) {
+      installScreen(win);
+      try { installMatchMedia(win); } catch (_) {}
+      installNetworkInfo(win, win === g);
+    }
+  }
+  installWindowProfile(g);
+  if (policy.desktop) {
     // Prevent Android Chinese/system TTS voice list from contradicting desktop OS & configured locale.
     if (g.SpeechSynthesis && g.SpeechSynthesis.prototype && typeof g.SpeechSynthesis.prototype.getVoices === 'function') {
       try {
@@ -1236,24 +1229,7 @@
     } catch (_) { return; }
 
     try {
-      // Mask child Function.prototype.toString using shared nativeNames WeakMap (non-constructible ES6 concise method).
-      if (win.Function && win.Function.prototype) {
-        const cOrigTs = win.Function.prototype.toString;
-        const cDesc = descriptor(win.Function.prototype, 'toString');
-        if (cDesc && cDesc.configurable !== false) {
-          const cStealthToString = ({
-            toString() {
-              if (typeof this === 'function' && nativeNames.has(this)) {
-                return 'function ' + nativeNames.get(this) + '() { [native code] }';
-              }
-              return apply(cOrigTs, this, arguments);
-            }
-          }).toString;
-          maskNative(cStealthToString, 'toString', 0);
-          define(win.Function.prototype, 'toString', Object.assign({}, cDesc, {value: cStealthToString}));
-        }
-      }
-
+      installToString(win);
       // WindowProxy survives navigation. Track the actual global's prototypes, not the proxy.
       const guards = {};
       if (win.document) subRealmGuards.set(win.document, guards);
@@ -1263,211 +1239,10 @@
       installIntl(win, policy, replace, maskNative);
       installWebGpu(win, policy, webglMode, replace, maskNative);
 
-      // Navigator overrides in child realm
-      const cNavProto = win.Navigator && win.Navigator.prototype;
-      if (cNavProto) {
-        overrideGetter(cNavProto, 'webdriver', function () { return false; });
-        if (policy.jsPlatform) {
-          const jp = String(policy.jsPlatform);
-          overrideGetter(cNavProto, 'platform', function () { return jp; });
-        }
-        if (typeof policy.deviceMemory === 'number' && policy.deviceMemory > 0) {
-          const dm = policy.deviceMemory;
-          overrideGetter(cNavProto, 'deviceMemory', function () { return dm; });
-        }
-        if (policy.doNotTrackMode === 'on') {
-          overrideGetter(cNavProto, 'doNotTrack', function () { return '1'; });
-        } else if (policy.doNotTrackMode === 'off') {
-          overrideGetter(cNavProto, 'doNotTrack', function () { return null; });
-        }
-        if (policy.desktop) {
-          overrideGetter(cNavProto, 'maxTouchPoints', function () { return 0; });
-          installDesktopPlugins(win);
-          suppressDesktopTouchHandlers(win);
-          if (typeof cNavProto.getBattery === 'function') {
-            const cFakeBattery = Object.freeze({
-              charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1.0,
-              onchargingchange: null, onchargingtimechange: null, ondischargingtimechange: null, onlevelchange: null,
-              addEventListener: makeNativeMethod('addEventListener', 2, function () {}),
-              removeEventListener: makeNativeMethod('removeEventListener', 2, function () {}),
-              dispatchEvent: makeNativeMethod('dispatchEvent', 1, function () { return false; })
-            });
-            replace(cNavProto, 'getBattery', function getBattery() { return win.Promise ? win.Promise.resolve(cFakeBattery) : Promise.resolve(cFakeBattery); });
-          }
-        }
-      }
-
-      // Desktop Screen, Orientation, outerWidth/Height, NetworkInformation, and matchMedia in child realm
-      if (policy.desktop) {
-        const sw = typeof policy.screenWidth === 'number' && policy.screenWidth >= 1024 ? policy.screenWidth : 1920;
-        const sh = typeof policy.screenHeight === 'number' && policy.screenHeight >= 600 ? policy.screenHeight : 1080;
-        const availH = Math.max(480, sh - 40);
-        if (win.Screen && win.Screen.prototype) {
-          overrideGetter(win.Screen.prototype, 'width', function getWidth() { return sw; });
-          overrideGetter(win.Screen.prototype, 'height', function getHeight() { return sh; });
-          overrideGetter(win.Screen.prototype, 'availWidth', function getAvailWidth() { return sw; });
-          overrideGetter(win.Screen.prototype, 'availHeight', function getAvailHeight() { return availH; });
-          overrideGetter(win.Screen.prototype, 'availLeft', function getAvailLeft() { return 0; });
-          overrideGetter(win.Screen.prototype, 'availTop', function getAvailTop() { return 0; });
-          overrideGetter(win.Screen.prototype, 'colorDepth', function getColorDepth() { return 24; });
-          overrideGetter(win.Screen.prototype, 'pixelDepth', function getPixelDepth() { return 24; });
-        }
-        if (win.ScreenOrientation && win.ScreenOrientation.prototype) {
-          overrideGetter(win.ScreenOrientation.prototype, 'type', function getType() { return 'landscape-primary'; });
-          overrideGetter(win.ScreenOrientation.prototype, 'angle', function getAngle() { return 0; });
-        }
-        try {
-          const dprVal = typeof policy.dpr === 'number' && policy.dpr > 0 ? policy.dpr : 1;
-          overrideGetter(win, 'devicePixelRatio', function getDevicePixelRatio() { return dprVal; });
-        } catch (_) {}
-        if (typeof win.matchMedia === 'function') {
-          const cOrigMM = win.matchMedia;
-          const overrides = {
-            '(pointer:fine)': true, '(any-pointer:fine)': true,
-            '(pointer:coarse)': false, '(any-pointer:coarse)': false,
-            '(pointer:none)': false, '(any-pointer:none)': false,
-            '(hover:hover)': true, '(any-hover:hover)': true,
-            '(hover:none)': false, '(any-hover:none)': false
-          };
-          replace(win, 'matchMedia', function matchMedia(query) {
-            const mql = apply(cOrigMM, this, arguments);
-            if (!mql || typeof query !== 'string') return mql;
-            const norm = query.toLowerCase().replace(/\s+/g, '');
-            if (Object.prototype.hasOwnProperty.call(overrides, norm)) {
-              const forced = overrides[norm];
-              try {
-                define(mql, 'matches', {get: forced ? forcedMatchTrueGetter : forcedMatchFalseGetter, enumerable: true, configurable: true});
-              } catch (_) {}
-            }
-            return mql;
-          });
-        }
-        if (win.NetworkInformation && win.NetworkInformation.prototype) {
-          overrideGetter(win.NetworkInformation.prototype, 'effectiveType', function getEffectiveType() { return '4g'; });
-          overrideGetter(win.NetworkInformation.prototype, 'rtt', function getRtt() { return 50; });
-          overrideGetter(win.NetworkInformation.prototype, 'downlink', function getDownlink() { return 10; });
-          overrideGetter(win.NetworkInformation.prototype, 'saveData', function getSaveData() { return false; });
-        }
-      }
-
-      // WebGL + WebGL2 realistic profile & desktop capability caps in child realm
-      if (webglMode !== 'off') {
-        const realistic = webglMode === 'realistic' && !!policy.webglVendor && !!policy.webglRenderer;
-        for (const CWebGL of [win.WebGLRenderingContext, win.WebGL2RenderingContext]) {
-          if (!CWebGL || !CWebGL.prototype) continue;
-          const cp = CWebGL.prototype, cExt = cp.getExtension, cParam = cp.getParameter, cSupp = cp.getSupportedExtensions, cRead = cp.readPixels;
-          if (typeof cExt === 'function') {
-            replace(cp, 'getExtension', function getExtension(name) {
-              const key = domString(name);
-              if (!realistic && key.toLowerCase() === 'webgl_debug_renderer_info') return null;
-              return apply(cExt, this, [key]);
-            });
-          }
-          if (typeof cParam === 'function') {
-            replace(cp, 'getParameter', function getParameter(name) {
-              const key = (+name) >>> 0;
-              const res = apply(cParam, this, [key]);
-              if (key === 37445) return realistic ? policy.webglVendor : null;
-              if (key === 37446) return realistic ? policy.webglRenderer : null;
-              if (realistic && policy.desktop) {
-                if ((key === 3379 || key === 34076 || key === 34024) && typeof res === 'number' && res < 16384) return 16384;
-                if (key === 34930 && typeof res === 'number' && res < 16) return 16;
-                if (key === 35661 && typeof res === 'number' && res < 32) return 32;
-                if (key === 34921 && typeof res === 'number' && res < 16) return 16;
-                if (key === 3386 && res && typeof res.length === 'number' && res.length >= 2 && (res[0] < 16384 || res[1] < 16384)) {
-                  return new win.Int32Array([16384, 16384]);
-                }
-              }
-              return res;
-            });
-          }
-          if (!realistic && typeof cSupp === 'function') {
-            replace(cp, 'getSupportedExtensions', function getSupportedExtensions() {
-              const res = apply(cSupp, this, arguments);
-              return res && res.filter(n => n.toLowerCase() !== 'webgl_debug_renderer_info');
-            });
-          }
-          if (typeof cRead === 'function') {
-            replace(cp, 'readPixels', function readPixels(x, y, w, h, format, type, pixels) {
-              const res = apply(cRead, this, arguments);
-              if (pixels && (pixels instanceof Uint8Array || pixels instanceof win.Uint8Array) && w > 0 && h > 0 && pixels.length >= 4) {
-                perturbBuffer(pixels, w, h, w, h, 0, 0, 'webgl');
-              }
-              return res;
-            });
-          }
-        }
-      }
-
-      // Canvas 2D getImageData, toDataURL, toBlob & TextMetrics in child realm (keeps cross-realm iframe.toDataURL.call(mainCanvas) 100% consistent)
-      if (policy.canvas && win.CanvasRenderingContext2D && win.CanvasRenderingContext2D.prototype) {
-        const cCtx = win.CanvasRenderingContext2D.prototype;
-        if (typeof cCtx.getImageData === 'function') {
-          const cGetImg = cCtx.getImageData;
-          replace(cCtx, 'getImageData', function getImageData() {
-            const res = apply(cGetImg, this, arguments);
-            if (res && res.data && arguments.length >= 4) {
-              const c = this.canvas;
-              if (c && (!canvases.has(c) || shouldPerturbCanvas(c))) {
-                perturbBuffer(res.data, c.width, c.height, res.width, res.height, (+arguments[0]) | 0, (+arguments[1]) | 0, 'canvas');
-              }
-            }
-            return res;
-          });
-        }
-        const cCanvasProto = win.HTMLCanvasElement && win.HTMLCanvasElement.prototype;
-        if (cCanvasProto) {
-          if (typeof cCanvasProto.toDataURL === 'function') {
-            const cToUrl = cCanvasProto.toDataURL;
-            replace(cCanvasProto, 'toDataURL', function toDataURL() {
-              if (canvases.has(this) && !photoCanvases?.imageOnly(this) && shouldPerturbCanvas(this)) {
-                try { return apply(cToUrl, cloneWithNoise(this), arguments); } catch (_) {}
-              }
-              return apply(cToUrl, this, arguments);
-            });
-          }
-          if (typeof cCanvasProto.toBlob === 'function') {
-            const cToBlob = cCanvasProto.toBlob;
-            replace(cCanvasProto, 'toBlob', function toBlob(cb) {
-              if (typeof cb === 'function' && canvases.has(this) && !photoCanvases?.imageOnly(this) && shouldPerturbCanvas(this)) {
-                try { return apply(cToBlob, cloneWithNoise(this), arguments); } catch (_) {}
-              }
-              return apply(cToBlob, this, arguments);
-            });
-          }
-        }
-        const cTMProto = win.TextMetrics && win.TextMetrics.prototype;
-        if (cTMProto) {
-          const textNoise = (((hash(salt + ':measureText') % 7) - 3) || 1) * 0.00001;
-          const cwDesc = descriptor(cTMProto, 'width');
-          const crDesc = descriptor(cTMProto, 'actualBoundingBoxRight');
-          if (cwDesc && typeof cwDesc.get === 'function' && cwDesc.configurable !== false) {
-            const cOrigW = cwDesc.get;
-            define(cTMProto, 'width', {
-              get: makeNativeGetter('width', function () { const v = apply(cOrigW, this, []); return typeof v === 'number' ? v + textNoise : v; }),
-              enumerable: cwDesc.enumerable, configurable: true
-            });
-          }
-          if (crDesc && typeof crDesc.get === 'function' && crDesc.configurable !== false) {
-            const cOrigR = crDesc.get;
-            define(cTMProto, 'actualBoundingBoxRight', {
-              get: makeNativeGetter('actualBoundingBoxRight', function () { const v = apply(cOrigR, this, []); return typeof v === 'number' ? v + textNoise : v; }),
-              enumerable: crDesc.enumerable, configurable: true
-            });
-          }
-        }
-      }
-
-      // WebRTC block in child realm
-      if (webrtcMode === 'block') {
-        for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
-          if (typeof win[name] !== 'function') continue;
-          const d = descriptor(win, name);
-          function cBlockedRtc() { throw new win.DOMException('Window WebRTC is disabled by this environment', 'NotAllowedError'); }
-          maskNative(cBlockedRtc, name, 0);
-          define(win, name, Object.assign({}, d, {value: cBlockedRtc}));
-        }
-      }
+      installWindowProfile(win);
+      try { installWebGl(win); } catch (_) {}
+      if (policy.canvas) try { installCanvas(win); } catch (_) {}
+      if (webrtcMode === 'block') installWebRtc(win, 'Window');
 
       // Recursive iframe hook and Worker fingerprint proxy for nested blank iframes
       installIframeHook(win);
@@ -1484,7 +1259,7 @@
       if (cwDesc && typeof cwDesc.get === 'function' && cwDesc.configurable !== false) {
         const origCw = cwDesc.get;
         const wrappedCw = makeNativeGetter('contentWindow', function () {
-          const cw = apply(origCw, this, []);
+          const cw = apply(origCw, this, noArgs);
           if (cw) patchSubRealm(cw);
           return cw;
         });
@@ -1493,7 +1268,7 @@
       if (cdDesc && typeof cdDesc.get === 'function' && cdDesc.configurable !== false) {
         const origCd = cdDesc.get;
         const wrappedCd = makeNativeGetter('contentDocument', function () {
-          const cd = apply(origCd, this, []);
+          const cd = apply(origCd, this, noArgs);
           try { if (cd && cd.defaultView) patchSubRealm(cd.defaultView); } catch (_) {}
           return cd;
         });
@@ -1513,8 +1288,6 @@
   function buildWorkerPreamble() {
     if (cachedWorkerPreamble !== null) return cachedWorkerPreamble;
     const workerCfg = {
-      seed: String(policy.seed || ''),
-      origin: origin,
       desktop: !!policy.desktop,
       jsPlatform: String(policy.jsPlatform || ''),
       osPlatform: String(policy.osPlatform || ''),
@@ -1540,205 +1313,51 @@
       webgpuDescription: String(policy.webgpuDescription || ''),
       webrtcMode: webrtcMode
     };
-    function workerBootstrap(cfg, installUaData, installIntl, installWebGpu) {
+    // Only serialize on first use. The worker gets its own native hooks and the
+    // derived salt, without the original seed or the document-only settings.
+    function workerBootstrap(policy, salt) {
       'use strict';
-      const w = globalThis;
-      const m = Symbol.for('local.pocketchat.workerFingerprint.v1');
+      const w = globalThis, m = Symbol.for('local.pocketchat.workerFingerprint.v1');
       if (w[m]) return;
-      const app = Reflect.apply, def = Object.defineProperty, desc = Object.getOwnPropertyDescriptor;
-      const nMap = new WeakMap();
-      const origTs = Function.prototype.toString;
-      function mn(fn, name, len) {
-        try { def(fn, 'name', {value: name, configurable: true}); } catch (_) {}
-        if (typeof len === 'number') { try { def(fn, 'length', {value: len, configurable: true}); } catch (_) {} }
-        nMap.set(fn, name);
-        return fn;
-      }
-      function wMethod(name, len, impl) {
-        const fn = ({ [name]() { return app(impl, this, arguments); } })[name];
-        return mn(fn, name, len);
-      }
-      function wGetter(prop, impl) {
-        const gn = 'get ' + prop;
-        const fn = ({ [gn]() { return app(impl, this, arguments); } })[gn];
-        return mn(fn, gn, 0);
-      }
-      try {
-        const wStealthTs = ({
-          toString() {
-            if (typeof this === 'function' && nMap.has(this)) return 'function ' + nMap.get(this) + '() { [native code] }';
-            return app(origTs, this, arguments);
-          }
-        }).toString;
-        mn(wStealthTs, 'toString', 0);
-        const td = desc(Function.prototype, 'toString');
-        if (td && td.configurable !== false) def(Function.prototype, 'toString', Object.assign({}, td, {value: wStealthTs}));
-      } catch (_) {}
-      function rep(target, name, fn) {
-        const d = desc(target, name);
-        if (!d || typeof d.value !== 'function') return false;
-        const wrapped = wMethod(d.value.name || name, d.value.length, fn);
-        def(target, name, Object.assign({}, d, {value: wrapped}));
-        return target[name] === wrapped;
-      }
-      function og(proto, prop, impl) {
-        if (!proto) return false;
-        try {
-          const d = desc(proto, prop);
-          if (d && d.configurable === false) return false;
-          def(proto, prop, {get: wGetter(prop, impl), enumerable: d ? d.enumerable : true, configurable: true});
-          return true;
-        } catch (_) { return false; }
-      }
-      function wHash(text) { let h = 2166136261; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return h >>> 0; }
-      const wSalt = wHash(cfg.seed + '|' + cfg.origin);
-      function wPerturb(bytes, fullW, fullH, w0, h0, ox, oy, tag) {
-        if (!(fullW > 0 && fullH > 0 && w0 > 0 && h0 > 0) || (fullW <= 4 && fullH <= 4)) return;
-        const total = fullW * fullH;
-        const h = wHash(wSalt + ':' + tag + ':' + fullW + ':' + fullH);
-        const start = h % total;
-        const step = (total > 1 && total % 997 !== 0) ? 997 : 1;
-        const maxProbe = Math.min(total, 1024);
-        for (let k = 0; k < maxProbe; k++) {
-          const index = (start + k * step) % total;
-          const px = index % fullW, py = Math.floor(index / fullW);
-          if (px < ox || px >= ox + w0 || py < oy || py >= oy + h0) continue;
-          const pos = ((py - oy) * w0 + (px - ox)) * 4;
-          if (pos + 3 < bytes.length && bytes[pos + 3] >= 16) {
-            bytes[pos + (h % 3)] ^= 1;
-            return;
-          }
-        }
-      }
+      const apply = Reflect.apply, define = Object.defineProperty, descriptor = Object.getOwnPropertyDescriptor;
+      const webglMode = policy.webglMode, noArgs = [];
+      const pixelHash = (policy.canvas || webglMode !== 'off') && createPixelHash();
+      const {installToString, maskNative, replace, overrideGetter} = createHooks();
+      installToString(w);
       const navProto = (w.WorkerNavigator && w.WorkerNavigator.prototype) || (w.navigator && Object.getPrototypeOf(w.navigator));
       if (navProto) {
-        og(navProto, 'webdriver', function getWebdriver() { return false; });
-        if (cfg.jsPlatform) og(navProto, 'platform', function getPlatform() { return cfg.jsPlatform; });
-        if (cfg.userAgent) og(navProto, 'userAgent', function getUserAgent() { return cfg.userAgent; });
-        if (cfg.hardwareConcurrency > 0) og(navProto, 'hardwareConcurrency', function getHardwareConcurrency() { return cfg.hardwareConcurrency; });
-        if (cfg.deviceMemory > 0) og(navProto, 'deviceMemory', function getDeviceMemory() { return cfg.deviceMemory; });
-        if (cfg.locale) og(navProto, 'language', function getLanguage() { return cfg.locale; });
-        if (cfg.languages && cfg.languages.length > 0) {
-          const frozenLangs = Object.freeze(cfg.languages.slice());
-          og(navProto, 'languages', function getLanguages() { return frozenLangs; });
+        overrideGetter(navProto, 'webdriver', function getWebdriver() { return false; });
+        if (policy.jsPlatform) overrideGetter(navProto, 'platform', function getPlatform() { return policy.jsPlatform; });
+        if (policy.userAgent) overrideGetter(navProto, 'userAgent', function getUserAgent() { return policy.userAgent; });
+        if (policy.hardwareConcurrency > 0) overrideGetter(navProto, 'hardwareConcurrency', function getHardwareConcurrency() { return policy.hardwareConcurrency; });
+        if (policy.deviceMemory > 0) overrideGetter(navProto, 'deviceMemory', function getDeviceMemory() { return policy.deviceMemory; });
+        if (policy.locale) overrideGetter(navProto, 'language', function getLanguage() { return policy.locale; });
+        if (policy.languages && policy.languages.length > 0) {
+          const frozenLangs = Object.freeze(policy.languages.slice());
+          overrideGetter(navProto, 'languages', function getLanguages() { return frozenLangs; });
         }
       }
-      installUaData(w, cfg, og, rep);
-      installIntl(w, cfg, rep, mn);
-      installWebGpu(w, cfg, cfg.webglMode, rep, mn);
-      if (cfg.desktop && w.NetworkInformation && w.NetworkInformation.prototype) {
-        og(w.NetworkInformation.prototype, 'effectiveType', function getEffectiveType() { return '4g'; });
-        og(w.NetworkInformation.prototype, 'rtt', function getRtt() { return 50; });
-        og(w.NetworkInformation.prototype, 'downlink', function getDownlink() { return 10; });
-        og(w.NetworkInformation.prototype, 'saveData', function getSaveData() { return false; });
+      installUaData(w, policy, overrideGetter, replace);
+      installIntl(w, policy, replace, maskNative);
+      installWebGpu(w, policy, policy.webglMode, replace, maskNative);
+      if (policy.desktop) installNetworkInfo(w, false);
+      if (policy.canvas && w.OffscreenCanvas && w.OffscreenCanvasRenderingContext2D) {
+        try { installOffscreenCanvas(w); installTextMetrics(w); } catch (_) {}
       }
-      if (cfg.canvas && w.OffscreenCanvas && w.OffscreenCanvasRenderingContext2D) {
-        try {
-          const Off = w.OffscreenCanvas, OffCtx = w.OffscreenCanvasRenderingContext2D;
-          const offGetCtx = Off.prototype.getContext, offGetImg = OffCtx.prototype.getImageData, offPutImg = OffCtx.prototype.putImageData, offConv = Off.prototype.convertToBlob;
-          const offMap = new WeakMap();
-          rep(Off.prototype, 'getContext', function getContext() {
-            const res = app(offGetCtx, this, arguments);
-            if (res && arguments[0] === '2d') offMap.set(this, res);
-            return res;
-          });
-          rep(OffCtx.prototype, 'getImageData', function getImageData() {
-            const res = app(offGetImg, this, arguments);
-            if (res && res.data && arguments.length >= 4 && this.canvas) {
-              wPerturb(res.data, this.canvas.width, this.canvas.height, res.width, res.height, (+arguments[0]) | 0, (+arguments[1]) | 0, 'offscreen');
-            }
-            return res;
-          });
-          const wTMProto = w.TextMetrics && w.TextMetrics.prototype;
-          if (wTMProto) {
-            const tNoise = (((wHash(wSalt + ':measureText') % 7) - 3) || 1) * 0.00001;
-            const wd = desc(wTMProto, 'width'), rd = desc(wTMProto, 'actualBoundingBoxRight');
-            if (wd && typeof wd.get === 'function' && wd.configurable !== false) {
-              const ow = wd.get;
-              def(wTMProto, 'width', {get: wGetter('width', function () { const v = app(ow, this, []); return typeof v === 'number' ? v + tNoise : v; }), enumerable: wd.enumerable, configurable: true});
-            }
-            if (rd && typeof rd.get === 'function' && rd.configurable !== false) {
-              const or = rd.get;
-              def(wTMProto, 'actualBoundingBoxRight', {get: wGetter('actualBoundingBoxRight', function () { const v = app(or, this, []); return typeof v === 'number' ? v + tNoise : v; }), enumerable: rd.enumerable, configurable: true});
-            }
-          }
-          if (typeof offConv === 'function') {
-            rep(Off.prototype, 'convertToBlob', function convertToBlob() {
-              const ctx = offMap.get(this);
-              if (!ctx || !this.width || !this.height || this.width * this.height > 4194304) return app(offConv, this, arguments);
-              try {
-                const img = app(offGetImg, ctx, [0, 0, this.width, this.height]);
-                wPerturb(img.data, this.width, this.height, img.width, img.height, 0, 0, 'offscreen');
-                const clone = new Off(this.width, this.height);
-                const c2 = app(offGetCtx, clone, ['2d']);
-                if (c2) { app(offPutImg, c2, [img, 0, 0]); return app(offConv, clone, arguments); }
-              } catch (_) {}
-              return app(offConv, this, arguments);
-            });
-          }
-        } catch (_) {}
-      }
-      if (cfg.webglMode !== 'off') {
-        const realistic = cfg.webglMode === 'realistic' && !!cfg.webglVendor && !!cfg.webglRenderer;
-        for (const GL of [w.WebGLRenderingContext, w.WebGL2RenderingContext]) {
-          if (!GL || !GL.prototype) continue;
-          const p = GL.prototype, oExt = p.getExtension, oParam = p.getParameter, oSupp = p.getSupportedExtensions, oRead = p.readPixels;
-          if (typeof oExt === 'function') {
-            rep(p, 'getExtension', function getExtension(name) {
-              const key = String(name);
-              if (!realistic && key.toLowerCase() === 'webgl_debug_renderer_info') return null;
-              return app(oExt, this, [key]);
-            });
-          }
-          if (typeof oParam === 'function') {
-            rep(p, 'getParameter', function getParameter(name) {
-              const key = (+name) >>> 0;
-              const res = app(oParam, this, [key]);
-              if (key === 37445) return realistic ? cfg.webglVendor : null;
-              if (key === 37446) return realistic ? cfg.webglRenderer : null;
-              if (realistic && cfg.desktop) {
-                if ((key === 3379 || key === 34076 || key === 34024) && typeof res === 'number' && res < 16384) return 16384;
-                if (key === 34930 && typeof res === 'number' && res < 16) return 16;
-                if (key === 35661 && typeof res === 'number' && res < 32) return 32;
-                if (key === 34921 && typeof res === 'number' && res < 16) return 16;
-                if (key === 3386 && res && typeof res.length === 'number' && res.length >= 2 && (res[0] < 16384 || res[1] < 16384)) {
-                  return new Int32Array([16384, 16384]);
-                }
-              }
-              return res;
-            });
-          }
-          if (!realistic && typeof oSupp === 'function') {
-            rep(p, 'getSupportedExtensions', function getSupportedExtensions() {
-              const res = app(oSupp, this, arguments);
-              return res && res.filter(n => n.toLowerCase() !== 'webgl_debug_renderer_info');
-            });
-          }
-          if (typeof oRead === 'function') {
-            rep(p, 'readPixels', function readPixels(x, y, rw, rh, format, type, pixels) {
-              const res = app(oRead, this, arguments);
-              if (pixels instanceof Uint8Array && rw > 0 && rh > 0 && pixels.length >= 4) {
-                wPerturb(pixels, rw, rh, rw, rh, 0, 0, 'webgl');
-              }
-              return res;
-            });
-          }
-        }
-      }
-      if (cfg.webrtcMode === 'block') {
-        for (const n of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
-          if (typeof w[n] !== 'function') continue;
-          const d = desc(w, n);
-          function blk() { throw new DOMException('Worker WebRTC is disabled by this environment', 'NotAllowedError'); }
-          mn(blk, n, 0);
-          try { def(w, n, Object.assign({}, d, {value: blk})); } catch (_) {}
-        }
-      }
-      try { def(w, m, {value: true, configurable: false, enumerable: false}); } catch (_) {}
+      if (webglMode !== 'off') installWebGl(w);
+      if (policy.webrtcMode === 'block') installWebRtc(w, 'Worker');
+      try { define(w, m, {value: true, configurable: false, enumerable: false}); } catch (_) {}
     }
-    const installers = [installUaData, installIntl, installWebGpu].map(fn => origFnToString.call(fn));
-    cachedWorkerPreamble = '(' + origFnToString.call(workerBootstrap) + ')('
-        + JSON.stringify(workerCfg) + ',' + installers.join(',') + ');';
+    const installers = [createHooks, installUaData, installIntl, installWebGpu];
+    if (policy.desktop) installers.push(installNetworkInfo);
+    if (policy.canvas || webglMode !== 'off') installers.push(hash, createPixelHash, perturbBuffer);
+    if (policy.canvas) installers.push(installOffscreenCanvas, installTextMetrics);
+    if (webglMode !== 'off') installers.push(domString, installWebGl);
+    if (webrtcMode === 'block') installers.push(installWebRtc);
+    const bootstrap = origFnToString.call(workerBootstrap);
+    // Function declarations are hoisted in the bootstrap scope, including for module workers.
+    const body = bootstrap.slice(0, -1) + installers.map(fn => origFnToString.call(fn)).join('\n') + '\n}';
+    cachedWorkerPreamble = '(' + body + ')(' + JSON.stringify(workerCfg) + ',' + salt + ');';
     return cachedWorkerPreamble;
   }
 
@@ -1926,23 +1545,25 @@
   }
 
   // WebRTC: 'block' disables RTCPeerConnection constructor; 'proxy' keeps media working under native DISABLE_NON_PROXIED_UDP.
-  if (webrtcMode === 'block') {
-    try {
-      installed.webrtc = []; let count = 0;
-      for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
-        if (typeof g[name] !== 'function') continue;
-        const d = descriptor(g, name);
-        function blockedPeerConnection() { throw new DOMException('Window WebRTC is disabled by this environment', 'NotAllowedError'); }
-        maskNative(blockedPeerConnection, name, 0);
-        define(g, name, Object.assign({}, d, {value: blockedPeerConnection}));
-        if (g[name] !== blockedPeerConnection) throw failure('Window WebRTC guard unavailable');
-        installed.webrtc.push([name, blockedPeerConnection]); count++;
+  function installWebRtc(win, scope, guards) {
+    for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+      if (typeof win[name] !== 'function') continue;
+      function blockedPeerConnection() {
+        throw new win.DOMException(scope + ' WebRTC is disabled by this environment', 'NotAllowedError');
       }
-      statuses.webrtc = count ? 'installed' : 'unsupported';
-    } catch (_) { statuses.webrtc = 'failed'; }
-  } else {
-    statuses.webrtc = 'proxy-safe';
+      maskNative(blockedPeerConnection, name, 0);
+      try {
+        define(win, name, Object.assign({}, descriptor(win, name), {value: blockedPeerConnection}));
+        if (win[name] !== blockedPeerConnection) return 'failed';
+        if (guards) guards.push([name, blockedPeerConnection]);
+      } catch (_) { if (guards) return 'failed'; }
+    }
+    return guards?.length ? 'installed' : 'unsupported';
   }
+  if (webrtcMode === 'block') {
+    installed.webrtc = [];
+    statuses.webrtc = installWebRtc(g, 'Window', installed.webrtc);
+  } else statuses.webrtc = 'proxy-safe';
 
   // Geolocation guard: syncs with exit-city / custom fixed coordinates, or cleanly denies in 'block' mode.
   const geoMode = typeof policy.geolocationMode === 'string' && policy.geolocationMode ? policy.geolocationMode : 'auto';
@@ -2496,11 +2117,11 @@
     return {schema: 1, scope: 'document-start-frames', fingerprintProtectionVerified: false, fields, environment: env, workerCreation: workerObservation(),
       unsupported: workerProxyInstalled ? ['serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet'] : ['worker', 'serviceWorker', 'fonts', 'tls', 'http2', 'audioWorklet']};
   }
-  // Passive top-frame mobile pre-IME scale tracker + click/viewport diagnostic counters (zero DOM mutation).
+  // Passive top-frame mobile pre-IME scale tracker (zero per-touch capture listeners or DOM walks).
   let preImeScale = 1;
-  let diagPdCount = 0, diagTouchCount = 0, diagClickCount = 0, diagLastInput = '';
+  const diagPdCount = 0, diagTouchCount = 0, diagClickCount = 0, diagLastInput = '';
   try {
-    if (g === g.top && g.EventTarget && typeof g.EventTarget.prototype.addEventListener === 'function') {
+    if (!policy.desktop && g === g.top && g.EventTarget && typeof g.EventTarget.prototype.addEventListener === 'function') {
       const addEv = g.EventTarget.prototype.addEventListener;
       const isEditableEl = el => {
         if (!el || el.nodeType !== 1) return false;
@@ -2516,47 +2137,16 @@
         const vv = g.visualViewport;
         return vv && typeof vv.scale === 'number' && Number.isFinite(vv.scale) && vv.scale >= 0.25 && vv.scale <= 4 ? vv.scale : 1;
       };
-      if (!policy.desktop) {
-        preImeScale = readVvScale();
-        if (g.visualViewport) {
-          apply(addEv, g.visualViewport, ['resize', () => {
-            try {
-              const ae = g.document && g.document.activeElement;
-              if (!isEditableEl(ae)) preImeScale = readVvScale();
-            } catch (_) {}
-          }, {passive: true}]);
-        }
-        apply(addEv, g, ['pageshow', () => { try { preImeScale = readVvScale(); } catch (_) {} }, {passive: true}]);
+      preImeScale = readVvScale();
+      if (g.visualViewport) {
+        apply(addEv, g.visualViewport, ['resize', () => {
+          try {
+            const ae = g.document && g.document.activeElement;
+            if (!isEditableEl(ae)) preImeScale = readVvScale();
+          } catch (_) {}
+        }, {passive: true}]);
       }
-      const tagOf = el => {
-        if (!el || el.nodeType !== 1) return String((el && el.nodeName) || 'none');
-        const tag = String(el.tagName || '').toUpperCase();
-        const role = typeof el.getAttribute === 'function' ? el.getAttribute('role') : '';
-        return role ? (tag + '[' + String(role).slice(0, 16) + ']') : tag;
-      };
-      apply(addEv, g, ['pointerdown', e => {
-        try {
-          if (!policy.desktop && !isEditableEl(g.document && g.document.activeElement)) {
-            preImeScale = readVvScale();
-          }
-          diagPdCount++;
-          diagLastInput = 'pd(' + String(e.pointerType || '?') + ')@' + Math.round(e.clientX || 0) + ',' + Math.round(e.clientY || 0) + '->' + tagOf(e.target);
-        } catch (_) {}
-      }, {capture: true, passive: true}]);
-      apply(addEv, g, ['touchstart', e => {
-        try {
-          if (!policy.desktop && !isEditableEl(g.document && g.document.activeElement)) {
-            preImeScale = readVvScale();
-          }
-          diagTouchCount++;
-        } catch (_) {}
-      }, {capture: true, passive: true}]);
-      apply(addEv, g, ['click', e => {
-        try {
-          diagClickCount++;
-          diagLastInput = 'click@' + Math.round(e.clientX || 0) + ',' + Math.round(e.clientY || 0) + '->' + tagOf(e.target) + (e.defaultPrevented ? '[prev]' : '');
-        } catch (_) {}
-      }, {capture: true, passive: true}]);
+      apply(addEv, g, ['pageshow', () => { try { preImeScale = readVvScale(); } catch (_) {} }, {passive: true}]);
     }
   } catch (_) {}
 

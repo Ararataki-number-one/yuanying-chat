@@ -79,19 +79,62 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     private var blocked by mutableStateOf("")
     private var verified by mutableStateOf(false)
     private var tracking = false
+    private var touchActive = false
+    @Volatile private var scrollActive = false
     private var startY = 0f
     private var startX = 0f
     private var lastTopBarToggleMono = 0L
+    @Volatile private var lastInteractionMono = 0L
+    private var pendingTopBarHidden: Boolean? = null
+    private var pendingTopBarApply: Runnable? = null
     private val bounds = android.graphics.Rect()
+
+    fun markUserInteraction() {
+        lastInteractionMono = SystemClock.elapsedRealtime()
+    }
+
+    fun onPageScrollStarted() {
+        scrollActive = true
+        lastInteractionMono = SystemClock.elapsedRealtime()
+    }
+
+    fun isRecentlyInteracting(windowMs: Long): Boolean {
+        return touchActive || scrollActive || (SystemClock.elapsedRealtime() - lastInteractionMono) < windowMs
+    }
+
+    private fun cancelPendingTopBarApply() {
+        pendingTopBarApply?.let { a.fingerprintMain.removeCallbacks(it) }
+        pendingTopBarApply = null
+        pendingTopBarHidden = null
+    }
 
     fun setTopBarHidden(hidden: Boolean) {
         hiddenTopBar = hidden
+        cancelPendingTopBarApply()
     }
 
-    // Observe webpage scroll direction without intercepting Chromium touch events.
+    fun onPageScrollEnded(): Boolean {
+        scrollActive = false
+        lastInteractionMono = SystemClock.elapsedRealtime()
+        if (touchActive || a.destroyed) return false
+        val want = pendingTopBarHidden ?: return false
+        cancelPendingTopBarApply()
+        if (want == hiddenTopBar || a.fullscreenMode || !a.autoHideTopBarEnabled) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastTopBarToggleMono < 850L) return false
+        lastTopBarToggleMono = now
+        a.setTopBarAutoHidden(want)
+        return true
+    }
+
+    // Observe webpage scroll direction without intercepting Chromium touch events, and defer
+    // top-bar collapse/reveal until after finger release & fling settle so Chromium's SurfaceView never resizes mid-scroll.
     fun observe(event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                touchActive = true
+                lastInteractionMono = SystemClock.elapsedRealtime()
+                cancelPendingTopBarApply()
                 startX = event.rawX
                 startY = event.rawY
                 tracking = !a.fullscreenMode && a.autoHideTopBarEnabled &&
@@ -103,19 +146,31 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
                 val dx = event.rawX - startX
                 val absY = abs(dy)
                 val absX = abs(dx)
-                val threshold = if (dy < 0f) a.dp(32) else a.dp(28)
-                if (absY > threshold && absY > absX * 1.15f) {
-                    val now = SystemClock.elapsedRealtime()
+                val threshold = if (dy < 0f) a.dp(92) else a.dp(84)
+                if (absY > threshold && absY > absX * 1.45f) {
                     val wantHidden = dy < 0f
-                    if (wantHidden != hiddenTopBar && now - lastTopBarToggleMono >= 260L) {
-                        lastTopBarToggleMono = now
-                        a.setTopBarAutoHidden(wantHidden)
-                    }
+                    pendingTopBarHidden = if (wantHidden != hiddenTopBar) wantHidden else null
                     startY = event.rawY
                     startX = event.rawX
                 }
             }
-            else -> tracking = false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touchActive = false
+                lastInteractionMono = SystemClock.elapsedRealtime()
+                tracking = false
+                val want = pendingTopBarHidden
+                if (want != null && want != hiddenTopBar && !a.fullscreenMode && a.autoHideTopBarEnabled) {
+                    val delayMs = if (scrollActive) 900L else 260L
+                    val task = Runnable {
+                        pendingTopBarApply = null
+                        if (!touchActive && !a.destroyed) onPageScrollEnded()
+                    }
+                    pendingTopBarApply = task
+                    a.fingerprintMain.postDelayed(task, delayMs)
+                } else {
+                    cancelPendingTopBarApply()
+                }
+            }
         }
     }
 
@@ -143,10 +198,10 @@ internal class BrowserChromeCompose(private val a: BrowserActivity) {
     }
 
     fun network(nodeLabel: String, statusText: String, statusColorArgb: Int, healthy: Boolean) {
-        this.nodeLabel = nodeLabel
-        this.statusText = statusText
-        this.statusColorArgb = statusColorArgb
-        this.healthy = healthy
+        if (this.nodeLabel != nodeLabel) this.nodeLabel = nodeLabel
+        if (this.statusText != statusText) this.statusText = statusText
+        if (this.statusColorArgb != statusColorArgb) this.statusColorArgb = statusColorArgb
+        if (this.healthy != healthy) this.healthy = healthy
     }
 
     fun syncAppearance() { webDark = AppAppearance.webDark() }

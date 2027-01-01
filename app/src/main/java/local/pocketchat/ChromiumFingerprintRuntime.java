@@ -10,7 +10,13 @@ import org.json.*;
 
 /** Installs native Chromium (Cefrium 0.22.0) UA/Client-Hints, CDP timezone/locale/hardware/touch, Accept-Language, and document-start controls. */
 final class ChromiumFingerprintRuntime {
+  private static final Pattern SEED = Pattern.compile("[0-9a-f]{64}");
+  private static final Pattern VERSION = Pattern.compile("(?:Chrome|Chromium)/([0-9]+(?:\\.[0-9]+){3})");
+  private static final Pattern MOBILE_PLATFORM = Pattern.compile("\\(Linux; Android[^)]*\\)");
+  private static final Pattern MAJOR = Pattern.compile("[0-9]+");
+
   static final String TOKEN="__POCKETCHAT_CHROMIUM_FINGERPRINT_CONFIG__";
+  // A closed script registration does not make its browser reusable. Keep weak keys only.
   static final WeakHashMap<CefriumBrowser,Boolean> USED=new WeakHashMap<>();
   static final String[] UNSUPPORTED={"worker","serviceWorker","fonts","tls","http2","audioWorklet"};
 
@@ -28,7 +34,7 @@ final class ChromiumFingerprintRuntime {
 
   static Prepared prepare(CefriumBrowser browser,CefriumProfile profile,ChromiumFingerprintSpec spec,String seed,String asset,String exitCountryCode,String exitGeoTimezone,double exitLat,double exitLon,String appLanguageTag){
     if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("Chromium 指纹设置必须在界面线程应用");
-    if(browser==null||spec==null||seed==null||!seed.matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Chromium 指纹身份无效");
+    if(browser==null||spec==null||seed==null||!SEED.matcher(seed).matches())throw new IllegalArgumentException("Chromium 指纹身份无效");
     if(USED.containsKey(browser))throw new IllegalStateException("指纹配置改变后必须创建新的网页实例");
     boolean protectionScript=spec.scriptsRequired();
     DeviceProfileCatalog.Profile dp=DeviceProfileCatalog.resolve(spec.deviceProfile,seed,spec.desktop());
@@ -418,14 +424,14 @@ final class ChromiumFingerprintRuntime {
 
   static String version(String ua){
     if(ua==null)throw new IllegalArgumentException("当前 Chromium 未提供真实请求身份");
-    Matcher match=Pattern.compile("(?:Chrome|Chromium)/([0-9]+(?:\\.[0-9]+){3})").matcher(ua);
+    Matcher match=VERSION.matcher(ua);
     if(!match.find())throw new IllegalArgumentException("无法识别真实 Chromium 版本");
     return match.group(1);
   }
 
   static String userAgent(String actual,boolean desktop){
     version(actual);
-    return desktop?actual.replaceAll("\\(Linux; Android[^)]*\\)","(X11; Linux x86_64)").replace(" Mobile",""):actual;
+    return desktop?MOBILE_PLATFORM.matcher(actual).replaceAll("(X11; Linux x86_64)").replace(" Mobile",""):actual;
   }
 
   static String script(String asset,ChromiumFingerprintSpec spec,String seed){
@@ -525,7 +531,7 @@ final class ChromiumFingerprintRuntime {
     try{
       int dot=full.indexOf('.');
       String first=dot<0?full:full.substring(0,dot);
-      if(!first.matches("[0-9]+"))throw new NumberFormatException();
+      if(!MAJOR.matcher(first).matches())throw new NumberFormatException();
       major=Integer.parseInt(first);
       if(dot<0)full=major+".0.0.0";
     }catch(NumberFormatException invalid){

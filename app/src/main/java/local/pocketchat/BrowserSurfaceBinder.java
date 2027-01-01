@@ -152,9 +152,9 @@ final class BrowserSurfaceBinder {
   }
 
   /**
-   * Attaches a native Chromium GestureStateListener to WebContents so top-bar auto-hide
-   * tracks real webpage scroll direction even on Android 15+ InputOnViz (where touch events
-   * transfer directly to ChromeInputSurfaceControl) with zero JS injection or CDP overhead.
+   * Attaches a low-overhead Chromium GestureStateListener (ON_SCROLL_END only, zero per-frame IPC)
+   * so top-bar auto-hide works on Android 15+ InputOnViz without resizing Chromium mid-scroll or
+   * bouncing on inner-scroll AI chat pages whose root scrollOffsetY stays 0.
    */
   void attachScrollObserver(BrowserActivity.Tab tab,CefriumBrowser view){
     if(a.destroyed||tab==null||view==null||view.isClosed()||tab.scrollListenerAttached)return;
@@ -166,55 +166,61 @@ final class BrowserSurfaceBinder {
       GestureListenerManager glm=GestureListenerManager.fromWebContents(wc);
       if(glm==null)return;
       final GestureStateListener listener=new GestureStateListener(){
-        private int lastScrollY=-1;
-        private int accumDy=0;
+        private int startScrollY=-1;
+        private boolean rootScrolledAway=false;
         private long lastToggleMono=0L;
 
         @Override public void onScrollStarted(int scrollOffsetY,int scrollExtentY,boolean isDirectionUp){
-          lastScrollY=scrollOffsetY;
-          accumDy=0;
+          startScrollY=scrollOffsetY;
+          if(scrollOffsetY>a.dp(24))rootScrolledAway=true;
+          if(a.live(tab,view)&&tab==a.selected)a.chrome.onPageScrollStarted();
         }
 
         @Override public void onScrollOffsetOrExtentChanged(int scrollOffsetY,int scrollExtentY){
-          if(!a.live(tab,view)||tab!=a.selected||!a.autoHideTopBarEnabled||a.fullscreenMode)return;
-          if(lastScrollY<0){
-            lastScrollY=scrollOffsetY;
-            return;
-          }
-          int dy=scrollOffsetY-lastScrollY;
-          lastScrollY=scrollOffsetY;
-          if(dy==0)return;
-          if(scrollOffsetY<=a.dp(10)){
-            accumDy=0;
-            if(a.isTopBarAutoHidden())a.setTopBarAutoHidden(false);
-            return;
-          }
-          if((dy>0&&accumDy<0)||(dy<0&&accumDy>0))accumDy=dy;
-          else accumDy+=dy;
-          long now=SystemClock.elapsedRealtime();
-          if(accumDy>=a.dp(24)&&scrollOffsetY>a.dp(24)){
-            if(!a.isTopBarAutoHidden()&&now-lastToggleMono>=200L){
-              lastToggleMono=now;
-              accumDy=0;
-              a.setTopBarAutoHidden(true);
-            }
-          }else if(accumDy<=-a.dp(20)){
-            if(a.isTopBarAutoHidden()&&now-lastToggleMono>=200L){
-              lastToggleMono=now;
-              accumDy=0;
-              a.setTopBarAutoHidden(false);
-            }
-          }
+          if(scrollOffsetY>a.dp(24))rootScrolledAway=true;
         }
 
         @Override public void onScrollEnded(int scrollOffsetY,int scrollExtentY){
-          lastScrollY=scrollOffsetY;
-          if(a.live(tab,view)&&tab==a.selected&&scrollOffsetY<=a.dp(10)&&a.isTopBarAutoHidden()){
-            a.setTopBarAutoHidden(false);
+          if(!a.live(tab,view)||tab!=a.selected){
+            a.chrome.onPageScrollEnded();
+            return;
           }
+          if(scrollOffsetY>a.dp(24))rootScrolledAway=true;
+          // Only auto-reveal at top when the root document genuinely scrolled away earlier;
+          // inner-scroll chat apps (ChatGPT/Claude/Gemini) keep root scrollOffsetY == 0.
+          if(a.autoHideTopBarEnabled&&!a.fullscreenMode&&rootScrolledAway&&scrollOffsetY<=a.dp(10)){
+            rootScrolledAway=false;
+            startScrollY=scrollOffsetY;
+            a.chrome.onPageScrollEnded();
+            if(a.isTopBarAutoHidden()){
+              lastToggleMono=SystemClock.elapsedRealtime();
+              a.setTopBarAutoHidden(false);
+            }
+            return;
+          }
+          if(a.chrome.onPageScrollEnded()){
+            startScrollY=scrollOffsetY;
+            return;
+          }
+          if(!a.autoHideTopBarEnabled||a.fullscreenMode){
+            startScrollY=scrollOffsetY;
+            return;
+          }
+          if(startScrollY>=0){
+            int totalDy=scrollOffsetY-startScrollY;
+            long now=SystemClock.elapsedRealtime();
+            if(totalDy>=a.dp(92)&&scrollOffsetY>a.dp(48)&&!a.isTopBarAutoHidden()&&now-lastToggleMono>=850L){
+              lastToggleMono=now;
+              a.setTopBarAutoHidden(true);
+            }else if(totalDy<=-a.dp(84)&&a.isTopBarAutoHidden()&&now-lastToggleMono>=850L){
+              lastToggleMono=now;
+              a.setTopBarAutoHidden(false);
+            }
+          }
+          startScrollY=scrollOffsetY;
         }
       };
-      glm.addListener(listener,RootScrollOffsetUpdateFrequency.ALL_UPDATES);
+      glm.addListener(listener,RootScrollOffsetUpdateFrequency.ON_SCROLL_END);
       tab.scrollListenerAttached=true;
     }catch(Throwable ignored){}
   }
@@ -379,8 +385,9 @@ final class BrowserSurfaceBinder {
         }
         if(tab==a.selected){
           a.updateChrome();
-          if(urlChanged&&a.foreground&&!tab.loading&&!tab.failed&&a.tabController!=null){
-            a.tabController.scheduleDebouncedAutoCapture(tab,1200L);
+          if(urlChanged&&a.foreground&&!tab.loading&&!tab.failed&&a.tabController!=null
+              &&!a.chrome.isRecentlyInteracting(2500L)){
+            a.tabController.scheduleDebouncedAutoCapture(tab,1600L);
           }
         }
       }
@@ -442,7 +449,7 @@ final class BrowserSurfaceBinder {
             a.lastProgressValue=value;
             a.setLoadingProgress(value);
           }
-          if(value>=85&&a.foreground&&a.tabController!=null
+          if(value>=85&&a.foreground&&a.tabController!=null&&!a.chrome.isRecentlyInteracting(2500L)
               &&(tab.thumbnail==null||tab.thumbnail.isRecycled()||!TabThumbnailPolicy.matchesTabThumbnailUrl(tab.url,tab.thumbnailUrl))
               &&TabThumbnailPolicy.canCaptureLiveSurface(tab.url,BrowserActivity.safeUrl(source),tab.committedPage,tab.failed)){
             a.tabController.captureTabThumbnail(tab,false,null);
@@ -528,10 +535,12 @@ final class BrowserSurfaceBinder {
           boolean titleChanged=!nextTitle.equals(tab.title);
           tab.title=nextTitle;
           if(!tab.loading&&!tab.failed&&BrowserAddressPolicy.allowed(tab.url))a.library.remember("history",tab.url,tab.title,200);
-          if(tab==a.selected){
+          if(tab==a.selected&&titleChanged){
             a.updateChrome();
-            if(titleChanged&&a.foreground&&!tab.loading&&!tab.failed&&a.tabController!=null){
-              a.tabController.scheduleDebouncedAutoCapture(tab,1200L);
+            if(a.foreground&&!tab.loading&&!tab.failed&&a.tabController!=null
+                &&!a.chrome.isRecentlyInteracting(2500L)
+                &&(tab.thumbnail==null||tab.thumbnail.isRecycled()||!TabThumbnailPolicy.matchesTabThumbnailUrl(tab.url,tab.thumbnailUrl))){
+              a.tabController.scheduleDebouncedAutoCapture(tab,1600L);
             }
           }
         }

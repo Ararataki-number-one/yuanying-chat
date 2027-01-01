@@ -45,6 +45,12 @@ final class ChromiumRuntime implements AutoCloseable {
   volatile boolean lastRouteLossConfigChanged;
   private int autoReconnectAttempts;
   private Runnable pendingAutoReconnect;
+  // Hooks are installed before asynchronous admission. A rejected ticket must
+  // not leave the activity reachable from Cefrium's process-wide profile maps.
+  private CefriumProfile hookedProfile;
+  private static final CefriumResourceInterceptor BLOCK_ALL = new CefriumResourceInterceptor(){
+    @Override public boolean shouldBlockRequest(CefriumBrowser.ResourceRequest request){return true;}
+  };
   private volatile long lastProxyErrorMono;
   volatile EnvironmentSpec.Identity identity;
   volatile WorkerPolicy workerPolicy;volatile long workerPolicyGeneration;
@@ -273,6 +279,10 @@ final class ChromiumRuntime implements AutoCloseable {
           ?profile.setProxy(CefriumProxyMode.SYSTEM,"")
           :profile.setProxy(CefriumProxyMode.FIXED,rule);
       if(!proxyOk)throw new IllegalStateException("Chromium 独立环境代理应用失败");
+      if(hookedProfile!=profile){
+        detachProfileHooks();
+        hookedProfile=profile;
+      }
       installProfileInterceptor(profile,selected.ticket);
       installProxyErrorListener(profile);
       reader.execute(()->verifyBeforeAdmission(selected,()->admitProfile(selected,profile)));
@@ -303,6 +313,14 @@ final class ChromiumRuntime implements AutoCloseable {
       String reason=unavailable.getMessage();
       block(reason==null||reason.isEmpty()?"独立 Chromium 启动或线路配置失败，联网已暂停":reason);
     }
+  }
+
+  private void detachProfileHooks(){
+    CefriumProfile profile=hookedProfile;
+    hookedProfile=null;
+    if(profile==null)return;
+    try{profile.setProxyErrorListener(null);}catch(RuntimeException|LinkageError ignored){}
+    try{profile.setResourceInterceptor(BLOCK_ALL);}catch(RuntimeException|LinkageError ignored){}
   }
 
   private void installProxyErrorListener(CefriumProfile profile){
@@ -680,8 +698,9 @@ final class ChromiumRuntime implements AutoCloseable {
     if(closed)return;cancelAutoReconnect();lastRouteLossConfigChanged=true;block("浏览器已停止联网");closed=true;policy.close();
     if(OWNERS[slot]==this)OWNERS[slot]=null;
     if(owner==this)owner=null;
-    CefriumProfile p=activeProfile;activeProfile=null;
-    if(p!=null)try{p.setResourceInterceptor(new CefriumResourceInterceptor(){@Override public boolean shouldBlockRequest(CefriumBrowser.ResourceRequest r){return true;}});}catch(RuntimeException ignored){}
+    activeProfile=null;
+    detachProfileHooks();
+    workerPolicy=null;
     if(observing){
       observing=false;ChromiumRouteLease.removeListener(slot,leaseListener);
       prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);
@@ -690,9 +709,10 @@ final class ChromiumRuntime implements AutoCloseable {
       try{context.getContentResolver().unregisterContentObserver(catalogListener);}catch(RuntimeException ignored){}
     }
     reader.shutdownNow();
+    main.removeCallbacksAndMessages(null);
   });}
 
-  void onMain(Runnable task){if(Looper.myLooper()==Looper.getMainLooper())task.run();else main.post(task);}
+  void onMain(Runnable task){if(closed)return;if(Looper.myLooper()==Looper.getMainLooper())task.run();else main.post(task);}
 
   final class Route {
     final ChromiumRoutePolicy.Ticket ticket;final EnvironmentSpec.Identity identity;final String mode,proxyAddress;final boolean requireVpn;
