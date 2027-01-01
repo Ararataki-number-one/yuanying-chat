@@ -1,33 +1,33 @@
 {
   "schema": 1,
   "package": "local.pocketchat",
-  "version": "5.0.1",
-  "versionCode": 197,
+  "version": "5.0.2",
+  "versionCode": 198,
   "abi": "arm64-v8a",
   "minSdk": 31,
-  "bytes": 157831926,
-  "sha256": "daa1b749ae7b4cde5916ac73009578de66dc504ea79f2b8c7c94c5649cd29497",
+  "bytes": 157840118,
+  "sha256": "127ceb4e5b25155f10cd96c1553e1e4c5890b6793efaa47a58775f433f185417",
   "signerSha256": "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.1-chromium/PocketChat-5.0.1-chromium-arm64.apk",
-  "notes": "# PocketChat / 元婴期院士 v5.0.1-chromium (versionCode 197) — 聊天滑动流畅度根治、指纹脚本减重与底层可维护性升级\n\n## 核心升级\n\n- **彻底根治内置浏览器聊天记录上下滑动卡顿**：\n  - **消除滑动中途 `SurfaceView` 反复改尺寸与内滚容器回弹**：在 `BrowserSurfaceBinder.java` 中将 `GestureStateListener` 由 `RootScrollOffsetUpdateFrequency.ALL_UPDATES`（60–120Hz 逐帧跨进程 IPC）切换为 `ON_SCROLL_END`，并仅在根文档真实滚离顶部后再回顶时自动展开顶栏，彻底消除 ChatGPT / Claude / Gemini 内部聊天滚动容器因根节点 `scrollOffsetY == 0` 触发的“每次滑完顶栏回弹重排”循环。\n  - **手势与惯性滚动零打断**：在 `BrowserChromeCompose.kt` 中将顶栏显隐阈值收紧至明确滑动距离并延后至松手与惯性停稳后一次性生效，彻底杜绝手指拖动或惯性滑行中途 `CefriumBrowser` 尺寸跳变；同时在 `BrowserViewportController.java` 中跳过宽度未变的非键盘微调，不再因顶栏显隐重复触发桌面模式 `setZoomLevel` 与 `nudgeSurfaceComposite()`。\n  - **滑动期免打扰渲染管线**：移除 `chromium-fingerprint.js` 挂在 `window` 捕获阶段的 `pointerdown` / `touchstart` / `click` 逐次触摸 DOM 遍历监听（保留 `visualViewport.resize` / `pageshow` 与全部观测键）；在用户交互与滚动冷却期内推迟 `BrowserSurfaceBinder` 的自动 GPU 缩略图回读，并为 `BrowserChromeCompose.network()` 补齐无变化跳过。\n- **指纹脚本大幅减重与编译提速**：合并 `chromium-fingerprint.js` 中主窗口、`iframe` 与 `Worker` 的重复安装逻辑，体积由 **138,420 B 降至约 114 KB（约 -17%）**，V8 主机编译中位耗时下降约 20%，代码缓存体积减少 37%，Canvas / WebGL / DOMRect 热路径消除多余分配。\n- **核心控制器瘦身与 `pocket-core` 底层加速**：\n  - 拆分 `BrowserFingerprintController.java`（947 → 628 行）与 `NativeNetwork.java`（1,279 → 848 行）至职责清晰的子辅助类，预编译热路径正则、消除重复 JSON 解析并清理延迟回调与后台引用。\n  - 同步合入 `pocket-core` Rust 引擎 Wave 3 优化（模块化拆分、`adblock` 热路径零堆分配、`memory_store` 缓存语句与磁盘查询加速），100% 锁定 `191/191` 动态导出符号、`31/31` UniFFI 校验和与 `23/23` Direct JNI 签名。\n\n## 兼容与门禁\n\n- 沿用原正式版签名证书（`f0afa2ef...`）与 16 KiB ELF 页对齐，支持直接覆盖升级，保留全部 8 个本机浏览器槽位、网页会话、代理线路、书签下载与独立晚点名配置；零 UI 视觉变动、零 `wave3.json` 受保护文件修改、Release Lint `0/0`、三编码私有路径 `0` 命中。\n",
+  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.2-chromium/PocketChat-5.0.2-chromium-arm64.apk",
+  "notes": "# PocketChat / 元婴期院士 v5.0.2-chromium (versionCode 198) — 离屏老 View 清理、指纹 3.5 模块化升级与千行核心拆解\n\n## 核心升级\n\n- **彻底剥离浏览器离屏老 Android View 树与冗余分配**：\n  - 清除 `BrowserChromeCoordinator` / `ChromiumNetworkUi` / `BrowserToolbarUi` 中不再上屏的历史工具栏、网络状态与页内查找离屏控件，改为由 `BrowserChromeCompose` 直接承接状态更新，彻底消除每次 `updateChrome()` 与 `networkTick` 对不可见 View 反复构造 `SpannableString`、`Ui.Icon` 和文本的 GC 负担。\n  - 完整保留 `v5.0.1` 的 5 层聊天记录上下滑动丝滑修复与 `BrowserActivity` 全部 8 个独立槽位。\n- **指纹 3.5 源码模块化与硬件/媒体/字体深度对齐**：\n  - 将 `chromium-fingerprint.js` 拆分为 14 个确定性源码模块（`tools/fingerprint-src/` + `tools/build-fingerprint-js.py --check` 逐字节校验，打包产物 `118,907 B`）。\n  - 补齐桌面/移动档案 WebGL 扩展过滤（桌面模式剔除移动独有 ETC/ASTC/PVRTC 压缩纹理扩展）与硬件能力上限一致、`speechSynthesis.getVoices()` 与 `MediaDevices.enumerateDevices()` 档案对齐、以及 `CanvasRenderingContext2D.measureText` / `document.fonts` 稳定度量保护，通过 `ChromiumFingerprintRuntimeTest`（`167/167`）与跨 Realm 实测（`19/19`）。\n- **三大千行控制器拆解、电脑互通浏览器休眠与 `pocket-core` 3.2× 读取提速**：\n  - `SyncedBrowserActivity.java`（`1,313 → 681` 行，并补齐 `onTrimMemory()` 闲置后台标签休眠、渲染器回收与回调清理）、`LumaLinkProtocol.java`（`1,030 → 646` 行，`Wave4ContractTest 373/373` 零漂移）、`LumaLinkNode.kt`（`1,235 → 651` 行）。\n  - 同步合入 `pocket-core` Wave 4（指纹 3.5 对齐、SQLite 盘上千次读取 `p50` 提速至 `72.3 µs`、广告拦截零堆分配单测锁定、`136/136` 单测 + `191/191` 导出 / `31/31` UniFFI / `23/23` JNI + 4×16KiB ELF 全绿）。\n\n## 兼容与门禁\n\n- 沿用原正式版签名证书（`f0afa2ef...`）与 16 KiB ELF 页对齐，支持直接覆盖升级，保留全部 8 个本机浏览器槽位、网页会话、代理线路、书签下载与独立晚点名配置；零 UI 视觉变动、零 `wave3.json` 受保护文件修改（28/28 哈希锁定）、Release Lint `0/0`、三编码私有路径 `0` 命中。\n",
   "notesRole": "user",
-  "sourceCommit": "36e92ec4983ed235457d701c3936311050c4f1cd",
+  "sourceCommit": "4fd8e8c90a2d455eeef123141ca075fefe6e614c",
   "channel": "stable",
   "candidateNumber": 0,
-  "releaseTag": "v5.0.1-chromium",
-  "publishedAt": "2027-01-01T04:30:50Z",
+  "releaseTag": "v5.0.2-chromium",
+  "publishedAt": "2027-01-01T05:57:56Z",
   "artifacts": [
     {
       "abi": "arm64-v8a",
-      "bytes": 157831926,
-      "sha256": "daa1b749ae7b4cde5916ac73009578de66dc504ea79f2b8c7c94c5649cd29497",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.1-chromium/PocketChat-5.0.1-chromium-arm64.apk"
+      "bytes": 157840118,
+      "sha256": "127ceb4e5b25155f10cd96c1553e1e4c5890b6793efaa47a58775f433f185417",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.2-chromium/PocketChat-5.0.2-chromium-arm64.apk"
     },
     {
       "abi": "x86_64",
-      "bytes": 170095329,
-      "sha256": "aff0f82f3f4322b25ee8b2f16b78ffc20a3cf57de4d85a26801215bea5d249fb",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.1-chromium/PocketChat-5.0.1-chromium-x86_64.apk"
+      "bytes": 170103521,
+      "sha256": "c2663411a30b8f621c6d985e41537fa04a7ce21dbda62fcfe53f2399a7650876",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.2-chromium/PocketChat-5.0.2-chromium-x86_64.apk"
     }
   ]
 }
