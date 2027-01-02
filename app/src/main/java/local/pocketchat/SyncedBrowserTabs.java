@@ -2,7 +2,6 @@ package local.pocketchat;
 
 import android.os.Handler;
 import android.os.Looper;
-import android.view.View;
 import android.widget.FrameLayout;
 import com.cefrium.CefriumBrowser;
 import com.cefrium.CefriumChromeClient;
@@ -57,8 +56,7 @@ final class SyncedBrowserTabs {
             value = latestProgress;
           }
           if (host.destroyed || owner != tab.view || generation != host.loadGeneration || tab != activeTab) return;
-          host.chrome.progressBar.setProgress(value);
-          host.chrome.progressBar.setVisibility(value > 0 && value < 100 ? View.VISIBLE : View.GONE);
+          host.chrome.setProgress(value);
         }
 
         @Override public void onUrlChanged(CefriumBrowser source, String url) {
@@ -71,7 +69,7 @@ final class SyncedBrowserTabs {
             pageGeneration++;
             if (!url.equals(currentUrl)) host.resetPageBanner();
             currentUrl = url;
-            if (!host.chrome.addressInput.isFocused()) host.chrome.addressInput.setText(url);
+            host.chrome.setUrl(url, false);
           });
         }
         @Override public synchronized void onProgressChanged(CefriumBrowser source, int value) {
@@ -98,7 +96,7 @@ final class SyncedBrowserTabs {
               tab.title = title.trim();
               schedulePublish();
               if (tab != activeTab) return;
-              host.chrome.titleView.setText(host.getString(R.string.link_tab_title, host.record.name, tab.title));
+              host.chrome.setTitle(host.getString(R.string.link_tab_title, host.record.name, tab.title));
             }
           });
         }
@@ -147,7 +145,7 @@ final class SyncedBrowserTabs {
             tab.url, tab == activeTab));
     }
     SyncedWorkbenchStore.registerLiveTabs(host.syncUuid, host.loadGeneration, rows);
-    host.chrome.tabButton.setText(host.getString(R.string.link_tab_count, tabs.size()));
+    host.chrome.setTabCount(tabs.size());
     if (!host.record.peerNodeId.isEmpty()) LinkStream.emit("env","env_updated",host.record.peerNodeId);
   }
 
@@ -218,8 +216,7 @@ final class SyncedBrowserTabs {
   void newTab() {
     if (browser == null) return;
     appendTab(BrowserAddressPolicy.home());
-    host.chrome.addressInput.requestFocus();
-    host.chrome.addressInput.selectAll();
+    host.chrome.focusAddress();
   }
 
   void appendTab(String url) {
@@ -235,10 +232,9 @@ final class SyncedBrowserTabs {
     currentUrl = activeTab.url;
     String pageTitleText = activeTab.title;
     pageGeneration++;
-    host.chrome.addressInput.clearFocus();
-    host.chrome.addressInput.setText(currentUrl);
-    host.chrome.titleView.setText(pageTitleText.isEmpty() ? host.record.name : host.getString(R.string.link_tab_title,host.record.name,pageTitleText));
-    host.chrome.progressBar.setVisibility(View.GONE);
+    host.chrome.setUrl(currentUrl, true);
+    host.chrome.setTitle(pageTitleText.isEmpty() ? host.record.name : host.getString(R.string.link_tab_title,host.record.name,pageTitleText));
+    host.chrome.setProgress(0);
     attachAndLoadBrowser(currentUrl);
     publishTabs();
   }
@@ -272,8 +268,7 @@ final class SyncedBrowserTabs {
     pageGeneration++;
     host.resetPageBanner();
     currentUrl = url;
-    host.chrome.addressInput.setText(url);
-    host.chrome.addressInput.clearFocus();
+    host.chrome.setUrl(url, true);
     if (browser != null) browser.loadUrl(url);
   }
 

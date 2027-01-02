@@ -3,15 +3,21 @@ package local.pocketchat
 import android.app.Activity
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -180,10 +186,87 @@ internal class EnvironmentEditorCompose(
 
     @Composable private fun Basic(network: Runnable?) {
         val colors = LocalGlassColors.current
+        var sceneRevision by remember { mutableIntStateOf(0) }
+        sceneRevision
+        val screen = fp.effectiveScreen()
+        val quickScenes = remember {
+            listOf(
+                Triple("跨境店铺", DeviceProfileCatalog.OS_WINDOWS, Policy.WEBRTC_BLOCK),
+                Triple("社媒多号", DeviceProfileCatalog.OS_ANDROID, Policy.WEBRTC_PROXY),
+                Triple("高隐私防关联", DeviceProfileCatalog.OS_WINDOWS, Policy.WEBRTC_BLOCK),
+            )
+        }
+        GlasmioCard(Modifier.fillMaxWidth().pocketReduceBorder(PocketCardShape)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            name.trim().ifEmpty { if (wizard == null) "当前环境" else "未命名新环境" },
+                            style = PocketType.rowTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.content,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${fp.resolvedProfile().label} · ${screen[0]}×${screen[1]} · ${fp.effectiveCores()}C/${fp.effectiveMemory()}G",
+                            style = PocketType.rowSubtitle,
+                            color = colors.secondaryContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    SemanticStatusPill(
+                        label = if (fp.protection == "protected") "防护已启" else "兼容模式",
+                        tone = if (fp.protection == "protected") StatusTone.POSITIVE else StatusTone.WARNING,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    quickScenes.forEachIndexed { idx, (label, os, webrtc) ->
+                        val chipBg = if (colors.isDark) Color(0xFF26262B) else colors.groupedBackground
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(30.dp)
+                                .clip(CircleShape)
+                                .background(chipBg)
+                                .clickable(role = Role.Button) {
+                                    fp.selectOs(os)
+                                    fp.webrtcMode = webrtc
+                                    fp.canvas = true
+                                    fp.audio = true
+                                    fp.clientRects = true
+                                    fp.protection = "protected"
+                                    fp.blockThirdPartyCookies = idx == 2
+                                    fp.workers = if (idx == 2) "restrict" else "allow"
+                                    sceneRevision++
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.content,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Column {
             GlasmioPreferenceGroupTitle("环境信息")
-            GlasmioGroupedList {
-                Field("环境名称 · " + a.getString(R.string.secondary_character_count, name.length, 24), name) { name = it.take(24) }
+            GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
+                Field("环境名称 · " + a.getString(R.string.secondary_character_count, name.length, 24), name, first = true) { name = it.take(24) }
                 Field("分组", group) { group = it.take(12) }
                 Field("备注", notes) { notes = it.take(120) }
             }
@@ -217,8 +300,8 @@ internal class EnvironmentEditorCompose(
             }
             Column {
                 GlasmioPreferenceGroupTitle("默认主页")
-                GlasmioGroupedList {
-                    Field("默认主页或自定义网址", home) { home = it }
+                GlasmioGroupedList(Modifier.pocketReduceBorder(PocketGroupedShape)) {
+                    Field("默认主页或自定义网址", home, first = true) { home = it }
                     BrowserHomePresets.BUILT_IN.forEach { preset ->
                         val active = home.trim().equals(preset.url, ignoreCase = true)
                         GlasmioListRow(
@@ -307,10 +390,22 @@ internal class EnvironmentEditorCompose(
     }
 }
 
-@Composable private fun Field(label: String, value: String, update: (String) -> Unit) {
-    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        NetworkNote(label)
-        GlasmioTextField(value, update, placeholder = label, modifier = Modifier.fillMaxWidth())
+@Composable private fun Field(label: String, value: String, first: Boolean = false, update: (String) -> Unit) {
+    val colors = LocalGlassColors.current
+    Column(Modifier.fillMaxWidth()) {
+        if (!first) {
+            Spacer(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp)
+                    .height(0.5.dp)
+                    .background(colors.separator),
+            )
+        }
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, style = PocketType.rowSubtitle, fontWeight = FontWeight.Medium, color = colors.secondaryContent)
+            GlasmioTextField(value, update, placeholder = label, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 
@@ -346,7 +441,7 @@ internal class EnvironmentEditorCompose(
         PocketGlasmioDialogs.sheet(a, label, fitContent = true) { close ->
             var text by remember { mutableStateOf(value) }
             GlasmioSheetScrollColumn(spacing = 12.dp, extraBottom = 20.dp) {
-                PocketSheetGroupedList { Field(label, text) { text = it } }
+                PocketSheetGroupedList { Field(label, text, first = true) { text = it } }
                 NetworkSubmit("应用", enabled = valid(text.trim())) { change { set(text.trim()) }; close() }
             }
         }

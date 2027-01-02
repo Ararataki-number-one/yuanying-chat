@@ -1,6 +1,5 @@
 package local.pocketchat;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
@@ -74,7 +73,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   volatile long loadGeneration;
   private boolean committedExit;
   private SyncedBrowserSession.Exit localExit;
-  private AlertDialog discardDialog;
+  private Runnable discardDialogDismiss;
   private String payloadToken="";
   private long loadedRevision;
   volatile boolean destroyed;
@@ -238,14 +237,14 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       return;
     }
     String headerTitle = mirrorOnly ? (record.name + "（镜像只读）") : record.name;
-    chrome.titleView.setText(headerTitle);
+    chrome.setTitle(headerTitle);
     if (mirrorOnly) {
       showBanner("镜像只读模式：当前电脑端可能也在使用此环境，请注意同 Cookie 撞号风险。");
     } else {
       showBanner("");
     }
     tabs.restore(startUrl, urls, selected);
-    chrome.addressInput.setText(startUrl);
+    chrome.setUrl(startUrl, true);
     chrome.refreshScopedInboxCapsule();
     setupTunnelAndBrowser(startUrl, standard, mode, headers);
   }
@@ -255,7 +254,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     long generation = loadGeneration;
     String uuid = syncUuid;
     SyncedEnvironmentCatalog.Record record = this.record;
-    chrome.routePill.setText("正在建立安全线路…");
+    chrome.setRoute("正在建立安全线路…");
     io.execute(() -> {
       LumaProxyTunnel createdTunnel = null;
       String badge;
@@ -308,7 +307,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
         }
         if (tunnel != null) tunnel.close();
         tunnel = readyTunnel;
-        chrome.routePill.setText(readyBadge);
+        chrome.setRoute(readyBadge);
         initCefriumAndInjectCookies(startUrl, mode, headers);
       });
     });
@@ -354,7 +353,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
           main.removeCallbacks(task);
         }
         @Override void showFailure(String reason) {
-          chrome.routePill.setText("线路已关闭");
+          chrome.setRoute("线路已关闭");
           showBanner(reason);
         }
         @Override void ready() {
@@ -374,7 +373,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       }.start(mode, headers);
     } catch (Exception | LinkageError err) {
       teardownSession();
-      chrome.routePill.setText("线路已关闭");
+      chrome.setRoute("线路已关闭");
       showBanner("独立 Chromium 启动失败，请重试");
     }
   }
@@ -560,13 +559,13 @@ public final class SyncedBrowserActivity extends ThemedActivity {
       @Override void confirmDiscard(String reason, Runnable discard) {
         main.removeCallbacks(this);
         localExit = null;
-        discardDialog = AppAppearance.dialog(SyncedBrowserActivity.this)
-            .setTitle("退出当前环境？")
-            .setMessage(reason + "。退出将放弃未保存的标签和 Cookie 更改，保留已保存的状态。")
-            .setNegativeButton("留在当前页", null)
-            .setPositiveButton("放弃并退出", (dialog, which) -> discard.run())
-            .setOnDismissListener(dialog -> { if (discardDialog == dialog) discardDialog = null; })
-            .show();
+        final Runnable[] ref = new Runnable[1];
+        ref[0] = SyncedBrowserChromeCompose.confirmDiscard(
+            SyncedBrowserActivity.this,
+            reason,
+            discard,
+            () -> { if (discardDialogDismiss == ref[0]) discardDialogDismiss = null; });
+        discardDialogDismiss = ref[0];
       }
     };
     if (remote == null) {
@@ -579,8 +578,8 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   private void cancelLocalExit() {
     if (localExit != null) main.removeCallbacks(localExit);
     localExit = null;
-    if (discardDialog != null) discardDialog.dismiss();
-    discardDialog = null;
+    if (discardDialogDismiss != null) discardDialogDismiss.run();
+    discardDialogDismiss = null;
   }
 
   private void closeSession() {
@@ -591,7 +590,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   }
 
   void persistAndFinish() {
-    if (localExit != null || discardDialog != null || isFinishing()) return;
+    if (localExit != null || discardDialogDismiss != null || isFinishing()) return;
     if (!initialized || tabs.browser == null) { closeSession(); return; }
     persistStateAndClose(null, () -> true);
   }
@@ -607,7 +606,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
 
   @Override protected void onAppearanceChanged() {
     super.onAppearanceChanged();
-    chrome.styleInboxCapsule();
+    chrome.syncAppearance();
   }
 
   void resetPageBanner() {
@@ -638,7 +637,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
     super.onResume();
     paused = false;
     tabs.cancelIdleTrim();
-    chrome.styleInboxCapsule();
+    chrome.syncAppearance();
     chrome.refreshScopedInboxCapsule();
     if (tabs.browser != null) {
       try { tabs.browser.onResume(); } catch (RuntimeException ignored) {}
@@ -648,7 +647,7 @@ public final class SyncedBrowserActivity extends ThemedActivity {
   @Override protected void onPause() {
     paused = true;
     tabs.scheduleIdleTrim();
-    if (localExit == null && discardDialog == null) saveBeforeLeaving(() -> {});
+    if (localExit == null && discardDialogDismiss == null) saveBeforeLeaving(() -> {});
     if (tabs.browser != null) {
       try { tabs.browser.onPause(); } catch (RuntimeException ignored) {}
     }
