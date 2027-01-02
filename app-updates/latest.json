@@ -1,33 +1,33 @@
 {
   "schema": 1,
   "package": "local.pocketchat",
-  "version": "5.0.3",
-  "versionCode": 199,
+  "version": "5.0.4",
+  "versionCode": 200,
   "abi": "arm64-v8a",
   "minSdk": 31,
-  "bytes": 157856502,
-  "sha256": "225e42de441d47a6bd6f11da9fd7e05af9d8af8e45c6b1e478b3c3fced95697b",
+  "bytes": 157868790,
+  "sha256": "454de5158cbcb72efb7d7a990f85565ac4da3ced06bd9aaf1fc6b52021711912",
   "signerSha256": "f0afa2ef2b9ac68020b374276318b12d2bb4de65d2a3b788194de551356b9434",
-  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.3-chromium/PocketChat-5.0.3-chromium-arm64.apk",
-  "notes": "# 元婴期院士 5.0.3 正式版发布说明\n\n- **「电脑互通浏览器」全面升级至元婴期院士 Glasmio 液态玻璃架构**：\n  - 将原先两层旧版 Java 边框按钮栏与传统地址栏重构为纯 Jetpack Compose + Glasmio 液态玻璃浏览器顶栏与夸克风底栏（`SyncedBrowserChromeCompose.kt`），与原生多环境浏览器（`BrowserChromeCompose.kt`）在浅色、曜石深色、暖砂纸感与降低透明度实色模式下视觉与手感 100% 统一；\n  - 顶部精简为单行紧凑胶囊栏（左侧环境返回胶囊 + 线路健康状态点与实时遥测 + 右侧 `2FA` 锁盾按钮与 `回传` 主色胶囊），底部采用浮胶囊地址栏（点击原地编辑、HTTPS 锁标与内联刷新）、弹跳标签计数框与液态玻璃悬浮菜单（新建标签、在电脑打开当前页、2FA 凭据、回传状态），来自电脑的定向收件箱同步升级为液态玻璃浮胶囊；\n  - 替换旧版系统 `AlertDialog` 退出确认弹窗为 Glasmio 原生警告弹窗。\n- **「新建 / 编辑环境」二级编辑页视觉与交互精修**：\n  - 在 `基础与网络` 顶部新增实时环境预览与一键场景快捷预设卡（`跨境店铺` / `社媒多号` / `高隐私防关联`），与桌面端 `lulu浏览器` 协同一致；\n  - 优化分组输入框的 iOS 细分隔线、标签字阶与降透明实色描边层次。\n- **全量质量门禁与零回归验证**：\n  - 保持原有 8 个本机浏览器槽位、28 项 Wave 3 保护契约、9 款官方插件与 `libpocket_core.so` / `libmihomo.so` 零改动；通过全部 4 包 16 KiB ELF + `zipalign` 检验、Glasmio 图标零缺失检验、Release Lint 0 警告、全量核心烟测与全仓三编码私有路径零泄漏审计。\n",
+  "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.4-chromium/PocketChat-5.0.4-chromium-arm64.apk",
+  "notes": "# 元婴期院士 5.0.4 正式版发布说明\n\n- **彻底根治从其他页面切换进入「网络」页的卡顿、白屏闪烁与掉帧**：\n  - **消除切页二次清空与加载转圈闪烁**：将网络页状态投影（`NetworkDisplaySnapshot`）与节点计数由易销毁的 Composable 局部状态上移至持久化不可变快照，切页首帧 0ms 直出已缓存线路卡片，后台增量刷新完成后按结构化相等 diff 原地更新，未变化时不触发重组；\n  - **彻底消除 350ms 切页动画期间的全页逐帧重组风暴**：隔离顶栏 `+` / `···` 菜单的锚点位置读取（`NetworkHeaderMenus`），菜单未展开时不挂载也不订阅动画期间持续变化的标题按钮坐标；同时全量消除 `RouteCard` / `Source` / `Exit` 的不稳定 `Map` 参数与未记忆 lambda，保持核心 Composable 100% 可跳过；\n  - **切页零 I/O 竞争与空闲预热**：在「环境」首页加载完成后于后台空闲静默预热网络库，切入「网络」页时零阻塞展示并延后至 350ms 切页动画落稳后再静默刷新（从外部导入页或浏览器返回时仍即时刷新）；\n  - **大幅削减后台加解密、磁盘刷写与正则开销**：\n    - `SecretStore` 进程内缓存 `AndroidKeyStore` 密钥句柄（失效自动驱逐重试），省去每次切页几十次 Keystore Binder IPC 与文件锁；\n    - 消除 `readLibrary` 中单次刷新对同一环境 `network` 加密配置的 4 次重复解密，合并为单次解密并在后台线程一次性完成全部 UI 视图模型投影；\n    - 修复 `NetworkShareSelection.migrate` 每次只读切页时对外部/直连模式环境反复执行 `AtomicFile` + `fsync()` 磁盘落盘的问题；\n    - 预编译 `NodeRegion` / `NetworkCountryHint` 全部百余条地区匹配正则，彻底移除每次节点名称解析的动态正则编译开销。\n- **全量质量门禁与零回归验证**：\n  - 保持原有 8 个本机浏览器槽位、28 项 Wave 3 保护契约、9 款官方插件与 `libpocket_core.so` / `libmihomo.so` 零改动；通过全部 4 包 16 KiB ELF + `zipalign`、Glasmio 图标零缺失、Release Lint 0 警告、Compose 编译器可跳过性核验、网络/地区/共享/目录全套主机回归及三编码私有路径零泄漏审计。\n",
   "notesRole": "user",
-  "sourceCommit": "b0bc28a04443c93b7e1adc8a1a4211682d3922cc",
+  "sourceCommit": "4336f66add86fb2bc9d98d7c792e5b80961d8f64",
   "channel": "stable",
   "candidateNumber": 0,
-  "releaseTag": "v5.0.3-chromium",
-  "publishedAt": "2027-01-02T02:03:58Z",
+  "releaseTag": "v5.0.4-chromium",
+  "publishedAt": "2027-01-02T10:43:09Z",
   "artifacts": [
     {
       "abi": "arm64-v8a",
-      "bytes": 157856502,
-      "sha256": "225e42de441d47a6bd6f11da9fd7e05af9d8af8e45c6b1e478b3c3fced95697b",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.3-chromium/PocketChat-5.0.3-chromium-arm64.apk"
+      "bytes": 157868790,
+      "sha256": "454de5158cbcb72efb7d7a990f85565ac4da3ced06bd9aaf1fc6b52021711912",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.4-chromium/PocketChat-5.0.4-chromium-arm64.apk"
     },
     {
       "abi": "x86_64",
-      "bytes": 170119905,
-      "sha256": "aa221eb5197fffaa5889448db8ae4929d105e230d15540c8cf48683d683c8be2",
-      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.3-chromium/PocketChat-5.0.3-chromium-x86_64.apk"
+      "bytes": 170132193,
+      "sha256": "b341d248fc2ce4d073622b75192784b641dd330bd2fedf87554313b4fc17a53c",
+      "downloadUrl": "https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.4-chromium/PocketChat-5.0.4-chromium-x86_64.apk"
     }
   ]
 }

@@ -12,16 +12,16 @@
 
 **PocketChat (Yuanying Chat)** is an open-source, multi-environment Android (12+) privacy & anti-detect browser powered by an **embedded standalone Chromium 158 (Cefrium 0.22.0)** engine, a **Rust Core 2.0 native layer**, and a **Jetpack Compose + Glasmio Liquid Glass** interface. Completely independent of Android System WebView, each of up to 8 environments runs with its own isolated `CefriumProfile` directory, per-environment Mihomo proxy/DoH routing, 18-item live fingerprint audit, 1Password-style quick Vault & live 2FA card, and time-grouped Downloads manager.
 
-## PocketChat 5.0.3 (199)
+## PocketChat 5.0.4 (200)
 
-Upgrades SyncedBrowserActivity to the unified Glasmio Liquid Glass Jetpack Compose top bar, Quark-style bottom bar, floating scoped inbox capsule, and Glasmio discard dialog across Light, Obsidian Dark, Warm Sand, and Reduce Transparency themes, and refines EnvironmentEditorCompose with a live preview, one-tap scene presets (Cross-Border Store / Social Multi-Account / High-Privacy), and crisp iOS-style row dividers.
+Eliminates lag, loading-spinner flashes, and frame drops when switching into the Network tab: persists an immutable off-thread NetworkDisplaySnapshot for instant Frame-0 rendering, isolates header menu anchor bounds from the 350ms tab transition to stop per-frame full-page recomposition, adds idle prewarming with post-transition silent refresh, caches AndroidKeyStore SecretKey handles, deduplicates 4x per-slot network decryptions, eliminates read-only share-head fsyncs, and precompiles NodeRegion/NetworkCountryHint regexes (58/58 skippable core composables).
 
 Signed with the original production certificate for direct in-place upgrades while preserving all eight local browser slots, sessions, network configs, and downloads. Choose ARM64 for most Android phones; the in-app update feed remains ARM64, and x86_64 devices can download the separate APK below.
 
-- [Download 5.0.3 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.3-chromium/PocketChat-5.0.3-chromium-arm64.apk)
-- [Download 5.0.3 Signed APK (Android x86_64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.3-chromium/PocketChat-5.0.3-chromium-x86_64.apk)
-- [SHA-256 Checksums](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.3-chromium/SHA256SUMS.txt)
-- [Release Notes & Verification](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v5.0.3-chromium)
+- [Download 5.0.4 Signed APK (Android ARM64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.4-chromium/PocketChat-5.0.4-chromium-arm64.apk)
+- [Download 5.0.4 Signed APK (Android x86_64)](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.4-chromium/PocketChat-5.0.4-chromium-x86_64.apk)
+- [SHA-256 Checksums](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.4-chromium/SHA256SUMS.txt)
+- [Release Notes & Verification](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v5.0.4-chromium)
 - [In-App Update Feed](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 - [Obtainium One-Click Tracking Config](docs/obtainium-config.json)
 
