@@ -1,16 +1,16 @@
 # 元婴期院士 · Yuanying Chat
 
-## 最新正式版 5.0.2（198）
+## 最新正式版 5.0.3（199）
 
-彻底剥离浏览器离屏老 Android View 与冗余分配，将指纹脚本拆分为 14 个确定性源码模块并升级指纹 3.5（桌面/移动 WebGL 扩展与能力上限、MediaDevices、SpeechSynthesis 与字体度量对齐），拆解 SyncedBrowserActivity/LumaLinkProtocol/LumaLinkNode 三大千行控制器并补齐电脑互通浏览器休眠清理，同步 pocket-core Wave 4（JNI 盘上读取 p50 提速至 0.104 ms）。
+全面升级「电脑互通浏览器」为元婴期院士 Glasmio 液态玻璃 Jetpack Compose 顶栏与夸克风底栏（与原生多环境浏览器在浅色、曜石深色、暖砂纸感与降透明实色模式下 100% 统一），并同步升级「新建/编辑环境」二级页的实时环境预览、一键场景快捷预设卡（跨境店铺 / 社媒多号 / 高隐私防关联）与 iOS 细分隔线层次。
 
 沿用原正式版签名，可直接覆盖安装，原有八个本机浏览器槽位、网页会话、网络配置与下载记录均保持保留。大多数 Android 手机请选择 ARM64，x86_64 设备请手动下载对应版本。应用内更新通道继续提供 ARM64 安装包。
 
-- [下载 5.0.2 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.2-chromium/PocketChat-5.0.2-chromium-arm64.apk)
-- [下载 5.0.2 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.2-chromium/PocketChat-5.0.2-chromium-x86_64.apk)
-- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.2-chromium/SHA256SUMS.txt)
-- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v5.0.2-chromium)
-- [5.0.2 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v5.0.2-chromium)
+- [下载 5.0.3 正式安装包（Android ARM64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.3-chromium/PocketChat-5.0.3-chromium-arm64.apk)
+- [下载 5.0.3 正式安装包（Android x86_64）](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.3-chromium/PocketChat-5.0.3-chromium-x86_64.apk)
+- [SHA-256 校验清单](https://github.com/Ararataki-number-one/yuanying-chat/releases/download/v5.0.3-chromium/SHA256SUMS.txt)
+- [正式发布说明与校验信息](https://github.com/Ararataki-number-one/yuanying-chat/releases/tag/v5.0.3-chromium)
+- [5.0.3 对应源码](https://github.com/Ararataki-number-one/yuanying-chat/tree/v5.0.3-chromium)
 - [应用内更新清单](https://raw.githubusercontent.com/Ararataki-number-one/yuanying-chat/app-updates/latest.json)
 
 ---
