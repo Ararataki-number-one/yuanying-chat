@@ -27,11 +27,28 @@ final class NetworkShareSelection {
     JSONObject h=readHead(c,"running"),core=h.optJSONObject("core"),actual=proof.json();if(core==null||!proof.configuration.equals(h.optString("configurationFingerprint")))return false;
     for(String key:new String[]{"coreGeneration","corePid","servicePid","routeSerial","configurationFingerprint"})if(!String.valueOf(core.opt(key)).equals(String.valueOf(actual.opt(key))))return false;return true;
   }
-  static void invalidateSaved(Context c,EnvironmentSpec.Identity expected)throws Exception {NetworkSourceSelection.withActiveSnapshot(c,()->{requireOwner(c,expected);write(new SecretStore(c),SAVED,J.obj("schema",1,"owner",expected.json(),"available",false));return null;});}
-  static void clear(Context c)throws Exception {NetworkSourceSelection.withActiveSnapshot(c,()->{SecretStore v=new SecretStore(c);v.remove(SAVED);v.remove(RUNNING);cleanup(v);return null;});}
-  static void clearOwner(Context c,EnvironmentSpec.Identity expected)throws Exception {NetworkSourceSelection.withActiveSnapshot(c,()->{requireOwner(c,expected);SecretStore v=new SecretStore(c);v.remove(SAVED);v.remove(RUNNING);cleanup(v);return null;});}
+  private static final java.util.concurrent.ConcurrentHashMap<String,String> MIGRATED_STATE=new java.util.concurrent.ConcurrentHashMap<>();
+  private static File savedHeadFile(Context c){
+    try{File dir=c==null?null:c.getNoBackupFilesDir();return dir==null?null:new File(dir,SAVED+".sealed");}
+    catch(RuntimeException ignored){return null;}
+  }
+  private static String migrateStamp(EnvironmentSpec.Identity expected,String pendingSnapshot,EnvironmentSpec spec,File headFile){
+    return expected.slot+"|"+expected.generation+"|"+expected.environmentId+"|"+spec.desiredRevision+"|"+spec.desired().network.mode+"|"+spec.desired().network.entryConfigRevision+"|"+(pendingSnapshot==null?"":pendingSnapshot)+"|"+headFile.lastModified()+"|"+headFile.length();
+  }
+  private static void clearMigratedState(Context c){
+    File head=savedHeadFile(c);if(head!=null)MIGRATED_STATE.remove(head.getPath());
+  }
+  static void invalidateSaved(Context c,EnvironmentSpec.Identity expected)throws Exception {NetworkSourceSelection.withActiveSnapshot(c,()->{requireOwner(c,expected);try{JSONObject old=readHead(c,"saved");if(!old.optBoolean("available")&&owner(old).equals(expected))return null;}catch(Exception absent){}clearMigratedState(c);write(new SecretStore(c),SAVED,J.obj("schema",1,"owner",expected.json(),"available",false));return null;});}
+  static void clear(Context c)throws Exception {NetworkSourceSelection.withActiveSnapshot(c,()->{clearMigratedState(c);SecretStore v=new SecretStore(c);v.remove(SAVED);v.remove(RUNNING);cleanup(v);return null;});}
+  static void clearOwner(Context c,EnvironmentSpec.Identity expected)throws Exception {NetworkSourceSelection.withActiveSnapshot(c,()->{requireOwner(c,expected);clearMigratedState(c);SecretStore v=new SecretStore(c);v.remove(SAVED);v.remove(RUNNING);cleanup(v);return null;});}
   static void migrate(Context c,EnvironmentSpec.Identity expected,JSONObject alreadyLoadedConfig,String alreadyReadPendingSnapshot,EnvironmentSpec spec)throws Exception {
+    File head=savedHeadFile(c);
+    if(head!=null&&head.isFile()){
+      String stamp=migrateStamp(expected,alreadyReadPendingSnapshot,spec,head);
+      if(stamp.equals(MIGRATED_STATE.get(head.getPath())))return;
+    }
     if(alreadyReadPendingSnapshot!=null&&!alreadyReadPendingSnapshot.isEmpty()&&!"{}".equals(alreadyReadPendingSnapshot))savedIntent(c,expected,alreadyReadPendingSnapshot,spec);else savedActive(c,expected,alreadyLoadedConfig,spec);
+    if(head!=null&&head.isFile())MIGRATED_STATE.put(head.getPath(),migrateStamp(expected,alreadyReadPendingSnapshot,spec,head));
   }
   static void savedIntent(Context c,EnvironmentSpec.Identity expected,String pendingSnapshot,EnvironmentSpec spec)throws Exception {
     JSONObject pending=new JSONObject(pendingSnapshot);if(!NetworkChanges.identityMatches(pending,expected.json()))throw NetworkSharePreparation.fail("CONFIG_READ","OWNER_CHANGED","");
@@ -69,7 +86,7 @@ final class NetworkShareSelection {
       else if(NativeNetwork.subscribedExit(config)){exitPart.put("name",config.optString("exitNodeName"));exitPart.put("key",config.optString("exitNodeKey"));attach(v,exitPart,exitSlot,exitMeta,"exit",version);}
       else exitPart.put("manual",J.obj("name",config.optString("exitName"),"host",config.optString("exitHost"),"port",config.optInt("exitPort"),"user",config.optString("exitUser"),"password",config.optString("exitPassword")));
       write(v,entry,entryPart);write(v,exit,exitPart);common.put("entry",entry);common.put("exit",exit);if(proof!=null){if(!proof.current(NativeNetwork.peek()))throw NetworkSharePreparation.fail("CONFIG_READ","VERSION_CHANGED","");common.put("core",proof.json());}
-      requireOwner(c,expected);write(v,headSlot(source),common);cleanup(v);return null;
+      requireOwner(c,expected);if("saved".equals(source))clearMigratedState(c);write(v,headSlot(source),common);cleanup(v);return null;
     });
   }
   static JSONArray choices(JSONObject config,String actualEntry)throws Exception {

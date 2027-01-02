@@ -18,7 +18,8 @@ final class NetworkCatalogUi {
     this.a=ui.a;
   }
 
-  int selectableExitNodes(JSONObject source){
+  int selectableExitNodes(JSONObject source){return selectableExitNodesCount(source);}
+  static int selectableExitNodesCount(JSONObject source){
     int count=0;Set<String> names=new HashSet<>(NetworkSourceSelection.names(source));JSONArray details=source.optJSONArray("nodeDetails");
     if(details!=null)for(int i=0;i<details.length();i++){JSONObject node=details.optJSONObject(i);if(node!=null&&names.contains(node.optString("name"))&&NetworkSourceSelection.socks5(node)&&!node.optString("configFingerprint").isEmpty())count++;}
     return count;

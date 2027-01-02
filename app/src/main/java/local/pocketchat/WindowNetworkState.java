@@ -139,7 +139,8 @@ final class WindowNetworkState {
     JSONObject config=n.settings==null?new JSONObject():n.settings;
     return new WindowNetworkState(a,ProfileCatalog.get(a).item(Profiles.slot(a)),config,live(a,n),true,System.currentTimeMillis());
   }
-  static JSONArray windows(Context c){JSONArray out=new JSONArray(),rows=ProfileCatalog.get(c).list();Set<Integer> processes=new HashSet<>();try{List<ActivityManager.RunningAppProcessInfo> all=c.getSystemService(ActivityManager.class).getRunningAppProcesses();if(all!=null)for(ActivityManager.RunningAppProcessInfo p:all)if(p.uid==android.os.Process.myUid())for(int slot=0;slot<Profiles.MAX;slot++)if(p.processName.equals(c.getPackageName()+(slot==0?"":":profile"+slot)))processes.add(slot);}catch(Exception ignored){}
+  static JSONArray windows(Context c){return windows(c,true);}
+  static JSONArray windows(Context c,boolean includeSettings){JSONArray out=new JSONArray(),rows=ProfileCatalog.get(c).list();Set<Integer> processes=new HashSet<>();try{List<ActivityManager.RunningAppProcessInfo> all=c.getSystemService(ActivityManager.class).getRunningAppProcesses();if(all!=null)for(ActivityManager.RunningAppProcessInfo p:all)if(p.uid==android.os.Process.myUid())for(int slot=0;slot<Profiles.MAX;slot++)if(p.processName.equals(c.getPackageName()+(slot==0?"":":profile"+slot)))processes.add(slot);}catch(Exception ignored){}
     for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(!row.optBoolean("created"))continue;int slot=row.optInt("slot");SecretStore vault=new SecretStore(Profiles.context(c,slot));JSONObject state=new JSONObject();try{byte[] raw=vault.get("network-ui");if(raw!=null){JSONObject saved=J.parse(new String(raw,StandardCharsets.UTF_8));if("chromium".equals(saved.optString("runtimeKind")))state=saved;}}catch(Exception ignored){}
       ChromiumRuntime liveBrowser=CefriumSetupProvider.isMainProcess(c)?ChromiumRuntime.owner(slot):null;
       boolean browserLive=liveBrowser!=null&&!liveBrowser.closed;
@@ -147,7 +148,8 @@ final class WindowNetworkState {
       boolean running=processLive||browserLive;
       if(processLive)try{Bundle current=c.getContentResolver().call(NetworkBridge.uri(c,slot),"state",null,null);if(current!=null)state=J.parse(current.getString("json","{}"));}catch(Exception ignored){}
       else if(browserLive)try{state=live(Profiles.context(c,slot),null);}catch(Exception ignored){}
-      out.put(J.obj("row",row,"config",vault.settings(),"runtime",state,"live",running));}return out;
+      JSONObject config=includeSettings?vault.settings():new JSONObject();
+      out.put(J.obj("row",row,"config",config,"runtime",state,"live",running));}return out;
   }
   static final java.util.concurrent.ExecutorService snapshots=java.util.concurrent.Executors.newSingleThreadExecutor();static long savedAt;static String savedSignature="";
   static synchronized void save(Context c,NativeNetwork n){if(n==null||!n.root.getName().equals("network-runtime"))return;try{save(c,n,live(c,n));}catch(Exception ignored){}}

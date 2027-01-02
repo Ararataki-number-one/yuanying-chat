@@ -47,6 +47,9 @@ public class WindowHomeActivity extends ThemedActivity {
   List<BrowserHomePresets.CustomSite> cachedCustomHomes=Collections.emptyList();
   final Runnable update=new Runnable(){public void run(){if(!workspaceVisible)return;if(snapshotQueue!=null)snapshotQueue.request();handler.postDelayed(this,3000);}};
   private final Runnable deferredIndexRefresh=()->{if(workspaceVisible&&!isDestroyed()&&!isFinishing())refreshIndex();};
+  private boolean networkPrewarmed;
+  private final Runnable deferredNetworkPrewarm=()->{if(resumed&&!isDestroyed()&&!isFinishing()&&!networkVisible())ensureNetworkUi().prewarm();};
+  private final Runnable deferredNetworkRefresh=()->{if(networkVisible()&&!isDestroyed()&&!isFinishing())ensureNetworkUi().fetch();};
   void requestSnapshot(){if(snapshotQueue!=null)snapshotQueue.request();}
   void renderCached(){if(workspaceVisible&&snapshot!=null)renderSnapshot(snapshot);}
 
@@ -167,13 +170,14 @@ public class WindowHomeActivity extends ThemedActivity {
     if(screen.getTab()==AppHub.NETWORK&&networkUi!=null)networkUi.afterRead=null;
     actionGeneration++;
     screen.select(next);
-    updateVisibility();
+    updateVisibility(false);
   }
-  private void updateVisibility(){
+  private void updateVisibility(boolean fromResume){
     int tab=screen.getTab();
     workspaceVisible=resumed&&tab==AppHub.ENVIRONMENTS;
     handler.removeCallbacks(update);
     handler.removeCallbacks(deferredIndexRefresh);
+    handler.removeCallbacks(deferredNetworkRefresh);
     snapshotQueue.visible(workspaceVisible);
     if(workspaceVisible){
       handler.postDelayed(deferredIndexRefresh,900L);
@@ -181,7 +185,18 @@ public class WindowHomeActivity extends ThemedActivity {
       handler.postDelayed(update,3000);
     }else screen.finishRefresh();
     if(resumed&&tab==AppHub.DOWNLOADS)ensureDownloads().resume();else if(downloads!=null)downloads.pause();
-    if(networkVisible())ensureNetworkUi().reload();
+    if(networkVisible()){
+      handler.removeCallbacks(deferredNetworkPrewarm);
+      NetworkWorkspaceUi net=ensureNetworkUi();
+      if(fromResume){
+        net.reload();
+      }else if(net.hasSnapshot()){
+        net.render();
+        handler.postDelayed(deferredNetworkRefresh,420L);
+      }else{
+        net.fetch();
+      }
+    }
     if(resumed&&tab==AppHub.SETTINGS){
       ensureSettings().refresh();
       Context app=Profiles.global(this);
@@ -190,10 +205,10 @@ public class WindowHomeActivity extends ThemedActivity {
     if(resumed&&tab==AppHub.EXTENSIONS){ensureExtensions().refresh();}
   }
   @Override protected void onResume(){
-    super.onResume();resumed=true;updateVisibility();
+    super.onResume();resumed=true;updateVisibility(true);
   }
   @Override protected void onPause(){
-    resumed=false;updateVisibility();super.onPause();
+    resumed=false;updateVisibility(false);super.onPause();
   }
   void switchToPcSyncTab(){
     if(screen!=null){
@@ -242,9 +257,12 @@ public class WindowHomeActivity extends ThemedActivity {
   @Override protected void onNewIntent(Intent intent){
     super.onNewIntent(intent);setIntent(intent);
     int target=validTab(intent.getIntExtra(EXTRA_HUB_TAB,AppHub.ENVIRONMENTS));
+    if(target==AppHub.NETWORK){
+      int slot=intent.getIntExtra(EXTRA_NETWORK_SLOT,intent.getIntExtra("slot",-1));
+      if(slot>=0&&slot<Profiles.MAX)ensureNetworkUi().focus(slot);
+    }
     if(target!=screen.getTab())selectTab(target);
-    else if(resumed)updateVisibility();
-    focusFrom(intent);
+    else if(resumed)updateVisibility(true);
     handleLumaIntent(intent);
   }
   @Override protected void onAppearanceChanged(){renderCached();}
@@ -301,10 +319,15 @@ public class WindowHomeActivity extends ThemedActivity {
     snapshot=value;
     detailedCards=value.detailed;
     DesignUi.Stars.setting(value.stars);
-    if(unchanged)return;
-    lastRenderedSnapshotKey=liveKey;
-    lastRecentMinuteBucket=minuteBucket;
-    renderSnapshot(value);
+    if(!unchanged){
+      lastRenderedSnapshotKey=liveKey;
+      lastRecentMinuteBucket=minuteBucket;
+      renderSnapshot(value);
+    }
+    if(!networkPrewarmed&&!networkVisible()){
+      networkPrewarmed=true;
+      handler.postDelayed(deferredNetworkPrewarm,1400L);
+    }
   }
   void refresh(){requestSnapshot();renderCached();if(workspaceVisible)refreshIndex();}
   void renderSnapshot(EnvironmentHomeSnapshot value){

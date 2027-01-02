@@ -20,10 +20,16 @@ final class NetworkWorkspaceUi {
   View box;
   NetworkCatalog catalog;
   JSONArray windows=new JSONArray();
+  List<WindowNetworkState> windowStates=Collections.emptyList();
+  Map<String,Integer> sourceNodeCounts=Collections.emptyMap();
+  int exitCount=-1;
   int tab,filter,focus=-1;
   boolean focusPending,reading,closed;
   long lastRead;
   Runnable afterRead;
+
+  boolean hasSnapshot(){return catalog!=null||!readFailure.isEmpty();}
+  void prewarm(){if(!closed&&!reading&&!hasSnapshot())fetch();}
 
   NetworkWorkspaceUi(Activity a,FrameLayout host){
     this.a=a;
@@ -83,11 +89,13 @@ final class NetworkWorkspaceUi {
   void render(){screen.invalidate();}
 
   /** Runs on the metadata reader. UI callbacks consume this captured identity only. */
-  static void readUiMetadata(Context c,JSONArray list){for(int i=0;i<list.length();i++){
+  static void readUiMetadata(Context c,JSONArray list){readUiMetadata(c,list,null);}
+  static void readUiMetadata(Context c,JSONArray list,Map<Integer,JSONObject> loadedConfigs){for(int i=0;i<list.length();i++){
     JSONObject item=list.optJSONObject(i),row=item==null?null:item.optJSONObject("row");if(row==null)continue;
+    int slot=row.optInt("slot");
     NetworkCatalog.put(item,"pendingNetwork",false);item.remove("pendingConfig");item.remove("pendingAction");
     try{
-      Context profile=Profiles.context(c,row.optInt("slot"));EnvironmentSpec.Identity expected=new EnvironmentSpec.Identity(row.optInt("slot"),row.optInt("generation"),row.optString("environmentId"));
+      Context profile=Profiles.context(c,slot);EnvironmentSpec.Identity expected=new EnvironmentSpec.Identity(slot,row.optInt("generation"),row.optString("environmentId"));
       NetworkRegion.read(profile);
       JSONObject metadata=EnvironmentSpecRuntime.withIntent(profile,()->{
         EnvironmentSpecRuntime.requireIdentity(profile,expected);JSONObject pending=NetworkChanges.pendingStrict(profile);
@@ -97,16 +105,36 @@ final class NetworkWorkspaceUi {
         SharedPreferences preferences=profile.getSharedPreferences("chat",0);JSONObject marker=NetworkChanges.intent(pending);
         byte[] activeBytes=new SecretStore(profile).get("network");JSONObject activeConfig=activeBytes==null?new JSONObject():EnvironmentSpecRepository.strictObject(activeBytes);
         try{NetworkShareSelection.migrate(profile,expected,activeConfig,pending.toString(),spec);}catch(Exception unavailable){/* Sharing reports its own typed read failure; editing stays independent. */}
-        JSONObject result=J.obj("available",true,"environmentId",expected.environmentId,"generation",expected.generation,"desiredRevision",spec.desiredRevision,"appliedRevision",spec.appliedRevision,"pending",pending,"candidateId",pendingCandidateId(pending,marker),"pendingReady",marker==null||"ready".equals(marker.optString("state")),"mode",preferences.getString("networkMode","external"),"currentConfig",activeConfig,"externalConfig",J.obj("proxy",preferences.getString("proxy",""),"requireExternalVpn",preferences.getBoolean("requireExternalVpn",true)),"baseline",NetworkChanges.hash(profile));
+        JSONObject result=J.obj("available",true,"environmentId",expected.environmentId,"generation",expected.generation,"desiredRevision",spec.desiredRevision,"appliedRevision",spec.appliedRevision,"pending",pending,"candidateId",pendingCandidateId(pending,marker),"pendingReady",marker==null||"ready".equals(marker.optString("state")),"mode",preferences.getString("networkMode","external"),"currentConfig",activeConfig,"externalConfig",J.obj("proxy",preferences.getString("proxy",""),"requireExternalVpn",preferences.getBoolean("requireExternalVpn",true)),"baseline",NetworkChanges.hash(activeConfig,preferences));
         EnvironmentSpecRuntime.requireIdentity(profile,expected);return result;
       });
-      JSONObject pending=metadata.optJSONObject("pending");NetworkCatalog.put(item,"uiMetadata",metadata);NetworkCatalog.put(item,"config",metadata.optJSONObject("currentConfig"));NetworkCatalog.put(item,"pendingNetwork",pending.length()>0);NetworkCatalog.put(item,"pendingAction",pending.optString("action"));NetworkCatalog.put(item,"pendingConfig",pending.optJSONObject("config"));
-    }catch(Exception unavailable){NetworkCatalog.put(item,"uiMetadata",J.obj("available",false,"environmentId",row.optString("environmentId"),"generation",row.optLong("generation")));}
+      JSONObject pending=metadata.optJSONObject("pending"),currentConfig=metadata.optJSONObject("currentConfig");
+      NetworkCatalog.put(item,"uiMetadata",metadata);NetworkCatalog.put(item,"config",currentConfig);NetworkCatalog.put(item,"pendingNetwork",pending.length()>0);NetworkCatalog.put(item,"pendingAction",pending.optString("action"));NetworkCatalog.put(item,"pendingConfig",pending.optJSONObject("config"));
+      if(loadedConfigs!=null&&currentConfig!=null)loadedConfigs.put(slot,currentConfig);
+    }catch(Exception unavailable){
+      JSONObject existing=item.optJSONObject("config");
+      if(existing==null||existing.length()==0){
+        JSONObject fallback=new SecretStore(Profiles.context(c,slot)).settings();
+        NetworkCatalog.put(item,"config",fallback);
+        if(loadedConfigs!=null)loadedConfigs.put(slot,fallback);
+      }
+      NetworkCatalog.put(item,"uiMetadata",J.obj("available",false,"environmentId",row.optString("environmentId"),"generation",row.optLong("generation")));
+    }
   }}
   static final class LibrarySnapshot {
     final NetworkCatalog catalog;
     final JSONArray windows;
-    LibrarySnapshot(NetworkCatalog catalog,JSONArray windows){this.catalog=catalog;this.windows=windows;}
+    final List<WindowNetworkState> windowStates;
+    final Map<String,Integer> sourceNodeCounts;
+    final int exitCount;
+    LibrarySnapshot(NetworkCatalog catalog,JSONArray windows,List<WindowNetworkState> windowStates,Map<String,Integer> sourceNodeCounts,int exitCount){
+      this.catalog=catalog;this.windows=windows;this.windowStates=windowStates;this.sourceNodeCounts=sourceNodeCounts;this.exitCount=exitCount;
+    }
+  }
+  private static final class FetchResult {
+    final LibrarySnapshot snapshot;
+    final NetworkComposeScreen.PreparedDisplay prepared;
+    FetchResult(LibrarySnapshot snapshot,NetworkComposeScreen.PreparedDisplay prepared){this.snapshot=snapshot;this.prepared=prepared;}
   }
   static NetworkCatalog openCatalog(Context context,SubscriptionTask task)throws Exception{
     task.check();
@@ -119,24 +147,67 @@ final class NetworkWorkspaceUi {
     SubscriptionTask.start("read",SubscriptionTask.LOCAL_MS,a::runOnUiThread,work,done);
   }
   static LibrarySnapshot readLibrary(Context context,SubscriptionTask task)throws Exception{
-    NetworkCatalog next=new NetworkCatalog(context);
+    JSONArray list=WindowNetworkState.windows(context,false);
     task.check();
-    JSONArray list=WindowNetworkState.windows(context);
-    readUiMetadata(context,list);
-    return new LibrarySnapshot(next,list);
+    Map<Integer,JSONObject> slotConfigs=new HashMap<>();
+    readUiMetadata(context,list,slotConfigs);
+    task.check();
+    NetworkCatalog next=new NetworkCatalog(context,slotConfigs);
+    task.check();
+    long now=System.currentTimeMillis();
+    List<WindowNetworkState> states=new ArrayList<>(list.length());
+    for(int i=0;i<list.length();i++){
+      JSONObject item=list.optJSONObject(i);
+      if(item!=null)states.add(stateFor(context,item,now));
+    }
+    Map<String,Integer> counts=new HashMap<>();
+    int exitCount=0;
+    JSONArray entries=next.subscriptions(NetworkCatalog.ENTRY);
+    if(entries!=null)for(int i=0;i<entries.length();i++){
+      JSONObject src=entries.optJSONObject(i);
+      if(src!=null)counts.put(src.optString("id"),NetworkSourceSelection.names(src).size());
+    }
+    JSONArray exits=next.subscriptions(NetworkCatalog.EXIT);
+    if(exits!=null)for(int i=0;i<exits.length();i++){
+      JSONObject src=exits.optJSONObject(i);
+      if(src!=null){
+        counts.put(src.optString("id"),NetworkSourceSelection.names(src).size());
+        exitCount+=NetworkCatalogUi.selectableExitNodesCount(src);
+      }
+    }
+    JSONArray manual=next.exits();
+    if(manual!=null)exitCount+=manual.length();
+    return new LibrarySnapshot(next,list,Collections.unmodifiableList(states),Collections.unmodifiableMap(counts),exitCount);
   }
   void fetch(){
     if(closed||reading||lastRead!=0&&SystemClock.elapsedRealtime()-lastRead<1800)return;
     reading=true;lastRead=SystemClock.elapsedRealtime();
-    readTask=SubscriptionTask.start("read",SubscriptionTask.LOCAL_MS,main::post,task->readLibrary(a,task),(result,error)->{
+    final int reqTab=tab,reqFilter=filter,reqFocus=focus;
+    readTask=SubscriptionTask.start("read",SubscriptionTask.LOCAL_MS,main::post,task->{
+      LibrarySnapshot snap=readLibrary(a,task);
+      task.check();
+      boolean english=AppLanguage.english(a);
+      NetworkComposeScreen.PreparedDisplay prepared=screen.buildPreparedDisplay(
+          snap.catalog,snap.windows,snap.windowStates,snap.sourceNodeCounts,snap.exitCount,
+          "",reqTab,reqFilter,reqFocus,english);
+      return new FetchResult(snap,prepared);
+    },(result,error)->{
       reading=false;readTask=null;
       if(!active())return;
       // An intervening publication invalidates this snapshot, including its refresh flags.
       if(reloadPending){reloadPending=false;reload();return;}
       Runnable done=afterRead;afterRead=null;
       readFailure=error;
-      if(result!=null){catalog=result.catalog;windows=result.windows;}
-      if(visible())render();
+      if(result!=null){
+        catalog=result.snapshot.catalog;
+        windows=result.snapshot.windows;
+        windowStates=result.snapshot.windowStates;
+        sourceNodeCounts=result.snapshot.sourceNodeCounts;
+        exitCount=result.snapshot.exitCount;
+        screen.commitPrepared(result.prepared);
+      }else{
+        screen.invalidate();
+      }
       if(done!=null&&visible()){
         if(error.isEmpty())done.run();
         else PocketGlasmioDialogs.info(a,"无法读取环境",error);
@@ -160,7 +231,8 @@ final class NetworkWorkspaceUi {
     }
     return copy;
   }
-  WindowNetworkState state(JSONObject item){JSONObject row=item.optJSONObject("row"),stored=item.optJSONObject("runtime"),runtime=copyShallow(stored);boolean live=item.optBoolean("live");JSONObject metadata=item.optJSONObject("uiMetadata");if(metadata!=null&&metadata.optBoolean("available")&&row.optString("environmentId").equals(metadata.optString("environmentId"))&&row.optLong("generation")==metadata.optLong("generation")){NetworkCatalog.put(runtime,"uiDesiredRevision",metadata.optLong("desiredRevision"));NetworkCatalog.put(runtime,"uiAppliedRevision",metadata.optLong("appliedRevision"));}NetworkCatalog.put(runtime,"uiLive",live);return new WindowNetworkState(a,row,item.optJSONObject("config"),runtime,live,System.currentTimeMillis());}
+  WindowNetworkState state(JSONObject item){return stateFor(a,item,System.currentTimeMillis());}
+  static WindowNetworkState stateFor(Context context,JSONObject item,long now){JSONObject row=item.optJSONObject("row"),stored=item.optJSONObject("runtime"),runtime=copyShallow(stored);boolean live=item.optBoolean("live");JSONObject metadata=item.optJSONObject("uiMetadata");if(metadata!=null&&metadata.optBoolean("available")&&row.optString("environmentId").equals(metadata.optString("environmentId"))&&row.optLong("generation")==metadata.optLong("generation")){NetworkCatalog.put(runtime,"uiDesiredRevision",metadata.optLong("desiredRevision"));NetworkCatalog.put(runtime,"uiAppliedRevision",metadata.optLong("appliedRevision"));}NetworkCatalog.put(runtime,"uiLive",live);return new WindowNetworkState(context,row,item.optJSONObject("config"),runtime,live,now);}
   /** Only replace empty placeholders; observations and pending work keep their full detail. */
   static boolean setupOnly(WindowNetworkState state,JSONObject item){
     JSONObject meta=metadata(item);

@@ -7,6 +7,10 @@ import java.util.regex.Pattern;
 final class NodeRegion {
   static final Map<String,String> COUNTRIES=new LinkedHashMap<>();
   static final Map<String,String[]> HINTS=new LinkedHashMap<>();
+  private static final Set<String> ISO_COUNTRIES=new HashSet<>(Arrays.asList(Locale.getISOCountries()));
+  private static final Map<String,Pattern> CODE_PATTERNS=new LinkedHashMap<>();
+  private static final Map<String,Pattern[]> HINT_PATTERNS=new LinkedHashMap<>();
+  private static final Map<String,String[]> LITERAL_HINTS=new LinkedHashMap<>();
   static {
     add("HK","中国香港","香港","hong kong");add("TW","中国台湾","台湾","台灣","taiwan","台北");add("MO","中国澳门","澳门","澳門","macau");
     add("JP","日本","日本","东京","東京","大阪","japan","tokyo","osaka");add("KR","韩国","韩国","韓國","首尔","首爾","korea","seoul");
@@ -21,8 +25,33 @@ final class NodeRegion {
     add("BR","巴西","巴西","brazil");add("TR","土耳其","土耳其","turkey");add("AE","阿联酋","阿联酋","迪拜","dubai");
     add("CN","中国大陆","中国","中國","大陆","大陸","china","北京","上海");
   }
-  static void add(String code,String name,String... hints){COUNTRIES.put(code,name);HINTS.put(code,hints);}
-  static String country(String code){String iso=code.toUpperCase(Locale.ROOT);if(COUNTRIES.containsKey(iso))return COUNTRIES.get(iso);if(!Arrays.asList(Locale.getISOCountries()).contains(iso))return "";return new Locale("",iso).getDisplayCountry(Locale.SIMPLIFIED_CHINESE);}
+  static void add(String code,String name,String... hints){
+    COUNTRIES.put(code,name);HINTS.put(code,hints);
+    CODE_PATTERNS.put(code,Pattern.compile("(?i)(?<![a-z])"+code+"(?![a-z])"));
+    List<Pattern> regexes=new ArrayList<>();List<String> literals=new ArrayList<>();
+    for(String hint:hints){
+      if(hint.matches("[a-z ]+"))regexes.add(Pattern.compile("(?i)(?<![a-z])"+Pattern.quote(hint)+"(?![a-z])"));
+      else literals.add(hint);
+    }
+    HINT_PATTERNS.put(code,regexes.toArray(new Pattern[0]));
+    LITERAL_HINTS.put(code,literals.toArray(new String[0]));
+  }
+  private static boolean matchesCodeOrHint(String code,String lowerText){
+    Pattern cp=CODE_PATTERNS.get(code);
+    if(cp!=null&&cp.matcher(lowerText).find())return true;
+    String[] literals=LITERAL_HINTS.get(code);
+    if(literals!=null)for(String lit:literals)if(lowerText.contains(lit))return true;
+    Pattern[] regexes=HINT_PATTERNS.get(code);
+    if(regexes!=null)for(Pattern p:regexes)if(p.matcher(lowerText).find())return true;
+    return false;
+  }
+  static boolean matchesAnyHint(String text){
+    if(text==null||text.isEmpty())return false;
+    String lower=text.toLowerCase(Locale.ROOT);
+    for(String code:HINTS.keySet())if(matchesCodeOrHint(code,lower))return true;
+    return false;
+  }
+  static String country(String code){String iso=code.toUpperCase(Locale.ROOT);if(COUNTRIES.containsKey(iso))return COUNTRIES.get(iso);if(!ISO_COUNTRIES.contains(iso))return "";return new Locale("",iso).getDisplayCountry(Locale.SIMPLIFIED_CHINESE);}
   static String identify(String name){return identify(name,"");}
   static String identify(String name,String classifiedCode){
     if(name==null)return "";String text=name.toLowerCase(Locale.ROOT);Set<String> matches=new LinkedHashSet<>();
@@ -31,8 +60,7 @@ final class NodeRegion {
     // Include additional core aliases, retaining the local ambiguity and country-label policy.
     if(COUNTRIES.containsKey(classifiedCode))matches.add(country(classifiedCode));
     for(String code:HINTS.keySet()){
-      if(Pattern.compile("(?i)(?<![a-z])"+code+"(?![a-z])").matcher(text).find())matches.add(country(code));
-      for(String hint:HINTS.get(code))if(Pattern.compile(hint.matches("[a-z ]+")?"(?<![a-z])"+Pattern.quote(hint)+"(?![a-z])":Pattern.quote(hint)).matcher(text).find()){matches.add(country(code));break;}
+      if(matchesCodeOrHint(code,text))matches.add(country(code));
     }
     // 香港 / 台湾 descriptions often also contain 中国; prefer the specific region.
     if(matches.contains("中国香港")||matches.contains("中国台湾")||matches.contains("中国澳门"))matches.remove("中国大陆");

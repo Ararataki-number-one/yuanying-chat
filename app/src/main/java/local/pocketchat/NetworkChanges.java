@@ -7,7 +7,8 @@ import java.util.*;
 
 /** Encrypted desired route; writing this record never changes a running route. */
 final class NetworkChanges {
-  static String hash(Context c){SharedPreferences p=c.getSharedPreferences("chat",0);return NativeNetwork.hash(new SecretStore(c).settings()+"|"+p.getString("networkMode","external")+"|"+p.getString("proxy","")+"|"+p.getBoolean("requireExternalVpn",true));}
+  static String hash(Context c){return hash(new SecretStore(c).settings(),c.getSharedPreferences("chat",0));}
+  static String hash(JSONObject activeConfig,SharedPreferences p){JSONObject cfg=activeConfig==null?new JSONObject():activeConfig;return NativeNetwork.hash(cfg+"|"+p.getString("networkMode","external")+"|"+p.getString("proxy","")+"|"+p.getBoolean("requireExternalVpn",true));}
   static JSONObject pending(Context c){try{byte[] value=new SecretStore(c).get("pending-network");return value==null?new JSONObject():J.parse(new String(value,StandardCharsets.UTF_8));}catch(Exception e){return new JSONObject();}}
   /** Transaction code must distinguish an absent intent from unreadable data. */
   static JSONObject pendingStrict(Context c)throws Exception{

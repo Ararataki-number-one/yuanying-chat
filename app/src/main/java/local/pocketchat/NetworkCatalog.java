@@ -18,6 +18,8 @@ final class NetworkCatalog {
   static final String ENTRY="entry", EXIT="exit";
   private static final ReentrantLock lock=new ReentrantLock(true);
   private static final long LOCK_TIMEOUT_MS=8000;
+  private static final java.util.regex.Pattern CACHE_SLOT_PATTERN=java.util.regex.Pattern.compile("[a-z-]+");
+  private static final java.util.regex.Pattern SHARE_CACHE_SLOT_PATTERN=java.util.regex.Pattern.compile("source-pool-(entry|exit)-[a-p]+");
   final Context c;
   final SecretStore store;
   final JSONObject data;
@@ -28,12 +30,13 @@ final class NetworkCatalog {
     final long addressRevision;
     RefreshToken(JSONObject row){id=row.optString("id");role=row.optString("role");url=row.optString("url");addressRevision=row.optLong("addressRevision");refreshToken=row.optString("refreshToken");}
   }
-  NetworkCatalog(Context c){
+  NetworkCatalog(Context c){this(c,null);}
+  NetworkCatalog(Context c,Map<Integer,JSONObject> preloadedSlotConfigs){
     this.c=c;store=new SecretStore(Profiles.context(c,0));JSONObject loaded;
     try{loaded=saved();}
     catch(TimeoutException busy){loaded=new JSONObject();readError="[read] 网络库正忙，等待超时，请重试";}
     catch(Exception error){loaded=new JSONObject();readError="[read] 网络库无法读取或版本较新，已保留原加密文件；请使用匹配版本检查";}
-    data=normalize(loaded);if(readError.isEmpty())collect();
+    data=normalize(loaded);if(readError.isEmpty())collect(preloadedSlotConfigs);
   }
   static void put(JSONObject o,String key,Object value){try{o.put(key,value);}catch(JSONException e){throw new IllegalArgumentException(e);}}
   static JSONObject copy(JSONObject value){return J.parse(value.toString());}
@@ -73,14 +76,20 @@ final class NetworkCatalog {
     put(value,"schemaVersion",2);return value;
   }
   /** Read-only legacy import. Aliases and tombstones suppress old environment resurrection. */
-  void collect(){
+  void collect(){collect(null);}
+  void collect(Map<Integer,JSONObject> preloadedSlotConfigs){
     JSONArray rows=ProfileCatalog.get(c).list();
-    for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null||!row.optBoolean("created")&&!row.optBoolean("deleting"))continue;int slot=row.optInt("slot");SecretStore vault=new SecretStore(Profiles.context(c,slot));JSONObject config=vault.settings();String url=config.optString("subscriptionUrl");
+    for(int i=0;i<rows.length();i++){JSONObject row=rows.optJSONObject(i);if(row==null||!row.optBoolean("created")&&!row.optBoolean("deleting"))continue;int slot=row.optInt("slot");
+      JSONObject preloaded=preloadedSlotConfigs==null?null:preloadedSlotConfigs.get(slot);
+      SecretStore vault=preloaded!=null?null:new SecretStore(Profiles.context(c,slot));
+      JSONObject config=preloaded!=null?preloaded:vault.settings();
+      String url=config.optString("subscriptionUrl");
       if(!url.isEmpty()){String id=NativeNetwork.hash(url);JSONObject s=subscription(id);
         if(s==null&&!removed(data,ENTRY,id)){s=J.obj("id",id,"role",ENTRY,"name",subscriptionName(config),"url",url,"urlHash",id,"owner",slot,"nodes",new JSONArray(),"nodeDetails",new JSONArray(),"revision",1L,"addressRevision",1L,"stale",true);alias(s,id);subscriptions().put(s);}
         // An old URL must not overwrite an edited source's new address or cache.
         // Owned cache generations no longer need either legacy keystore read.
         if(s!=null&&!s.has("cacheSlot")&&id.equals(s.optString("urlHash")))try{
+          if(vault==null)vault=new SecretStore(Profiles.context(c,slot));
           JSONObject meta=J.parse(new String(Optional.ofNullable(vault.get("subscription-meta")).orElse(new byte[0]),StandardCharsets.UTF_8)),ui=J.parse(new String(Optional.ofNullable(vault.get("subscription-ui")).orElse(new byte[0]),StandardCharsets.UTF_8));
           if(id.equals(ui.optString("urlHash"))&&s.optJSONArray("nodes").length()==0){put(s,"nodes",copy(ui.optJSONArray("nodes")));put(s,"owner",slot);put(s,"cacheAddressRevision",s.optLong("addressRevision"));put(s,"stale",false);}
           if(id.equals(meta.optString("urlHash"))&&vault.get("subscription")!=null){put(s,"owner",slot);put(s,"cacheAddressRevision",s.optLong("addressRevision"));put(s,"cacheUrl",url);put(s,"stale",false);}
@@ -89,7 +98,7 @@ final class NetworkCatalog {
       }
       if(!config.optString("exitHost").isEmpty()){String id=exitId(config);JSONObject e=exit(id);
         if(e==null&&!exitRemoved(data,id)){e=J.obj("id",id,"name",config.optString("exitName",config.optString("exitHost")),"region",config.optString("exitRegion"),"host",config.optString("exitHost"),"port",config.optInt("exitPort"),"user",config.optString("exitUser"),"password",config.optString("exitPassword"),"revision",1L);alias(e,id);exits().put(e);}
-        if(e!=null)try{JSONObject baseline=J.parse(new String(Optional.ofNullable(vault.get("exit-baseline")).orElse(new byte[0]),StandardCharsets.UTF_8));String currentFingerprint=NativeNetwork.hash(e.optString("host")+":"+e.optInt("port")+":"+e.optString("user")+":"+e.optString("password"));if(currentFingerprint.equals(id)&&id.equals(baseline.optString("fingerprint")))put(e,"verifiedIp",baseline.optString("ip"));}catch(Exception ignored){}
+        if(e!=null)try{if(vault==null)vault=new SecretStore(Profiles.context(c,slot));JSONObject baseline=J.parse(new String(Optional.ofNullable(vault.get("exit-baseline")).orElse(new byte[0]),StandardCharsets.UTF_8));String currentFingerprint=NativeNetwork.hash(e.optString("host")+":"+e.optInt("port")+":"+e.optString("user")+":"+e.optString("password"));if(currentFingerprint.equals(id)&&id.equals(baseline.optString("fingerprint")))put(e,"verifiedIp",baseline.optString("ip"));}catch(Exception ignored){}
       }
     }
   }
@@ -140,8 +149,8 @@ final class NetworkCatalog {
         textFields(row,"name","role","url","urlHash","host","user","password","region","verifiedIp","cacheSlot","previousCacheSlot","shareCacheSlot","previousShareCacheSlot","cacheUrl","cacheUrlHash","refreshToken","lastError");
         numbers(row,1,"revision","addressRevision");numbers(row,0,"cacheAddressRevision","updatedAt","cacheUpdatedAt","lastSuccessAt","lastAttemptAt","lastFailureAt","deletedAt");
         for(String field:new String[]{"stale","updating"})if(row.has(field)&&!(row.opt(field) instanceof Boolean))throw invalidCatalog();
-        for(String field:new String[]{"cacheSlot","previousCacheSlot"})if(row.has(field)&&!row.optString(field).matches("[a-z-]+"))throw invalidCatalog();
-        for(String field:new String[]{"shareCacheSlot","previousShareCacheSlot"})if(row.has(field)&&!row.optString(field).isEmpty()&&!row.optString(field).matches("source-pool-(entry|exit)-[a-p]+"))throw invalidCatalog();
+        for(String field:new String[]{"cacheSlot","previousCacheSlot"})if(row.has(field)&&!CACHE_SLOT_PATTERN.matcher(row.optString(field)).matches())throw invalidCatalog();
+        for(String field:new String[]{"shareCacheSlot","previousShareCacheSlot"})if(row.has(field)&&!row.optString(field).isEmpty()&&!SHARE_CACHE_SLOT_PATTERN.matcher(row.optString(field)).matches())throw invalidCatalog();
         stringList(row,"aliases");
         if("subscriptions".equals(name)||"exitSubscriptions".equals(name)){
           String role="subscriptions".equals(name)?ENTRY:EXIT;if(!(row.opt("url") instanceof String)||row.optString("url").isEmpty()||row.has("role")&&!role.equals(row.optString("role")))throw invalidCatalog();

@@ -52,15 +52,8 @@ final class NetworkCountryHint {
 
   private static boolean hasCountryText(String text){
     // An empty identify() result can mean conflicting hints, not just no hint.
-    // Reuse its existing vocabulary only to reject that ambiguous flag case.
-    for(Map.Entry<String,String[]> item:NodeRegion.HINTS.entrySet()){
-      if(Pattern.compile("(?i)(?<![a-z])"+item.getKey()+"(?![a-z])").matcher(text).find())return true;
-      for(String hint:item.getValue()){
-        String expression=hint.matches("[a-z ]+")?"(?i)(?<![a-z])"+Pattern.quote(hint)+"(?![a-z])":Pattern.quote(hint);
-        if(Pattern.compile(expression).matcher(text).find())return true;
-      }
-    }
-    return false;
+    // Reuse its precompiled vocabulary only to reject that ambiguous flag case.
+    return NodeRegion.matchesAnyHint(text);
   }
 
   static String code(String name,String region){
